@@ -1,0 +1,39 @@
+statement ok
+CREATE TYPE drafter AS ENUM ('Pudge', 'Chinchopa');
+
+statement ok
+CREATE TABLE skill_builds(hero drafter, skills INT[], shard STRUCT(level INT), PRIMARY KEY (hero, skills, shard));
+
+statement ok
+CREATE TABLE replays(
+    hero drafter, skills INT[], shard STRUCT(level INT), result TEXT,
+    CONSTRAINT known_build FOREIGN KEY (hero, skills, shard) REFERENCES skill_builds
+);
+
+query
+SELECT conpfeqop, conppeqop, conffeqop
+FROM pg_constraint
+WHERE conrelid = 'replays'::regclass AND conname = 'known_build';
+----
+conpfeqop	conppeqop	conffeqop
+{3516,1070,2988}	{3516,1070,2988}	{3516,1070,2988}
+
+statement count 2
+INSERT INTO skill_builds VALUES ('Pudge', [1, 2], {'level': 6}), ('Chinchopa', [2, 1], {'level': 7});
+
+statement count 1
+INSERT INTO replays VALUES ('Pudge', [1, 2], {'level': 6}, 'hooked the courier');
+
+statement error
+INSERT INTO replays VALUES ('Pudge', [2, 1], {'level': 6}, 'missed');
+----
+db error: ERROR: insert or update on table "replays" violates foreign key constraint "known_build"
+DETAIL: Key (hero, skills, shard)=(Pudge, [2, 1], {'level': 6}) is not present in table "skill_builds".
+
+
+query
+SELECT hero, skills, shard.level AS shard_level, result
+FROM replays JOIN skill_builds USING (hero, skills, shard) ORDER BY hero;
+----
+hero	skills	shard_level	result
+Pudge	{1,2}	6	hooked the courier

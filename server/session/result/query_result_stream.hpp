@@ -24,8 +24,8 @@ namespace duckdb {
 //! random access
 class ResultStreamBase {
  public:
-  //! Opens a stream on a submitted query. Throws InvalidInputException when the
-  //! handle carries an error, when its retention is already retained, when the
+  //! Opens a stream on a submitted query. Throws the error the handle carries,
+  //! and an error of its own when the retention is already retained, when the
   //! planner marked the statement as completing before its result is returned,
   //! or when the result's format is not the expected one. A throw consumes the
   //! handle: it is destroyed with this object, which ends the query
@@ -40,8 +40,10 @@ class ResultStreamBase {
   void Close() { handle->Close(); }
 
   bool HasError() const { return handle->HasError(); }
-  const std::string& GetError() const { return handle->GetError(); }
-  const ErrorData& GetErrorObject() const { return handle->GetErrorObject(); }
+  std::string GetError() const { return handle->GetError(); }
+  const irs::pg::SqlErrorData& GetErrorObject() const {
+    return handle->GetErrorObject();
+  }
 
   const std::vector<LogicalType>& GetTypes() const {
     return handle->GetTypes();

@@ -564,6 +564,25 @@ id	a	b
 2	line<newline>break	back\\slash
 3	(empty)	über
 
+# DOCS_TEST: postgres_quoting
+
+statement ok
+COPY (SELECT encode(E'1,ab"c,d"e\n')) TO '${__TEST_DIR__}/data_formats_csv_quoting.csv' (FORMAT blob);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_csv('quotes.csv', quoting = 'postgres', header = false, columns = {'id': 'INTEGER', 'note': 'VARCHAR'});
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_csv('${__TEST_DIR__}/data_formats_csv_quoting.csv', quoting = 'postgres', header = false, columns = {'id': 'INTEGER', 'note': 'VARCHAR'});
+----
+id	note
+1	abc,de
+
+
 # DOCS_TEST: postgres_csv
 
 statement ok

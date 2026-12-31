@@ -29,7 +29,7 @@
 
 namespace irs {
 
-class LMDirichlet final : public irs::ScorerBase<LMDirichlet, LMStats> {
+class LMDirichlet final : public ShareScorer<LMDirichlet> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "lm_dirichlet";
@@ -50,6 +50,7 @@ class LMDirichlet final : public irs::ScorerBase<LMDirichlet, LMStats> {
   static std::unique_ptr<LMDirichlet> Make(const Options& opts) {
     if (opts.mu < 0.f || !std::isfinite(opts.mu)) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("lm_dirichlet: mu must be a non-negative finite value"));
     }
     return std::make_unique<LMDirichlet>(opts.mu);
@@ -57,31 +58,18 @@ class LMDirichlet final : public irs::ScorerBase<LMDirichlet, LMStats> {
 
   explicit LMDirichlet(score_t mu = MU()) noexcept : _mu{mu} {}
 
-  void collect(byte_type* stats_buf, const irs::FieldCollector* field,
-               const irs::TermCollector* term, StatsArena& arena) const final;
-
-  IndexFeatures GetIndexFeatures() const noexcept final {
-    return IndexFeatures::Freq | IndexFeatures::Norm;
-  }
-
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
-
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const final;
-
-  bool HasScoreBounds() const noexcept final { return true; }
-
-  bool Compatible(const ScorerOptions& persisted) const noexcept final;
+  ScoreBoundType BoundType() const noexcept final { return BoundTypeOf({}); }
 
   ScoreFunction PrepareScorer(const ScoreContext& ctx) const final;
 
   void Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
                explain::Node& out) const final;
 
-  bool equals(const Scorer& other) const noexcept final;
-
   std::string ToString() const final {
     return absl::StrCat("lm_dirichlet(mu=", _mu, ")");
   }
+
+  Options GetOptions() const noexcept { return {.mu = _mu}; }
 
   score_t mu() const noexcept { return _mu; }
 

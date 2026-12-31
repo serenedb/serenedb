@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -152,10 +154,9 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff() {
   }
 
   // Gather Types
-  for (idx_t i = 0; i < state_machine->dialect_options.num_cols; i++) {
-    best_sql_types_candidates_per_column_idx[i] =
-      state_machine->options.auto_type_candidates;
-  }
+  best_sql_types_candidates_per_column_idx.assign(
+    state_machine->dialect_options.num_cols,
+    state_machine->options.auto_type_candidates);
   SniffTypes(data_chunk, *state_machine,
              best_sql_types_candidates_per_column_idx, start_row);
 
@@ -212,7 +213,7 @@ SnifferResult CSVSniffer::AdaptiveSniff(const CSVSchema& file_schema) {
       if (!file_schema.SchemasMatch(error, full_sniffer, options.file_path,
                                     false) &&
           !options.ignore_errors.GetValue()) {
-        throw InvalidInputException(error);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
       }
     }
     return full_sniffer;
@@ -298,7 +299,7 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
     }
   }
   if (!error.empty() && force_match) {
-    throw InvalidInputException(error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
   }
   options.was_type_manually_set = manually_set;
   if (set_columns.IsSet()) {

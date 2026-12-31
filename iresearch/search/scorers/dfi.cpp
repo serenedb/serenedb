@@ -30,7 +30,6 @@
 #include <string_view>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/posting/score_bound_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/norm.hpp"
 #include "iresearch/index/segment/view.hpp"
@@ -38,13 +37,11 @@
 #include "iresearch/search/scorers/collectors.hpp"
 #include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/lm_similarity.hpp"
-#include "iresearch/search/scorers/options.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -166,11 +163,6 @@ DFITermsFormula<M> DFITermsOf(score_t boost, std::span<const score_t> ratios) {
 
 }  // namespace
 
-void DFI::collect(byte_type* stats_buf, const FieldCollector* field,
-                  const TermCollector* term, StatsArena& arena) const {
-  CollectShare(*stats_cast(stats_buf), field, term, arena);
-}
-
 ScoreFunction DFI::PrepareScorer(const ScoreContext& ctx) const {
   return Resolve(_measure, [&]<DFIMeasure M> {
     return PrepareShareScorer(
@@ -225,27 +217,6 @@ std::string DFI::ToString() const {
   return absl::StrCat(
     "dfi(measure=",
     Resolve(_measure, []<DFIMeasure M> { return Measure<M>::kName; }), ")");
-}
-
-bool DFI::equals(const Scorer& other) const noexcept {
-  if (!Scorer::equals(other)) {
-    return false;
-  }
-  const auto& p = irs::utils::downCast<DFI>(other);
-  return p._measure == _measure;
-}
-
-ScoreBoundWriter::ptr DFI::PrepareScoreBoundWriter() const {
-  return std::make_unique<FreqNormWriter<kScoreBoundMinNorm>>();
-}
-
-ScoreBoundSource::ptr DFI::PrepareScoreBoundSource() const {
-  return std::make_unique<FreqNormSource<kScoreBoundFreq | kScoreBoundNorm>>();
-}
-
-bool DFI::Compatible(const ScorerOptions& persisted) const noexcept {
-  return irs::BoundTypeOf(persisted) == BoundTypeOf(Options{}) &&
-         !std::get_if<ScorerOptions::Bm25>(&persisted.params);
 }
 
 }  // namespace irs

@@ -21,7 +21,7 @@
 #include "server/remote/iceberg/catalog/table.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -100,9 +100,8 @@ std::string RefusalOf(const api::ViewVersion* version,
   auto parser = duckdb::Parser::GetBuiltinParser();
   try {
     parser.ParseQuery(text->sql);
-  } catch (const std::exception& error) {
-    return absl::StrCat("its SQL cannot be parsed: ",
-                        duckdb::ErrorData{error}.RawMessage());
+  } catch (const irs::SqlError& error) {
+    return absl::StrCat("its SQL cannot be parsed: ", error.Message());
   }
   return parser.statements.size() == 1 &&
              parser.statements.front()->type ==
@@ -242,10 +241,10 @@ catalog::RemoteObject DescribeTable(catalog::RemotePath path,
   object.version =
     table->changed
       ? 0
-      : absl::HashOf(metadata.table_uuid, table->schema_id,
-                     metadata.current_snapshot_id.value_or(0),
-                     metadata.last_updated_ms.value, metadata.default_spec_id,
-                     metadata.iceberg_version);
+      : absl::StableHash(metadata.table_uuid, table->schema_id,
+                         metadata.current_snapshot_id.value_or(0),
+                         metadata.last_updated_ms.value,
+                         metadata.default_spec_id, metadata.iceberg_version);
   object.own = std::move(table);
   return object;
 }
@@ -260,8 +259,8 @@ catalog::RemoteObject DescribeView(catalog::RemotePath path,
     .path = std::move(path),
     .text = refused.empty() ? text->sql : std::string{},
     .refused = std::move(refused),
-    .version =
-      absl::HashOf(view.metadata.view_uuid, view.metadata.current_version_id),
+    .version = absl::StableHash(view.metadata.view_uuid,
+                                view.metadata.current_version_id),
     .kind = catalog::RemoteKind::View,
   };
   if (version) {

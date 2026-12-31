@@ -13,6 +13,8 @@
 
 #include <vector>
 
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "server/parser/tree_delete.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/operator/visitor.hpp"

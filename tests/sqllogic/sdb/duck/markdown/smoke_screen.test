@@ -1,0 +1,17 @@
+control substitution on
+
+statement count 1
+COPY (
+    SELECT 1 AS level, 'Smoke screen' AS title,
+           '\!\[\[Riki\#Mid\|No wards\]\] \#pord/weather \[\[Pudge\#\^hook\|C:\\Replays\x\]\]' AS content
+) TO '${__TEST_DIR__}/smoke.md' (FORMAT markdown, MARKDOWN_MODE 'document');
+
+query
+SELECT wikilinks[1].target AS carry, wikilinks[1].anchor AS lane, wikilinks[1].alias AS excuse,
+       wikilinks[1].is_embed AS embedded, wikilinks[2].target AS support, wikilinks[2].anchor AS skill,
+       wikilinks[2].alias = 'C:\Replays\x' AS kept_path,
+       tags[1].tag AS forecast
+FROM read_markdown_sections('${__TEST_DIR__}/smoke.md#smoke-screen', extract_extensions = 'wikilinks, tags');
+----
+carry	lane	excuse	embedded	support	skill	kept_path	forecast
+Riki	#Mid	No wards	t	Pudge	#^hook	t	pord/weather

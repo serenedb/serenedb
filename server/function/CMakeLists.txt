@@ -44,7 +44,6 @@ target_sources(
         scalar/json/pg_json.cpp
         scalar/json/pretty.cpp
         scalar/json/register.cpp
-        scalar/json/serialize_plan.cpp
         scalar/json/serialize_sql.cpp
         scalar/json/strip_nulls.cpp
         scalar/json/structure.cpp
@@ -64,6 +63,7 @@ target_sources(
         aggregate/otel.cpp
         scalar/string/pg_formatting.cpp
         scalar/string/pg_string.cpp
+        scalar/string/string_format.cpp
         scalar/timestamptz/bucket.cpp
         scalar/timestamptz/current.cpp
         scalar/timestamptz/date_add.cpp
@@ -343,7 +343,6 @@ sdb_unity_sources(
     sereneserver
     function_scalar_string
     scalar/string/ascii.cpp
-    scalar/string/ascii_translate.cpp
     scalar/string/bar.cpp
     scalar/string/caseconvert.cpp
     scalar/string/chr.cpp
@@ -351,7 +350,6 @@ sdb_unity_sources(
     scalar/string/concat_ws.cpp
     scalar/string/contains.cpp
     scalar/string/fast_reverse.cpp
-    scalar/string/fast_trim.cpp
     scalar/string/format_bytes.cpp
     scalar/string/hex.cpp
     scalar/string/hive_partition_component.cpp
@@ -457,12 +455,14 @@ sdb_unity_sources(
     window/aggregator/count.cpp
     window/aggregator/custom.cpp
     window/aggregator/distinct.cpp
+    window/aggregator/distinct_count.cpp
     window/aggregator/naive.cpp
     window/aggregator/segment_tree.cpp
     window/aggregator/sliding.cpp
     window/aggregator/tree_states.cpp
     window/boundaries_state.cpp
     window/collection.cpp
+    window/equal_rows.cpp
     window/executor.cpp
     window/index_sort.cpp
     window/match_recognize.cpp

@@ -37,8 +37,8 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -116,10 +116,10 @@ static void CreateMetadata(UnifiedVariantVectorData& variant, Vector& metadata,
       dictionary_size += key.GetSize();
     }
     if (dictionary_size >= std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "The total length of the dictionary exceeds a 4 byte value (uint32_t), "
-        "failed "
-        "to export VARIANT to Parquet");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+        ERR_MSG("The total length of the dictionary exceeds a 4 byte value "
+                "(uint32_t), failed to export VARIANT to Parquet"));
     }
 
     auto byte_length = CalculateByteLength(dictionary_size);
@@ -185,18 +185,19 @@ struct NestedEntry {
 }  // namespace
 
 [[noreturn]] static void ThrowNotInParquet(VariantLogicalType type_id) {
-  throw InvalidInputException(
-    "Can't convert VARIANT of type '%s' to Parquet VARIANT",
-    magic_enum::enum_name(type_id));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CANNOT_COERCE),
+    ERR_MSG("Can't convert VARIANT of type '", magic_enum::enum_name(type_id),
+            "' to Parquet VARIANT"));
 }
 
 template<typename F>
 static decltype(auto) ResolveDecimalStorage(const VariantDecimalData& decimal,
                                             F&& f) {
   if (decimal.width > Decimal::MAX_WIDTH_DECIMAL) {
-    throw InvalidInputException(
-      "Can't convert VARIANT DECIMAL(%d, %d) to Parquet VARIANT", decimal.width,
-      decimal.scale);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("Can't convert VARIANT DECIMAL(", decimal.width,
+                            ", ", decimal.scale, ") to Parquet VARIANT"));
   }
   using enum VariantPrimitiveType;
   return irs::Resolve<DecimalTypes>(
@@ -493,20 +494,10 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
 
   std::vector<NestedEntry> entries;
   for (idx_t i = 0; i < count; i++) {
-    idx_t value_index = 0;
-    if (value_index_sel) {
-      value_index = value_index_sel->get_index(i);
-    }
-
-    idx_t row = i;
-    if (sel) {
-      row = sel->get_index(i);
-    }
-
-    idx_t result_index = i;
-    if (result_sel) {
-      result_index = result_sel->get_index(i);
-    }
+    const idx_t value_index =
+      value_index_sel ? value_index_sel->get_index(i) : 0;
+    const auto row = sel ? sel->get_index(i) : i;
+    const auto result_index = result_sel ? result_sel->get_index(i) : i;
 
     [[maybe_unused]] bool is_shredded = false;
     if (variant.RowIsValid(row) && shredding_state &&
@@ -579,30 +570,7 @@ void ParquetVariantShredding::WriteVariantValues(
     CreateValues(variant, *value, sel, value_index_sel, result_sel,
                  &shredding_state, count);
 
-    SelectionVector null_values;
-    if (shredding_state.count) {
-      WriteTypedValues(variant, *typed_value, shredding_state.shredded_sel,
-                       shredding_state.values_index_sel,
-                       shredding_state.result_sel, shredding_state.count);
-      //! 'shredding_state.result_sel' will always be a subset of 'result_sel',
-      //! set the rows not in the subset to NULL
-      idx_t sel_idx = 0;
-      for (idx_t i = 0; i < count; i++) {
-        auto original_index = result_sel ? result_sel->get_index(i) : i;
-        if (sel_idx < shredding_state.count &&
-            shredding_state.result_sel[sel_idx] == original_index) {
-          sel_idx++;
-          continue;
-        }
-        FlatVector::SetNull(*typed_value, original_index, true);
-      }
-    } else {
-      //! Set all rows of the typed_value to NULL, nothing is shredded on
-      for (idx_t i = 0; i < count; i++) {
-        FlatVector::SetNull(*typed_value,
-                            result_sel ? result_sel->get_index(i) : i, true);
-      }
-    }
+    WriteTypedOrNull(variant, *typed_value, shredding_state, result_sel, count);
   } else {
     CreateValues(variant, *value, sel, value_index_sel, result_sel, nullptr,
                  count);

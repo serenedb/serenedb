@@ -27,10 +27,11 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -58,10 +59,10 @@ std::string ParquetKeys::GetKey(const std::string& key_name) const {
   const absl::ReaderMutexLock guard(mutex);
   const auto it = keys.find(key_name);
   if (it == keys.end()) {
-    throw BinderException(
-      "No key with name \"%s\" exists. Add it with PRAGMA "
-      "add_parquet_key('<key_name>','<key>');",
-      key_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                    ERR_MSG("No key with name \"", key_name,
+                            "\" exists. Add it with PRAGMA "
+                            "add_parquet_key('<key_name>','<key>');"));
   }
   return it->second;
 }
@@ -94,8 +95,9 @@ void ParquetAdditionalAuthenticatedData::WriteParquetAAD(
 void ParquetAdditionalAuthenticatedData::WritePrefix(
   const std::string& prefix) {
   if (prefix.empty()) {
-    throw InvalidInputException(
-      "Prefix for Additional Authenticated Data is empty");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Prefix for Additional Authenticated Data is empty"));
   }
   additional_authenticated_data.WriteData(const_data_ptr_cast(prefix.data()),
                                           prefix.size());
@@ -106,19 +108,21 @@ void ParquetAdditionalAuthenticatedData::WritePrefix(
 void ParquetAdditionalAuthenticatedData::WriteSuffix(
   const CryptoMetaData& crypto_meta_data) {
   if (!additional_authenticated_data_prefix_size.IsValid()) {
-    throw InvalidInputException(
-      "Prefix for Parquet additional authenticated data is not set");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Prefix for Parquet additional authenticated data is not set"));
   }
 
   if (crypto_meta_data.module < 0) {
-    throw InvalidInputException("Parquet Crypto Module not initialized");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Parquet Crypto Module not initialized"));
   }
   WriteData<int8_t>(crypto_meta_data.module);
 
   if (crypto_meta_data.row_group_ordinal < 0) {
     if (crypto_meta_data.module != ParquetCrypto::FOOTER) {
-      throw InvalidInputException(
-        "Parquet Encryption: Row group not initialized");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Parquet Encryption: Row group not initialized"));
     }
     // Footer
     return;
@@ -139,7 +143,9 @@ void ParquetAdditionalAuthenticatedData::WriteSuffix(
 ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
                                                  const Value& arg) {
   if (arg.type().id() != LogicalTypeId::STRUCT) {
-    throw BinderException("Parquet encryption_config must be of type STRUCT");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Parquet encryption_config must be of type STRUCT"));
   }
   const auto& child_types = StructType::GetChildTypes(arg.type());
   auto& children = StructValue::GetChildren(arg);
@@ -149,8 +155,9 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
     const bool is_key =
       struct_key == "footer_key" || struct_key == "footer_key_value";
     if (is_key && children[i].IsNull()) {
-      throw InvalidInputException("%s in encryption_config cannot be NULL",
-                                  struct_key.GetIdentifierName());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG(struct_key.GetIdentifierName(),
+                              " in encryption_config cannot be NULL"));
     }
     if (struct_key == "footer_key") {
       const auto footer_key_name =
@@ -160,10 +167,13 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
       footer_key =
         StringValue::Get(children[i].DefaultCastAs(LogicalType::BLOB));
     } else if (struct_key == "column_keys") {
-      throw NotImplementedException(
-        "Parquet encryption_config column_keys not yet implemented");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Parquet encryption_config column_keys not yet implemented"));
     } else {
-      throw BinderException("Unknown key in encryption_config %s", struct_key);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Unknown key in encryption_config ",
+                              SQLQuotedIdentifier::ToString(struct_key)));
     }
   }
 }
@@ -179,7 +189,8 @@ const EVP_CIPHER* AesGcmCipher(const std::string& key) {
     case 32:
       return EVP_aes_256_gcm();
     default:
-      throw InvalidInputException("Invalid AES key length for GCM");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid AES key length for GCM"));
   }
 }
 
@@ -197,14 +208,16 @@ class AesGcm {
     if (!context || EVP_CipherInit_ex2(context.get(), cipher,
                                        const_data_ptr_cast(key.data()), nonce,
                                        encrypt, nullptr) != 1) {
-      throw InternalException("Failed to initialize AES-GCM");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to initialize AES-GCM"));
     }
     int size = 0;
     if (!aad.empty() &&
         EVP_CipherUpdate(context.get(), nullptr, &size, aad.data(),
                          NumericCast<int>(aad.size())) != 1) {
-      throw InternalException(
-        "Failed to authenticate the additional data of AES-GCM");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Failed to authenticate the additional data of AES-GCM"));
     }
   }
 
@@ -213,7 +226,8 @@ class AesGcm {
     if (EVP_CipherUpdate(context.get(), out, &written, in,
                          NumericCast<int>(size)) != 1 ||
         NumericCast<idx_t>(written) != size) {
-      throw InternalException("AES-GCM failed");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("AES-GCM failed"));
     }
   }
 
@@ -221,20 +235,23 @@ class AesGcm {
     const auto tag_size = NumericCast<int>(ParquetCrypto::TAG_BYTES);
     if (!encrypt && EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_GCM_SET_TAG,
                                         tag_size, tag) != 1) {
-      throw InternalException("Failed to set the AES-GCM tag");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to set the AES-GCM tag"));
     }
     int written = 0;
     if (EVP_CipherFinal_ex(context.get(), nullptr, &written) != 1) {
       if (!encrypt) {
-        throw InvalidInputException(
-          "Computed AES tag differs from read AES tag, are you using the right "
-          "key?");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION),
+                        ERR_MSG("Computed AES tag differs from read AES tag, "
+                                "are you using the right key?"));
       }
-      throw InternalException("Failed to finalize AES-GCM");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to finalize AES-GCM"));
     }
     if (encrypt && EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_GCM_GET_TAG,
                                        tag_size, tag) != 1) {
-      throw InternalException("Failed to get the AES-GCM tag");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to get the AES-GCM tag"));
     }
   }
 
@@ -251,7 +268,8 @@ class AesGcm {
 
 void RandomBytes(data_ptr_t out, idx_t size) {
   if (RAND_bytes(out, NumericCast<int>(size)) != 1) {
-    throw InternalException("Failed to generate random data from RAND_bytes");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Failed to generate random data from RAND_bytes"));
   }
 }
 
@@ -261,8 +279,9 @@ int16_t ModuleOrdinal(optional_idx ordinal, const char* counted) {
   }
   constexpr auto kMax = std::numeric_limits<int16_t>::max();
   if (ordinal.GetIndex() > idx_t{kMax}) {
-    throw InvalidInputException("An encrypted Parquet file has at most %d %s",
-                                kMax + 1, counted);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("An encrypted Parquet file has at most ", kMax + 1,
+                            " ", counted));
   }
   return static_cast<int16_t>(ordinal.GetIndex());
 }
@@ -303,8 +322,10 @@ AllocatedData ParquetCrypto::ReadPlain(ThriftFileTransport& transport,
                                        const CryptoMetaData& crypto_meta_data) {
   const auto length = ReadModuleLength(transport);
   if (length < NONCE_BYTES + TAG_BYTES) {
-    throw InvalidInputException(
-      "Encoded ciphertext length differs from actual ciphertext length");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        "Encoded ciphertext length differs from actual ciphertext length"));
   }
   const auto plain_size = length - NONCE_BYTES - TAG_BYTES;
   auto result = Allocator::DefaultAllocator().Allocate(plain_size);
@@ -320,8 +341,10 @@ uint32_t ParquetCrypto::ReadData(ThriftFileTransport& transport,
                                  const CryptoMetaData& crypto_meta_data) {
   const auto length = ReadModuleLength(transport);
   if (length != NONCE_BYTES + buffer_size + TAG_BYTES) {
-    throw InvalidInputException(
-      "Encoded ciphertext length differs from actual ciphertext length");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        "Encoded ciphertext length differs from actual ciphertext length"));
   }
   DecryptModule(transport, buffer, buffer_size, key, crypto_meta_data);
   return LENGTH_BYTES + length;
@@ -356,11 +379,13 @@ std::string ParquetCrypto::UniqueFileIdentifier(
     return absl::StrCat(algorithm.aad_prefix, algorithm.aad_file_unique);
   }
   if (encryption_algorithm.__isset.AES_GCM_CTR_V1) {
-    throw InvalidInputException(
-      "File is encrypted with AES_GCM_CTR_V1, which is not supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("File is encrypted with AES_GCM_CTR_V1, which is not supported"));
   }
-  throw InvalidInputException(
-    "File is encrypted but no encryption algorithm is set");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("File is encrypted but no encryption algorithm is set"));
 }
 
 int8_t ParquetCrypto::GetModuleHeader(const ColumnChunk& chunk,
@@ -393,15 +418,17 @@ int8_t ParquetCrypto::GetModule(const ColumnChunk& chunk,
       }
       return COLUMN_INDEX;
     default:
-      throw InvalidInputException("Module not found");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Module not found"));
   }
 }
 
 static int16_t DataPageOrdinal(uint16_t page_ordinal) {
   constexpr auto kMax = std::numeric_limits<int16_t>::max();
   if (page_ordinal > kMax) {
-    throw InvalidInputException(
-      "An encrypted column chunk has more than %d data pages", kMax + 1);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("An encrypted column chunk has more than ",
+                            kMax + 1, " data pages"));
   }
   return static_cast<int16_t>(page_ordinal);
 }
@@ -447,15 +474,12 @@ bool ParquetCrypto::ValidKey(const std::string& key) {
   }
 }
 
-static std::string Base64Decode(const std::string& key) {
-  return Blob::FromBase64(key);
-}
-
 void ParquetCrypto::AddKey(ClientContext& context,
                            const FunctionParameters& parameters) {
   if (parameters.values[0].IsNull() || parameters.values[1].IsNull()) {
-    throw InvalidInputException(
-      "add_parquet_key: key name and key cannot be NULL");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG("add_parquet_key: key name and key cannot be NULL"));
   }
   const auto& key_name = StringValue::Get(parameters.values[0]);
   const auto& key = StringValue::Get(parameters.values[1]);
@@ -466,15 +490,17 @@ void ParquetCrypto::AddKey(ClientContext& context,
   } else {
     std::string decoded_key;
     try {
-      decoded_key = Base64Decode(key);
-    } catch (const ConversionException&) {
-      throw InvalidInputException(
-        "Invalid AES key. Not a plain AES key NOR a base64 encoded string");
+      decoded_key = Blob::FromBase64(key);
+    } catch (const irs::DataException&) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "Invalid AES key. Not a plain AES key NOR a base64 encoded string"));
     }
     if (!ValidKey(decoded_key)) {
-      throw InvalidInputException(
-        "Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, "
-        "or 32 bytes)");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid AES key. Must have a length of 128, "
+                              "192, or 256 bits (16, 24, or 32 bytes)"));
     }
     keys->AddKey(key_name, decoded_key);
   }

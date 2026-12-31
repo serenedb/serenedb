@@ -12,6 +12,7 @@
 #include "iresearch/types/bit.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
@@ -21,7 +22,8 @@
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -40,11 +42,23 @@ idx_t GetBitPadding(const bitstring_t& bit_string) {
   return data[0];
 }
 
+struct BitText {
+  std::string_view digits;
+  bool hex;
+};
+
+BitText SplitPrefix(std::string_view text) {
+  const auto prefix = text.empty() ? '\0' : absl::ascii_tolower(text.front());
+  const bool hex = prefix == 'x';
+  return {hex || prefix == 'b' ? text.substr(1) : text, hex};
+}
+
 void AssignInvalidCharacterError(char c, std::string* error_message) {
   auto error =
     absl::StrCat("Invalid character encountered in string -> bit conversion: '",
                  std::string_view(&c, 1), "'");
-  HandleCastError::AssignError(error, error_message);
+  HandleCastError::AssignError(error, error_message,
+                               ERRCODE_INVALID_TEXT_REPRESENTATION);
 }
 
 }  // namespace
@@ -112,18 +126,16 @@ void Bit::ToString(bitstring_t bits, char* output) {
 }
 
 idx_t Bit::BitStringSize(string_t str) {
-  const auto text = str.AsView();
-  return ComputeBitstringLen(text.starts_with('x') ? 4 * (text.size() - 1)
-                                                   : text.size());
+  const auto [digits, hex] = SplitPrefix(str.AsView());
+  return ComputeBitstringLen(hex ? 4 * digits.size() : digits.size());
 }
 
 bool Bit::ToBit(string_t str, bitstring_t& output_str,
                 std::string* error_message) {
-  auto digits = str.AsView();
+  const auto [digits, hex] = SplitPrefix(str.AsView());
   auto* const output = data_ptr_cast(output_str.GetDataWriteable());
   size_t valid;
-  if (digits.starts_with('x')) {
-    digits.remove_prefix(1);
+  if (hex) {
     output[0] = digits.size() % 2 != 0 ? 4 : 0;
     valid = irs::HexToBytes(digits, output + 1);
   } else {
@@ -396,7 +408,8 @@ void Bit::LeftShift(const bitstring_t& bit_string, idx_t shift,
 }
 
 void Bit::ThrowDifferentSizes(std::string_view verb) {
-  throw InvalidInputException("Cannot %s bit strings of different sizes", verb);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
+                  ERR_MSG("Cannot ", verb, " bit strings of different sizes"));
 }
 
 void Bit::BitwiseNot(const bitstring_t& input, bitstring_t& result) {

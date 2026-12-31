@@ -24,7 +24,10 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
+#include "server/function/scalar/timestamptz/strptime.hpp"
 
 namespace duckdb {
 
@@ -84,11 +87,43 @@ struct DecimalParser {
   uint8_t scale;
 };
 
+template<typename FORM, typename T>
+struct TimestampParser {
+  bool operator()(const char* value, idx_t size, T& out) const {
+    const string_t text(value, UnsafeNumericCast<uint32_t>(size));
+    return (!format->Empty() && ReadFormatted(text.AsView(), out)) ||
+           TextToTemporal<T>::Try(text, out, TextParse::STRICT_FORM<FORM>);
+  }
+
+  bool ReadFormatted(std::string_view text, T& out) const {
+    if constexpr (std::is_same_v<T, timestamp_ns_t>) {
+      return format->TryParse(text, out);
+    } else {
+      timestamp_t micros;
+      return format->TryParse(text, micros) && TemporalCast::Try(micros, out);
+    }
+  }
+
+  const StrpTimeFormat* format;
+};
+
+template<typename T>
+struct TimestampTzParser {
+  bool operator()(const char* value, idx_t size, T& out) const {
+    return reader->TryRead(string_t(value, UnsafeNumericCast<uint32_t>(size)),
+                           *format, out);
+  }
+
+  const StrpTimeFormat* format;
+  TimestampTzReader* reader;
+};
+
 struct ValueParseContext {
   const StrpTimeFormat* date_format;
   const StrpTimeFormat* timestamp_format;
   const char* limit;
   char separator;
+  TimestampTzReader* zoned = nullptr;
 };
 
 template<typename FORM, typename FN, typename UNSUPPORTED>
@@ -142,8 +177,32 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
                 [](const char* value, idx_t size, dtime_t& out) {
                   return TextParse::Temporal<FORM>(value, size, out).Ok();
                 });
+    case LogicalTypeId::TIMESTAMP_SEC:
+      return fn(
+        ParsedAs<timestamp_sec_t>(),
+        TimestampParser<FORM, timestamp_sec_t>{context.timestamp_format});
+    case LogicalTypeId::TIMESTAMP_MS:
+      return fn(
+        ParsedAs<timestamp_ms_t>(),
+        TimestampParser<FORM, timestamp_ms_t>{context.timestamp_format});
+    case LogicalTypeId::TIMESTAMP_NS:
+      return fn(
+        ParsedAs<timestamp_ns_t>(),
+        TimestampParser<FORM, timestamp_ns_t>{context.timestamp_format});
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      if (!context.zoned) {
+        return unsupported();
+      }
+      return fn(ParsedAs<timestamp_tz_ns_t>(),
+                TimestampTzParser<timestamp_tz_ns_t>{context.timestamp_format,
+                                                     context.zoned});
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_TZ: {
+      if (type.id() == LogicalTypeId::TIMESTAMP_TZ && context.zoned) {
+        return fn(ParsedAs<timestamp_tz_t>(),
+                  TimestampTzParser<timestamp_tz_t>{context.timestamp_format,
+                                                    context.zoned});
+      }
       const auto format = context.timestamp_format;
       if (!format->Empty()) {
         return fn(ParsedAs<timestamp_t>(), FormatParser<timestamp_t>{*format});
@@ -182,7 +241,8 @@ bool WithValueParser(const LogicalType& type, const ValueParseContext& context,
                      FN&& fn) {
   return VisitValueParser<FORM>(
     type, context, std::forward<FN>(fn), [&] -> bool {
-      throw InternalException("No value parser for %s", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("No value parser for ", type.ToString()));
     });
 }
 

@@ -23,7 +23,8 @@
 #include <bit>
 
 #include "iresearch/utils/bits/words.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -97,7 +98,8 @@ idx_t RowMask::Select(optional_ptr<const SelectionVector> sel,
                       optional_ptr<SelectionVector> false_sel) const {
   if (!false_sel) {
     if (!true_sel) {
-      throw InternalException("Either true or false sel must be set");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Either true or false sel must be set"));
     }
     return true_sel->SelectMask(words.data(), row_count, sel.get());
   }

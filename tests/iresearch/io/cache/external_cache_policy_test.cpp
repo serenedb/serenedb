@@ -29,7 +29,7 @@
 namespace duckdb::cache_test {
 namespace {
 
-class ExternalCachePolicyTest : public TestBase {
+class ExternalCachePolicyTest : public FileCacheTest {
  protected:
   ExternalFileCache& cache = irs::Runtime::Get().FileCache();
   const tests::ScopedSetting cache_local{"cache_local_files",
@@ -37,7 +37,7 @@ class ExternalCachePolicyTest : public TestBase {
   void TearDown() override {
     cache.SetEnabled(true);
     cache.ForgetDirectory(test_dir().string());
-    TestBase::TearDown();
+    FileCacheTest::TearDown();
   }
 };
 
@@ -369,6 +369,9 @@ TEST_F(ExternalCachePolicyTest, SequentialPositionSurvivesDisabling) {
   auto handle = CachedFile::Open(
     *tracking_fs, MakeTestOpenFileInfo(test_file.Path()), flags, nullptr);
   ASSERT_EQ(ReadSequential(*handle, block_size), first_block);
+  for (idx_t i = 0; i < 3000 && CountCachedBlocks(cache) != 2; i++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
   ASSERT_EQ(CountCachedBlocks(cache), 2);
 
   cache.SetEnabled(false);

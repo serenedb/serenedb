@@ -25,7 +25,12 @@
 #include <absl/strings/str_replace.h>
 #include <sys/stat.h>
 
-#include "iresearch/utils/error/exception.hpp"
+#include <cerrno>
+#include <cstring>
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/system/whole_file.hpp"
@@ -131,8 +136,9 @@ class KeyFile final : public cloud::TokenSource {
   std::shared_ptr<cloud::TokenSource> Read() const {
     auto content = ReadFile(_path);
     if (!content) {
-      throw duckdb::IOException("Could not read Google credentials file '%s'",
-                                _path);
+      THROW_SQL_ERROR(ERR_CODE(pg::ErrcodeForFileAccess(errno)),
+                      ERR_MSG("Could not read Google credentials file '", _path,
+                              "': ", strerror(errno)));
     }
     return FromJson(*content, _scope, _proxy);
   }
@@ -151,7 +157,7 @@ class KeyFile final : public cloud::TokenSource {
 
 class Metadata final : public cloud::TokenSource {
  public:
-  explicit Metadata(std::string scope) : _scope{std::move(scope)} {}
+  explicit Metadata(std::string_view scope) : _scope{scope} {}
 
  protected:
   std::optional<cloud::Token> Fetch() final {
@@ -188,8 +194,9 @@ std::shared_ptr<cloud::TokenSource> FromKey(ServiceAccountKey key,
                                             std::string_view scope,
                                             const http::Options& base) {
   if (key.email.empty() || key.private_key.empty()) {
-    throw duckdb::InvalidConfigurationException(
-      "Google service account credentials need client_email and private_key");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Google service account credentials need "
+                            "client_email and private_key"));
   }
   return std::make_shared<ServiceAccount>(std::move(key), std::string{scope},
                                           base);
@@ -200,8 +207,8 @@ std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
                                              const http::Proxy& proxy) {
   auto parsed = cloud::Json::Parse(json);
   if (!parsed) {
-    throw duckdb::InvalidConfigurationException(
-      "Google credentials are not a JSON object");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Google credentials are not a JSON object"));
   }
   const auto type = parsed->Text("type");
   if (type == "service_account") {
@@ -219,18 +226,18 @@ std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
     const auto secret = parsed->Text("client_secret");
     const auto refresh = parsed->Text("refresh_token");
     if (id.empty() || secret.empty() || refresh.empty()) {
-      throw duckdb::InvalidConfigurationException(
-        "Google authorized user credentials need client_id, client_secret and "
-        "refresh_token");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Google authorized user credentials need "
+                              "client_id, client_secret and refresh_token"));
     }
     return std::make_shared<AuthorizedUser>(
       std::string{id}, std::string{secret}, std::string{refresh},
       std::string{parsed->Text("token_uri")}, proxy);
   }
-  throw duckdb::NotImplementedException(
-    "Google credentials of type '%s' are not supported; use a service account "
-    "key or the application default credentials of a user",
-    std::string{type});
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Google credentials of type '", type,
+                          "' are not supported; use a service account key or "
+                          "the application default credentials of a user"));
 }
 
 std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
@@ -254,7 +261,7 @@ std::shared_ptr<cloud::TokenSource> Default(std::string_view scope,
   if (!file.empty()) {
     return FromFile(file, scope, proxy);
   }
-  return std::make_shared<Metadata>(std::string{scope});
+  return std::make_shared<Metadata>(scope);
 }
 
 std::string DefaultCredentialsFile() {

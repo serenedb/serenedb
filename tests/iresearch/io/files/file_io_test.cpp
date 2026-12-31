@@ -46,7 +46,7 @@
 #include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "tests/iresearch/io/files/file_system_test_utils.hpp"
@@ -63,7 +63,6 @@ using duckdb::FileFlags;
 using duckdb::FileReadTarget;
 using duckdb::FileSystem;
 using duckdb::idx_t;
-using duckdb::IOException;
 using duckdb::LocalFileSystem;
 using duckdb::MappedFileAccess;
 using duckdb::PageResidency;
@@ -142,7 +141,7 @@ TEST_F(FileIOTest, MappingADirectoryFailsWithAndWithoutATail) {
     SCOPED_TRACE(tail);
     ASSERT_THROW(
       fs.MemoryMapFile(dir, FileFlags::FILE_FLAGS_READ, {.tail = tail}),
-      IOException);
+      irs::IoError);
   }
   fs.RemoveFile(entry);
   fs.RemoveDirectory(dir);
@@ -272,7 +271,7 @@ TEST_F(FileIOTest, LocalFilesReceiveDirectorySyncsAndWritebackHints) {
   }
   fs.SyncDirectory(directory);
   ASSERT_THROW(fs.SyncDirectory(fs.JoinPath(directory, "missing")),
-               IOException);
+               irs::UndefinedFile);
   VirtualFileSystem vfs;
   vfs.SyncDirectory(directory);
   fs.RemoveDirectory(directory);
@@ -509,7 +508,7 @@ TEST_F(FileIOTest, ScatteredReadsFillBuffersInOrder) {
     const FileReadTarget targets[] = {
       {.data = refused.data(), .size = refused.size()},
     };
-    ASSERT_THROW(fs->ReadScattered(*write_only, targets, 0), IOException);
+    ASSERT_THROW(fs->ReadScattered(*write_only, targets, 0), irs::IoError);
   }
   fs->RemoveFile(path);
 }

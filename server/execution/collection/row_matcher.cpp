@@ -17,7 +17,8 @@
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -301,9 +302,11 @@ MatchFunction RowMatcher::GetMatchFunction(const LogicalType& type,
           // Same logic as for lists
           return GetNestedMatchFunction<NO_MATCH_SEL>(predicate);
         default:
-          throw InternalException(
-            "Unsupported PhysicalType for RowMatcher::GetMatchFunction: %s",
-            magic_enum::enum_name(type.InternalType()));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unsupported PhysicalType for RowMatcher::GetMatchFunction: ",
+              magic_enum::enum_name(type.InternalType())));
       }
     });
 }
@@ -337,9 +340,10 @@ MatchFunction RowMatcher::GetMatchFunction(const ExpressionType predicate) {
       result.function = TemplatedMatch<NO_MATCH_SEL, T, LessThanEquals>;
       break;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported ExpressionType for RowMatcher::GetMatchFunction: ",
+                magic_enum::enum_name(predicate)));
   }
   return result;
 }
@@ -411,9 +415,11 @@ MatchFunction RowMatcher::GetNestedMatchFunction(
                            ExpressionType::COMPARE_LESSTHANOREQUALTO>;
       break;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetNestedMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unsupported ExpressionType for RowMatcher::GetNestedMatchFunction: ",
+          magic_enum::enum_name(predicate)));
   }
   return result;
 }

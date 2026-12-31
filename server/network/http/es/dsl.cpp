@@ -34,7 +34,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "server/function/table/es.hpp"
 #include "server/network/http/common.hpp"
 #include "server/network/http/es/common.hpp"
@@ -658,8 +658,12 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value) {
         agg.interval = TruncUnit(String(Value(param), "calendar_interval"));
       } else if (param_key == "size" && agg.kind == Aggregation::Kind::kTerms) {
         agg.size = Int(Value(param), "size");
-        if (agg.size < 0 || agg.size > 10000) {
-          Fail("[size] must be between 0 and 10000");
+        if (agg.size < 1) {
+          Fail(absl::StrCat("[size] must be greater than 0. Found [", agg.size,
+                            "] in [", name, "]"));
+        }
+        if (agg.size > 10000) {
+          Fail("[size] must be at most 10000");
         }
       } else {
         Fail(absl::StrCat("[", key, "] parameter [", param_key,
@@ -697,8 +701,9 @@ bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
   } catch (const DslError& e) {
     WriteError(writer, HttpStatus::BadRequest, e.type, e.reason);
     return false;
-  } catch (const std::exception& e) {
-    WriteError(writer, HttpStatus::BadRequest, "parsing_exception", e.what());
+  } catch (const irs::SqlError& e) {
+    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
+               e.Message());
     return false;
   }
 }
@@ -783,7 +788,7 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
         }
       }
     }
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
   return true;
@@ -885,8 +890,9 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
   } catch (const DslError& e) {
     WriteError(writer, HttpStatus::BadRequest, e.type, e.reason);
     return false;
-  } catch (const std::exception& e) {
-    WriteError(writer, HttpStatus::BadRequest, "parsing_exception", e.what());
+  } catch (const irs::SqlError& e) {
+    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
+               e.Message());
     return false;
   }
 }

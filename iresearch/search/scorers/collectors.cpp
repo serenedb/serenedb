@@ -82,8 +82,9 @@ void ExpandedSlotsCollector::WalkExpanded(Visitor&& visitor) const {
   Terms merged;
   std::vector<OrderedTerm> ordered;
   for (size_t i = 0; i != _expanded_size; ++i) {
-    const Terms* terms = &Expanded(0, i);
-    if (threads > 1) {
+    const auto* terms = OnlyFilled(
+      threads, [&](size_t t) -> const Terms& { return Expanded(t, i); });
+    if (!terms) {
       merged.clear();
       for (uint32_t t = 0; t != threads; ++t) {
         for (const auto& [term, counter] : Expanded(t, i)) {

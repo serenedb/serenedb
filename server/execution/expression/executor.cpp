@@ -18,6 +18,8 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/shredding.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
@@ -76,9 +78,9 @@ ExpressionExecutor::ExpressionExecutor(ExpressionState& parent_p,
 ClientContext& ExpressionExecutor::GetContext() {
   auto result = GetContextPtr();
   if (!result) {
-    throw InternalException(
-      "Calling ExpressionExecutor::GetContext on an expression executor "
-      "without a context");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling ExpressionExecutor::GetContext on an "
+                            "expression executor without a context"));
   }
   return *result;
 }
@@ -364,9 +366,7 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(
     }
     result = vector.GetValue(0).WithType(expr.GetReturnType());
     return FoldResult::FOLDED;
-  } catch (const InternalException&) {
-    throw;
-  } catch (const InterruptException&) {
+  } catch (const irs::QueryCanceled&) {
     throw;
   } catch (...) {
     return FoldResult::THROWS;
@@ -474,8 +474,10 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
     case ExpressionClass::BOUND_PARAMETER:
       return InitializeState(downCast<BoundParameterExpression>(expr), state);
     default:
-      throw InternalException(
-        "Attempting to initialize state of expression of unknown type!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Attempting to initialize state of expression of unknown type!"));
   }
 }
 
@@ -499,10 +501,12 @@ void ExpressionExecutor::Execute(const Expression& expr, ExpressionState* state,
     return;
   }
   if (result.GetType().id() != expr.GetReturnType().id()) {
-    throw InternalException(
-      "ExpressionExecutor::Execute called with a result vector of type %s that "
-      "does not match expression type %s",
-      result.GetType(), expr.GetReturnType());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "ExpressionExecutor::Execute called with a result vector of type ",
+        result.GetType().ToString(), " that does not match expression type ",
+        expr.GetReturnType().ToString()));
   }
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF:
@@ -536,8 +540,9 @@ void ExpressionExecutor::Execute(const Expression& expr, ExpressionState* state,
               result);
       break;
     default:
-      throw InternalException(
-        "Attempting to execute expression of unknown type!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Attempting to execute expression of unknown type!"));
   }
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_REF &&
       result.size() != count_t(count)) {

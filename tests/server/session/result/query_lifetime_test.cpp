@@ -20,8 +20,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/synchronization/notification.h>
-#include <absl/time/time.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -33,7 +31,7 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/session.hpp"
@@ -50,6 +48,7 @@
 #include "server/session/result/query_result_stream.hpp"
 #include "server/session/result/retained_result_collection.hpp"
 #include "server/session/result/unit.hpp"
+#include "tests/server/check_result.hpp"
 
 namespace duckdb {
 namespace {
@@ -147,10 +146,10 @@ TEST(QueryLifetimeTest, RetainedAccessorsShareOneStoreAndOneCursor) {
     EXPECT_FALSE(result->Fetch());
     EXPECT_FALSE(result->Fetch());
     auto taken = result->TakeCollection();
-    EXPECT_THROW(result->RowCount(), InvalidInputException);
-    EXPECT_THROW(result->Collection(), InvalidInputException);
-    EXPECT_THROW(result->TakeCollection(), InvalidInputException);
-    EXPECT_THROW(result->FetchRaw(), InvalidInputException);
+    EXPECT_THROW(result->RowCount(), irs::ObjectNotInPrerequisiteState);
+    EXPECT_THROW(result->Collection(), irs::ObjectNotInPrerequisiteState);
+    EXPECT_THROW(result->TakeCollection(), irs::ObjectNotInPrerequisiteState);
+    EXPECT_THROW(result->FetchRaw(), irs::ObjectNotInPrerequisiteState);
     result.reset();
     EXPECT_EQ(taken->Count(), 5000);
   }
@@ -165,16 +164,7 @@ TEST(QueryLifetimeTest, UndecidedResultWaitsForItsConsumer) {
   result->ThrowIfError();
   auto& buffer = result->GetBufferedData();
   EXPECT_EQ(buffer.Lifetime(), ResultLifetime::UNDECIDED);
-  auto state = QueryResultState::NOT_READY;
-  while (!IsObservable(state)) {
-    auto wake = std::make_shared<absl::Notification>();
-    state = result->ExecuteTask([wake] { wake->Notify(); });
-    if (state == QueryResultState::BLOCKED ||
-        state == QueryResultState::NO_TASKS_AVAILABLE) {
-      ASSERT_TRUE(wake->WaitForNotificationWithTimeout(absl::Seconds(10)));
-    }
-  }
-  ASSERT_EQ(state, QueryResultState::READY);
+  ASSERT_EQ(test::RunUntilObservable(*result), QueryResultState::READY);
   EXPECT_TRUE(buffer.WaitsOnConsumer());
   EXPECT_EQ(result->ExecuteTask(), QueryResultState::READY);
   EXPECT_EQ(result->ExecuteTask(), QueryResultState::READY);
@@ -191,17 +181,17 @@ TEST(QueryLifetimeTest, AbandoningOrRefusingAStreamReleasesItsQuery) {
   result->ThrowIfError();
   result->Close();
   result->Close();
-  EXPECT_THROW(result->RowCount(), InvalidInputException);
+  EXPECT_THROW(result->RowCount(), irs::ObjectNotInPrerequisiteState);
   EXPECT_THROW(QueryResultStream<>{con.Submit("SELECT * FROM absent_table")},
-               InvalidInputException);
+               irs::UndefinedTable);
   EXPECT_THROW(QueryResultStream<>{con.Query("SELECT 1")},
-               InvalidInputException);
+               irs::ObjectNotInPrerequisiteState);
   auto ddl = con.Submit("CREATE TEMP TABLE refused AS SELECT 42 AS i");
   ddl->Complete();
   ddl->ThrowIfError();
   ASSERT_EQ(ddl->GetStatementProperties().result_eagerness,
             ResultEagerness::FORCED);
-  EXPECT_THROW(QueryResultStream<>{std::move(ddl)}, InvalidInputException);
+  EXPECT_THROW(QueryResultStream<>{std::move(ddl)}, irs::InternalError);
   con.Submit("SELECT * FROM range(500000)")->ThrowIfError();
   {
     QueryResultStream stream{con.Submit("SELECT * FROM range(500000)")};
@@ -345,7 +335,7 @@ TEST(QueryLifetimeTest, ExecutionFailureEndsTheStreamAndAbortsTheTransaction) {
   ASSERT_TRUE(retained->HasError());
   EXPECT_TRUE(retained->GetError().contains("boom"));
   EXPECT_EQ(retained->RowCount(), 0);
-  EXPECT_THROW(retained->Collection(), InvalidInputException);
+  EXPECT_THROW(retained->Collection(), irs::InvalidTextRepresentation);
   con.BeginTransaction();
   QueryResultStream stream{con.Submit(kError)};
   ASSERT_TRUE(stream.Fetch());
@@ -382,7 +372,7 @@ TEST(QueryLifetimeTest, CommitDiscardsLateInterruptsUntilTheNextStatement) {
     if (pending) {
       con.Interrupt();
       EXPECT_TRUE(context.IsInterrupted());
-      EXPECT_THROW(context.InterruptCheck(), InterruptException);
+      EXPECT_THROW(context.InterruptCheck(), irs::QueryCanceled);
     }
     context.SuppressInterrupts();
     con.Interrupt();
@@ -391,7 +381,7 @@ TEST(QueryLifetimeTest, CommitDiscardsLateInterruptsUntilTheNextStatement) {
     context.ClearInterrupt();
     con.Interrupt();
     EXPECT_TRUE(context.IsInterrupted());
-    EXPECT_THROW(context.InterruptCheck(), InterruptException);
+    EXPECT_THROW(context.InterruptCheck(), irs::QueryCanceled);
     context.ClearInterrupt();
     EXPECT_NO_THROW(context.InterruptCheck());
   }

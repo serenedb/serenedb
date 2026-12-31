@@ -219,7 +219,8 @@ static bool AnyOwnExpression(OPERATOR& op, const FUNC& callback) {
     case LogicalOperatorType::LOGICAL_MERGE_INTO:
       return AnyOf(downCast<LogicalMergeInto>(op).actions, [&](auto& entry) {
         return AnyOf(entry.second, [&](auto& action) {
-          return is_set(action->condition) || any(action->expressions);
+          return is_set(action->condition) || any(action->shared) ||
+                 any(action->expressions);
         });
       });
     default:
@@ -397,8 +398,9 @@ void LogicalOperatorVisitor::VisitExpression(
       result = VisitReplace(downCast<BoundUnnestExpression>(expr), expression);
       break;
     default:
-      throw InternalException(
-        "Unrecognized expression type in logical operator visitor");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unrecognized expression type in logical operator visitor"));
   }
   if (result) {
     *expression = std::move(result);

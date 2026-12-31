@@ -38,8 +38,11 @@
 #include <stdio.h>
 #include "error_msg.h"
 #include "grammar_support.h"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
+#include <absl/strings/str_replace.h>
 static thread_local int *LN;
 static thread_local char *FN;
 
@@ -167,22 +170,23 @@ int ReportErrorNoLine(int nError, const char *msg, int bExit) {
 			e_msg = Errors[-nError].prompt;
 			break;
 		case EFLG_STR_ARG:
-			e_msg = duckdb::StringUtil::Format(Errors[-nError].prompt, msg ? msg : "");
+			e_msg = absl::StrReplaceAll(Errors[-nError].prompt, {{"%s", msg ? msg : ""}});
 			break;
 		}
 	}
 	if (bExit) {
-		throw duckdb::InvalidInputException("dsdgen: %s", e_msg);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("dsdgen: ", e_msg));
 	}
 	return (nError);
 }
 
 void dsdgen_internal_error(const char *message, const char *file, int line) {
-	throw duckdb::InternalException("dsdgen: %s (%s:%d)", message, file, line);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("dsdgen: ", message, " (", file, ":", line, ")"));
 }
 
 void dsdgen_out_of_memory(const char *file, int line) {
-	throw duckdb::OutOfMemoryException("dsdgen: malloc failed at %s:%d", file, line);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+	                ERR_MSG("dsdgen: malloc failed at ", file, ":", line, irs::pg::kOutOfMemoryAdvice));
 }
 
 /*

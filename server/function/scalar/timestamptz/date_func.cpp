@@ -19,8 +19,8 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/values/text.hpp"
@@ -67,7 +67,8 @@ void ICUDateFunc::BindData::InitCalendar() {
   calendar = Calendar::TryCreate(
     cal_setting, tz ? std::move(tz) : TimeZone::TryCreate("UTC"));
   if (!calendar) {
-    throw InternalException("Unable to create calendar.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unable to create calendar."));
   }
   if (calendar->IsGregorian()) {
     lut = ZoneLUT::Get(calendar->GetTimeZone());
@@ -90,30 +91,29 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
       memcmp(last->first.data(), tz_id.GetData(), tz_id.GetSize()) == 0) {
     return last->second;
   }
-  auto entry = cache.find(tz_id.AsView());
-  if (entry == cache.end()) {
-    auto tz_str = tz_id.GetString();
-    CacheEntry new_entry;
+  const auto [found, is_new] = cache.try_emplace(tz_id.AsView());
+  auto& entry = found->second;
+  if (is_new) {
     // GetTimeZone may normalize the name - keep the original as the cache key
-    auto resolved = tz_str;
-    new_entry.tz = ICUHelpers::GetInputTimeZone(resolved, &new_entry.error);
-    if (new_entry.tz) {
+    auto resolved = tz_id.GetString();
+    entry.tz = ICUHelpers::GetInputTimeZone(resolved, &entry.error);
+    if (entry.tz) {
       auto* calendar =
-        new_entry.calendar.emplace(*base_calendar, cal_setting).GetCalendar();
-      calendar->SetTimeZone(new_entry.tz->Copy());
-      new_entry.zone = TimestampTzZone::WithoutTable(*calendar);
+        entry.calendar.emplace(*base_calendar, cal_setting).GetCalendar();
+      calendar->SetTimeZone(entry.tz->Copy());
+      entry.zone = TimestampTzZone::WithoutTable(*calendar);
     }
-    entry = cache.emplace(std::move(tz_str), std::move(new_entry)).first;
   }
-  last = &*entry;
-  return entry->second;
+  last = &*found;
+  return entry;
 }
 
 TZCalendar& ICUDateFunc::CalendarCacheState::GetTZCalendar(
   const string_t& tz_id) {
   auto& entry = GetEntry(tz_id);
   if (!entry.calendar) {
-    throw NotImplementedException(entry.error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(entry.error));
   }
   return *entry.calendar;
 }
@@ -122,7 +122,8 @@ const TimestampTzZone* ICUDateFunc::CalendarCacheState::GetZone(
   const string_t& tz_id) {
   auto& entry = GetEntry(tz_id);
   if (!entry.zone) {
-    throw NotImplementedException(entry.error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(entry.error));
   }
   return entry.zone.get();
 }
@@ -130,7 +131,8 @@ const TimestampTzZone* ICUDateFunc::CalendarCacheState::GetZone(
 std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindCastZone(
   BindCastInput& input) {
   if (!input.context) {
-    throw InternalException("Missing context for a cast with a time zone.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Missing context for a cast with a time zone."));
   }
   return std::make_unique<CastData>(BindData::Gregorian(*input.context));
 }
@@ -139,10 +141,10 @@ std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindImplicitZone(
   BindCastInput& input, std::string_view source, std::string_view target) {
   auto result = BindCastZone(input);
   if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
-    throw BinderException(
-      "Casting from %s to %s without an explicit time zone has been disabled  "
-      "- use \"AT TIME ZONE ...\"",
-      source, target);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("Casting from ", source, " to ", target,
+                            " without an explicit time zone has been "
+                            "disabled  - use \"AT TIME ZONE ...\""));
   }
   return result;
 }
@@ -158,7 +160,8 @@ timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar* calendar, uint64_t micros) {
   // Extract the new time
   const auto millis = calendar->GetTime();
   if (calendar->HasFailed()) {
-    throw InternalException("Unable to get calendar time.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unable to get calendar time."));
   }
   int64_t result;
   if (!TryAddMicros(millis, micros, result)) {
@@ -192,7 +195,8 @@ bool ICUDateFunc::TryGetTime(Calendar* calendar, uint64_t micros,
 timestamp_tz_t ICUDateFunc::GetTime(Calendar* calendar, uint64_t micros) {
   timestamp_tz_t result;
   if (!TryGetTime(calendar, micros, result)) {
-    throw ConversionException("ICU date overflows timestamp range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("ICU date overflows timestamp range"));
   }
   return result;
 }
@@ -267,7 +271,8 @@ timestamp_t ICUDateFunc::LocalToday(const TimeZone& zone, int64_t now) {
 int32_t ICUDateFunc::GetTimeTZOffset(Calendar* calendar) {
   int32_t offset;
   if (!TryGetTimeTZOffset(calendar, offset)) {
-    throw OutOfRangeException(TimeTZOffsetError(offset));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
+                    ERR_MSG(TimeTZOffsetError(offset)));
   }
   return offset;
 }
@@ -285,7 +290,8 @@ int32_t ICUDateFunc::SubtractField(Calendar* calendar, CalendarField field,
     DateTrunc::FloorDiv(end_date.value, Interval::MICROS_PER_MSEC);
   const auto sub = calendar->FieldDifference(millis, field);
   if (calendar->HasFailed()) {
-    throw ConversionException("Unable to subtract calendar part");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Unable to subtract calendar part"));
   }
   return sub;
 }

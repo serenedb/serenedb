@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -580,9 +580,9 @@ TEST(SqlExportPlanChunksTest,
           rows += chunk->size();
         }
         ASSERT_TRUE(stream ? stream->HasError() : result->HasError());
-        ASSERT_TRUE(
-          (stream ? stream->GetErrorObject().Type() : result->GetErrorType()) ==
-          ExceptionType::INVALID_INPUT);
+        ASSERT_EQ((stream ? stream->GetErrorObject() : result->GetErrorObject())
+                    .errcode,
+                  ERRCODE_CARDINALITY_VIOLATION);
         ASSERT_TRUE(
           absl::StrContains((stream ? stream->GetError() : result->GetError()),
                             "More than one row returned"));

@@ -31,6 +31,21 @@ void JSONTreeRenderer::Render(const ProfilingNode& op, BaseTreeRenderer& ss) {
   ToStream(*tree, ss);
 }
 
+void JSONTreeRenderer::WriteLines(JSONStringWriter& writer,
+                                  std::string_view text) {
+  const std::vector<std::string_view> lines =
+    absl::StrSplit(text, '\n', absl::SkipEmpty());
+  if (lines.size() > 1) {
+    writer.StartArray();
+    for (const auto line : lines) {
+      writer.String(line);
+    }
+    writer.EndArray();
+  } else {
+    writer.String(text);
+  }
+}
+
 static void RenderExplainNode(JSONStringWriter& writer,
                               const ExplainNode& node) {
   writer.StartObject();
@@ -74,18 +89,8 @@ static void RenderRecursive(JSONStringWriter& writer, RenderTree& tree, idx_t x,
     writer.Key(key);
     if (value.IsStructured()) {
       RenderExplainNode(writer, value.Structured());
-      continue;
-    }
-    std::vector<std::string_view> splits =
-      absl::StrSplit(value.Scalar(), '\n', absl::SkipEmpty());
-    if (splits.size() > 1) {
-      writer.StartArray();
-      for (auto& split : splits) {
-        writer.String(split);
-      }
-      writer.EndArray();
     } else {
-      writer.String(value.Scalar());
+      JSONTreeRenderer::WriteLines(writer, value.Scalar());
     }
   }
   writer.EndObject();

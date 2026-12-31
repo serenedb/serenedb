@@ -108,8 +108,8 @@ query
 SELECT column_name, column_type FROM (DESCRIBE semi);
 ----
 column_name	column_type
-x	integer
-y	integer
+x	INTEGER
+y	INTEGER
 
 
 query

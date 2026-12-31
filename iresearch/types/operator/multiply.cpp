@@ -16,15 +16,15 @@
 
 namespace duckdb {
 
-void DecimalMultiplyOverflowCheck::ThrowOverflow(int64_t left, int64_t right) {
+void TryMultiplyOperator::ThrowDecimalOverflow(int64_t left, int64_t right) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
     ERR_MSG("Overflow in multiplication of DECIMAL(18) (", left, " * ", right,
             "). You might want to add an explicit cast to a bigger decimal."));
 }
 
-void DecimalMultiplyOverflowCheck::ThrowOverflow(hugeint_t left,
-                                                 hugeint_t right) {
+void TryMultiplyOperator::ThrowDecimalOverflow(hugeint_t left,
+                                               hugeint_t right) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
     ERR_MSG("Overflow in multiplication of DECIMAL(38) (", left, " * ", right,

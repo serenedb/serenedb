@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <limits>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/types/hugeint.hpp"
@@ -20,8 +21,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/numeric_cast.hpp"
-#include "iresearch/types/text/to_string.hpp"
-#include "iresearch/types/type_util.hpp"
+#include "iresearch/types/operator/overflow_check.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -30,12 +30,20 @@
 namespace duckdb {
 
 struct TryMultiplyOperator {
+  static constexpr std::string_view kName = "multiplication";
+  static constexpr std::string_view kSign = " * ";
+
   template<typename TA, typename TB, typename TR>
   static inline bool Operation(TA left, TB right, TR& result) {
     static_assert(SAME_INTEGER_TYPE<TA, TB, TR>,
                   "Unimplemented type for TryMultiplyOperator");
     return !__builtin_mul_overflow(left, right, &result);
   }
+
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
+    int64_t left, int64_t right);
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
+    hugeint_t left, hugeint_t right);
 };
 
 template<>
@@ -194,92 +202,8 @@ inline interval_t MultiplyOperator::Operation(double left, interval_t right) {
                                                                      left);
 }
 
-struct MultiplyOperatorOverflowCheck {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    TR result;
-    if (!TryMultiplyOperator::Operation(left, right, result)) {
-      ThrowOverflow(left, right);
-    }
-    return result;
-  }
-
-  template<typename TA, typename TB>
-  [[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Overflow in multiplication of ",
-                            magic_enum::enum_name(GetTypeId<TA>()), " (",
-                            NumericHelper::ToString(left), " * ",
-                            NumericHelper::ToString(right), ")!"));
-  }
-};
-
-struct TryDecimalMultiply {
-  template<typename TA, typename TB, typename TR>
-  static inline bool Operation(TA left, TB right, TR& result) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Unimplemented type for TryDecimalMultiply"));
-  }
-};
-
-template<typename T, T min, T max>
-bool TryDecimalMultiplyTemplated(T left, T right, T& result) {
-  return TryMultiplyOperator::Operation(left, right, result) && result >= min &&
-         result <= max;
-}
-
-template<>
-inline bool TryDecimalMultiply::Operation(int16_t left, int16_t right,
-                                          int16_t& result) {
-  return TryDecimalMultiplyTemplated<int16_t, -9999, 9999>(left, right, result);
-}
-
-template<>
-inline bool TryDecimalMultiply::Operation(int32_t left, int32_t right,
-                                          int32_t& result) {
-  return TryDecimalMultiplyTemplated<int32_t, -999999999, 999999999>(
-    left, right, result);
-}
-
-template<>
-inline bool TryDecimalMultiply::Operation(int64_t left, int64_t right,
-                                          int64_t& result) {
-  return TryDecimalMultiplyTemplated<int64_t, -999999999999999999,
-                                     999999999999999999>(left, right, result);
-}
-
-template<>
-inline bool TryDecimalMultiply::Operation(hugeint_t left, hugeint_t right,
-                                          hugeint_t& result) {
-  return TryMultiplyOperator::Operation(left, right, result) &&
-         result > -kPowersOfTen<hugeint_t>[38] &&
-         result < kPowersOfTen<hugeint_t>[38];
-}
-
-struct DecimalMultiplyOverflowCheck {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    TR result;
-    if (!TryDecimalMultiply::Operation<TA, TB, TR>(left, right, result)) {
-      ThrowOverflow(static_cast<int64_t>(left), static_cast<int64_t>(right));
-    }
-    return result;
-  }
-
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
-    int64_t left, int64_t right);
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
-    hugeint_t left, hugeint_t right);
-};
-
-template<>
-inline hugeint_t DecimalMultiplyOverflowCheck::Operation(hugeint_t left,
-                                                         hugeint_t right) {
-  hugeint_t result;
-  if (!TryDecimalMultiply::Operation(left, right, result)) {
-    ThrowOverflow(left, right);
-  }
-  return result;
-}
+using MultiplyOperatorOverflowCheck = OverflowCheck<TryMultiplyOperator>;
+using TryDecimalMultiply = TryDecimal<TryMultiplyOperator>;
+using DecimalMultiplyOverflowCheck = DecimalOverflowCheck<TryMultiplyOperator>;
 
 }  // namespace duckdb

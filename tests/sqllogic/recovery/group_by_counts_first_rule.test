@@ -12,7 +12,7 @@ SELECT h1 % 1000000000 AS rare, struct_pack(rare := h1 % 1000000000, percent := 
        CASE WHEN h2 % 100 < 60 THEN h3 % 10 ELSE h1 % 1000000000 END AS most_in_ten,
        CASE WHEN h2 % 100 < 95 THEN h3 % 100 ELSE h1 % 1000000000 END AS nearly_all_in_hundred,
        host, 'https://' || host || '/page/' || i % 1000 AS url,
-       'group ' || h1 % 50000 AS many, 'group ' || h1 % 25000 AS less_than_many, 'group ' || h1 % 5000 AS few, h2 % 100 AS percent, i % 1000 AS duration
+       'group ' || h1 % 400000 AS many, 'group ' || h1 % 25000 AS less_than_many, 'group ' || h1 % 5000 AS few, h2 % 100 AS percent, i % 1000 AS duration
 FROM (SELECT *, CASE WHEN h2 % 100 < 60 THEN 'often' || h3 % 10 WHEN h2 % 100 < 80 THEN 'known' || h3 % 100 ELSE 'rare' || h1 % 1000000000 END AS host
       FROM (SELECT i, hash(i) AS h1, hash(i + 10000000) AS h2, hash(i + 20000000) AS h3 FROM range(2000000) r(i)) q) q;
 

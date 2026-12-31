@@ -48,6 +48,7 @@
 #include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/memory/huge_page_allocator.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/sort/select.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
@@ -441,7 +442,7 @@ inline score_t HnswPanoramaBar(score_t threshold) noexcept {
 
 void HnswPanoramaTails(const float* q, uint32_t d, float* tails) noexcept;
 
-template<VectorMetric Kernel>
+template<VectorMetric Kernel, bool Wide>
 struct HnswPanoramaRows {
   using Head = float;
   static constexpr size_t kAhead = 4;
@@ -463,10 +464,14 @@ struct HnswPanoramaRows {
 
   IRS_FORCE_INLINE float Add(float& sum, const float* x,
                              const ScoreLevel& level) const noexcept {
+    const float* a = q + level.begin;
+    const float* b = x + level.begin;
     if constexpr (Kernel == VectorMetric::L2Sqr) {
-      sum += L2Sqr(q + level.begin, x + level.begin, level.width);
+      sum += Wide ? vector_kernels::L2SqrWide(a, b, level.width)
+                  : vector_kernels::L2SqrOf(a, b, level.width);
     } else {
-      sum += InnerProduct(q + level.begin, x + level.begin, level.width);
+      sum += Wide ? vector_kernels::InnerProductWide(a, b, level.width)
+                  : vector_kernels::InnerProductOf(a, b, level.width);
     }
     return sum;
   }
@@ -482,7 +487,8 @@ struct HnswPanoramaRows {
   IRS_FORCE_INLINE score_t Bound(size_t i, const float* x,
                                  const ScoreLevel& level, float sum,
                                  float& head) const noexcept {
-    head += NormL2Sqr(x + level.begin, level.width);
+    head += Wide ? vector_kernels::NormL2SqrWide(x + level.begin, level.width)
+                 : vector_kernels::NormL2SqrOf(x + level.begin, level.width);
     const float x_norm2 = norms[ids[i]];
     const float slack = kHnswPanoramaSlack * x_norm2;
     const float rest = x_norm2 - head;
@@ -538,13 +544,15 @@ struct HnswPanoramaDist {
 
   void Bounded(std::span<const uint32_t> ids, score_t bar,
                score_t* out) const noexcept {
-    const HnswPanoramaRows<kKernel> rows{.base = base,
-                                         .ids = ids.data(),
-                                         .q = q,
-                                         .tails = tails,
-                                         .norms = norms,
-                                         .d = d};
-    ScoreByLevels<float>(rows, ids.size(), kHnswPanoramaLevel, bar, out);
+    Resolve(vector_kernels::HasWide(), [&]<bool Wide> IRS_FORCE_INLINE {
+      const HnswPanoramaRows<kKernel, Wide> rows{.base = base,
+                                                 .ids = ids.data(),
+                                                 .q = q,
+                                                 .tails = tails,
+                                                 .norms = norms,
+                                                 .d = d};
+      ScoreByLevels<float>(rows, ids.size(), kHnswPanoramaLevel, bar, out);
+    });
   }
 };
 

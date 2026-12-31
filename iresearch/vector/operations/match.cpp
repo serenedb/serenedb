@@ -16,9 +16,11 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/unified_format.hpp"
 
 namespace duckdb {
 namespace {
@@ -131,6 +133,36 @@ RowMask VectorOperations::MatchDistinct(ExpressionType comparison,
   Vector order(LogicalType::TINYINT, count);
   DistinctComparatorFill(left, right, order, count);
   return MatchOrder(comparison, order, count);
+}
+
+bool VectorOperations::IsSameValue(const Vector& left, idx_t left_row,
+                                   const Vector& right, idx_t right_row) {
+  if (left.GetType().IsNested()) {
+    auto left_offset = UnsafeNumericCast<sel_t>(left_row);
+    auto right_offset = UnsafeNumericCast<sel_t>(right_row);
+    const Vector left_value(left, SelectionVector(&left_offset, 1), 1);
+    const Vector right_value(right, SelectionVector(&right_offset, 1), 1);
+    return MatchDistinct(ExpressionType::COMPARE_EQUAL, left_value, right_value,
+                         1)
+      .Any();
+  }
+  UnifiedVectorFormat left_format;
+  UnifiedVectorFormat right_format;
+  left.ToUnifiedFormat(left_format);
+  right.ToUnifiedFormat(right_format);
+  left_row = left_format.sel->get_index(left_row);
+  right_row = right_format.sel->get_index(right_row);
+  const bool is_valid = left_format.validity.RowIsValid(left_row);
+  if (is_valid != right_format.validity.RowIsValid(right_row)) {
+    return false;
+  }
+  return !is_valid ||
+         irs::Resolve<PrimitiveTypes::BoolAsByte>(
+           left.GetType().InternalType(), [&]<typename T> {
+             return Equals::Operation(
+               UnifiedVectorFormat::GetData<T>(left_format)[left_row],
+               UnifiedVectorFormat::GetData<T>(right_format)[right_row]);
+           });
 }
 
 }  // namespace duckdb

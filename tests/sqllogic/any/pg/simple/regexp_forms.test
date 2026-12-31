@@ -208,3 +208,34 @@ db error: ERROR: invalid value for parameter "start": 0
 
 statement ok
 DROP TABLE rgxf;
+
+
+# A constant pattern that takes the whole text or nothing
+statement ok
+CREATE TABLE rgxf_whole (id INT, s TEXT, p TEXT);
+
+
+statement ok
+INSERT INTO rgxf_whole VALUES (1, 'ab', '^(a)b$'), (2, 'AB', '^(a)b$');
+
+
+query
+SELECT s,
+  regexp_replace(s, '^(a)b$', '\1') AS plain,
+  regexp_replace(s, '^(a)b$', '\1', 'i') AS any_case,
+  regexp_replace(s, '^(a)b$', '\1', 1) AS from_first,
+  regexp_replace(s, '^(a)b$', '\1', 2) AS from_second,
+  regexp_replace(s, '^(a)b$', '\1', 1, 1) AS first,
+  regexp_replace(s, '^(a)b$', '\1', 1, 2) AS second,
+  regexp_replace(s, '^(a)b$', '\1', 2, 1) AS behind,
+  regexp_replace(s, '^(a)b$', '\1', 1, 1, 'i') AS first_any_case,
+  regexp_replace(s, p, '\1', 1, 1, 'i') AS from_column
+FROM rgxf_whole ORDER BY id;
+----
+s	plain	any_case	from_first	from_second	first	second	behind	first_any_case	from_column
+ab	a	a	a	ab	a	ab	ab	a	a
+AB	AB	A	AB	AB	AB	AB	AB	A	A
+
+
+statement ok
+DROP TABLE rgxf_whole;

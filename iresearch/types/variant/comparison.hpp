@@ -92,7 +92,9 @@ class VariantKeyEncoder {
 
  private:
   struct OpenValue {
-    std::variant<VariantArrayIterator, VariantObjectIterator> children;
+    std::variant<VariantArrayIterator,
+                 SortedVariantObject<VariantObjectIterator>>
+      children;
     idx_t next = 0;
   };
 

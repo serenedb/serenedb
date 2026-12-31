@@ -504,9 +504,8 @@ void EmitPhraseTokens(irs::ByPhraseOptions& options, const FilterContext& ctx,
   PositionedTokens tokens{analyzer.Traits()};
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ts_phrase failed to analyse '", text, "'"),
-                    ERR_HINT("The column's analyzer rejected the input text."));
+    ThrowRejectedText(
+      text, {"ts_phrase", "The column's analyzer rejected the input text."});
   }
   AppendTokenSlots(options, tokens, base_gap);
   if (tokens.terms().empty()) {

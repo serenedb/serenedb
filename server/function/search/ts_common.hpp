@@ -242,6 +242,7 @@ void BuildFtsPhrase(BoolTarget parent, const FilterContext& ctx,
 void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info,
                   const duckdb::Value& value);
+[[noreturn]] void ThrowRejectedText(std::string_view text, ArgError err);
 bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text);
 
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,

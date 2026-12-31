@@ -41,10 +41,8 @@ bool AnalyzeRangeBound(irs::analysis::Tokenizer& analyzer,
   irs::ValueAnalyzer value_analyzer;
   irs::ValueTokens tokens;
   if (!value_analyzer.Analyze(analyzer, text, tokens)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(label, " failed to analyse '", text, "'"),
-      ERR_HINT("The column's analyzer rejected the bound value."));
+    ThrowRejectedText(
+      text, {label, "The column's analyzer rejected the bound value."});
   }
   const auto terms = tokens.terms();
   if (terms.empty()) {

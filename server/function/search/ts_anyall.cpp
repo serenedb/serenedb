@@ -144,17 +144,15 @@ void FromTokenizeListInAnyAllOf(
                 elem.type().ToString()),
         ERR_HINT(kSyntaxHint));
     }
-    auto raw = duckdb::StringValue::Get(elem);
+    const auto& raw = duckdb::StringValue::Get(elem);
     if (use_identity) {
       auto bytes = irs::ViewCast<irs::byte_type>(std::string_view{raw});
       groups.emplace_back().emplace_back(bytes.begin(), bytes.end());
       continue;
     }
     if (!value_analyzer.Analyze(*analyzer, raw, value_tokens)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("Failed to analyse '", raw, "'"),
-        ERR_HINT("The selected analyzer rejected this list element."));
+      ThrowRejectedText(
+        raw, {{}, "The selected analyzer rejected this list element."});
     }
     AppendTokenGroups(value_tokens.terms(), value_tokens.pos(), groups);
   }

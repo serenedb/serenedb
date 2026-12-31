@@ -44,7 +44,8 @@ namespace duckdb {
 template<typename T>
 std::optional<T> ArgumentAt(const DataChunk& chunk, size_t argument,
                             idx_t row) {
-  const auto value = chunk.data[argument].Values<T>()[row];
+  const auto values = chunk.data[argument].Values<T>();
+  const auto value = values[row];
   return value.IsValid() ? std::optional{value.GetValue()} : std::nullopt;
 }
 

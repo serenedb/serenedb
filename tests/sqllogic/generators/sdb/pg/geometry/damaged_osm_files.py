@@ -108,8 +108,8 @@ def write(name, data, rest=""):
     t.statement(f"printf '{octal}' > $__TEST_DIR__/{name}.osm.pbf{rest}", kind="system ok")
 
 
-def read(name):
-    return f"SELECT * FROM read_osm('${{__TEST_DIR__}}/{name}.osm.pbf')"
+def read(name, columns="*"):
+    return f"SELECT {columns} FROM read_osm('${{__TEST_DIR__}}/{name}.osm.pbf')"
 
 
 t.section("One element of every kind, some with their history.")
@@ -203,6 +203,16 @@ write("changed", blob(HEADER, b"") + fewer + nodes(4, kind=b"OSMTile"),
       " && cd $__TEST_DIR__ && touch -r changing.osm.pbf changed.osm.pbf && mv changed.osm.pbf changing.osm.pbf")
 t.expect(changing, ["id", "lat"], [[2, 2], [3, 3]])
 t.statement("DROP VIEW changing_elements CASCADE")
+
+t.section("The granularity and the offsets of a block, each with and without the others.")
+for name, block, places in [
+    ("offsets", number(19, 10 ** 9) + number(20, -2 * 10 ** 9), [[2, 0], [2, -1]]),
+    ("longitude_offset", number(20, 10 ** 9), [[1, 3], [1, 2]]),
+    ("granularity", number(17, 1000), [[10, 20], [10, 10]]),
+    ("granularity_and_offset", number(17, 1000) + number(19, 5 * 10 ** 8), [[10.5, 20], [10.5, 10]]),
+]:
+    write(name, osm(node(ID, COORDINATES), dense(ids=1, lats=1, lons=1, keys_values=()), more=block))
+    t.expect(read(name, "round(lat, 6) AS lat, round(lon, 6) AS lon"), ["lat", "lon"], places)
 
 t.section("Damaged files.")
 for name, data, error in [

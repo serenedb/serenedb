@@ -227,7 +227,8 @@ class ClusterLister {
   void List(idx_t row, const std::optional<double>& distance) {
     _shapes.Clear();
     _members.clear();
-    const auto entry = _lists.Values<list_entry_t>()[row];
+    const auto lists = _lists.Values<list_entry_t>();
+    const auto entry = lists[row];
     if (entry.IsValid() && distance) {
       const auto [offset, length] = entry.GetValue();
       for (auto at = offset; at != offset + length; ++at) {

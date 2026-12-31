@@ -272,7 +272,8 @@ TEST_F(GeoFilterTest, Compares) {
 
   auto other = Around("[1,2]", 5);
   other.SetBoost(1.5);
-  EXPECT_EQ(filter, other);
+  EXPECT_NE(filter, other);
+  EXPECT_TRUE(filter.SameClause(other));
   *other.mutable_field_id() = kName;
   EXPECT_NE(filter, other);
 

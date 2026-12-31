@@ -1,0 +1,64 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE gates(entry TEXT, exit_lane TEXT);
+
+statement count 6
+INSERT INTO gates VALUES ('fountain', 'mid'), ('mid', 'rune'), ('mid', 'pit'), ('rune', 'jungle'), ('pit', NULL), (NULL, 'base');
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+WITH RECURSIVE routes(src, dst) USING KEY (src, dst) AS (
+    SELECT entry, exit_lane FROM gates
+    UNION
+    SELECT n.src, r.dst FROM routes n JOIN recurring.routes r ON r.src = n.dst
+)
+SELECT src, dst FROM routes ORDER BY src NULLS LAST, dst NULLS LAST;
+----
+src	dst
+fountain	jungle
+fountain	mid
+fountain	pit
+fountain	rune
+fountain	NULL
+mid	jungle
+mid	pit
+mid	rune
+mid	NULL
+pit	NULL
+rune	jungle
+NULL	base
+
+query
+WITH RECURSIVE routes(src, dst) USING KEY (src, dst) AS (
+    SELECT entry, exit_lane FROM gates
+    UNION
+    SELECT n.src, r.dst FROM routes n JOIN recurring.routes r ON r.src IS NOT DISTINCT FROM n.dst
+)
+SELECT src FROM routes WHERE dst = 'base' ORDER BY src NULLS LAST;
+----
+src
+fountain
+mid
+pit
+NULL
+
+query
+SELECT info.direct_probe_rows::BIGINT AS probes, info.direct_probe_matches::BIGINT AS hits,
+       info.partial_probe_chain_visits::BIGINT >= info.direct_probe_matches::BIGINT AS used_index
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class = 'PhysicalRecursiveCTE' AND event = 'RuntimeMetrics'
+ORDER BY probes;
+----
+probes	hits	used_index
+9	6	t
+15	10	t
+
+statement ok
+CALL disable_logging();

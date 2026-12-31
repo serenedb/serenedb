@@ -71,3 +71,33 @@ FROM generate_series(0, 999) i;
 ----
 same_as_without_z_and_m
 t
+
+query
+SELECT trim(regexp_replace(ST_AsText(ST_LocateAlong('LINESTRING M (0 0 5,10 0 5,20 0 5)'::geometry, 5)), '[^0-9.-]+', ' ', 'g')) AS constant,
+       trim(regexp_replace(ST_AsText(ST_LocateAlong('LINESTRING M (0 0 0,10 0 5,20 0 5,30 0 10)'::geometry, 5)), '[^0-9.-]+', ' ', 'g')) AS constant_in_the_middle,
+       trim(regexp_replace(ST_AsText(ST_LocateAlong('LINESTRING M (0 0 5,0 0 5,10 0 5)'::geometry, 5)), '[^0-9.-]+', ' ', 'g')) AS repeated_first_vertex,
+       trim(regexp_replace(ST_AsText(ST_LocateAlong('LINESTRING M (0 0 5,10 0 5)'::geometry, 5, 2)), '[^0-9.-]+', ' ', 'g')) AS constant_to_the_left,
+       trim(regexp_replace(ST_AsText(ST_LocateAlong('LINESTRING ZM (0 0 1 0,3 0 2 5,9 0 4 10)'::geometry, 5)), '[^0-9.-]+', ' ', 'g')) AS at_a_vertex,
+       ST_NPoints(ST_LocateAlong('LINESTRING M (0 0 0,10 0 5,10 10 10)'::geometry, 5, 1)) AS both_sides_of_a_corner;
+----
+constant	constant_in_the_middle	repeated_first_vertex	constant_to_the_left	at_a_vertex	both_sides_of_a_corner
+5 0 5 15 0 5	10 0 5 15 0 5 20 0 5	0 0 5 5 0 5	5 2 5	3 0 2 5	2
+
+
+query
+SELECT trim(regexp_replace(ST_AsText(ST_LocateBetween('LINESTRING M (0 0 0,10 0 10)'::geometry, 4, 2)), '[^0-9.-]+', ' ', 'g')) AS high_to_low,
+       trim(regexp_replace(ST_AsText(ST_LocateBetween('LINESTRING M (0 0 0,10 0 10)'::geometry, 5, 5)), '[^0-9.-]+', ' ', 'g')) AS equal_bounds,
+       trim(regexp_replace(ST_AsText(ST_LocateBetween('LINESTRING M (0 0 5,10 0 5)'::geometry, 5, 5)), '[^0-9.-]+', ' ', 'g')) AS equal_on_constant,
+       trim(regexp_replace(ST_AsText(ST_LocateBetween('POINT M (1 2 3)'::geometry, 3, 3)), '[^0-9.-]+', ' ', 'g')) AS point,
+       trim(regexp_replace(ST_AsText(ST_LocateBetween('MULTIPOINT M ((1 2 3),(2 2 4),(3 3 5))'::geometry, 4, 3)), '[^0-9.-]+', ' ', 'g')) AS points_high_to_low,
+       ST_IsEmpty(ST_LocateBetween('LINESTRING M (0 0 0,10 0 10)'::geometry, 30, 20)) AS out_of_range;
+----
+high_to_low	equal_bounds	equal_on_constant	point	points_high_to_low	out_of_range
+2 0 2 4 0 4	5 0 5	5 0 5	1 2 3	1 2 3 2 2 4	t
+
+
+query
+SELECT ST_NumGeometries(ST_LineInterpolatePoints('LINESTRING(0 0,1 0)'::geometry, 0.25, true)) AS quarters;
+----
+quarters
+4

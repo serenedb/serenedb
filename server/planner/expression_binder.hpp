@@ -434,6 +434,8 @@ class ExpressionBinder {
   BindResult BindUnsupportedExpression(ParsedExpression& expr, idx_t depth,
                                        int errcode, const std::string& message);
 
+  bool IsCastToType(const FunctionExpression& call,
+                    const FoundFunctions& found);
   FoundFunctions FindFunctions(FunctionExpression& function);
   std::optional<std::vector<LogicalType>> ArgumentTypes(
     const FunctionExpression& function, idx_t depth);

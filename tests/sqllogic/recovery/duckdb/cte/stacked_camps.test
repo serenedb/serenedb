@@ -1,0 +1,21 @@
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+query
+SELECT hero,
+       (WITH RECURSIVE camp(id, n) AS (SELECT 1, 2 UNION ALL SELECT id, n + 1 FROM camp WHERE n < 3)
+        SELECT sum(n) FROM camp WHERE n <= stacks) AS late_start,
+       (WITH RECURSIVE camp(id, n) USING KEY (id) AS (SELECT 1, 1 UNION ALL SELECT id, n + 1 FROM camp WHERE n < 3)
+        SELECT sum(n) FROM camp WHERE n <= stacks) AS latest_only,
+       (WITH RECURSIVE camp(id, n) AS (SELECT 1, 1 UNION ALL SELECT id, n + 1 FROM camp WHERE n < 3)
+        SELECT sum(n) FROM camp WHERE n <= stacks) AS all_stacks
+FROM (VALUES ('Pudge', 3), ('Chinchopa', 2)) t(hero, stacks)
+ORDER BY (WITH RECURSIVE camp(id, n) AS (SELECT 1, 1 UNION ALL SELECT id, n + 1 FROM camp WHERE n < 3)
+          SELECT sum(n) FROM camp WHERE n <= stacks);
+----
+hero	late_start	latest_only	all_stacks
+Chinchopa	2	NULL	3
+Pudge	5	3	6
+
+statement ok
+RESET sdb_faults;

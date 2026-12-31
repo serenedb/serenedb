@@ -537,6 +537,9 @@ std::unique_ptr<BaseStatistics>
 ParquetStatisticsUtils::TransformParquetStatistics(
   const LogicalType& type, const ParquetColumnSchema& schema,
   const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan) {
+  if (schema.unrecognized_logical_type) {
+    return BaseStatistics::CreateUnknown(type).ToUnique();
+  }
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN:
     case LogicalTypeId::UTINYINT:

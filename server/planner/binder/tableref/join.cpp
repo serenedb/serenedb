@@ -21,6 +21,7 @@
 #include "server/parser/tableref/join.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -329,6 +330,9 @@ BoundStatement Binder::Bind(JoinRef& ref) {
   join.type = ref.type;
   join.left_per_outer_row = ref.left_per_outer_row;
   join.left = left_binder.BindJoin(*this, *ref.left);
+  const absl::Cleanup keep_scans = [&] {
+    Reads().Keep(std::move(join.left.plan));
+  };
   {
     LateralBinder lateral_binder{left_binder, context};
     right_binder.BeginSubqueryBind(left_binder, lateral_binder);

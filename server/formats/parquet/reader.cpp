@@ -2013,7 +2013,8 @@ FilterPropagateResult ParquetReader::CheckRowGroupStatistics(
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   bool has_min_max = false;
-  if (!is_generated_column) {
+  if (!is_generated_column &&
+      !column_reader.Schema().unrecognized_logical_type) {
     has_min_max =
       group.columns[schema_column_index]
         .meta_data.statistics.__isset.min_value &&

@@ -74,8 +74,8 @@ enum class KeyKinds : uint8_t {
 
 bool OfKinds(const search::KeySpec& spec, KeyKinds kinds) {
   return spec.key.HoldsOneColumn() &&
-         (kinds == KeyKinds::All ||
-          (spec.kind == search::KeyKind::Unique && !spec.deferred));
+         (kinds == KeyKinds::All || (spec.kind == search::KeyKind::Unique &&
+                                     !duckdb::IsDeferrable(spec.check_mode)));
 }
 
 struct KeyTerms {

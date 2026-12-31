@@ -84,8 +84,8 @@ To find the nearest rows of a table for every row of another one, see [below](#n
 | [`ST_Point(x, y[, srid])`](#st_point-function) | Creates a point from an X and a Y coordinate |
 | [`ST_PointZ(x, y, z[, srid])`, `ST_PointM(x, y, m[, srid])`, `ST_PointZM(x, y, z, m[, srid])`](#st_makepoint-function) | Creates a point with Z, M or both |
 | [`ST_MakePoint(x, y[, z[, m]])`, `ST_MakePointM(x, y, m)`](#st_makepoint-function) | Creates a point from two to four coordinates |
-| [`ST_MakeLine(start, end)`](#st_makeline-function) | Creates a line between two points |
-| [`ST_MakeLine(geoms)`](#st_makeline-list-function) | Creates a line through a list of points |
+| [`ST_MakeLine(start, end)`](#st_makeline-function) | Creates a line from two points or lines |
+| [`ST_MakeLine(geoms)`](#st_makeline-list-function) | Creates a line through a list of points and lines |
 | [`ST_MakeLine(geom)`](#st_makeline-aggregate) | Aggregate: creates a line through the points of a group |
 | [`ST_LineFromMultiPoint(points)`](#st_polygon-function) | Creates a line through the points of a `MULTIPOINT` |
 | [`ST_MakePolygon(shell[, holes])`](#st_makepolygon-function) | Creates a polygon from a closed ring, optionally with holes |
@@ -107,19 +107,19 @@ Creates a point from an X and a Y coordinate, in the coordinate reference system
 
 #### `ST_MakePoint(x, y[, z[, m]])` {#st_makepoint-function}
 
-Creates a point from two, three or four coordinates. `ST_MakePointM` takes an M in place of the Z. `ST_PointZ`, `ST_PointM` and `ST_PointZM` do the same and take an SRID as their last argument.
+Creates a point from two, three or four coordinates. `ST_MakePointM` takes an M in place of the Z. The point is `NULL` when one of the coordinates is. `ST_PointZ`, `ST_PointM` and `ST_PointZM` do the same and take an SRID as their last argument.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_makepoint" />
 
 #### `ST_MakeLine(start, end)` {#st_makeline-function}
 
-Creates a line from the point `start` to the point `end`.
+Creates a line from the point `start` to the point `end`. Either can be a line too, whose points are then all part of the result.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_makeline" />
 
 #### `ST_MakeLine(geoms)` {#st_makeline-list-function}
 
-Creates a line through a list of points, in list order.
+Creates a line through a list of points, multipoints and lines, in list order. Where a line starts at the point before it, that point isn't repeated. `NULL` and other geometries in the list are skipped, and a list without any point, multipoint or line gives `NULL`.
 
 #### `ST_MakeLine(geom)` {#st_makeline-aggregate}
 
@@ -147,7 +147,7 @@ Creates a rectangular polygon from `min_x`, `min_y`, `max_x` and `max_y`.
 
 #### `ST_Collect(geoms)` {#st_collect-function}
 
-Collects an array of geometries, or two geometries given as two arguments, into one geometry. Geometries of one type become the matching multi-geometry, mixed types become a `GEOMETRYCOLLECTION`. `NULL` elements are skipped, and an empty array or an array of only `NULL`s yields `NULL`, as in PostGIS.
+Collects an array of geometries, or two geometries given as two arguments, into one geometry. Geometries of one type become the matching multi-geometry, mixed types become a `GEOMETRYCOLLECTION`. `NULL` elements are skipped, and an empty array or an array of only `NULL`s yields `NULL`, as in PostGIS. Empty geometries are kept.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_collect" />
 
@@ -165,7 +165,7 @@ Collects every vertex of a geometry into a `MULTIPOINT`.
 
 #### `ST_Multi(geom)` {#st_multi-function}
 
-Wraps a single geometry in the matching multi-geometry. A geometry that is already a multi-geometry is returned unchanged.
+Wraps a single geometry in the matching multi-geometry. A geometry that is already a multi-geometry is returned unchanged. An empty geometry gives an empty multi-geometry.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_multi" />
 
@@ -344,7 +344,7 @@ Returns a row as a GeoJSON `Feature`: its geometry, and its other columns as `pr
 
 #### `ST_AsSVG(geom[, rel, maxdecimaldigits])` {#st_assvg-function}
 
-Returns the geometry as SVG path data, with absolute coordinates or, when `rel` is 1, relative ones, and at most `maxdecimaldigits` digits after the decimal point, 15 by default. A point becomes the `cx` and `cy` attributes, or `x` and `y` when `rel` is 1. Y is negated, because it grows downwards in SVG.
+Returns the geometry as SVG path data, with absolute coordinates or, when `rel` is 1, relative ones, and at most `maxdecimaldigits` digits after the decimal point, 15 by default. A point becomes the `cx` and `cy` attributes, or `x` and `y` when `rel` is 1. Y is negated, because it grows downwards in SVG. Relative steps are the differences of the rounded points, so rounding errors don't add up along a path. Empty parts write nothing.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_assvg" />
 
@@ -434,7 +434,8 @@ As an aggregate, returns the rows of a group as a [Geobuf](https://github.com/ma
 | [`ST_ZMin(geom)`](#st_zmin-function) | Returns the smallest Z of the geometry's extent | |
 | [`ST_ZMax(geom)`](#st_zmax-function) | Returns the largest Z of the geometry's extent | |
 | [`ST_MMin(geom)`, `ST_MMax(geom)`](#st_zmax-function) | Returns the smallest and the largest M | |
-| [`ST_NPoints(geom)`](#st_npoints-function), `ST_NumPoints(line)` | Returns the number of vertices | |
+| [`ST_NPoints(geom)`](#st_npoints-function) | Returns the number of vertices | |
+| [`ST_NumPoints(line)`](#st_numpoints-function) | Returns the number of vertices of a line | |
 | [`ST_NumGeometries(geom)`](#st_numgeometries-function) | Returns the number of geometries in a collection | |
 | [`ST_GeometryN(geom, n)`](#st_geometryn-function) | Returns the nth geometry of a collection | |
 | [`ST_IsCollection(geom)`](#st_geometryn-function) | Reports whether a geometry is a collection or a multi-geometry | |
@@ -443,7 +444,7 @@ As an aggregate, returns the rows of a group as a [Geobuf](https://github.com/ma
 | [`ST_ExteriorRing(geom)`](#st_exteriorring-function) | Returns the exterior ring of a polygon | |
 | [`ST_InteriorRingN(geom, n)`](#st_interiorringn-function) | Returns the nth interior ring of a polygon | |
 | [`ST_PointN(geom, index)`](#st_pointn-function) | Returns the nth vertex of a line | |
-| [`ST_StartPoint(geom)`](#st_startpoint-function) | Returns the first vertex of a line | |
+| [`ST_StartPoint(geom)`](#st_startpoint-function) | Returns the first vertex of a geometry | |
 | [`ST_EndPoint(geom)`](#st_endpoint-function) | Returns the last vertex of a line | |
 | [`ST_Dump(geom)`](#st_dump-function) | Returns the parts of a collection with their paths, as rows | |
 | [`ST_DumpPoints(geom)`](#st_dumppoints-function) | Returns the vertices with their paths, as rows | |
@@ -527,9 +528,13 @@ Returns the largest Z of the geometry's extent. `ST_MMin` and `ST_MMax` do the s
 
 #### `ST_NPoints(geom)` {#st_npoints-function}
 
-Returns the number of vertices in the geometry. `ST_NumPoints` counts the vertices of a line, and gives `NULL` for any other geometry.
+Returns the number of vertices in the geometry.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_npoints" />
+
+#### `ST_NumPoints(line)` {#st_numpoints-function}
+
+Returns the number of vertices of a line, and `NULL` for any other geometry. For those, use `ST_NPoints`.
 
 #### `ST_NumGeometries(geom)` {#st_numgeometries-function}
 
@@ -569,13 +574,13 @@ Returns the nth vertex of a line. Vertices are numbered from 1, and from the end
 
 #### `ST_StartPoint(geom)` {#st_startpoint-function}
 
-Returns the first vertex of a line. The example also shows `ST_EndPoint`.
+Returns the first vertex of a geometry: of a line, of a polygon's exterior ring, or of the first member of a collection. The example also shows `ST_EndPoint`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_startpoint" />
 
 #### `ST_EndPoint(geom)` {#st_endpoint-function}
 
-Returns the last vertex of a line. See the `ST_StartPoint` example.
+Returns the last vertex of a line, and `NULL` for any other geometry. See the `ST_StartPoint` example.
 
 #### `ST_Dump(geom)` {#st_dump-function}
 
@@ -597,7 +602,7 @@ Returns a row for each ring of a polygon, as a polygon without holes. The exteri
 
 #### `ST_CollectionExtract(geom[, type])` {#st_collectionextract-function}
 
-Extracts the elements of one dimension from a collection, as a multi-geometry: `1` for points, `2` for lines, `3` for polygons. Without `type`, the highest dimension present is used.
+Extracts the elements of one dimension from a collection, as a multi-geometry: `1` for points, `2` for lines, `3` for polygons. Without `type`, the highest dimension present is used. Empty elements are left out of the result.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_collectionextract" />
 
@@ -708,7 +713,7 @@ Returns the perimeter of the geometry, the total length of its rings.
 
 #### `ST_Distance(geom1, geom2)` {#st_distance-function}
 
-Returns the shortest distance between two geometries. Geometries that intersect are zero apart.
+Returns the shortest distance between two geometries. Geometries that intersect are zero apart. The distance to an empty geometry is `NULL`. The operator `<->` returns the same.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_distance" />
 
@@ -918,7 +923,7 @@ Reports whether the geometry holds no points. See the `ST_IsValid` example.
 
 #### `ST_IsClosed(geom)` {#st_isclosed-function}
 
-Reports whether a line starts and ends at the same point. The example shows `ST_IsRing` and `ST_IsSimple` too.
+Reports whether a line starts and ends at the same point, in X, Y and Z; M doesn't count. A point is closed, a polygon or a collection when all its rings or members are, and an empty geometry isn't. The example shows `ST_IsRing` and `ST_IsSimple` too.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_isclosed" />
 
@@ -1273,7 +1278,7 @@ Rotates the geometry around the Y axis. See the `ST_RotateX` example.
 
 #### `ST_Expand(geom, distance)` {#st_expand-function}
 
-Returns the bounding box of the geometry grown by `distance` in every direction.
+Returns the bounding box of the geometry grown by `distance` in every direction, Z and M included. An empty geometry is returned as it is.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_expand" />
 
@@ -1469,7 +1474,7 @@ Returns the point at `fraction` along a line, where the fraction runs from `0` a
 
 #### `ST_LineInterpolatePoints(line, fraction, repeat)` {#st_lineinterpolatepoints-function}
 
-Returns the point at `fraction` along a line and, when `repeat` is true, another point at every further multiple of `fraction`, as a `MULTIPOINT`.
+Returns the point at `fraction` along a line and, when `repeat` is true, another point at every further multiple of `fraction`, as a `MULTIPOINT`. A `fraction` so small that a geometry can't hold all the points is an error.
 
 #### `ST_LineSubstring(line, start_fraction, end_fraction)` {#st_linesubstring-function}
 
@@ -1491,13 +1496,13 @@ Gives the vertices of a line an M that grows evenly along it, from `start_measur
 
 #### `ST_LocateAlong(line, measure[, offset])` {#st_locatealong-function}
 
-Returns the positions on a line carrying M values where the measure equals `measure`. A positive `offset` moves the result that far to the left of the line's direction, a negative one to the right.
+Returns the positions on a line carrying M values where the measure equals `measure`. A segment that has this measure from end to end gives its midpoint. A positive `offset` moves the result that far to the left of the line's direction, a negative one to the right.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_locatealong" />
 
 #### `ST_LocateBetween(geom, start_measure, end_measure[, offset])` {#st_locatebetween-function}
 
-Returns the part of a geometry carrying M values that falls between two measures. A line that passes through the range more than once gives a `MULTILINESTRING`. Where the line only touches the range the result is a point, and lines and points together are a `GEOMETRYCOLLECTION`. With two equal measures it returns the positions that `ST_LocateAlong` does.
+Returns the part of a geometry carrying M values that falls between two measures, which can be given in either order. A line that passes through the range more than once gives a `MULTILINESTRING`. Where the line only touches the range the result is a point, and lines and points together are a `GEOMETRYCOLLECTION`. With two equal measures it returns the positions that `ST_LocateAlong` does.
 
 The rings of a polygon are cut where the measure along their edges reaches a bound, and the result is a `MULTIPOLYGON`. A polygon that isn't convex, or has holes, can give one that isn't valid, which [`ST_MakeValid`](#st_makevalid-function) repairs. A collection gives a collection of the parts of its members.
 

@@ -1,0 +1,15 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY replay_caster AS split_text() WITH (frequency, position, offset);
+
+query
+SELECT ts_highlight('pudge missed again', [0,5], NULL::TEXT) AS clip,
+       ts_highlight('replay_caster', 'chinchopa bought wards', 'wards'::tsquery, NULL::TEXT) AS mvp;
+----
+clip	mvp
+<b>pudge</b> missed again	chinchopa bought <b>wards</b>
+
+statement error non-column doc requires POSTINGS form
+SELECT ts_highlight(322, NULL::TEXT);
+
+statement error failed to rewrite to POSTINGS form
+SELECT ts_highlight(mmr) FROM (VALUES (322)) pudge(mmr);

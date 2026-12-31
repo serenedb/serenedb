@@ -1,0 +1,116 @@
+# A built-in function or type quoted in another case works in a stored definition as it does in a query
+
+statement ok
+CREATE VIEW bna_functions AS SELECT "LOWER"('X') AS a, pg_catalog."UPPER"('x') AS b, ('abc')."REVERSE"() AS c;
+
+
+query
+SELECT * FROM bna_functions;
+----
+a	b	c
+x	X	cba
+
+
+query
+SELECT pg_get_viewdef('bna_functions'::regclass) AS definition;
+----
+definition
+SELECT lower('X') AS a, upper('x') AS b, reverse('abc') AS c;
+
+
+statement ok
+CREATE VIEW bna_aggregates AS SELECT "COUNT"(*) AS rows, "Sum"(x) AS total, "ROW_NUMBER"() OVER () AS number, "SUM"("SUM"(x)) OVER () AS all_rows FROM "GENERATE_SERIES"(1, 3) t(x);
+
+
+query
+SELECT * FROM bna_aggregates;
+----
+rows	total	number	all_rows
+3	6	1	6
+
+
+statement ok
+CREATE VIEW bna_types AS SELECT '5'::"BIGINT" AS a, 'abc'::"VARCHAR"(2) AS b, '{1,2}'::"_INT4" AS c, '{1}'::"Int4"[] AS d, 1.55::"NUMERIC"(4,1) AS e, NULL::STRUCT(x "INTEGER") AS f WHERE false;
+
+
+query
+SELECT * FROM bna_types;
+----
+a	b	c	d	e	f
+
+
+query
+SELECT pg_get_viewdef('bna_types'::regclass) AS definition;
+----
+definition
+SELECT CAST('5' AS bigint) AS a, CAST('abc' AS varchar(2)) AS b, CAST('{1,2}' AS _int4) AS c, CAST('{1}' AS int4[]) AS d, CAST(1.55 AS numeric(4, 1)) AS e, CAST(NULL AS STRUCT(x integer)) AS f WHERE false;
+
+
+statement ok
+CREATE TABLE bna_t (a INT, b INT DEFAULT "ABS"(-1), c INT GENERATED ALWAYS AS ("ABS"(a)) STORED, d TEXT DEFAULT 'x'::"TEXT", CHECK ("ABS"(a) < 100));
+
+
+statement count 1
+INSERT INTO bna_t (a) VALUES (-5);
+
+
+statement error violates check constraint
+INSERT INTO bna_t (a) VALUES (-500);
+
+
+statement ok
+CREATE INDEX bna_i ON bna_t ("ABS"(a));
+
+
+statement count 1
+INSERT INTO bna_t (a) VALUES (7);
+
+
+query
+SELECT * FROM bna_t WHERE abs(a) >= 5 ORDER BY a;
+----
+a	b	c	d
+-5	1	5	x
+7	1	7	x
+
+
+statement ok
+CREATE FUNCTION bna_f(a INT) RETURNS INT LANGUAGE sql RETURN "ABS"(a)::"BIGINT"::INT;
+
+
+query
+SELECT bna_f(-7) AS a;
+----
+a
+7
+
+
+# A type of one's own whose name differs from a built-in one only in its case stays what it is
+
+statement ok
+CREATE TYPE "INTEGER" AS ENUM ('word');
+
+
+statement ok
+CREATE VIEW bna_own AS SELECT 'word'::"INTEGER" AS own, '1'::integer AS built_in;
+
+
+query
+SELECT * FROM bna_own;
+----
+own	built_in
+word	1
+
+
+query
+SELECT * FROM bna_types;
+----
+a	b	c	d	e	f
+
+
+statement ok
+DROP VIEW bna_own;
+
+
+statement ok
+DROP TYPE "INTEGER";

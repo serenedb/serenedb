@@ -214,14 +214,6 @@ bool ReadSingleAvroFileSupportsLookup(
   return bind_data && downCast<ReadSingleAvroFileData>(*bind_data).seekable;
 }
 
-std::unique_ptr<FunctionData> ReadAvroMultiFileBind(
-  ClientContext& context, TableFunctionBindInput& input,
-  std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
-  return TableFunctionMultiFileWrapper::MultiFileBindWith(
-    context, input, return_types, names, ReadAvro::GetSingleFileFunction(),
-    ReadAvro::GetMultiFileSettings());
-}
-
 }  // namespace
 
 TableFunction ReadAvro::GetSingleFileFunction() {
@@ -261,7 +253,7 @@ TableFunctionMultiFileSettings ReadAvro::GetMultiFileSettings() {
 TableFunctionSet ReadAvro::GetFunctionSet() {
   auto function = TableFunctionMultiFileWrapper::CreateFunction(
     GetSingleFileFunction(), "read_avro", GetMultiFileSettings(),
-    ReadAvroMultiFileBind);
+    TableFunctionMultiFileWrapper::MultiFileBindFormat<ReadAvro>);
   return MultiFileReader::CreateFunctionSet(std::move(function));
 }
 

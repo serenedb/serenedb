@@ -47,19 +47,14 @@ static bool OnlySpaceRemains(const char* buf, idx_t len, idx_t& pos) {
 static bool TryParseOffsetSuffix(const char* buf, idx_t len, idx_t& pos,
                                  int32_t& offset, bool& has_offset) {
   has_offset = !OnlySpaceRemains(buf, len, pos);
-  int hh = 0;
-  int mm = 0;
-  int ss = 0;
+  // Offsets are in seconds in the open interval (-16:00:00, +16:00:00)
+  offset = 0;
   if (has_offset && (buf[pos] == 'Z' || buf[pos] == 'z')) {
     pos++;
   } else if (has_offset &&
-             !Timestamp::TryParseUTCOffset(buf, pos, len, hh, mm, ss, false)) {
+             !Timestamp::TryParseUTCOffset(buf, pos, len, offset)) {
     return false;
   }
-
-  // Offsets are in seconds in the open interval (-16:00:00, +16:00:00)
-  offset =
-    ((hh * Interval::MINS_PER_HOUR) + mm) * Interval::SECS_PER_MINUTE + ss;
   return OnlySpaceRemains(buf, len, pos);
 }
 

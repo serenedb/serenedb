@@ -83,14 +83,6 @@ static idx_t StrfTimeYearLength(int32_t year) {
     NumericHelper::SignedLength<int32_t, uint32_t>(year));
 }
 
-static void StrfTimeSplitOffset(int offset, int& hh, int& mm, int& ss) {
-  hh = offset / Interval::SECS_PER_HOUR;
-  offset = offset % Interval::SECS_PER_HOUR;
-
-  mm = offset / Interval::SECS_PER_MINUTE;
-  ss = offset % Interval::SECS_PER_MINUTE;
-}
-
 void StrTimeFormat::AddLiteral(std::string literal) {
   constant_size += literal.size();
   literals.push_back(std::move(literal));
@@ -130,12 +122,12 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier,
       len += month >= 10;
       return len;
     }
-    case StrTimeSpecifier::UTC_OFFSET: {
+    case StrTimeSpecifier::UTC_OFFSET:
       // ±HH or ±HH:MM or ±HH:MM:SS
-      int hh, mm, ss;
-      StrfTimeSplitOffset(data[7], hh, mm, ss);
-      return ss ? 9 : (mm ? 6 : 3);
-    }
+      if (data[7] % Interval::SECS_PER_MINUTE) {
+        return 9;
+      }
+      return data[7] % Interval::SECS_PER_HOUR ? 6 : 3;
     case StrTimeSpecifier::TZ_NAME:
       if (tz_name) {
         return strlen(tz_name);
@@ -421,23 +413,9 @@ char* StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier,
       target = WritePadded3(target, UnsafeNumericCast<uint32_t>(
                                       data[6] / Interval::NANOS_PER_MSEC));
       break;
-    case StrTimeSpecifier::UTC_OFFSET: {
-      *target++ = (data[7] < 0) ? '-' : '+';
-
-      auto offset = abs(data[7]);
-      int hh, mm, ss;
-      StrfTimeSplitOffset(offset, hh, mm, ss);
-      target = WritePadded2(target, UnsafeNumericCast<uint32_t>(hh));
-      if (mm || ss) {
-        *target++ = ':';
-        target = WritePadded2(target, UnsafeNumericCast<uint32_t>(mm));
-      }
-      if (ss) {
-        *target++ = ':';
-        target = WritePadded2(target, UnsafeNumericCast<uint32_t>(ss));
-      }
+    case StrTimeSpecifier::UTC_OFFSET:
+      target += Time::WriteUTCOffset(data[7], target);
       break;
-    }
     case StrTimeSpecifier::TZ_NAME:
       if (tz_name) {
         memcpy(target, tz_name, tz_len);
@@ -958,6 +936,63 @@ int32_t StrpTimeFormat::TryParseCollection(const char* data, idx_t& pos,
   return -1;
 }
 
+namespace {
+
+bool TryParseOffset(const char* data, idx_t& pos, idx_t size, int32_t& offset) {
+  idx_t at = pos;
+  if (at >= size || (data[at] != '+' && data[at] != '-')) {
+    return false;
+  }
+  const int sign = data[at++] == '-' ? -1 : 1;
+  const auto starts_pair = [&] {
+    return at + 2 <= size && absl::ascii_isdigit(data[at]);
+  };
+  const auto read_pair = [&](int32_t& value) {
+    if (!absl::ascii_isdigit(data[at + 1])) {
+      return false;
+    }
+    value = (data[at] - '0') * 10 + (data[at + 1] - '0');
+    at += 2;
+    return true;
+  };
+  int32_t hours;
+  int32_t minutes = 0;
+  int32_t seconds = 0;
+  if (!starts_pair() || !read_pair(hours)) {
+    return false;
+  }
+  // optional minute specifier: expected either "MM" or ":MM"
+  const bool colons_used = at < size && data[at] == ':';
+  at += colons_used;
+  if (starts_pair()) {
+    if (!read_pair(minutes)) {
+      return false;
+    }
+    // optional seconds specifier: must be ":SS"
+    if (colons_used && at < size && data[at] == ':') {
+      at++;
+      if (!starts_pair()) {
+        pos = at;
+        return false;
+      }
+      if (!read_pair(seconds)) {
+        return false;
+      }
+    }
+  } else if (colons_used) {
+    pos = at;
+    return false;
+  }
+  offset =
+    sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
+              Interval::SECS_PER_MINUTE +
+            seconds);
+  pos = at;
+  return true;
+}
+
+}  // namespace
+
 static constexpr std::string_view INVALID_HALF_DAY_HOUR =
   " AM/PM, expected an hour within the range [0..12]";
 
@@ -1476,18 +1511,13 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           result_data[1] = month + 1;
           break;
         }
-        case StrTimeSpecifier::UTC_OFFSET: {
-          int hh, mm, ss;
-          if (!Timestamp::TryParseUTCOffset(data, pos, size, hh, mm, ss)) {
+        case StrTimeSpecifier::UTC_OFFSET:
+          if (!TryParseOffset(data, pos, size, result_data[7])) {
             error_message = "Expected ±HH[MM] or -HH[:MM[:SS]]";
             error_position = pos;
             return false;
           }
-          result_data[7] =
-            (hh * Interval::MINS_PER_HOUR + mm) * Interval::SECS_PER_MINUTE +
-            ss;
           break;
-        }
         case StrTimeSpecifier::TZ_NAME: {
           // skip leading spaces
           while (pos < size && absl::ascii_isspace(data[pos])) {
@@ -1648,15 +1678,11 @@ int32_t StrpTimeFormat::ParseResult::GetMicros() const {
 }
 
 dtime_t StrpTimeFormat::ParseResult::ToTime() {
-  int hh, mm, ss;
-  StrfTimeSplitOffset(data[7], hh, mm, ss);
-  return Time::FromTime(data[3] - hh, data[4] - mm, data[5] - ss, GetMicros());
+  return Time::FromTime(data[3], data[4], data[5] - data[7], GetMicros());
 }
 
 int64_t StrpTimeFormat::ParseResult::ToTimeNS() {
-  int hh, mm, ss;
-  StrfTimeSplitOffset(data[7], hh, mm, ss);
-  return Time::ToNanoTime(data[3] - hh, data[4] - mm, data[5] - ss, data[6]);
+  return Time::ToNanoTime(data[3], data[4], data[5] - data[7], data[6]);
 }
 
 timestamp_t StrpTimeFormat::ParseResult::ToTimestamp() {

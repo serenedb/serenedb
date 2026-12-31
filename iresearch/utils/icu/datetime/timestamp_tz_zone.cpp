@@ -106,9 +106,7 @@ bool TimestampTzZone::TryResolveMidnight(int64_t local_day,
                                       midnight)) {
     return false;
   }
-  time_zone->GetOffsetFromLocal(midnight / Interval::MICROS_PER_MSEC,
-                                LocalOption::FORMER, LocalOption::LATTER, raw,
-                                dst);
+  time_zone->GetOffsetFromLocal(midnight / Interval::MICROS_PER_MSEC, raw, dst);
   return TrySubtractOperator::Operation(
            midnight, int64_t(raw + dst) * Interval::MICROS_PER_MSEC, instant) &&
          timestamp_tz_t(instant).IsFinite();

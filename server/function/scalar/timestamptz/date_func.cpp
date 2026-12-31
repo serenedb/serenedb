@@ -253,8 +253,7 @@ bool ICUDateFunc::TryGetTimeTZInputOffset(const TimeZone& zone,
   }
   int32_t raw_offset;
   int32_t dst_offset;
-  zone.GetOffsetFromLocal(millis, LocalOption::FORMER, LocalOption::LATTER,
-                          raw_offset, dst_offset);
+  zone.GetOffsetFromLocal(millis, raw_offset, dst_offset);
   offset = (raw_offset + dst_offset) / Interval::MSECS_PER_SEC;
   return true;
 }

@@ -181,6 +181,13 @@ id	x	y
 1	NULL	NULL
 2	NULL	NULL
 
+query
+SELECT id, a // TRY(1 // 0) AS x, a % TRY(1 // 0) AS y FROM formula_plans WHERE id < 3 ORDER BY id;
+----
+id	x	y
+1	NULL	NULL
+2	NULL	NULL
+
 # More rows than distinct numbers, and more distinct numbers in one segment than a few batches have rows.
 statement ok
 SET threads = 1;

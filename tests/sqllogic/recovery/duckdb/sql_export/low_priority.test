@@ -34,5 +34,12 @@ FROM bans;
 first_pick
 Chinchopa
 
+statement error
+SELECT finalize(cast_to_type(reports::DOUBLE, (SELECT min(hero) EXPORT_STATE FROM bans))) AS reported
+FROM bans;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: Aggregate state TRY_CAST or custom casts require a SQL representation
+
+
 statement ok
 SET sdb_faults = '-verify_statement_explain_sql_strict';

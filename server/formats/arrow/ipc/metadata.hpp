@@ -32,6 +32,7 @@
 #include "iresearch/utils/memory/allocator.hpp"
 #include "server/formats/arrow/arrow.hpp"
 #include "server/formats/arrow/flatbuffer.hpp"
+#include "server/formats/arrow/format.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 #include "server/formats/arrow/wrapper.hpp"
 
@@ -189,6 +190,7 @@ enum class ArrowIpcLayout : uint8_t {
 
 struct ArrowIpcField {
   ArrowIpcLayout layout;
+  ArrowFormatKind kind;
   //! Bytes per value of a FIXED field, values per list of a FIXED_LIST
   idx_t width = 0;
   //! How a big endian value of a FIXED field is swapped: bytes per swapped

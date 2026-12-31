@@ -115,6 +115,7 @@ sdb_unity_sources(
     arrow/appender.cpp
     arrow/array_scan_state.cpp
     arrow/extension.cpp
+    arrow/format.cpp
     arrow/from_arrow.cpp
     arrow/geoarrow.cpp
     arrow/scan.cpp

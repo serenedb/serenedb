@@ -29,6 +29,7 @@
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
@@ -135,6 +136,19 @@ bool TimestampTzZone::ToLocal(std::span<int64_t> instants,
                                        static_cast<uint64_t>(offsets[i]));
   }
   return false;
+}
+
+void TimestampTzZone::ToInstants(std::span<int64_t> walls) const {
+  if (const auto offset = CommonOffset(walls)) {
+    for (auto& wall : walls) {
+      wall -= *offset;
+    }
+    return;
+  }
+  for (auto& wall : walls) {
+    [[maybe_unused]] const bool resolved = TryResolve(wall, wall);
+    SDB_ASSERT(resolved);
+  }
 }
 
 bool TimestampTzZone::TryResolveIn(const TimeZone& zone, int64_t wall,

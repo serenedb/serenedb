@@ -3336,17 +3336,8 @@ class SessionZone {
   }
 
   void ToInstants(std::span<int64_t> walls) const {
-    if (!_zone) {
-      return;
-    }
-    if (const auto offset = _zone->CommonOffset(walls)) {
-      for (auto& wall : walls) {
-        wall -= *offset;
-      }
-      return;
-    }
-    for (auto& wall : walls) {
-      wall = Resolve(wall);
+    if (_zone) {
+      _zone->ToInstants(walls);
     }
   }
 

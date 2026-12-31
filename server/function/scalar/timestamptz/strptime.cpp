@@ -38,6 +38,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/values/text.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar/date/civil_write.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 #include "server/function/scalar/timestamptz/bucket.hpp"
@@ -161,6 +162,26 @@ struct ICUStrptime : public ICUDateFunc {
       ERR_MSG(parsed.FormatError(input.AsView(), formats[0].format_specifier)));
   }
 
+  template<typename T, typename ReadRow>
+  static void Read(const ICUStrptimeBindData& info, const Vector& source,
+                   Vector& result, ReadRow&& read_row) {
+    if constexpr (std::is_same_v<T, timestamp_tz_t>) {
+      const auto& plans = info.formats[0].Plans();
+      if (info.IsGregorian() && !plans.Empty()) {
+        civil::ReadVector<T>(
+          source, source.size(), result, plans,
+          [&](const string_t& input, idx_t) { return read_row(input); },
+          [&](std::span<int64_t> walls) {
+            if (info.zone) {
+              info.zone->ToInstants(walls);
+            }
+          });
+        return;
+      }
+    }
+    UnaryExecutor::Execute<string_t, T>(source, result, read_row);
+  }
+
   template<typename T>
   static void Parse(DataChunk& args, ExpressionState& state, Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
@@ -172,7 +193,7 @@ struct ICUStrptime : public ICUDateFunc {
       *ExecuteFunctionState::GetFunctionState(state));
 
     D_ASSERT(args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR);
-    UnaryExecutor::Execute<string_t, T>(str_arg, result, [&](string_t input) {
+    Read<T>(info, str_arg, result, [&](string_t input) {
       return ParseOne<T>(cache, input, info.formats);
     });
   }
@@ -214,7 +235,7 @@ struct ICUStrptime : public ICUDateFunc {
     if (ConstantVector::IsNull(fmt_arg)) {
       ConstantVector::SetNull(result, count_t(args.size()));
     } else {
-      UnaryExecutor::Execute<string_t, T>(str_arg, result, [&](string_t input) {
+      Read<T>(info, str_arg, result, [&](string_t input) {
         return TryParseOne<T>(cache, input, info.formats);
       });
     }

@@ -57,8 +57,8 @@ class TimestampTzZone {
     return OffsetMicros(instant);
   }
 
-  std::optional<int64_t> CommonOffset(std::span<const int64_t> values) const;
   bool ToLocal(std::span<int64_t> instants, int64_t* offsets) const;
+  void ToInstants(std::span<int64_t> walls) const;
 
   static bool TryResolveIn(const datetime::TimeZone& zone, int64_t wall,
                            int64_t& instant);
@@ -74,6 +74,7 @@ class TimestampTzZone {
   }
 
  private:
+  std::optional<int64_t> CommonOffset(std::span<const int64_t> values) const;
   int64_t OffsetMicros(int64_t instant) const;
   bool TryResolveMidnight(int64_t local_day, int64_t& instant) const;
 

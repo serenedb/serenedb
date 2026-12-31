@@ -447,6 +447,7 @@ default_collation
 default_null_order
 default_order
 default_table_access_method
+default_table_compression
 default_tablespace
 default_transaction_deferrable
 default_transaction_isolation

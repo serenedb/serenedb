@@ -100,7 +100,9 @@ void CheckRange(const std::vector<U>& values) {
   size_t outside = 0;
   for (size_t i = 0; i != rows; ++i) {
     ASSERT_EQ(values[i], static_cast<U>(rests[i] + range.low));
-    ASSERT_EQ(values[i]<range.low, rests[i]> range.most);
+    const bool below = values[i] < range.low;
+    const bool wrapped = rests[i] > range.most;
+    ASSERT_EQ(below, wrapped);
     outside +=
       static_cast<unsigned>(std::bit_width(rests[i])) > range.width.bits ? 1
                                                                          : 0;

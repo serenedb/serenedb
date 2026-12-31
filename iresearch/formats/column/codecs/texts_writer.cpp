@@ -46,8 +46,8 @@ namespace {
 using duckdb::string_t;
 
 inline constexpr size_t kLookedAt = 4096;
-inline constexpr double kCodedShare = 0.35;
-inline constexpr double kNodeBytes = 6;
+inline constexpr size_t kPricedBytes = size_t{64} << 10;
+inline constexpr size_t kFewTexts = 64;
 
 std::span<const ordering::WordRow> Sorted(std::span<const string_t> texts,
                                           Encoder& encoder) {
@@ -77,24 +77,64 @@ double SharedBytes(std::span<const string_t> texts, size_t looked,
   return shared / static_cast<double>(looked);
 }
 
-bool PaysDictionary(const DistinctTexts& values, Encoder& encoder) {
+double PriceOfByte(std::span<const string_t> texts, size_t looked) {
+  constexpr unsigned kSlotBits = 16;
+  std::vector<std::array<uint16_t, 3>> seen(size_t{1} << kSlotBits);
+  std::array<size_t, 3> again{};
+  size_t places = 0;
+  size_t bytes = 0;
+  const size_t step = texts.size() / looked;
+  size_t taken = 0;
+  for (; taken != looked && bytes < kPricedBytes; ++taken) {
+    const auto text = texts[encoding::ScatteredAt(taken, step)].AsView();
+    bytes += text.size();
+    for (size_t at = 0; at + sizeof(uint64_t) <= text.size(); ++at, ++places) {
+      const auto word = encoding::ReadAs<uint64_t>(
+        reinterpret_cast<const byte_type*>(text.data()) + at);
+      const std::array<uint64_t, 3> starts{word & 0xFFFFFF, word & 0xFFFFFFFF,
+                                           word};
+      for (size_t i = 0; i != starts.size(); ++i) {
+        const uint64_t hash = starts[i] * 0x9E3779B97F4A7C15;
+        const auto tag = static_cast<uint16_t>(hash >> 16 | 1);
+        auto& known = seen[hash >> (64 - kSlotBits)][i];
+        again[i] += known == tag ? 1 : 0;
+        known = tag;
+      }
+    }
+  }
+  const auto share = [&](size_t some) {
+    return places == 0
+             ? 0
+             : static_cast<double>(some) / static_cast<double>(places);
+  };
+  const double size = static_cast<double>(bytes) / static_cast<double>(taken);
+  return std::max(0.03, 0.85 - 0.41 * share(again[0]) - 0.15 * share(again[1]) -
+                          0.25 * share(again[2]) + 0.58 / std::max(size, 4.0));
+}
+
+bool PaysDictionary(const DistinctTexts& values, Compression compression,
+                    Encoder& encoder) {
   const auto texts = values.Texts();
   const auto rows = static_cast<double>(values.Rows() - values.Nulls());
   const auto entries = static_cast<double>(texts.size());
-  if (entries * 2 <= rows || entries < 64) {
+  if (entries * 2 <= rows) {
     return true;
   }
+  const auto repeated =
+    static_cast<double>(values.RowBytes() - values.TextBytes());
+  if (entries < kFewTexts) {
+    return 8 * repeated > rows * std::log2(entries);
+  }
   const size_t looked = std::min(texts.size(), kLookedAt);
-  const double shared = SharedBytes(texts, looked, encoder);
-  const double shared_by_fewer =
+  const double byte_bits = 8 * PriceOfByte(texts, looked);
+  const double by_many =
     SharedBytes(texts, std::max<size_t>(looked / 4, 1), encoder);
-  const double growth = (shared - shared_by_fewer) *
-                        std::log2(entries / static_cast<double>(looked)) / 2;
-  const double saved_by_sharing =
-    entries * std::max(0.0, shared + growth - kNodeBytes);
+  const double by_fewer =
+    std::max(0.0, SharedBytes(texts, looked, encoder) - by_many) *
+    (1 + std::log2(entries / static_cast<double>(looked)) / 2);
   const double saved =
-    static_cast<double>(values.RowBytes() - values.TextBytes()) +
-    saved_by_sharing;
+    repeated * byte_bits + entries * (std::min(0.5 * by_many * byte_bits, 6.0) +
+                                      0.6 * by_fewer * byte_bits);
   size_t rising = 0;
   for (size_t i = 0; i != looked; ++i) {
     const auto at =
@@ -104,8 +144,9 @@ bool PaysDictionary(const DistinctTexts& values, Encoder& encoder) {
   const double in_order =
     static_cast<double>(rising) / static_cast<double>(looked);
   const double code_bits =
-    std::log2(entries) * std::min(1.0, 2 * (1 - in_order)) + 1;
-  return saved * 8 * kCodedShare > rows * code_bits;
+    std::log2(entries) * std::min(1.0, 2 * (1 - in_order)) +
+    (compression == Compression::Compact ? 0 : 2);
+  return saved > rows * code_bits;
 }
 
 struct RowCodes {
@@ -245,7 +286,7 @@ WrittenPart TextCollector::Write(const PartTarget& target) {
   _values.ReadCodes(codes.data());
   const auto rows = NullRows(codes, _values.Nulls());
   bytes.push_back(byte_type{0});
-  const bool dictionary = PaysDictionary(_values, encoder);
+  const bool dictionary = PaysDictionary(_values, target.compression, encoder);
   const auto [nulls, front_size] =
     dictionary ? WriteDictionary(_values, codes, rows, config, encoder, *pool)
                : WriteInOrder(_values, codes, rows, config, encoder, *pool);

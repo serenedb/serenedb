@@ -46,9 +46,9 @@ void CheckLimit(uint64_t count) {
   }
 }
 
-void ScanAll(const ColumnReader& column, ReadContext& ctx, auto scan,
-             auto visit) {
-  ColumnReader::VectorScratch scratch{duckdb::LogicalType::UBIGINT};
+void ScanAll(const ColumnReader& column, ReadContext& ctx,
+             const duckdb::LogicalType& type, auto scan, auto visit) {
+  ColumnReader::VectorScratch scratch{type};
   auto state = column.InitScan(ctx);
   for (uint64_t row = 0; row < column.RowCount();) {
     const auto want =
@@ -65,14 +65,15 @@ void ScanAll(const ColumnReader& column, ReadContext& ctx, auto scan,
 
 void FindNulls(const ColumnReader& column, ReadContext& ctx, uint64_t width,
                std::vector<uint32_t>& invalid) {
-  const auto* validity = column.Validity();
-  if (!validity) {
+  const bool nested = column.Type().IsNested();
+  const auto* nulls = nested ? column.Validity() : &column;
+  if (!nulls || !nulls->MergedStatistics().CanHaveNull()) {
     return;
   }
   ScanAll(
-    *validity, ctx,
+    *nulls, ctx, nested ? duckdb::LogicalType::UBIGINT : column.Type(),
     [&](auto& state, auto& out, auto count) {
-      return validity->ScanCount(state, out, count, 0);
+      return nulls->ScanCount(state, out, count, 0);
     },
     [&](uint64_t first, const duckdb::Vector& out, uint64_t count) {
       const auto& mask = duckdb::FlatVector::Validity(out);
@@ -177,7 +178,7 @@ void AnnEntries::ReadStored(const ColumnReader& list, ReadContext& ctx) {
   _list_first.reserve(lists + 1);
   _list_first.push_back(0);
   ScanAll(
-    ends, ctx,
+    ends, ctx, duckdb::LogicalType::UBIGINT,
     [&](auto& state, auto& out, auto count) {
       return ScanListEnds(list, state, out, count);
     },
@@ -200,7 +201,7 @@ void AnnEntries::ReadStored(const ColumnReader& list, ReadContext& ctx) {
   std::vector<uint32_t> codes;
   codes.reserve(list.RowCount());
   ScanAll(
-    list, ctx,
+    list, ctx, duckdb::LogicalType::UBIGINT,
     [&](auto& state, auto& out, auto count) {
       return ScanListCodes(list, state, out, count);
     },

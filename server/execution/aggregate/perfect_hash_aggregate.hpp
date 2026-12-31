@@ -106,7 +106,9 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
   bool ResultDependsOnOrder() const override {
     return AggregateObject::AnyDependsOnOrder(aggregates);
   }
-  bool TakesAnyOrder() const override { return !ResultDependsOnOrder(); }
+  bool TakesAnyOrder() const override {
+    return !ResultDependsOnOrder() && !StopsAtLimit();
+  }
 
  public:
   //! The group types

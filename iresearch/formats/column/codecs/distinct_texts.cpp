@@ -34,7 +34,6 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/encoding/pieces.hpp"
 #include "iresearch/utils/hash/scatter.hpp"
-#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -96,12 +95,9 @@ void DistinctTexts::See(const string_t& value) {
   const auto text = value.AsView();
   _text_bytes += text.size();
   _stats.Update(value);
-  if (_type.id() != duckdb::LogicalTypeId::VARCHAR) {
-    _holds_ends = _holds_ends || absl::StrContains(
-                                   text, static_cast<char>(encoding::kTextEnd));
-  } else if (!utf8_utils::IsValid(text.data(), text.size())) {
-    utf8_utils::ThrowInvalid(text, "a stored text");
-  }
+  _holds_ends = _holds_ends || (!_stats.IsAscii() &&
+                                absl::StrContains(
+                                  text, static_cast<char>(encoding::kTextEnd)));
   if (value.IsInlined()) {
     _texts.push_back(value);
   } else {

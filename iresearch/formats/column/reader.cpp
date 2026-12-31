@@ -306,7 +306,8 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   slot.touched = &_touched[block];
   slot.paired_touches = ctx.PairedTouches(_id);
   slot.cache = ctx.Cache();
-  segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
+  segment->block =
+    ctx.RegisterColBlock(m.file_offset, m.byte_size, SlackBehind(block));
   if (m.source_size != 0) {
     segment->source = ctx.RegisterFront(m.source_offset, m.source_size);
   }
@@ -356,7 +357,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
       }
     }
     const auto last =
-      _segments[tail].file_offset + tail_bytes - encoding::kReadSlack - 1;
+      _segments[tail].file_offset + tail_bytes - SlackBehind(tail) - 1;
     if (BytesInMemory(*file, first.file_offset, 1) &&
         BytesInMemory(*file, last, 1)) {
       s->advised_end = end;
@@ -430,7 +431,15 @@ uint64_t ColumnReader::AheadBytes(size_t block,
                                   const ScanState& s) const noexcept {
   const auto& m = _segments[block];
   const auto bytes = ReadsFront(block, s) ? m.front_size : m.byte_size;
-  return bytes == 0 ? 0 : bytes + encoding::kReadSlack;
+  return bytes == 0 ? 0 : bytes + SlackBehind(block);
+}
+
+uint64_t ColumnReader::SlackBehind(size_t block) const noexcept {
+  const auto& m = _segments[block];
+  const bool values_only =
+    m.codec->kind == Kind::Plain &&
+    m.byte_size == m.tuple_count * duckdb::GetTypeIdSize(_type.InternalType());
+  return values_only ? 0 : encoding::kReadSlack;
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(

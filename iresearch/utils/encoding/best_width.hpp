@@ -150,9 +150,13 @@ PackedRange<U> BestRange(U* rests, size_t rows, U most,
   if (low == 0) {
     return best;
   }
-  const auto width = BestWidth(rests, rows, width_of(top), reach + 1, set_bits);
-  if (width.cost < best.width.cost) {
-    return {low, top, width};
+  const bool wraps = width_of(static_cast<U>(U{0} - low)) <= width_of(top);
+  if (!wraps) {
+    const auto width =
+      BestWidth(rests, rows, width_of(top), reach + 1, set_bits);
+    if (width.cost < best.width.cost) {
+      return {low, top, width};
+    }
   }
   for (size_t i = 0; i != rows; ++i) {
     rests[i] = static_cast<U>(rests[i] + low);

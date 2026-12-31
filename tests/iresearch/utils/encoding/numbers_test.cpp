@@ -158,6 +158,23 @@ std::vector<Pattern<U>> Patterns() {
        return Fill<U>(
          n, [&](size_t) { return gen() >> (63 - gen() % (8 * sizeof(U))); });
      }},
+    {"mostly narrow",
+     [](size_t n, Random& gen) {
+       return Fill<U>(n, [&](size_t) {
+         const auto bits =
+           std::min<size_t>(8 * sizeof(U), 1 + 3 * std::countr_zero(gen()));
+         return gen() >> (64 - bits);
+       });
+     }},
+    {"high ones and a few from the other end",
+     [](size_t n, Random& gen) {
+       constexpr uint64_t kHalf = uint64_t{1} << (8 * sizeof(U) - 1);
+       constexpr uint64_t kFew = kHalf / 10;
+       return Fill<U>(n, [&](size_t) {
+         return gen() % 10 == 0 ? gen() % kFew
+                                : kHalf + kFew + gen() % (kHalf - kFew);
+       });
+     }},
     {"mostly one value",
      [](size_t n, Random& gen) {
        const auto usual = gen();
@@ -349,6 +366,31 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
       ASSERT_EQ(values[row], numbers->At(row)) << "row " << row;
     }
   }
+  const auto check_some = [&](size_t block) {
+    const size_t begin = block * kBlockRows;
+    const size_t size = RowsOf(block, rows);
+    std::vector<uint16_t> places;
+    for (size_t at = gen() % 9; at < size; at += 1 + gen() % 40) {
+      places.push_back(static_cast<uint16_t>(at));
+    }
+    if (gen() % 4 == 0) {
+      std::shuffle(places.begin(), places.end(), gen);
+    }
+    std::vector<U> some(places.size() + 1, kCanary);
+    if (numbers->ReadSome(block, places, some.data())) {
+      for (size_t i = 0; i != places.size(); ++i) {
+        if (!is_any(begin + places[i])) {
+          ASSERT_EQ(values[begin + places[i]], some[i])
+            << "row " << begin + places[i];
+        }
+      }
+      ASSERT_EQ(kCanary, some.back()) << "written behind the rows";
+    }
+  };
+  for (size_t block = 0; block != blocks; ++block) {
+    ASSERT_NO_FATAL_FAILURE(check_some(block));
+  }
+  ASSERT_NO_FATAL_FAILURE(check_some(gen() % blocks));
   const U pivot = values[gen() % rows];
   for (size_t block = 0; block != blocks; ++block) {
     const size_t begin = block * kBlockRows;
@@ -386,6 +428,31 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
     }
   }
 }
+
+template<typename U>
+class WrittenNumbers {
+ public:
+  WrittenNumbers(const std::vector<U>& values, const NumberConfig& config)
+    : _part{Write(values, config)} {
+    PartCursor in{_part.Bytes()};
+    numbers = OpenNumbers<U>(in, values.size());
+    numbers->Describe(text);
+  }
+
+  NumbersPtr<U> numbers;
+  std::string text;
+
+ private:
+  static Buffer Write(const std::vector<U>& values,
+                      const NumberConfig& config) {
+    NumberWriter writer{config};
+    Buffer bytes;
+    writer.Write<U>({.values = values}, bytes);
+    return bytes;
+  }
+
+  tests::GuardedPart _part;
+};
 
 constexpr std::array<Missing, 6> kMissing{Missing::None, Missing::Few,
                                           Missing::Half, Missing::First,
@@ -464,8 +531,9 @@ TYPED_TEST(NumbersTest, EveryKindIsChosenForItsPattern) {
       std::find_if(patterns.begin(), patterns.end(),
                    [&](const auto& one) { return one.name == name; });
     EXPECT_NE(patterns.end(), pattern);
+    Random of_values{12};
     std::string text;
-    Check(pattern->make(40000, gen), {}, config, false, gen, &text);
+    Check(pattern->make(40000, of_values), {}, config, false, gen, &text);
     return text;
   };
   const NumberConfig small{.bit_price = kSizeOnly, .slack = 1.2};
@@ -481,7 +549,7 @@ TYPED_TEST(NumbersTest, EveryKindIsChosenForItsPattern) {
   expect("mostly one value", "usual");
   expect("ids with breaks", "stride1(");
   expect("one bit in some blocks", "patch");
-  expect("skewed", "coded", small);
+  expect("mostly narrow", "coded", small);
   expect("bits", "tuples", small);
   if (sizeof(U) >= 4) {
     expect("few values per block", "lists");
@@ -558,23 +626,16 @@ TYPED_TEST(NumbersTest, EveryBlockOfRisingValuesHasBounds) {
                                 : 0;
         return at = std::min(at, kMost);
       });
-      NumberWriter writer{config};
-      Buffer bytes;
-      writer.Write<U>({.values = values}, bytes);
-      const tests::GuardedPart part{{bytes.data(), bytes.size()}};
-      PartCursor in{part.Bytes()};
-      const auto numbers = OpenNumbers<U>(in, kRows);
-      std::string text;
-      numbers->Describe(text);
-      SCOPED_TRACE(testing::Message() << text << ", one in " << rare);
-      if (!absl::StartsWith(text, "stride1") &&
-          !absl::StartsWith(text, "delta")) {
+      const WrittenNumbers<U> written{values, config};
+      SCOPED_TRACE(testing::Message() << written.text << ", one in " << rare);
+      if (!absl::StartsWith(written.text, "stride1") &&
+          !absl::StartsWith(written.text, "delta")) {
         continue;
       }
       size_t found = 0;
       for (size_t block = 0; block != BlocksOf(kRows); ++block) {
         ValueRange<U> range;
-        if (!numbers->Bounds(block, range)) {
+        if (!written.numbers->Bounds(block, range)) {
           continue;
         }
         ++found;
@@ -585,6 +646,74 @@ TYPED_TEST(NumbersTest, EveryBlockOfRisingValuesHasBounds) {
       EXPECT_LE(BlocksOf(kRows) - 1, found);
     }
   }
+}
+
+TYPED_TEST(NumbersTest, ARunFromTheFirstRowOfABlockToItsLastIsKnown) {
+  using U = TypeParam;
+  Random gen{19};
+  constexpr size_t kRows = 60 * kBlockRows + 77;
+  size_t checked = 0;
+  for (const uint64_t longest : {2, 9, 40}) {
+    for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+      std::vector<U> values;
+      while (values.size() < kRows) {
+        const size_t quarters = 1 + gen() % longest;
+        values.insert(values.end(), quarters * kBlockRows / 4, Any<U>(gen));
+      }
+      values.resize(kRows);
+      const WrittenNumbers<U> written{values, config};
+      SCOPED_TRACE(written.text);
+      if (!absl::StartsWith(written.text, "runs(")) {
+        continue;
+      }
+      ++checked;
+      for (size_t block = 0; block != BlocksOf(kRows); ++block) {
+        const auto first = values.begin() + block * kBlockRows;
+        const bool same = std::all_of(first, first + RowsOf(block, kRows),
+                                      [&](U value) { return value == *first; });
+        ValueRange<U> range;
+        ASSERT_EQ(same, written.numbers->Bounds(block, range));
+        if (same) {
+          ASSERT_EQ(*first, range.least);
+          ASSERT_EQ(*first, range.most);
+        }
+      }
+    }
+  }
+  if (sizeof(U) >= 4) {
+    EXPECT_LT(0, checked);
+  }
+}
+
+TYPED_TEST(NumbersTest, OnlyBlocksWithExceptionsHaveNoBounds) {
+  using U = TypeParam;
+  Random gen{20};
+  constexpr size_t kRows = 40 * kBlockRows + 77;
+  constexpr U kUsual = 32;
+  size_t checked = 0;
+  for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+    auto values =
+      Fill<U>(kRows, [&](size_t) { return kUsual + gen() % kUsual; });
+    for (size_t block = 0; block < BlocksOf(kRows); block += 3) {
+      values[block * kBlockRows + gen() % 77] =
+        std::numeric_limits<U>::max() - static_cast<U>(gen() % 8);
+    }
+    const WrittenNumbers<U> written{values, config};
+    SCOPED_TRACE(written.text);
+    if (written.text != "packed+patch") {
+      continue;
+    }
+    ++checked;
+    for (size_t block = 0; block != BlocksOf(kRows); ++block) {
+      ValueRange<U> range;
+      ASSERT_EQ(block % 3 != 0, written.numbers->Bounds(block, range));
+      if (block % 3 != 0) {
+        ASSERT_LE(kUsual, range.least);
+        ASSERT_GE(3 * kUsual, range.most);
+      }
+    }
+  }
+  EXPECT_LT(0, checked);
 }
 
 TEST(NumberIdsTest, TimeMachineAndCounterOfAnIdStandApart) {
@@ -667,21 +796,39 @@ TYPED_TEST(DecimalsTest, EveryFloatComesBackBitForBit) {
   EXPECT_TRUE(absl::StrContains(first, "dec")) << first;
 }
 
-TEST(NumberCursorTest, CopiesAnyRange) {
+TEST(NumberCursorTest, CopiesAnyRangeAndPicksAnyRows) {
   Random gen{14};
-  const auto values = Patterns<uint32_t>()[3].make(5000, gen);
-  Buffer bytes;
-  NumberWriter{}.Write<uint32_t>({.values = values}, bytes);
-  const tests::GuardedPart part{bytes};
-  PartCursor in{part.Bytes()};
-  NumberCursor<uint32_t> cursor{OpenNumbers<uint32_t>(in, values.size())};
-  for (int i = 0; i != 500; ++i) {
-    const size_t first = gen() % values.size();
-    const size_t count = gen() % (values.size() - first + 1);
-    std::vector<uint32_t> read(count);
-    cursor.Copy(first, count, read.data());
-    ASSERT_TRUE(std::equal(read.begin(), read.end(),
-                           values.begin() + static_cast<ptrdiff_t>(first)));
+  for (const auto& pattern : Patterns<uint32_t>()) {
+    const auto values = pattern.make(5000, gen);
+    for (const auto& config : {NumberConfig{}, kCompactNumbers}) {
+      WrittenNumbers<uint32_t> written{values, config};
+      SCOPED_TRACE(testing::Message() << pattern.name << ": " << written.text);
+      NumberCursor<uint32_t> cursor{std::move(written.numbers)};
+      for (int i = 0; i != 200; ++i) {
+        const size_t first = gen() % values.size();
+        const size_t count = gen() % (values.size() - first + 1);
+        const auto expected = values.begin() + static_cast<ptrdiff_t>(first);
+        std::vector<uint32_t> read(count);
+        cursor.Copy(first, count, read.data());
+        ASSERT_TRUE(std::equal(read.begin(), read.end(), expected));
+        const auto* const range = cursor.Range(first, count, read.data());
+        ASSERT_TRUE(std::equal(range, range + count, expected));
+        const size_t block = gen() % BlocksOf(values.size());
+        const size_t rows = RowsOf(block, values.size());
+        std::vector<size_t> places(1 + gen() % (i % 2 == 0 ? 12 : 300));
+        for (auto& place : places) {
+          place = gen() % rows;
+        }
+        std::sort(places.begin(), places.end());
+        size_t picked = 0;
+        cursor.Pick(
+          block, places.size(), [&](size_t k) { return places[k]; },
+          [&](size_t k, uint32_t value) {
+            picked += values[block * kBlockRows + places[k]] == value ? 1 : 0;
+          });
+        ASSERT_EQ(places.size(), picked) << "block " << block;
+      }
+    }
   }
 }
 

@@ -148,8 +148,8 @@ std::shared_ptr<const OpenedPool> PoolOf(const ColumnSegment& segment) {
   }
   auto pool = std::make_shared<OpenedPool>();
   if (segment.shared_size != 0) {
-    auto block =
-      segment.ctx.RegisterColBlock(segment.shared_offset, segment.shared_size);
+    auto block = segment.ctx.RegisterColBlock(
+      segment.shared_offset, segment.shared_size, encoding::kReadSlack);
     pool->bytes = Runtime::Get().Buffers().Pin(block);
     encoding::PartCursor in{{pool->bytes.Ptr(), segment.shared_size}};
     pool->view.Open(in);
@@ -753,41 +753,36 @@ class TextScan final : public SegmentScanState {
              const duckdb::SelectionVector& result_sel, idx_t offset) {
     auto* const out = duckdb::FlatVector::GetDataMutable<Value>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
-    const bool dictionary = _part.Dictionary();
-    const bool pages = dictionary && FetchesPages(count);
+    const auto to_of = [&](idx_t i) {
+      return offset + result_sel.get_index(i);
+    };
+    if (!_part.Dictionary()) {
+      for (idx_t i = 0; i < count; ++i) {
+        if (_part.Nulls().IsNull(rows[i])) {
+          validity.SetInvalid(to_of(i));
+        } else {
+          out[to_of(i)] = One(_part.TextOf(rows[i]), result);
+        }
+      }
+      return;
+    }
+    const bool pages = FetchesPages(count);
     if (pages) {
       _entries.Allocate();
     }
-    const auto text_of = [&](uint64_t row, const uint32_t* codes) {
-      return !dictionary ? _part.TextOf(row)
-             : codes     ? size_t{codes[row % kBlockRows]}
-                         : size_t{_part.Codes()->At(row)};
-    };
-    const size_t alone = dictionary ? _part.Codes()->AloneRows() : count;
-    for (idx_t i = 0; i < count;) {
-      const uint64_t block = rows[i] / kBlockRows;
-      auto end = i + 1;
-      while (end < count && rows[end] / kBlockRows == block) {
-        ++end;
-      }
-      const auto* const valid = _part.Nulls().Valid(block);
-      const auto* const codes =
-        end - i > alone ? _part.Codes().Block(block) : nullptr;
-      for (; i != end; ++i) {
-        const uint64_t row = rows[i];
-        const auto at = row % kBlockRows;
-        const auto to = offset + result_sel.get_index(i);
-        if (valid && (valid[at / 64] >> at % 64 & 1) == 0) {
-          validity.SetInvalid(to);
-          continue;
-        }
-        const auto text = text_of(row, codes);
-        if (pages) {
-          _entries.NeedEntry(text);
-          out[to] = _entries.Values()[text];
-        } else {
-          out[to] = One(dictionary ? text - kFirstEntry : text, result);
-        }
+    SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
+    std::array<uint32_t, STANDARD_VECTOR_SIZE> entries;
+    EntriesAt(
+      count, [rows](idx_t i) { return uint64_t{rows[i]}; }, entries.data());
+    for (idx_t i = 0; i < count; ++i) {
+      const auto entry = entries[i];
+      if (entry == kNullEntry) {
+        validity.SetInvalid(to_of(i));
+      } else if (pages) {
+        _entries.NeedEntry(entry);
+        out[to_of(i)] = _entries.Values()[entry];
+      } else {
+        out[to_of(i)] = One(entry - kFirstEntry, result);
       }
     }
     if (pages) {
@@ -1285,26 +1280,26 @@ class TextScan final : public SegmentScanState {
       }
       return;
     }
-    const size_t alone = _part.Codes()->AloneRows();
-    for (idx_t i = 0; i < sel_count;) {
-      const uint64_t block = (first + sel.get_index(i)) / kBlockRows;
-      auto end = i + 1;
-      while (end < sel_count &&
-             (first + sel.get_index(end)) / kBlockRows == block) {
-        ++end;
-      }
+    EntriesAt(
+      sel_count, [&](idx_t i) { return first + sel.get_index(i); }, entries);
+  }
+
+  template<typename RowOf>
+  void EntriesAt(idx_t count, RowOf row_of, uint32_t* entries) {
+    ForEachBlockOf(count, row_of, [&](uint64_t block, idx_t from, idx_t end) {
+      const auto at = [&](idx_t i) IRS_FORCE_INLINE {
+        return row_of(from + i) % kBlockRows;
+      };
+      _part.Codes().Pick(block, end - from, at,
+                         [&](idx_t i, uint32_t code)
+                           IRS_FORCE_INLINE { entries[from + i] = code; });
       const auto* const valid = _part.Nulls().Valid(block);
-      const auto* const codes =
-        end - i > alone ? _part.Codes().Block(block) : nullptr;
-      for (; i != end; ++i) {
-        const uint64_t row = first + sel.get_index(i);
-        const auto at = row % kBlockRows;
-        const bool there = !valid || (valid[at / 64] >> at % 64 & 1) != 0;
-        entries[i] = !there  ? kNullEntry
-                     : codes ? codes[at]
-                             : _part.Codes()->At(row);
+      for (idx_t i = 0; valid && i != end - from; ++i) {
+        if ((valid[at(i) / 64] >> at(i) % 64 & 1) == 0) {
+          entries[from + i] = kNullEntry;
+        }
       }
-    }
+    });
   }
 
   void KeepRanges(const EntryRanges& ranges) {
@@ -1330,6 +1325,17 @@ class TextScan final : public SegmentScanState {
       return;
     }
     if (_kept.Every()) {
+      return;
+    }
+    if (AreFew(sel_count, count)) {
+      std::array<uint32_t, STANDARD_VECTOR_SIZE / kFewShare> entries;
+      EntriesOf(first, count, sel, sel_count, entries.data());
+      idx_t kept = 0;
+      for (idx_t i = 0; i < sel_count; ++i) {
+        sel.set_index(kept, sel.get_index(i));
+        kept += _kept.Keeps(entries[i]) ? 1 : 0;
+      }
+      sel_count = kept;
       return;
     }
     RowKeeper keeper{count, sel, sel_count};

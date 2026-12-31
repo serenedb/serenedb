@@ -52,7 +52,8 @@ namespace irs {
 
 class ColWriter final {
  public:
-  explicit ColWriter(FileTracker& tracker);
+  explicit ColWriter(FileTracker& tracker,
+                     PartOrder order = PartOrder::ByRowGroup);
 
   ColWriter(const ColWriter&) = delete;
   ColWriter& operator=(const ColWriter&) = delete;
@@ -91,6 +92,8 @@ class ColWriter final {
   uint64_t RowGroupRows(uint64_t row, uint64_t uniform) const noexcept;
 
   RowGroupParts& Parts() noexcept { return _parts; }
+
+  uint64_t PlaceOf(field_id id) const { return _by_id.at(id); }
 
   void Deliver(uint64_t row_group) {
     _parts.Deliver(row_group, _columns.size());
@@ -155,7 +158,7 @@ class ColWriter final {
   ColFileWriter _file;
   std::shared_ptr<SegmentReader> _reader;
   WriteContext _write_ctx;
-  RowGroupParts _parts{_write_ctx};
+  RowGroupParts _parts;
   std::vector<Column> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
   std::vector<uint64_t> _row_group_starts;

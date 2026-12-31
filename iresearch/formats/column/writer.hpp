@@ -335,6 +335,7 @@ class ColumnWriter final {
   std::vector<std::unique_ptr<ListIngest>> _ingest;
   std::vector<duckdb::UnifiedVectorFormat> _field_rows;
   WrittenColumn _column;
+  containers::FlatHashMap<const void*, uint64_t> _sinks;
   uint64_t _row_group = 0;
   uint64_t _related_rows = 0;
   ColumnWriteState _state;

@@ -258,6 +258,8 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
     total_string_length += bytes;
   }
 
+  bool IsAscii() const noexcept { return is_varchar && !has_unicode; }
+
   void Merge(BaseStatistics& other) const {
     MergeBase(other, Hugeint::Convert(total_string_length));
     if (is_geometry) {

@@ -466,6 +466,7 @@ class ColumnReader {
   void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
                  ScanState* s) const noexcept;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
+  uint64_t SlackBehind(size_t block) const noexcept;
   bool ReadsFront(size_t block, const ScanState& s) const noexcept;
   bool ReadsShared(size_t block, const ScanState& s) const noexcept {
     return _segments[block].shared_size != 0 && !ReadsFront(block, s);

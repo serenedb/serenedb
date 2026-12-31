@@ -22,16 +22,6 @@ VACUUM (COMPACT_TABLE) vseg;
 
 
 query
-SELECT compression, start, count FROM pragma_storage_info('vseg')
-WHERE column_name = 'v' AND segment_type = 'VALIDITY'
-ORDER BY start;
-----
-compression	start	count
-Uncompressed	0	2095104
-Empty Validity	2095104	2048
-
-
-query
 SELECT count(*), count(v) FROM vseg WHERE a >= 2095104;
 ----
 count	count

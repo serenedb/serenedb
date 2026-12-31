@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -131,6 +132,10 @@ class Numbers : public NullSource {
 
   virtual size_t AloneRows() const noexcept { return 0; }
 
+  virtual bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) {
+    return false;
+  }
+
   virtual bool Bounds(size_t block, ValueRange<U>& range) { return false; }
 
   virtual bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
@@ -170,8 +175,47 @@ class NumberCursor {
 
   void Copy(size_t first, size_t count, U* out);
 
+  const U* Range(size_t first, size_t count, U* room) {
+    const size_t at = first % kBlockRows;
+    if (count != 0 && at + count <= kBlockRows) {
+      return Block(first / kBlockRows) + at;
+    }
+    Copy(first, count, room);
+    return room;
+  }
+
+  template<typename At, typename To>
+  IRS_FORCE_INLINE void Pick(size_t block, size_t count, At at, To to) {
+    if (block != _block) {
+      if (count <= _numbers->AloneRows()) {
+        for (size_t i = 0; i != count; ++i) {
+          to(i, _numbers->At(block * kBlockRows + at(i)));
+        }
+        return;
+      }
+      if (count <= kFewRows) {
+        uint16_t rows[kFewRows];
+        U values[kFewRows];
+        for (size_t i = 0; i != count; ++i) {
+          rows[i] = static_cast<uint16_t>(at(i));
+        }
+        if (_numbers->ReadSome(block, {rows, count}, values)) {
+          for (size_t i = 0; i != count; ++i) {
+            to(i, values[i]);
+          }
+          return;
+        }
+      }
+    }
+    const U* const values = Block(block);
+    for (size_t i = 0; i != count; ++i) {
+      to(i, values[at(i)]);
+    }
+  }
+
  private:
   static constexpr size_t kNone = ~size_t{0};
+  static constexpr size_t kFewRows = kBlockRows / 8;
 
   NumbersPtr<U> _numbers;
   size_t _block = kNone;

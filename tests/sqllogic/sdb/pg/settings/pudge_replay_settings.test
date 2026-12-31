@@ -1,46 +1,4 @@
 statement ok
-SET GLOBAL disabled_compression_methods = ' rle, fsst ';
-
-query
-SHOW disabled_compression_methods;
-----
-disabled_compression_methods
-RLE,FSST
-
-statement error
-SET GLOBAL disabled_compression_methods = 'auto';
-----
-db error: ERROR: Compression method auto cannot be disabled
-
-
-statement error
-SET GLOBAL disabled_compression_methods = 'constant';
-----
-db error: ERROR: Compression method constant cannot be disabled
-
-
-statement error
-SET GLOBAL disabled_compression_methods = 'empty';
-----
-db error: ERROR: Compression method empty cannot be disabled
-
-
-query
-SHOW disabled_compression_methods;
-----
-disabled_compression_methods
-RLE,FSST
-
-statement ok
-SET GLOBAL disabled_compression_methods = 'rle, NoNe';
-
-query
-SELECT current_setting('disabled_compression_methods') = '' AS all_enabled;
-----
-all_enabled
-t
-
-statement ok
 SET GLOBAL external_file_cache_spill_size = '322MiB';
 
 query

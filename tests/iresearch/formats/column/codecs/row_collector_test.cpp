@@ -30,6 +30,7 @@
 
 #include "iresearch/formats/column/codecs/encoder_pool.hpp"
 #include "iresearch/formats/column/codecs/row_collector.hpp"
+#include "iresearch/formats/column/codecs/text_column.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -77,15 +78,32 @@ duckdb::Vector Flat(const LogicalType& type, const std::vector<Value>& rows,
   return flat;
 }
 
-void Check(const std::string& name, const LogicalType& type,
-           const std::vector<Value>& rows) {
-  const Feed flat = [&](irs::codecs::RowCollector& to) {
+Feed InVectors(const LogicalType& type, const std::vector<Value>& rows) {
+  return [&](irs::codecs::RowCollector& to) {
     for (size_t at = 0; at < rows.size(); at += STANDARD_VECTOR_SIZE) {
       const auto count =
         std::min<size_t>(rows.size() - at, STANDARD_VECTOR_SIZE);
       to.Add(Flat(type, rows, at, count), 0, count);
     }
   };
+}
+
+bool GetsDictionary(size_t rows, irs::Compression compression,
+                    const std::function<std::string(uint64_t)>& text) {
+  const LogicalType type{LogicalTypeId::VARCHAR};
+  std::vector<Value> values;
+  for (uint64_t row = 0; row != rows; ++row) {
+    values.emplace_back(text(row));
+  }
+  const auto written =
+    Collect(type, compression, InVectors(type, values), false);
+  EXPECT_EQ(irs::codecs::Kind::Texts, written.kind);
+  return irs::codecs::TextHead::From(written.bytes.front()).dictionary;
+}
+
+void Check(const std::string& name, const LogicalType& type,
+           const std::vector<Value>& rows) {
+  const auto flat = InVectors(type, rows);
   const Feed uneven = [&](irs::codecs::RowCollector& to) {
     for (size_t at = 0, step = 0; at < rows.size(); ++step) {
       const auto count =
@@ -211,6 +229,33 @@ TEST(RowCollectorTest, TheSameRowsGiveTheSameBytesHoweverTheyArrive) {
       ASSERT_NO_FATAL_FAILURE(
         Check(name, type, Rows(type, 9000, value, null_every)));
     }
+  }
+}
+
+TEST(TextDictionaryTest, IsKeptWhereItSavesMoreThanItsCodesTake) {
+  const auto random = [](uint64_t seed) {
+    return absl::StrCat(absl::Hex(Mix(seed), absl::kZeroPad16),
+                        absl::Hex(Mix(~seed), absl::kZeroPad16));
+  };
+  for (const auto compression :
+       {irs::Compression::Default, irs::Compression::Compact}) {
+    SCOPED_TRACE(static_cast<int>(compression));
+    const auto gets = [&](size_t rows, auto&& text) {
+      return GetsDictionary(rows, compression, text);
+    };
+    EXPECT_TRUE(gets(8192, [&](uint64_t row) { return random(row % 1000); }));
+    EXPECT_TRUE(gets(8192, [&](uint64_t row) { return random(row * 5 / 8); }));
+    EXPECT_FALSE(gets(8192, random));
+    EXPECT_TRUE(gets(8192, [&](uint64_t row) {
+      const auto place = row * 4099 % 8192;
+      return absl::StrCat(random(place / 4), random(place / 4 + 10000), place);
+    }));
+    EXPECT_FALSE(gets(5, random));
+    EXPECT_FALSE(gets(1, random));
+    EXPECT_TRUE(gets(100, [&](uint64_t row) { return random(row % 60); }));
+    EXPECT_FALSE(gets(100, [](uint64_t row) {
+      return std::string(1, static_cast<char>('A' + row % 60));
+    }));
   }
 }
 

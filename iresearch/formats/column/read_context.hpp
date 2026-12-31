@@ -93,7 +93,8 @@ class ReadContext final : public BlockManager {
   };
 
   std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
-                                                        uint64_t size);
+                                                        uint64_t size,
+                                                        uint64_t slack = 0);
   std::shared_ptr<duckdb::BlockHandle> RegisterFront(uint64_t offset,
                                                      uint64_t size);
 
@@ -106,16 +107,21 @@ class ReadContext final : public BlockManager {
                   duckdb::idx_t block_count) final;
 
  private:
+  struct BlockBytes {
+    uint64_t size;
+    uint64_t readable;
+  };
+
   void ResetFile(const duckdb::InputFile* file);
   bool Maps(uint64_t offset, uint64_t size) const noexcept {
     return _mapping && offset % 8 == 0 && offset + size <= _mapping->Size();
   }
   bool Wraps(uint64_t offset, uint64_t size) const noexcept;
-  std::shared_ptr<duckdb::BlockHandle> Register(uint64_t id, uint64_t size);
+  std::shared_ptr<duckdb::BlockHandle> Register(uint64_t id, BlockBytes bytes);
 
   duckdb::InputFileReader _in;
   duckdb::MemoryMappedFile* _mapping = nullptr;
-  containers::FlatHashMap<uint64_t, uint64_t> _sizes;
+  containers::FlatHashMap<uint64_t, BlockBytes> _sizes;
   containers::NodeHashMap<field_id, FirstTouches> _pairs;
   bool _random_access = false;
   bool _read_ahead = true;

@@ -55,6 +55,17 @@
 #include "iresearch/vector/struct.hpp"
 
 namespace irs {
+namespace {
+
+constexpr uint64_t kRowsInABox = 16384;
+
+uint64_t MostRowsOfAPart(const duckdb::LogicalType& type) noexcept {
+  return type.id() == duckdb::LogicalTypeId::GEOMETRY
+           ? kRowsInABox
+           : std::numeric_limits<uint64_t>::max();
+}
+
+}  // namespace
 
 uint64_t CopyBytes(ReadContext& source, uint64_t offset, uint64_t size,
                    ColFileWriter& out) {
@@ -216,9 +227,12 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
     };
     absl::c_copy(bytes, part.bytes.begin());
     codecs::SetBounds(part, block.statistics);
+    const uint64_t place =
+      _owner->PlaceOf(_id) << 32 |
+      _sinks.try_emplace(&sink, _sinks.size()).first->second;
     _column.placed.push_back(
       {&sink, sink.size() - 1,
-       &_owner->Parts().Add(_row_group, std::move(part))});
+       &_owner->Parts().Add(_row_group, place, std::move(part))});
   } else if (!bytes.empty()) {
     const std::string_view part{reinterpret_cast<const char*>(bytes.data()),
                                 bytes.size()};
@@ -645,7 +659,8 @@ void ColumnWriter::Reorder(std::span<const uint32_t> new2old) {
 }
 
 void ColumnWriter::OpenRowGroup() noexcept {
-  _rg_rows = _owner->RowGroupRows(_row_start, _options.row_group_size);
+  _rg_rows = std::min(_owner->RowGroupRows(_row_start, _options.row_group_size),
+                      MostRowsOfAPart(_type));
 }
 
 WriteChunk& ColumnWriter::OpenChunk() {
@@ -1097,7 +1112,8 @@ void ColumnWriter::SealRowGroup(bool whole) {
     SealStaged({chunks, _staged_rows}, whole);
   } else {
     const size_t per_seal = std::max<size_t>(
-      1, size_t{_options.row_group_size} / size_t{STANDARD_VECTOR_SIZE});
+      1, std::min<uint64_t>(_options.row_group_size, MostRowsOfAPart(_type)) /
+           size_t{STANDARD_VECTOR_SIZE});
     for (size_t begin = 0; begin < chunks.size(); begin += per_seal) {
       WriteRows slice{
         chunks.subspan(begin, std::min(per_seal, chunks.size() - begin))};

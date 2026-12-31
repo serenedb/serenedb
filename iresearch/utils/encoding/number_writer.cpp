@@ -762,7 +762,7 @@ struct NumberWriter::State {
       case NumberKind::Stride:
         return WriteStride(input.values, option.stride, depth, off, out);
       case NumberKind::Tuples:
-        return WriteTuples(input.values, option.log2, depth, off, out);
+        return WriteTuples(input.values, facts, option.log2, depth, off, out);
       case NumberKind::Decimal:
         if constexpr (sizeof(U) >= sizeof(float)) {
           return WriteDecimal(input, option.step, depth, off, out);
@@ -1051,7 +1051,7 @@ struct NumberWriter::State {
     const bool holds = free != 0 && input.any_bits != 0;
     std::vector<uint64_t> picks;
     constexpr size_t kPicks = 4096;
-    constexpr size_t kCuts = 256;
+    constexpr size_t kCuts = 128;
     const size_t stride = OddStep(n + kPicks - 1, kPicks);
     picks.reserve(n / stride + 3);
     for (size_t i = stride / 2; i < n; i += stride) {
@@ -1600,11 +1600,11 @@ struct NumberWriter::State {
   }
 
   template<typename U>
-  static bool NarrowCodes(std::span<const U> values, uint8_t* codes) {
+  static bool NarrowCodes(std::span<const U> values, const Facts<U>& facts,
+                          uint8_t* codes) {
     constexpr size_t kMostCodes = 256;
-    const auto [low, high] = absl::c_minmax_element(values);
-    const U least = *low;
-    if (uint64_t{static_cast<U>(*high - least)} < kMostCodes) {
+    const U least = facts.all_least;
+    if (uint64_t{static_cast<U>(facts.all_most - least)} < kMostCodes) {
       for (size_t i = 0; i != values.size(); ++i) {
         codes[i] = static_cast<uint8_t>(values[i] - least);
       }
@@ -1627,13 +1627,14 @@ struct NumberWriter::State {
   }
 
   template<typename U>
-  Written WriteTuples(std::span<const U> values, unsigned log2, unsigned depth,
-                      uint32_t off, Buffer& out) {
+  Written WriteTuples(std::span<const U> values, const Facts<U>& facts,
+                      unsigned log2, unsigned depth, uint32_t off,
+                      Buffer& out) {
     const size_t arity = size_t{1} << log2;
     const size_t n = values.size();
     const size_t count = (n + arity - 1) / arity;
     ScratchVector<uint8_t> codes(count * arity);
-    if (!NarrowCodes(values, codes.data())) {
+    if (!NarrowCodes(values, facts, codes.data())) {
       return WriteAgain<U>({.values = values}, NumberKind::Tuples, depth, off,
                            out);
     }

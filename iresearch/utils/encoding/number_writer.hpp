@@ -47,7 +47,7 @@ struct NumberConfig {
 
 inline constexpr NumberConfig kCompactNumbers{
   .bit_price = kSizeOnly,
-  .slack = 1.2,
+  .slack = 1.05,
   .sampled_blocks = 4,
   .looks_twice = true,
 };

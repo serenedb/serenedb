@@ -885,7 +885,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
 
 bool MergePlan::Plan() {
   SDB_ASSERT(!_key_order || _key_order->Order().Rows() == _docs);
-  _col_writer = std::make_unique<ColWriter>(_tracker);
+  _col_writer = std::make_unique<ColWriter>(_tracker, PartOrder::ByColumn);
   _col_writer->SetFieldOptions(_field_options);
   _columns =
     std::make_unique<ColumnMerger>(_sources, _field_options, Order(), _cache);

@@ -56,7 +56,7 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
       EXTENSION (est=300000, rows=200) Join Type: INNER; Conditions: st_intersects(geom, box)
-        TABLE_SCAN (est=300000, rows=38912) Table: probe; Projections: geom
+        TABLE_SCAN (est=300000, rows=16384) Table: probe; Projections: geom
           Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             Column {Field: geom; Check: optional: st_intersects_extent(geom, 'POLYGON ((100 0, 100 1000, 399 1000, 399 0, 100 0))'::GEOMETRY)}

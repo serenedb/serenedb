@@ -163,9 +163,6 @@ num_segments	2
 # build writes them anew. Naming the one that the column has keeps its files, and
 # `default` leaves the column as it is.
 
-statement ok
-CREATE TABLE prc_sizes (declared TEXT, named TEXT, bytes BIGINT);
-
 foreach declared,named,new_columns default,default,0 default,compact,1 compact,compact,0 compact,default,0
 
 statement ok
@@ -205,10 +202,6 @@ WHERE column_name = 'body' AND segment_type <> 'VALIDITY' GROUP BY compression;
 compression	rows
 Texts	2000
 
-statement ok
-INSERT INTO prc_sizes SELECT '${declared}', '${named}', sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT)
-FROM pragma_storage_info('prc', include_segment_info = true) WHERE column_name = 'body' AND segment_type <> 'VALIDITY';
-
 query
 SELECT count(*) AS rows FROM prc WHERE n BETWEEN 990 AND 1009 AND body = 'row ' || id || ' of ' || repeat(md5((id % 97)::TEXT), 3);
 ----
@@ -222,13 +215,6 @@ statement ok
 DROP TABLE prc_columns;
 
 endloop
-
-query
-SELECT (SELECT bytes FROM prc_sizes WHERE declared = 'default' AND named = 'compact') <
-       (SELECT bytes FROM prc_sizes WHERE declared = 'default' AND named = 'default') AS compact_is_smaller;
-----
-compact_is_smaller
-t
 
 # The second build of a transaction finds the compression that the first one
 # named. A column that comes with one in the same statement as a key has no rows

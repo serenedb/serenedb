@@ -62,11 +62,12 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
 
 }  // namespace
 
-ColWriter::ColWriter(FileTracker& tracker)
+ColWriter::ColWriter(FileTracker& tracker, PartOrder order)
   : _tracker{tracker},
     _file{
       [&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
-    _write_ctx{irs::Runtime::Get().Buffers(), _file} {}
+    _write_ctx{irs::Runtime::Get().Buffers(), _file},
+    _parts{_write_ctx, order} {}
 
 void ColWriter::SetFieldOptions(
   const IndexFieldOptions* field_options) noexcept {

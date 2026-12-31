@@ -43,14 +43,21 @@ struct PartPlace {
   uint64_t source_size = 0;
 };
 
+enum class PartOrder : uint8_t {
+  ByRowGroup,
+  ByColumn,
+};
+
 class RowGroupParts {
  public:
-  explicit RowGroupParts(WriteContext& ctx) noexcept : _ctx{ctx} {}
+  RowGroupParts(WriteContext& ctx, PartOrder order) noexcept
+    : _ctx{ctx}, _order{order} {}
 
   RowGroupParts(const RowGroupParts&) = delete;
   RowGroupParts& operator=(const RowGroupParts&) = delete;
 
-  const PartPlace& Add(uint64_t row_group, codecs::EncodedPart part);
+  const PartPlace& Add(uint64_t row_group, uint64_t column,
+                       codecs::EncodedPart part);
 
   void Deliver(uint64_t row_group, size_t columns);
 
@@ -60,21 +67,29 @@ class RowGroupParts {
   struct Waiting {
     codecs::EncodedPart part;
     PartPlace* place;
+    uint64_t column;
   };
 
   struct RowGroup {
+    uint64_t number = 0;
     std::vector<Waiting> parts;
     size_t bytes = 0;
     size_t columns = 0;
   };
 
-  void Write(RowGroup row_group);
+  using RowGroups = std::vector<RowGroup>;
+
+  void Write(RowGroups row_groups);
+  void Relate(RowGroup& row_group);
   RowGroup Take(uint64_t row_group) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  RowGroups TakeComplete() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   WriteContext& _ctx;
+  const PartOrder _order;
   absl::Mutex _mutex;
   std::deque<PartPlace> _places ABSL_GUARDED_BY(_mutex);
   containers::FlatHashMap<uint64_t, RowGroup> _open ABSL_GUARDED_BY(_mutex);
+  RowGroups _complete ABSL_GUARDED_BY(_mutex);
   size_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
 };
 

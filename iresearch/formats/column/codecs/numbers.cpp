@@ -83,23 +83,25 @@ class NumberPart {
   void Pick(idx_t count, RowOf row_of, ToOf to_of, duckdb::Vector& result) {
     auto* const out = duckdb::FlatVector::GetDataMutableUnsafe<U>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
-    auto& numbers = *_numbers;
-    const size_t alone = numbers.AloneRows();
     ForEachBlockOf(count, row_of, [&](uint64_t block, idx_t from, idx_t end) {
-      if (end - from > alone) {
-        const auto* const values = Block(block);
-        for (auto i = from; i != end; ++i) {
-          out[to_of(i)] = values[row_of(i) % kBlockRows];
-        }
-      } else {
-        for (auto i = from; i != end; ++i) {
-          out[to_of(i)] = numbers.At(row_of(i));
-        }
-      }
+      _numbers.Pick(
+        block, end - from,
+        [&](idx_t i) IRS_FORCE_INLINE { return row_of(from + i) % kBlockRows; },
+        [&](idx_t i, U value)
+          IRS_FORCE_INLINE { out[to_of(from + i)] = value; });
       if (const auto* const valid = _nulls.Valid(block)) {
         PickNulls(valid, from, end, row_of, to_of, validity);
       }
     });
+  }
+
+  void PickInPlace(uint64_t first, const duckdb::SelectionVector& sel,
+                   idx_t count, duckdb::Vector& result) {
+    const auto* const rows = sel.data();
+    Pick(
+      count,
+      [first, rows](idx_t i) IRS_FORCE_INLINE { return first + rows[i]; },
+      [rows](idx_t i) IRS_FORCE_INLINE { return idx_t{rows[i]}; }, result);
   }
 
   void Describe(std::string& out) const {
@@ -166,17 +168,21 @@ class ValueFilter {
     }
   }
 
-  Found Find(encoding::Numbers<U>& numbers, uint64_t block, uint64_t candidates,
-             uint64_t* mask) {
+  Found FindByBounds(encoding::Numbers<U>& numbers, uint64_t block) {
     if (const auto found = FoundBy(_any); found != Found::Unread) {
       return found;
     }
     ValueRange<U> range;
-    if (_checks && _set_bounds && numbers.Bounds(block, range)) {
-      if (const auto found = FoundBy(CheckRange(range));
-          found != Found::Unread) {
-        return found;
-      }
+    return _checks && _set_bounds && numbers.Bounds(block, range)
+             ? FoundBy(CheckRange(range))
+             : Found::Unread;
+  }
+
+  Found Find(encoding::Numbers<U>& numbers, uint64_t block, uint64_t candidates,
+             uint64_t* mask) {
+    if (const auto found = FindByBounds(numbers, block);
+        found != Found::Unread) {
+      return found;
     }
     const auto keep = [&](const U* values, size_t count, uint64_t* kept) {
       Keep(values, count, kept);
@@ -376,6 +382,38 @@ void FinishMask(NumberPart<U>& part, ValueFilter<U>& filter,
 }
 
 template<typename U>
+void FilterFew(NumberPart<U>& part, ValueFilter<U>& filter, uint64_t first,
+               idx_t count, duckdb::Vector& result,
+               duckdb::SelectionVector& sel, idx_t& sel_count,
+               duckdb::TableFilterState& filter_state, bool filter_only) {
+  auto* const rows = sel.data();
+  const bool nulls = part.Nulls().Any();
+  const bool keeps_null = nulls && filter.KeepsNull();
+  bool every = !nulls || keeps_null;
+  idx_t left = 0;
+  ForEachBlockOf(
+    sel_count,
+    [first, rows](idx_t i) IRS_FORCE_INLINE { return first + rows[i]; },
+    [&](uint64_t block, idx_t from, idx_t end) {
+      const auto found = filter.FindByBounds(part.Stored(), block);
+      if (found == Found::None && !keeps_null) {
+        return;
+      }
+      every = every && found == Found::Every;
+      std::copy(rows + from, rows + end, rows + left);
+      left += end - from;
+    });
+  sel_count = left;
+  if (left == 0 || (every && filter_only)) {
+    return;
+  }
+  part.PickInPlace(first, sel, left, result);
+  if (!every) {
+    FilterRows(sel, result, filter_state, count, sel_count);
+  }
+}
+
+template<typename U>
 void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
             duckdb::Vector& result, duckdb::SelectionVector& sel,
             idx_t& sel_count, duckdb::TableFilterState& filter_state) {
@@ -389,7 +427,13 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
   }
   auto& filter = *scan.filter;
   filter.Begin();
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   const uint64_t first = state.GetPositionInSegment();
+  if (AreFew(sel_count, count)) {
+    FilterFew(part, filter, first, count, result, sel, sel_count, filter_state,
+              state.filter_only);
+    return;
+  }
   const uint64_t candidates = RowsAtThisRate(segment, state, sel_count, count);
   std::array<FoundPiece, kMostPieces> pieces;
   size_t size = 0;
@@ -411,7 +455,6 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
     }
     unread += found.found == Found::Unread ? 1 : 0;
   });
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   auto* out = duckdb::FlatVector::GetDataMutableUnsafe<U>(result);
   const auto read = [&](const Piece& piece) {
     part.Read(first + piece.done, piece.rows, out + piece.done);
@@ -426,10 +469,18 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
     return;
   }
   RowKeeper keeper{count, sel, sel_count};
+  const bool reads = !state.filter_only;
+  const bool reads_later = reads && unread == 0;
+  std::array<Piece, kMostPieces> later;
+  size_t left = 0;
   for (auto& found : std::span{pieces}.first(size)) {
     FinishMask(part, filter, found);
-    if (keeper.Keep(found.piece, found.mask.data()) && !state.filter_only) {
-      read(found.piece);
+    if (keeper.Keep(found.piece, found.mask.data()) && reads) {
+      if (reads_later) {
+        later[left++] = found.piece;
+      } else {
+        read(found.piece);
+      }
     }
     const auto [block, at, rows, done] = found.piece;
     if (!state.dynamic_filter && at + rows != kBlockRows) {
@@ -438,6 +489,13 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
     }
   }
   keeper.Finish();
+  if (left != 0 && AreFew(sel_count, count)) {
+    part.PickInPlace(first, sel, sel_count, result);
+    return;
+  }
+  for (const auto& piece : std::span{later}.first(left)) {
+    read(piece);
+  }
 }
 
 template<typename U>

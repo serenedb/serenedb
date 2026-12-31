@@ -24,7 +24,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <limits>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -78,21 +80,75 @@ void ClearFrom(size_t rows, uint64_t* mask) noexcept {
   }
 }
 
+void MarkRows(size_t from, size_t to, uint64_t* mask) noexcept {
+  while (from < to) {
+    const size_t end = std::min(to, from / 64 * 64 + 64);
+    mask[from / 64] |= ~uint64_t{0} >> (64 - (end - from)) << from % 64;
+    from = end;
+  }
+}
+
+bool KeepAlike(size_t values, uint64_t* kept, size_t rows,
+               uint64_t* mask) noexcept {
+  if (values % 64 != 0) {
+    kept[values / 64] &= (uint64_t{1} << values % 64) - 1;
+  }
+  size_t count = 0;
+  for (size_t word = 0; word * 64 < values; ++word) {
+    count += static_cast<size_t>(std::popcount(kept[word]));
+  }
+  if (count != 0 && count != values) {
+    return false;
+  }
+  std::fill_n(mask, kMaskWords, count == 0 ? 0 : ~uint64_t{0});
+  ClearFrom(rows, mask);
+  return true;
+}
+
 void KeepRuns(const uint16_t* starts, size_t count, const uint64_t* kept,
               size_t rows, uint64_t* mask) noexcept {
   std::fill_n(mask, kMaskWords, 0);
+  bool inside = false;
   size_t from = 0;
-  for (size_t run = 0; run <= count; ++run) {
-    const size_t to = run == count ? rows : starts[run];
-    if ((kept[run / 64] >> run % 64 & 1) != 0) {
-      for (size_t at = from; at < to;) {
-        const size_t end = std::min(to, at / 64 * 64 + 64);
-        const uint64_t bits = ~uint64_t{0} >> (64 - (end - at));
-        mask[at / 64] |= bits << at % 64;
-        at = end;
+  for (size_t word = 0; word * 64 <= count; ++word) {
+    uint64_t turns = kept[word] ^ (kept[word] << 1 | (inside ? 1 : 0));
+    for (; turns != 0; turns &= turns - 1) {
+      const size_t run =
+        word * 64 + static_cast<size_t>(std::countr_zero(turns));
+      const size_t row = run == 0 ? 0 : run > count ? rows : starts[run - 1];
+      if (inside) {
+        MarkRows(from, row, mask);
       }
+      from = row;
+      inside = !inside;
     }
-    from = to;
+  }
+  if (inside) {
+    MarkRows(from, rows, mask);
+  }
+}
+
+inline constexpr size_t kSkippedRuns = 8;
+inline constexpr size_t kMostWalked = kBlockRows / 4;
+
+template<typename U>
+void PickFromRuns(uint16_t* starts, const U* values, size_t count,
+                  std::span<const uint16_t> rows, U* out) noexcept {
+  std::fill_n(starts + count, kSkippedRuns,
+              std::numeric_limits<uint16_t>::max());
+  size_t run = 0;
+  uint16_t last = 0;
+  for (size_t i = 0; i != rows.size(); ++i) {
+    const uint16_t row = rows[i];
+    run = row < last ? 0 : run;
+    last = row;
+    while (starts[run + kSkippedRuns - 1] <= row) {
+      run += kSkippedRuns;
+    }
+    while (starts[run] <= row) {
+      ++run;
+    }
+    out[i] = values[run];
   }
 }
 
@@ -223,6 +279,8 @@ class Exceptions {
   }
 
   bool Any() const noexcept { return _rows->Size() != 0; }
+
+  bool In(size_t block) noexcept { return Any() && _rows.At(block).count != 0; }
 
   template<typename U>
   size_t List(size_t block, unsigned bits, uint16_t* rows,
@@ -360,7 +418,7 @@ class PackedNumbers final : public Numbers<U> {
   }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
-    if (_exceptions.Any()) {
+    if (_exceptions.In(block)) {
       return false;
     }
     range = RangeUpTo(static_cast<U>(_bases[block]),
@@ -442,7 +500,7 @@ class DeltaNumbers final : public Numbers<U> {
     if (_rising && BoundsOfRising(_firsts, block, this->Size(), _bias, range)) {
       return true;
     }
-    if (_exceptions.Any()) {
+    if (_exceptions.In(block)) {
       return false;
     }
     StepRange<W> steps;
@@ -638,12 +696,32 @@ class RunNumbers final : public Numbers<U> {
 
   size_t AloneRows() const noexcept final { return 1; }
 
-  bool Bounds(size_t block, ValueRange<U>& range) final {
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
     const auto& place = _starts.At(block);
-    if (place.count != 0) {
+    if (place.count > kMostWalked) {
       return false;
     }
-    range.least = range.most = Value(place.before);
+    U room[kMostWalked + 1];
+    uint16_t starts[kListRoom];
+    _starts->List(block, place, starts);
+    PickFromRuns(starts, _values.Range(place.before, place.count + 1, room),
+                 place.count, rows, out);
+    return true;
+  }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    const auto& place = _starts.At(block);
+    if (place.count > 1) {
+      return false;
+    }
+    if (place.count == 1) {
+      uint16_t start[kListRoom];
+      _starts->List(block, place, start);
+      if (start[0] != 0) {
+        return false;
+      }
+    }
+    range.least = range.most = Value(place.before + place.count);
     return true;
   }
 
@@ -654,13 +732,15 @@ class RunNumbers final : public Numbers<U> {
     if (place.count * 4 > rows) {
       return false;
     }
-    U values[kBlockRows + 16];
-    uint16_t starts[kListRoom];
+    U room[kBlockRows + 16];
     uint64_t kept[kMaskWords + 1];
-    _values.Copy(place.before, place.count + 1, values);
-    _starts->List(block, place, starts);
-    keep(values, place.count + 1, kept);
-    KeepRuns(starts, place.count, kept, rows, mask);
+    keep(_values.Range(place.before, place.count + 1, room), place.count + 1,
+         kept);
+    if (!KeepAlike(place.count + 1, kept, rows, mask)) {
+      uint16_t starts[kListRoom];
+      _starts->List(block, place, starts);
+      KeepRuns(starts, place.count, kept, rows, mask);
+    }
     return true;
   }
 
@@ -1212,10 +1292,31 @@ class RunAtNumbers final : public Numbers<U> {
 
   size_t AloneRows() const noexcept final { return 1; }
 
-  bool Bounds(size_t block, ValueRange<U>& range) final {
-    const size_t run = _before[block];
-    if (run != _before[block + 1]) {
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    const size_t first = _before[block];
+    const size_t more = _before[block + 1] - first;
+    if (more > kMostWalked) {
       return false;
+    }
+    U room[kMostWalked + 1];
+    uint16_t starts[kListRoom];
+    ReadStarts(block, first, more, RowsOf(block, this->Size()), starts);
+    PickFromRuns(starts, _values.Range(first, more + 1, room), more, rows, out);
+    return true;
+  }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    const size_t run = _before[block + 1];
+    const size_t more = run - _before[block];
+    if (more > 1) {
+      return false;
+    }
+    if (more == 1) {
+      uint32_t start;
+      _starts.Copy(run, 1, &start);
+      if (start != block * kBlockRows) {
+        return false;
+      }
     }
     range.least = range.most =
       _values.Block(run / kBlockRows)[run % kBlockRows];
@@ -1230,13 +1331,14 @@ class RunAtNumbers final : public Numbers<U> {
     if (more * 4 > rows) {
       return false;
     }
-    U values[kBlockRows + 16];
-    uint16_t starts[kBlockRows];
+    U room[kBlockRows + 16];
     uint64_t kept[kMaskWords + 1];
-    ReadStarts(block, first, more, rows, starts);
-    _values.Copy(first, more + 1, values);
-    keep(values, more + 1, kept);
-    KeepRuns(starts, more, kept, rows, mask);
+    keep(_values.Range(first, more + 1, room), more + 1, kept);
+    if (!KeepAlike(more + 1, kept, rows, mask)) {
+      uint16_t starts[kBlockRows];
+      ReadStarts(block, first, more, rows, starts);
+      KeepRuns(starts, more, kept, rows, mask);
+    }
     return true;
   }
 
@@ -1253,8 +1355,8 @@ class RunAtNumbers final : public Numbers<U> {
  private:
   void ReadStarts(size_t block, size_t first, size_t more, size_t rows,
                   uint16_t* starts) {
-    uint32_t in_part[kBlockRows];
-    _starts.Copy(first + 1, more, in_part);
+    uint32_t room[kBlockRows];
+    const auto* const in_part = _starts.Range(first + 1, more, room);
     const auto before = static_cast<uint32_t>(block * kBlockRows);
     const auto last = static_cast<uint32_t>(rows);
     for (size_t run = 0; run != more; ++run) {

@@ -236,6 +236,12 @@ inline uint64_t RowsAtThisRate(const ColumnSegment& segment,
   return left * rows / count;
 }
 
+inline constexpr duckdb::idx_t kFewShare = 16;
+
+constexpr bool AreFew(duckdb::idx_t rows, duckdb::idx_t count) noexcept {
+  return rows * kFewShare <= count;
+}
+
 inline constexpr size_t kMostPieces =
   STANDARD_VECTOR_SIZE / encoding::kBlockRows + 1;
 

@@ -83,9 +83,19 @@ struct Numbered {
   std::vector<uint32_t> in_piece;
   size_t in_halves = 0;
 
-  explicit Numbered(const Sample& sample) : places(sample.Size()) {
+  Numbered(const Sample& sample, uint64_t least, uint64_t most)
+    : places(sample.Size()) {
     SDB_ASSERT(sample.Size() <= kMostPicks);
     const size_t slots = std::bit_ceil(sample.Size() + sample.Size() / 2 + 2);
+    if (most - least < slots) {
+      Number<true>(sample, slots, least);
+    } else {
+      Number<false>(sample, slots, least);
+    }
+  }
+
+  template<bool kNear>
+  void Number(const Sample& sample, size_t slots, uint64_t least) {
     const auto shift = 64 - static_cast<unsigned>(std::countr_zero(slots));
     constexpr uint16_t kFree = 0xFFFF;
     std::vector<uint16_t> table(slots, kFree);
@@ -97,8 +107,11 @@ struct Numbered {
       const auto add = [&](std::span<const uint64_t> some) {
         for (size_t i = 0; i != some.size();) {
           const uint64_t value = some[i];
-          size_t slot = (value ^ value >> 32) * 0x9E3779B97F4A7C15 >> shift;
-          while (table[slot] != kFree && values[table[slot]] != value) {
+          size_t slot = kNear ? value - least
+                              : (value ^ value >> 32) * 0x9E3779B97F4A7C15 >>
+                                  shift;
+          while (!kNear && table[slot] != kFree &&
+                 values[table[slot]] != value) {
             slot = (slot + 1) & (slots - 1);
           }
           if (table[slot] == kFree) {
@@ -321,7 +334,7 @@ class Estimator {
     if (leaf.bits < 0.05) {
       return;
     }
-    Numbered numbered{sample};
+    Numbered numbered{sample, leaf.least, leaf.most};
     const double distinct =
       sample.share == 1
         ? static_cast<double>(numbered.values.size())
@@ -899,9 +912,13 @@ class Estimator {
     std::array<uint32_t, 65> steps{};
     double narrow = 0;
     size_t changes = 0;
+    uint64_t all_least = std::numeric_limits<uint64_t>::max();
+    uint64_t all_most = 0;
     sample.ForEachPiece([&](std::span<const uint64_t> piece) {
       const auto [low, high] = absl::c_minmax_element(piece);
       const uint64_t least = *low;
+      all_least = std::min(all_least, least);
+      all_most = std::max(all_most, *high);
       narrow += static_cast<double>(piece.size()) * WidthOf(*high - least);
       for (const uint64_t value : piece) {
         ++widths[WidthOf(value - least)];
@@ -917,7 +934,7 @@ class Estimator {
     const double values = ClassBits(widths, n);
     double repeated = kFar;
     if (values > 1) {
-      const Numbered numbered{sample};
+      const Numbered numbered{sample, all_least, all_most};
       double entropy = 0;
       double once = 0;
       for (const uint32_t count : numbered.counts) {

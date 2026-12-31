@@ -5166,11 +5166,11 @@ TEST_F(ColumnReaderTest, ReproMultiRowSparseAppend) {
   }
 }
 
-// Repro: a DENSE dict_fsst column (pk1..pk4) read in a segment that ALSO holds
+// Repro: a DENSE column of texts (pk1..pk4) read in a segment that ALSO holds
 // a SPARSE column (the InsertNullsColumns shape: PK col + nullable value col).
 TEST_F(ColumnReaderTest, ReproDensePkWithSparseSibling) {
   constexpr irs::field_id kVal = 80;  // sparse, written first
-  constexpr irs::field_id kPk = 81;   // dense dict_fsst
+  constexpr irs::field_id kPk = 81;   // dense
   const std::vector<std::string> pks = {"pk1", "pk2", "pk3", "pk4"};
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
@@ -5214,8 +5214,7 @@ TEST_F(ColumnReaderTest, ReproDensePkWithSparseSibling) {
 }
 
 // Repro: many short all-valid BLOB strings sharing a tight common prefix
-// ("row_0".."row_499") -- the shape that triggers dict_fsst. Written densely,
-// point-read scattered rows. Catches dict_fsst point-read corruption.
+// ("row_0".."row_499"), written densely, point-read in scattered rows.
 TEST_F(ColumnReaderTest, ReproShortPkPointRead) {
   constexpr irs::field_id kB = 72;
   constexpr uint64_t kRows = 500;
@@ -5263,8 +5262,7 @@ TEST_F(ColumnReaderTest, ReproShortPkPointRead) {
   const auto* cb = r.Column(kB);
   ASSERT_NE(cb, nullptr);
   // Scattered point reads, a fresh reader per backward jump (the
-  // columns_rw_typed access shape) -- catches dict_fsst point-read decode
-  // corruption.
+  // columns_rw_typed access shape).
   for (const uint64_t i : {uint64_t{0}, uint64_t{5}, uint64_t{17}, uint64_t{99},
                            uint64_t{250}, uint64_t{499}}) {
     irs::ColumnReader::BlobPointReader pr{r, *cb};

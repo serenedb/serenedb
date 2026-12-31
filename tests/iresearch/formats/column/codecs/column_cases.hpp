@@ -662,6 +662,35 @@ inline void ShapedTextCases(const CheckCase& check) {
       return absl::StrCat("n", Decimal(Mix(g), width), "n");
     });
   }
+  for (const size_t width : {1, 3, 8, 9, 16, 17, 32}) {
+    text(absl::StrCat(width, " digits of sixteen"), All, [=](uint64_t g) {
+      return absl::StrCat(Hex(Mix(g), width / 2),
+                          Hex(Mix(g + 1), width - width / 2));
+    });
+  }
+  for (const size_t width : {1, 5, 6, 7, 12, 13, 26}) {
+    text(absl::StrCat(width, " digits of thirty-two"), All, [=](uint64_t g) {
+      constexpr std::string_view kLetters = "234567abcdefghijklmnopqrstuvwxyz";
+      return absl::StrCat(Digits(Mix(g), width / 2, 32, kLetters), "/",
+                          Digits(Mix(g + 1), width - width / 2, 32, kLetters));
+    });
+  }
+  text("more numbers than a shape may hold", All, [](uint64_t g) {
+    std::string out;
+    for (uint64_t i = 0; i != 20; ++i) {
+      absl::StrAppend(&out, "v", i % 10, "=", Decimal(Mix(g + i), 3), ";");
+    }
+    return out;
+  });
+  text("others that have a shape of their own", Periodic, [&](uint64_t g) {
+    return Mix(g) % 6 != 0        ? order(g)
+           : Mix(g + 5) % 6 != 0 ? uuid(g)
+                                 : absl::StrCat("neither ", g % 700);
+  });
+  text("a dictionary of shapes with others", Periodic, [&](uint64_t g) {
+    const auto k = Mix(g) % 1200;
+    return k % 7 == 0 ? absl::StrCat("order/", k, " was lost") : order(k);
+  });
   text("a shape with others among them", Periodic, [&](uint64_t g) {
     return Mix(g) % 9 == 0 ? absl::StrCat("no order at ", g) : order(g);
   });

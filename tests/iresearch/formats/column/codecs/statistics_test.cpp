@@ -485,6 +485,92 @@ TEST_F(ColumnStatisticsTest, RowGroupsOfNullsStoreNothing) {
   }
 }
 
+TEST_F(ColumnStatisticsTest, NullsOfNestedColumnsAreCountedPerRowGroup) {
+  const auto pair = LogicalType::STRUCT(
+    {{"number", LogicalType::INTEGER}, {"text", LogicalType::VARCHAR}});
+  const auto list = LogicalType::LIST(LogicalType::INTEGER);
+  const auto array = LogicalType::ARRAY(LogicalType::INTEGER, 2);
+  const auto map = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::INTEGER);
+  const auto number = [](uint64_t g) {
+    return Value::INTEGER(static_cast<int32_t>(g % 1000));
+  };
+  const auto valid = [](uint64_t g) {
+    const auto row = g % kRgSize;
+    switch (g / kRgSize) {
+      case 0:
+        return true;
+      case 1:
+        return false;
+      case 2:
+        return Mix(g) % 5 != 0;
+      case 3:
+        return row != kRgSize - 1;
+      case 4:
+        return row == 0;
+      default:
+        return row / 1000 % 2 == 0;
+    }
+  };
+  const std::vector<Case> cases{
+    {"a struct", pair, valid,
+     [&](uint64_t g) {
+       return Value::STRUCT(pair, {number(g), Value{absl::StrCat("t", g)}});
+     }},
+    {"a list", list, valid,
+     [&](uint64_t g) {
+       return Value::LIST(LogicalType::INTEGER,
+                          std::vector<Value>(g % 3, number(g)));
+     }},
+    {"an array", array, valid,
+     [&](uint64_t g) {
+       return Value::ARRAY(LogicalType::INTEGER, {number(g), number(g + 1)});
+     }},
+    {"a map", map, valid,
+     [&](uint64_t g) {
+       return Value::MAP(LogicalType::VARCHAR, LogicalType::INTEGER,
+                         {Value{"key"}}, {number(g)});
+     }},
+  };
+  for (auto c : cases) {
+    c.rows = 5 * kRgSize + 2500;
+    const auto rows = ExpectedRows(c);
+    for (const auto compression : kCompressions) {
+      SCOPED_TRACE(
+        absl::StrCat(c.name, ", ", magic_enum::enum_name(compression)));
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
+      irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+      const auto* col = r.Column(kField);
+      ASSERT_NE(nullptr, col);
+      ASSERT_TRUE(col->HasValidity());
+      const auto blocks = col->Validity()->DataBlocks();
+      ASSERT_EQ(6, blocks.size());
+      size_t first = 0;
+      size_t all_nulls = 0;
+      for (const auto& block : blocks) {
+        SCOPED_TRACE(first);
+        const auto nulls = static_cast<size_t>(absl::c_count_if(
+          std::span{rows}.subspan(first, block.tuple_count),
+          [](const Value& v) { return v.IsNull(); }));
+        EXPECT_EQ(Kind::Nulls, block.codec->kind);
+        EXPECT_EQ(nulls, block.statistics.NullCount().GetIndex());
+        EXPECT_EQ(block.tuple_count - nulls,
+                  block.statistics.ValueCount().GetIndex());
+        EXPECT_EQ(nulls != 0, block.statistics.CanHaveNull());
+        EXPECT_EQ(nulls != block.tuple_count, block.statistics.CanHaveNoNull());
+        EXPECT_EQ(nulls == 0 || nulls == block.tuple_count,
+                  block.byte_size == 0);
+        first += block.tuple_count;
+        all_nulls += nulls;
+      }
+      ASSERT_EQ(rows.size(), first);
+      EXPECT_EQ(all_nulls, col->MergedStatistics().NullCount().GetIndex());
+      ASSERT_NO_FATAL_FAILURE(
+        CheckWholeScan({r, r.Ctx(), *col, rows, c.rg_size}));
+    }
+  }
+}
+
 TEST_F(ColumnStatisticsTest, VectorsOfOneValueAreConstantVectors) {
   constexpr uint64_t kRun = 5000;
   constexpr uint64_t kValues = 40000;

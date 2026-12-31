@@ -23,6 +23,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -30,12 +31,15 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/codec.hpp"
+#include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/index/merge/memory.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/meta/enum_name.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "tests/iresearch/formats/column/codecs/column_cases.hpp"
 #include "tests/iresearch/formats/column/codecs/column_checks.hpp"
 #include "tests/iresearch/formats/column/codecs/column_tables.hpp"
@@ -47,7 +51,6 @@ namespace {
 
 using namespace tests::codecs;
 using irs::Compression;
-using irs::codecs::Kind;
 
 struct Shape {
   std::string name;
@@ -545,6 +548,105 @@ TEST_F(RowGroupsTest, PartsBeyondWhatMayWaitForTheirRowGroupReadBack) {
     EXPECT_LT(uint64_t{16} << 20, block.byte_size);
   }
   ASSERT_NO_FATAL_FAILURE(CheckTable(reader, table));
+}
+
+TEST_F(RowGroupsTest, RowGroupsCutShortForMemoryReadBack) {
+  constexpr uint32_t kGroup = 20480;
+  constexpr uint64_t kCount = 2 * kGroup + 5000;
+  const auto user = [](uint64_t row) { return Mix(row) % 700; };
+  const auto list = LogicalType::LIST(LogicalType::BIGINT);
+  const Table table{
+    {"user", LogicalType::BIGINT, RowsOf(kCount,
+                                         [&](uint64_t row) {
+                                           return Value::BIGINT(
+                                             static_cast<int64_t>(
+                                               Mix(user(row)) >> 1));
+                                         }),
+     Compression::Compact, kGroup},
+    {"follows", LogicalType::BIGINT, RowsOf(kCount,
+                                            [&](uint64_t row) {
+                                              return Value::BIGINT(
+                                                static_cast<int64_t>(
+                                                  Mix(user(row) + 1) >> 1));
+                                            }),
+     Compression::Compact, kGroup},
+    {"a text that follows", LogicalType::VARCHAR,
+     RowsOf(kCount,
+            [&](uint64_t row) {
+              return row % 11 == 0
+                       ? Value{LogicalType::VARCHAR}
+                       : Value{absl::StrCat("city ", Mix(user(row) + 2) % 5000)};
+            }),
+     Compression::Compact, kGroup},
+    {"a list", list, RowsOf(kCount,
+                            [&](uint64_t row) {
+                              return Value::LIST(
+                                LogicalType::BIGINT,
+                                std::vector<Value>(
+                                  row % 4,
+                                  Value::BIGINT(static_cast<int64_t>(row))));
+                            }),
+     Compression::Compact, kGroup},
+  };
+  for (const std::vector<size_t>& tight :
+       {std::vector<size_t>{0}, std::vector<size_t>{1},
+        std::vector<size_t>{0, 1, 2, 3}}) {
+    SCOPED_TRACE(absl::StrCat(tight.size(), " columns from ", tight.front()));
+    irs::MergeMemory memory;
+    memory.SetReservation(100'000);
+    std::atomic_uint64_t row_bytes{0};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    WriteTable(dir, kSeg, table, {}, [&](size_t i, irs::ColumnWriter& writer) {
+      if (absl::c_linear_search(tight, i)) {
+        writer.SetBudget(irs::StagingBudget{memory, row_bytes, 0});
+      }
+    });
+    EXPECT_EQ(0, memory.Held());
+    irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
+    for (size_t i = 0; i != table.size(); ++i) {
+      const auto blocks = reader.Column(IdOf(i))->DataBlocks().size();
+      EXPECT_EQ(absl::c_linear_search(tight, i), blocks > 3)
+        << table[i].name << " has " << blocks;
+    }
+    ASSERT_NO_FATAL_FAILURE(CheckTable(reader, table));
+  }
+}
+
+TEST_F(RowGroupsTest, RowsAppendedThroughASelectionAreTheRowsSelected) {
+  constexpr uint32_t kGroup = 500;
+  auto shapes = Shapes();
+  for (const auto& nested : NestedShapes()) {
+    shapes.push_back({nested.name, nested.type, [=](uint64_t row) {
+                        return nested.value(row, kGroup);
+                      }});
+  }
+  for (const auto& shape : shapes) {
+    SCOPED_TRACE(shape.name);
+    const auto rows = RowsOf(6 * kGroup + 70, shape.value);
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
+    {
+      irs::ColWriter w{dir.Tracker(kSeg)};
+      auto& column =
+        w.OpenColumn(kField, shape.type, {.row_group_size = kGroup});
+      for (uint64_t pos = 0; pos < rows.size(); pos += STANDARD_VECTOR_SIZE) {
+        const auto take =
+          std::min<duckdb::idx_t>(rows.size() - pos, STANDARD_VECTOR_SIZE);
+        duckdb::Vector reversed{shape.type, STANDARD_VECTOR_SIZE};
+        duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+        for (duckdb::idx_t k = 0; k != take; ++k) {
+          reversed.SetValue(k, rows[pos + take - 1 - k]);
+          sel.set_index(k, take - 1 - k);
+        }
+        duckdb::FlatVector::SetSize(reversed, take);
+        column.Append(duckdb::Vector{reversed, sel, take}, take);
+      }
+      w.Commit(0);
+      dir.Seal(kSeg, *w.TakeReader());
+    }
+    irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
+    ASSERT_NO_FATAL_FAILURE(CheckReads(
+      {reader, reader.Ctx(), *reader.Column(kField), rows, kGroup}));
+  }
 }
 
 TEST_F(RowGroupsTest, RowGroupsOfOneValueSurviveMerges) {

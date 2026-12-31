@@ -133,7 +133,7 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, bool nullable) {
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{seg->fs, kRoot, kSeg};
-    irs::ColWriter w{tracker, irs::WriteTier::Merge};
+    irs::ColWriter w{tracker};
     auto& cw = w.OpenColumn(kField, type);
     uint64_t pos = 0;
     while (pos < seg->rows) {
@@ -273,7 +273,7 @@ void IrsWriteSeal(benchmark::State& state, Shape shape, bool nullable) {
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    irs::ColWriter w{tracker, irs::WriteTier::Merge};
+    irs::ColWriter w{tracker};
     auto& cw = w.OpenColumn(kField, type);
     uint64_t pos = 0;
     while (pos < n) {

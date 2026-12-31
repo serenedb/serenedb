@@ -72,6 +72,7 @@ add_library(
     formats/column/codecs/filters_test.cpp
     formats/column/codecs/paths_test.cpp
     formats/column/codecs/related_columns_test.cpp
+    formats/column/codecs/rewritten_columns_test.cpp
     formats/column/codecs/row_collector_test.cpp
     formats/column/codecs/row_groups_test.cpp
     formats/column/codecs/statistics_test.cpp

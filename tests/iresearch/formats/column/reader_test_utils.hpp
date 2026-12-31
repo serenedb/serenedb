@@ -88,10 +88,10 @@ inline irs::WrittenSegment MergeColumns(
   const tests::IndexDir& dir, std::span<const irs::SegmentView* const> segments,
   irs::ColumnOptionsProvider columns,
   uint32_t rg_size = duckdb::DEFAULT_ROW_GROUP_SIZE,
-  const irs::MergeProgress& progress = {}) {
+  const irs::MergeProgress& progress = {}, size_t threads = 1) {
   const auto options = tests::FieldOptions(std::move(columns), rg_size);
   auto doc_map = irs::MakeMergeDocMap(segments);
-  const tests::merge::MergeSession session{1};
+  const tests::merge::MergeSession session{threads};
   return irs::MergeSegments(session.Context(), dir.Directory(),
                             irs::NextSegmentId(dir.SegmentIds()), doc_map,
                             {.field_options = options.get()}, progress)

@@ -71,8 +71,11 @@ std::vector<Value> RowsOf(uint64_t rows, auto&& value_at) {
   return values;
 }
 
+using Opened = std::function<void(size_t column, irs::ColumnWriter& writer)>;
+
 inline void WriteTable(const tests::IndexDir& dir, std::string_view name,
-                       const Table& table, std::vector<uint64_t> starts = {}) {
+                       const Table& table, std::vector<uint64_t> starts = {},
+                       const Opened& opened = {}) {
   irs::ColWriter w{dir.Tracker(name)};
   w.SetRowGroupStarts(std::move(starts));
   std::vector<irs::ColumnWriter*> writers;
@@ -80,6 +83,9 @@ inline void WriteTable(const tests::IndexDir& dir, std::string_view name,
     writers.push_back(&w.OpenColumn(IdOf(i), table[i].type,
                                     {.row_group_size = table[i].group,
                                      .compression = table[i].compression}));
+    if (opened) {
+      opened(i, *writers.back());
+    }
   }
   for (size_t i = 0; i != table.size(); ++i) {
     AppendRows(*writers[i], table[i].type, table[i].rows);
@@ -138,13 +144,14 @@ inline irs::WrittenSegment OpenSegment(
 }
 
 inline void CheckMerge(const tests::IndexDir& dir, const Table& expected,
-                       std::span<const irs::SegmentView* const> segments) {
+                       std::span<const irs::SegmentView* const> segments,
+                       size_t threads = 1) {
   const auto merged = tests::column::MergeColumns(
     dir, segments,
     [&](irs::field_id id) {
       return irs::ColumnOptions{.compression = expected[id - 1].compression};
     },
-    expected.front().group);
+    expected.front().group, {}, threads);
   if (expected.front().rows.empty()) {
     ASSERT_FALSE(merged.segment);
     return;
@@ -154,7 +161,8 @@ inline void CheckMerge(const tests::IndexDir& dir, const Table& expected,
 }
 
 inline void CheckMergedRows(const std::vector<Table>& tables,
-                            const std::function<bool(uint64_t)>& is_deleted) {
+                            const std::function<bool(uint64_t)>& is_deleted,
+                            size_t threads = 1) {
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   Table expected;
   for (const auto& column : tables.front()) {
@@ -185,7 +193,7 @@ inline void CheckMergedRows(const std::vector<Table>& tables,
   for (const auto& segment : written) {
     segments.push_back(&views.emplace_back(segment.View()));
   }
-  ASSERT_NO_FATAL_FAILURE(CheckMerge(dir, expected, segments));
+  ASSERT_NO_FATAL_FAILURE(CheckMerge(dir, expected, segments, threads));
 }
 
 }  // namespace tests::codecs

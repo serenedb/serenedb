@@ -411,6 +411,55 @@ TEST_F(RelatedColumnsTest, ADependencyThatEndsInsideARowGroupLosesNothing) {
   }
 }
 
+TEST_F(RelatedColumnsTest, RowsMissingInASkewedSourceKeepTheirValueElsewhere) {
+  constexpr uint32_t kRowCount = 20480;
+  struct Amounts {
+    uint64_t most;
+    uint64_t unit;
+    uint64_t a_null_of;
+  };
+  for (const auto& [most, unit, a_null_of] :
+       {Amounts{600, 16, 8}, Amounts{600, 16, 16}, Amounts{300, 32, 8},
+        Amounts{300, 32, 16}}) {
+    const auto missing = [&](uint64_t row) {
+      return Mix(row + 9) % a_null_of == 0;
+    };
+    const auto amount = [&](uint64_t row) {
+      const auto m = Mix(row);
+      const auto whole =
+        m % most * (m >> 20 & 255) / 256 * (m >> 28 & 255) / 256;
+      return whole * unit + unit -
+             (whole == 0 || (m >> 40) % 10 >= 3 ? 1 : 5);
+    };
+    for (const auto compression :
+         {Compression::Default, Compression::Compact}) {
+      SCOPED_TRACE(absl::StrCat(most, " times ", unit, ", a null of ",
+                                a_null_of, ", ",
+                                magic_enum::enum_name(compression)));
+      const Table table{
+        {"an amount", LogicalType::INTEGER,
+         RowsOf(kRowCount,
+                [&](uint64_t row) {
+                  return missing(row) ? Value{LogicalType::INTEGER}
+                                      : Value::INTEGER(
+                                          static_cast<int32_t>(amount(row)));
+                }),
+         compression, kRowCount},
+        {"follows", LogicalType::BIGINT,
+         RowsOf(kRowCount,
+                [&](uint64_t row) {
+                  return Number(missing(row) ? 77 : Mix(amount(row)) >> 1);
+                }),
+         compression, kRowCount},
+      };
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      WriteTable(dir, kSeg, table);
+      irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
+      ASSERT_NO_FATAL_FAILURE(CheckTable(reader, table));
+    }
+  }
+}
+
 TEST_F(RelatedColumnsTest, ExceptionsInBlocksNoEstimateSawLoseNothing) {
   constexpr uint32_t kBlocks = 40;
   constexpr uint32_t kLarge = kBlocks * 1024;
@@ -595,6 +644,22 @@ TEST_F(RelatedColumnsTest, MergesKeepTheLiveRowsOfEveryColumn) {
                                 ", deleted: ", name));
       ASSERT_NO_FATAL_FAILURE(CheckMergedRows({first, second}, is_deleted));
     }
+  }
+}
+
+TEST_F(RelatedColumnsTest, MergesOnManyThreadsKeepEveryColumn) {
+  std::vector<Table> tables(2);
+  for (const size_t source : {0, 1, 4}) {
+    for (size_t at = 0; at != tables.size(); ++at) {
+      absl::c_move(FollowersOf(Sources()[source], kAllRows - at * 9000, at != 0),
+                   std::back_inserter(tables[at]));
+    }
+  }
+  for (int round = 0; round != 3; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(CheckMergedRows(
+      tables, [&](uint64_t row) { return row % 5000 < 100U * round; },
+      /*threads=*/16));
   }
 }
 

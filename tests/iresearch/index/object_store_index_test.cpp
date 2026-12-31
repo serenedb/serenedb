@@ -743,6 +743,65 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
   EXPECT_EQ(3, store.Requests().get);
 }
 
+TEST(ObjectStoreIndexTest, a_scan_of_a_dependent_column_fetches_its_source_ahead) {
+  constexpr uint32_t kRgSize = 16 * 1024;
+  constexpr uint64_t kRows = 32 * kRgSize;
+  constexpr irs::field_id kUser = 1;
+  constexpr irs::field_id kFollows = 2;
+  const auto value = [](irs::field_id id, uint64_t row) {
+    return Mixed(static_cast<uint64_t>(Mixed(row)) % 700 * 10 + id);
+  };
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  {
+    irs::ColWriter writer{dir.Tracker("seg")};
+    const irs::ColumnWriterOptions options{
+      .row_group_size = kRgSize, .compression = irs::Compression::Compact};
+    irs::ColumnWriter* const columns[] = {
+      &writer.OpenColumn(kUser, duckdb::LogicalType::BIGINT, options),
+      &writer.OpenColumn(kFollows, duckdb::LogicalType::BIGINT, options),
+    };
+    for (auto* const column : columns) {
+      for (uint64_t pos = 0; pos != kRows; pos += STANDARD_VECTOR_SIZE) {
+        duckdb::Vector rows{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+        auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(rows);
+        for (duckdb::idx_t k = 0; k != STANDARD_VECTOR_SIZE; ++k) {
+          data[k] = value(column->Id(), pos + k);
+        }
+        duckdb::FlatVector::SetSize(rows, STANDARD_VECTOR_SIZE);
+        column->Append(rows, STANDARD_VECTOR_SIZE);
+      }
+    }
+    writer.Commit(kRows);
+    dir.Seal("seg", *writer.TakeReader());
+  }
+  const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
+  for (const auto id : {kUser, kFollows}) {
+    SCOPED_TRACE(id);
+    const auto* column = reader.Column(id);
+    ASSERT_NE(nullptr, column);
+    uint64_t dependent = 0;
+    for (const auto& block : column->DataBlocks()) {
+      dependent += block.source_size != 0 ? 1 : 0;
+    }
+    ASSERT_EQ(id == kFollows ? column->DataBlocks().size() : 0, dependent);
+    DropCachedBlocks(irs::Runtime::Get().FileCache());
+    store.ResetRequests();
+    irs::ReadContext ctx{reader};
+    auto state = column->InitScan(ctx);
+    for (uint64_t pos = 0; pos != kRows; pos += STANDARD_VECTOR_SIZE) {
+      duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+      column->Scan(state, out, STANDARD_VECTOR_SIZE);
+      out.Flatten();
+      const auto* data = duckdb::FlatVector::GetData<int64_t>(out);
+      for (duckdb::idx_t k = 0; k != STANDARD_VECTOR_SIZE; ++k) {
+        ASSERT_EQ(value(id, pos + k), data[k]) << pos + k;
+      }
+    }
+    EXPECT_GE(3, store.Requests().get);
+  }
+}
+
 TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
   constexpr uint32_t kDim = 128;
   constexpr size_t kNodes = 8;

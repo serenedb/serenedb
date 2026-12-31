@@ -471,7 +471,8 @@ void PriceMembers(std::span<Member> group, irs::SegmentPart part,
 
 class KeepPlan {
  public:
-  KeepPlan(const Rewrite& rewrite, const search::Layout& layout)
+  KeepPlan(const Rewrite& rewrite, const search::Layout& before,
+           const search::Layout& layout)
     : _layout{layout},
       _part{rewrite.added.empty() ? irs::SegmentPart::Columns
                                   : irs::SegmentPart::Index} {
@@ -479,13 +480,14 @@ class KeepPlan {
       return;
     }
     const auto& config = *layout.Config();
-    const auto& before = *layout.CommittedConfig();
     _stored = StoredColumns(config);
     for (const auto column : rewrite.column_ids) {
       const auto options = config.GetColumnOptions(column);
-      const auto known = before.GetColumnOptions(column);
-      _changes_codec |= options.compression != known.compression ||
-                        options.compression_level != known.compression_level;
+      if (before.HasColumn(column)) {
+        const auto known = before.Config()->GetColumnOptions(column);
+        _changes_codec |= options.compression != known.compression ||
+                          options.compression_level != known.compression_level;
+      }
       if (options.distinct != irs::DistinctStats::None) {
         _distinct.push_back(column);
       }
@@ -505,8 +507,10 @@ class KeepPlan {
     if (_part == irs::SegmentPart::Index) {
       return (kinds & irs::kIndexFiles) != 0 && HoldsTerms(*entry.holds);
     }
-    if (_changes_codec || (kinds & irs::kColumnFiles) == 0 ||
-        !HoldsColumns(*entry.holds)) {
+    if (_changes_codec) {
+      return false;
+    }
+    if ((kinds & irs::kColumnFiles) == 0 || !HoldsColumns(*entry.holds)) {
       return false;
     }
     if (_stored.empty() && _distinct.empty()) {
@@ -1099,7 +1103,7 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
       });
     });
   }
-  transaction.ClaimLayout(table, change);
+  const auto before = transaction.ClaimLayout(table, change);
   const Rewrite rewrite{context, table, added, progress};
   auto& store = *rewrite.store;
   const auto hidden = HiddenIn(rewrite);
@@ -1122,7 +1126,7 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
                                static_cast<int64_t>(stale->live));
       counted = true;
     }
-    const KeepPlan keep{rewrite, *stale->layout};
+    const KeepPlan keep{rewrite, *before, *stale->layout};
     if (keep.Part() == irs::SegmentPart::Columns) {
       stale->version->Open();
     }

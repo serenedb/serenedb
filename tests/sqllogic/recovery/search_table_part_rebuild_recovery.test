@@ -229,6 +229,61 @@ SELECT (SELECT bytes FROM prc_sizes WHERE codec = 'zstd' AND level = 19) <
 level_19_is_smaller
 t
 
+# The second build of a transaction finds the codec that the first one named. A
+# column that comes with a codec in the same statement as a key has no rows yet.
+
+statement ok
+CREATE TABLE prt (id INT PRIMARY KEY, body TEXT, n INT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO prt SELECT i, 'row ' || i, i FROM range(1000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) prt;
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE INDEX prt_body ON prt USING inverted(n) INCLUDE (body included (compression = 'zstd'));
+
+statement ok
+CREATE TEMP TABLE prt_columns AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
+
+statement ok
+CREATE INDEX prt_id ON prt USING inverted(id);
+
+query
+SELECT count(*) AS new_columns FROM (
+    SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col')
+    EXCEPT SELECT file FROM prt_columns
+);
+----
+new_columns
+0
+
+statement ok
+COMMIT;
+
+statement ok
+ALTER TABLE prt ADD COLUMN note TEXT USING COMPRESSION zstd, ADD UNIQUE (n);
+
+query
+SELECT count(*) AS new_columns FROM (
+    SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col')
+    EXCEPT SELECT file FROM prt_columns
+);
+----
+new_columns
+0
+
+query
+SELECT compression, sum(count) AS rows FROM pragma_storage_info('prt')
+WHERE column_name = 'body' AND segment_type <> 'VALIDITY' GROUP BY compression;
+----
+compression	rows
+ZSTD	1000
+
 statement ok
 CREATE TABLE prx (id INT PRIMARY KEY, emb FLOAT[3]) WITH (compaction_interval = 0);
 

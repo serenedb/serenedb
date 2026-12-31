@@ -13,7 +13,6 @@
 
 #include <cmath>
 
-#include "iresearch/types/operator/abs.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -36,83 +35,40 @@
 
 namespace duckdb {
 
-// Descending order is encoded as a negative quantile parameter. A zero fraction
-// is stored as negative zero, so use the sign bit to detect that case as well.
-static bool QuantileDescending(const Value& q) {
-  return std::signbit(q.GetValue<double>());
-}
-
-template<typename INPUT_TYPE>
-struct IndirectLess {
-  explicit IndirectLess(const INPUT_TYPE* inputs_p) : inputs(inputs_p) {}
-
-  bool operator()(const idx_t& lhi, const idx_t& rhi) const {
-    return inputs[lhi] < inputs[rhi];
-  }
-
-  const INPUT_TYPE* inputs;
-};
-
-template<typename T>
-static inline T QuantileAbs(const T& t) {
-  return AbsOperator::Operation<T, T>(t);
-}
-
-template<>
-inline Value QuantileAbs(const Value& v) {
-  const auto& type = v.type();
-  switch (type.id()) {
-    case LogicalTypeId::DECIMAL: {
-      const auto integral = IntegralValue::Get(v);
-      const auto width = DecimalType::GetWidth(type);
-      const auto scale = DecimalType::GetScale(type);
-      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
-        return Value::DECIMAL(
-          QuantileAbs<T>(Cast::Operation<hugeint_t, T>(integral)), width,
-          scale);
-      });
-    }
-    default:
-      return Value::DOUBLE(QuantileAbs<double>(v.GetValue<double>()));
-  }
-}
-
 //===--------------------------------------------------------------------===//
 // Quantile Bind Data
 //===--------------------------------------------------------------------===//
 
-QuantileBindData::QuantileBindData(ClientContext& context,
-                                   const Value& quantile_p)
-  : context(context),
-    quantiles(1, QuantileValue(QuantileAbs(quantile_p))),
-    order(1, 0),
-    desc(QuantileDescending(quantile_p)) {}
+// Descending order is encoded as a negative quantile parameter. A zero fraction
+// is stored as negative zero, so use the sign bit to detect that case as well.
+static bool QuantileDescending(double percentile) {
+  return std::signbit(percentile);
+}
 
 QuantileBindData::QuantileBindData(ClientContext& context,
-                                   std::span<const Value> quantiles_p)
-  : context(context) {
-  std::vector<Value> normalised;
-  size_t pos = 0;
-  size_t neg = 0;
-  for (idx_t i = 0; i < quantiles_p.size(); ++i) {
-    const auto& q = quantiles_p[i];
-    pos += (q > 0);
-    neg += QuantileDescending(q);
-    normalised.push_back(QuantileAbs(q));
-    order.push_back(i);
+                                   std::span<const double> percentiles)
+  : context(context), desc(absl::c_any_of(percentiles, QuantileDescending)) {
+  std::vector<double> normalised;
+  normalised.reserve(percentiles.size());
+  quantiles.reserve(percentiles.size());
+  for (const auto percentile : percentiles) {
+    if (desc && percentile > 0) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("QUANTILE parameters must have consistent signs"));
+    }
+    normalised.push_back(std::abs(percentile));
+    quantiles.emplace_back(Value::DOUBLE(normalised.back()));
   }
-  if (pos && neg) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("QUANTILE parameters must have consistent signs"));
-  }
-  desc = (neg > 0);
+  order = PercentileOrder(normalised);
+}
 
-  IndirectLess<Value> lt(normalised.data());
-  absl::c_sort(order, lt);
-
-  for (const auto& q : normalised) {
-    quantiles.emplace_back(q);
-  }
+std::unique_ptr<FunctionData> QuantileBindData::BindMedian(
+  BindAggregateFunctionInput& input) {
+  auto result = std::make_unique<QuantileBindData>(input.GetClientContext());
+  result->quantiles.emplace_back(Value::DECIMAL(int16_t(5), 2, 1));
+  result->order.push_back(0);
+  return result;
 }
 
 bool QuantileBindData::Equals(const FunctionData& other_p) const {
@@ -665,51 +621,23 @@ std::vector<double> ReadPercentiles(const BindAggregateFunctionInput& input,
   return percentiles;
 }
 
-static Value CheckQuantile(const Value& quantile_val) {
-  if (quantile_val.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG("QUANTILE parameter cannot be NULL"));
-  }
-  auto quantile = quantile_val.GetValue<double>();
-  if (quantile < -1 || quantile > 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("QUANTILE can only take parameters in the range [-1, 1]"));
-  }
-  if (Value::IsNan(quantile)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("QUANTILE parameter cannot be NaN"));
-  }
-
-  return quantile_val;
-}
+static constexpr PercentileErrors kQuantileErrors{
+  .null = "QUANTILE parameter cannot be NULL",
+  .nan = "QUANTILE parameter cannot be NaN",
+  .range = "QUANTILE can only take parameters in the range [-1, 1]",
+};
 
 //! Binds the quantile parameter into the bind data. It stays part of the
 //! expression tree, and the aggregate is handed it along with the input - the
 //! update callbacks only consume the leading input argument
 std::unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput& input) {
-  auto& arguments = input.GetArguments();
-  if (arguments.size() < 2) {
+  if (input.GetArguments().size() < 2) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("QUANTILE requires a range argument between [0, 1]"));
   }
-  auto quantile_val = input.GetNonNullConstant(1);
-  std::vector<Value> quantiles;
-  switch (quantile_val.type().id()) {
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::ARRAY:
-      for (const auto& element_val : ListOrArrayChildren(quantile_val)) {
-        quantiles.push_back(CheckQuantile(element_val));
-      }
-      break;
-    default:
-      quantiles.push_back(CheckQuantile(quantile_val));
-      break;
-  }
-
-  return std::make_unique<QuantileBindData>(input.GetClientContext(),
-                                            quantiles);
+  return std::make_unique<QuantileBindData>(
+    input.GetClientContext(), ReadPercentiles(input, -1, kQuantileErrors));
 }
 
 //===--------------------------------------------------------------------===//
@@ -794,8 +722,7 @@ struct MedianFunction {
     } else {
       function.ReplaceImplementation(GetAggregate(type));
     }
-    return std::make_unique<QuantileBindData>(input.GetClientContext(),
-                                              Value::DECIMAL(int16_t(5), 2, 1));
+    return QuantileBindData::BindMedian(input);
   }
 };
 

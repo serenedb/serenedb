@@ -27,7 +27,6 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/ranked_multiset.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -39,7 +38,6 @@
 #include "server/function/aggregate/list_segment.hpp"
 #include "server/function/aggregate/quantile_sort_tree.hpp"
 #include "server/function/aggregate_function.hpp"
-#include "server/function/scalar/operator/negate.hpp"
 
 namespace duckdb {
 
@@ -741,31 +739,6 @@ void ForEachQuantileFrame(AggregateInputData& aggr_input_data,
 //===--------------------------------------------------------------------===//
 // Quantile State Export
 //===--------------------------------------------------------------------===//
-template<typename T>
-inline T QuantileNeg(const T& t) {
-  return NegateOperator::Operation<T, T>(t);
-}
-
-//! Restores the sign of a normalized quantile parameter (see QuantileAbs)
-template<>
-inline Value QuantileNeg(const Value& v) {
-  const auto& type = v.type();
-  switch (type.id()) {
-    case LogicalTypeId::DECIMAL: {
-      const auto integral = IntegralValue::Get(v);
-      const auto width = DecimalType::GetWidth(type);
-      const auto scale = DecimalType::GetScale(type);
-      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
-        return Value::DECIMAL(
-          QuantileNeg<T>(Cast::Operation<hugeint_t, T>(integral)), width,
-          scale);
-      });
-    }
-    default:
-      return Value::DOUBLE(QuantileNeg<double>(v.GetValue<double>()));
-  }
-}
-
 //! Reconstructs the quantile parameter (e.g. 0.5 or [0.25, 0.75]) from the bind
 //! data, so that it can be recorded in the AGGREGATE_STATE type - param_type is
 //! the declared type of the (erased) parameter argument
@@ -775,18 +748,14 @@ inline Value QuantileParameterValue(const QuantileBindData& bind_data,
   for (auto& q : bind_data.quantiles) {
     // the bind data holds the normalized (absolute) quantiles - restore the
     // sign of descending quantiles
-    quantiles.push_back(bind_data.desc ? QuantileNeg(q.val) : q.val);
+    quantiles.push_back(Value::DOUBLE(bind_data.desc ? -q.dbl : q.dbl));
   }
   if (param_type.id() != LogicalTypeId::LIST &&
       param_type.id() != LogicalTypeId::ARRAY) {
     D_ASSERT(quantiles.size() == 1);
     return quantiles[0];
   }
-  if (quantiles.empty()) {
-    return Value::LIST(LogicalType::DOUBLE, std::move(quantiles));
-  }
-  auto child_type = quantiles[0].type();
-  return Value::LIST(child_type, std::move(quantiles));
+  return Value::LIST(LogicalType::DOUBLE, std::move(quantiles));
 }
 
 template<typename STATE,

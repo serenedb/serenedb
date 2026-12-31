@@ -98,9 +98,11 @@ struct QuantileValue {
 
 struct QuantileBindData : public FunctionData {
   explicit QuantileBindData(ClientContext& context) : context(context) {}
-  QuantileBindData(ClientContext& context, const Value& quantile_p);
-  QuantileBindData(ClientContext& context, std::span<const Value> quantiles_p);
+  QuantileBindData(ClientContext& context, std::span<const double> percentiles);
   QuantileBindData(const QuantileBindData& other) = default;
+
+  static std::unique_ptr<FunctionData> BindMedian(
+    BindAggregateFunctionInput& input);
 
   std::unique_ptr<FunctionData> Copy() const override {
     return std::make_unique<QuantileBindData>(*this);
@@ -117,7 +119,7 @@ struct QuantileBindData : public FunctionData {
   ClientContext& context;
   std::vector<QuantileValue> quantiles;
   std::vector<idx_t> order;
-  bool desc;
+  bool desc = false;
 };
 
 }  // namespace duckdb

@@ -370,11 +370,6 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
   }
 };
 
-std::unique_ptr<FunctionData> BindMAD(BindAggregateFunctionInput& input) {
-  return std::make_unique<QuantileBindData>(input.GetClientContext(),
-                                            Value::DECIMAL(int16_t(5), 2, 1));
-}
-
 template<typename INPUT_TYPE, typename MEDIAN_TYPE, typename TARGET_TYPE>
 AggregateFunction GetTypedMedianAbsoluteDeviationAggregateFunction(
   const LogicalType& input_type, const LogicalType& target_type) {
@@ -382,7 +377,7 @@ AggregateFunction GetTypedMedianAbsoluteDeviationAggregateFunction(
   using OP = MedianAbsoluteDeviationOperation<MEDIAN_TYPE>;
   auto fun =
     QuantileBufferingAggregate<STATE, TARGET_TYPE, OP>(input_type, target_type);
-  fun.SetBindCallback(BindMAD);
+  fun.SetBindCallback(QuantileBindData::BindMedian);
   fun.SetStructStateExport(QuantileStateLayout<STATE>);
   fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   fun.SetIsHolistic(true);
@@ -456,7 +451,7 @@ std::unique_ptr<FunctionData> BindMedianAbsoluteDeviationDecimal(
   function.SetName("mad");
   function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   function.SetIsHolistic(true);
-  return BindMAD(input);
+  return QuantileBindData::BindMedian(input);
 }
 
 }  // namespace

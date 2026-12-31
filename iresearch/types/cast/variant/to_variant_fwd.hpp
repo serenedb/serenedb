@@ -144,7 +144,8 @@ void WriteContainerData(VariantVectorData& result, idx_t result_index,
     }
   }
 
-  blob_offset += length_varint_size + child_offset_varint_size;
+  OffsetData::AddBlobOffset(blob_offset,
+                            length_varint_size + child_offset_varint_size);
 }
 
 struct ToVariantSourceData {

@@ -1583,7 +1583,7 @@ class RangeNode final : public TextNode {
         sizes[i] = static_cast<uint32_t>(self._empty.size());
         continue;
       }
-      sizes[i] = static_cast<uint32_t>(
+      sizes[i] = duckdb::CheckedTextSize(
         self.LowerBracket(flags).size() + self._separator.size() +
         self.UpperBracket(flags).size() + (lower ? self._lower_sizes[i] : 0) +
         (upper ? self._upper_sizes[i] : 0));
@@ -1883,7 +1883,7 @@ class ExactNode final : public TextNode {
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = rows.Index(begin + i);
       sizes[i] =
-        rows.Valid(idx) ? static_cast<uint32_t>(render.Size(idx)) : null_size;
+        rows.Valid(idx) ? duckdb::CheckedTextSize(render.Size(idx)) : null_size;
     }
   }
 
@@ -2528,7 +2528,7 @@ void ChunkSerializer::FieldSize(const duckdb::TextColumn& column,
     auto& field = fields[row];
     field = {mark.chunk, mark.end, writer.Written() - sizeof(int32_t)};
     SkipScratch(field.chunk, field.offset, sizeof(int32_t));
-    sizes[row] = static_cast<uint32_t>(field.size);
+    sizes[row] = duckdb::CheckedTextSize(field.size);
     writer.Commit(false);
   }
   context.writer = nullptr;

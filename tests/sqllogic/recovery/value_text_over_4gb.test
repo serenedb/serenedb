@@ -1,0 +1,13 @@
+# description: A value that takes more than 4 GB in the output is refused with an error
+
+statement error
+SELECT bitstring('1', (2147483647 - i)::INTEGER) || bitstring('1', (2147483647 - i)::INTEGER) || '111'::BIT FROM range(1) t(i);
+----
+db error: ERROR: value takes 4294967297 bytes in the output, the maximum is 4294967295
+
+
+query
+SELECT 'still there' AS answer;
+----
+answer
+still there

@@ -366,7 +366,7 @@ struct DecompressionFunction {
                                    duckdb::CompressionType codec) = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
   bool filters_only_selected = false;
-  bool ends_with_codes = false;
+  bool reads_texts = true;
 };
 
 using OutputFunctions = std::array<const DecompressionFunction*,

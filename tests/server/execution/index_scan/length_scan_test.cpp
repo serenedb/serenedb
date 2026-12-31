@@ -140,11 +140,11 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
           ? duckdb::Load<uint32_t>(at + sizeof(uint32_t)) -
               duckdb::Load<uint32_t>(at)
           : duckdb::Load<irs::codecs::Header>(at).off_symtab;
-      EXPECT_FALSE(functions(ColumnOutput::Values).ends_with_codes);
-      EXPECT_EQ(functions(ColumnOutput::ByteLength).ends_with_codes, stored);
-      EXPECT_EQ(functions(ColumnOutput::CharLength).ends_with_codes, stored);
+      EXPECT_TRUE(functions(ColumnOutput::Values).reads_texts);
+      EXPECT_EQ(functions(ColumnOutput::ByteLength).reads_texts, !stored);
+      EXPECT_EQ(functions(ColumnOutput::CharLength).reads_texts, !stored);
       const auto lengths = functions(ColumnOutput::NonZeroLength);
-      ASSERT_TRUE(lengths.ends_with_codes);
+      ASSERT_FALSE(lengths.reads_texts);
       const auto codes =
         lengths.codes_range(at, b.byte_size, b.tuple_count, codec);
       EXPECT_EQ(codes.offset + codes.size, strings_at);

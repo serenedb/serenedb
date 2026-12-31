@@ -104,7 +104,7 @@ struct GatherBands {
 GatherBands BandsFor(const codecs::DecompressionFunction& function,
                      duckdb::CompressionType codec,
                      const duckdb::LogicalType& type) noexcept {
-  if (function.ends_with_codes && codecs::IsText(codec) &&
+  if (!function.reads_texts && codecs::IsText(codec) &&
       codecs::ShapeOf(codec) == codecs::Shape::Plain) {
     return {0, 200};
   }
@@ -392,7 +392,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   slot.cache = ctx.Cache();
   slot.streams = ctx.Streams();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
-  if (segment->function.ends_with_codes ||
+  if (!segment->function.reads_texts ||
       (s && s->distinct && segment->function.codes_range)) {
     PrefetchParts(block, ctx, column, s);
   }
@@ -579,9 +579,8 @@ ColumnReader::BlockReads ColumnReader::ReadsOf(
   const auto& function = Functions(block, column);
   return {
     .codes = !function.codes_range || !s || !s->distinct,
-    .texts =
-      !function.ends_with_codes ||
-      (s && s->projected && !Functions(block, *s->projected).ends_with_codes),
+    .texts = function.reads_texts ||
+             (s && s->projected && Functions(block, *s->projected).reads_texts),
   };
 }
 
@@ -785,7 +784,7 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   s.st.rows_read = 0;
   s.st.rows_expected = static_cast<uint64_t>(share * segment.count);
   s.st.strings_follow =
-    s.projected && !Functions(s.window.block, *s.projected).ends_with_codes;
+    s.projected && Functions(s.window.block, *s.projected).reads_texts;
 }
 
 void ColumnReader::BeginScanVector(ScanState& s) const {

@@ -3544,10 +3544,10 @@ TEST_F(ColumnReaderTest, LengthsAskForTheNextBlocksBeforeTheLastAreUsed) {
   for (const auto& b : blocks) {
     const auto& function = b.codec->Functions(lengths.Output());
     const auto codes =
-      function.ends_with_codes
-        ? function.codes_range(base + b.file_offset, b.byte_size, b.tuple_count,
-                               b.codec->type)
-        : duckdb::FileRange{.offset = b.byte_size};
+      function.reads_texts
+        ? duckdb::FileRange{.offset = b.byte_size}
+        : function.codes_range(base + b.file_offset, b.byte_size, b.tuple_count,
+                               b.codec->type);
     texts_at.push_back(codes.offset + codes.size);
   }
   ASSERT_EQ(blocks[first_part + 1].byte_size, 0);

@@ -784,7 +784,7 @@ inline constexpr DecompressionFunction kCommonOutput = [] consteval {
   }
   if constexpr (kFromSizes<Leaf, O>) {
     f.codes_range = CodesRange;
-    f.ends_with_codes = true;
+    f.reads_texts = false;
   }
   return f;
 }();

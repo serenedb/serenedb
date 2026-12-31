@@ -37,7 +37,7 @@ id	a
 
 
 query
-INSERT INTO occ (id, a) SELECT n, 100 + n FROM generate_series(1, 5) AS s(n) ON CONFLICT ON CONSTRAINT occ_pkey DO UPDATE SET a = -excluded.a RETURNING id, a;
+WITH written AS (INSERT INTO occ (id, a) SELECT n, 100 + n FROM generate_series(1, 5) AS s(n) ON CONFLICT ON CONSTRAINT occ_pkey DO UPDATE SET a = -excluded.a RETURNING id, a) SELECT id, a FROM written ORDER BY id;
 ----
 id	a
 1	101

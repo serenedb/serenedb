@@ -814,6 +814,9 @@ void DefinitionRecorder::WriteNode(QueryNode& node) {
         if (!conflict->constraint.empty()) {
           conflict->target = std::move(answer.arguments);
           conflict->constraint = {};
+          for (const auto& column : conflict->target) {
+            WriteNode(*column);
+          }
         }
         if (conflict->set_info) {
           WriteNames(insert.node, conflict->set_info->columns);

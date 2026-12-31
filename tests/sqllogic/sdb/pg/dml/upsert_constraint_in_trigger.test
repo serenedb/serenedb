@@ -9,7 +9,7 @@ CREATE TABLE uct (item INT);
 
 
 statement ok
-CREATE TRIGGER uct_count AFTER INSERT ON uct FOR EACH ROW INSERT INTO uct_total VALUES (1, NEW.item, 1) ON CONFLICT ON CONSTRAINT uct_one DO UPDATE SET n = uct_total.n + 1;
+CREATE TRIGGER uct_count AFTER INSERT ON uct REFERENCING NEW TABLE AS added FOR EACH STATEMENT INSERT INTO uct_total SELECT 1, item, 1 FROM added ON CONFLICT ON CONSTRAINT uct_one DO UPDATE SET n = uct_total.n + 1;
 
 
 statement ok
@@ -47,7 +47,7 @@ day	thing	n
 
 
 query
-SELECT pg_get_triggerdef(oid) LIKE '%ON CONFLICT ("day", thing) DO UPDATE%' AS shown FROM pg_trigger WHERE tgname = 'uct_count';
+SELECT pg_get_triggerdef(oid) LIKE '%ON CONFLICT (day, thing) DO UPDATE%' AS shown FROM pg_trigger WHERE tgname = 'uct_count';
 ----
 shown
 t

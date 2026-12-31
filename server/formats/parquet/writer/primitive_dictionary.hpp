@@ -24,22 +24,7 @@ struct PrimitiveDictionaryTargetData {
   idx_t size = 0;
 };
 
-struct PrimitiveCastOperator {
-  template<typename SRC, typename TGT>
-  static TGT Operation(SRC input) {
-    return TGT(input);
-  }
-  template<typename SRC, typename TGT>
-  static constexpr idx_t WriteSize(const TGT& input) {
-    return sizeof(TGT);
-  }
-  template<typename SRC, typename TGT>
-  static void WriteToStream(const TGT& input, WriteStream& ser) {
-    ser.WriteData(const_data_ptr_cast(&input), sizeof(TGT));
-  }
-};
-
-template<typename SRC, typename TGT = SRC, typename OP = PrimitiveCastOperator>
+template<typename SRC, typename TGT, typename OP>
 class PrimitiveDictionary {
  private:
   static constexpr idx_t LOAD_FACTOR = 2;
@@ -81,14 +66,17 @@ class PrimitiveDictionary {
 
  public:
   //! Insert value into dictionary (if not full)
-  template<bool ADD_TO_TARGET = false>
   uint32_t Insert(SRC value) {
     if (full) {
       return INVALID_INDEX;
     }
+    if (const auto& last = dictionary[last_offset];
+        !last.IsEmpty() && !(last.value != value)) {
+      return last.index;
+    }
     auto* entry = &Lookup(value);
     if (entry->IsEmpty()) {
-      if (size + 1 > maximum_size || (ADD_TO_TARGET && !AddToTarget(value))) {
+      if (size + 1 > maximum_size || !AddToTarget(value)) {
         full = true;
         return INVALID_INDEX;
       }
@@ -99,6 +87,7 @@ class PrimitiveDictionary {
       entry->value = value;
       entry->index = size++;
     }
+    last_offset = entry - dictionary;
     return entry->index;
   }
 
@@ -276,6 +265,9 @@ class PrimitiveDictionary {
   const idx_t maximum_capacity;
   idx_t capacity;
   idx_t capacity_mask;
+
+  //! The entry of the value inserted last
+  idx_t last_offset = 0;
 
   //! Capacity of target encoded data
   const idx_t maximum_target_capacity;

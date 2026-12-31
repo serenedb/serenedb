@@ -18,7 +18,6 @@
 #include <type_traits>
 #include <variant>
 
-#include "iresearch/utils/containers/primitive_dictionary.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/parquet/encoding/bss_encoder.hpp"
 #include "server/formats/parquet/encoding/dbp_encoder.hpp"
@@ -28,6 +27,7 @@
 #include "server/formats/parquet/writer.hpp"
 #include "server/formats/parquet/writer/operators.hpp"
 #include "server/formats/parquet/writer/primitive.hpp"
+#include "server/formats/parquet/writer/primitive_dictionary.hpp"
 #include "server/formats/parquet/writer/valid_batches.hpp"
 
 namespace duckdb {
@@ -180,12 +180,12 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
       auto index = indices.data() + first_index;
       if (validity.CannotHaveNull()) {
         for (idx_t i = 0; i < count; i++) {
-          *index++ = state.dictionary.template Insert<true>(data_ptr[i]);
+          *index++ = state.dictionary.Insert(data_ptr[i]);
         }
       } else {
         for (idx_t i = 0; i < count; i++) {
           if (validity.RowIsValid(i)) {
-            *index++ = state.dictionary.template Insert<true>(data_ptr[i]);
+            *index++ = state.dictionary.Insert(data_ptr[i]);
           }
         }
       }
@@ -207,7 +207,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
       // Fast path
       for (; vector_index < vcount; vector_index++) {
         const auto& src_value = data_ptr[vector_index];
-        state.dictionary.template Insert<true>(src_value);
+        state.dictionary.Insert(src_value);
       }
     } else {
       for (idx_t i = 0; i < vcount; i++) {
@@ -216,7 +216,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
         }
         if (validity.RowIsValid(vector_index)) {
           const auto& src_value = data_ptr[vector_index];
-          state.dictionary.template Insert<true>(src_value);
+          state.dictionary.Insert(src_value);
         }
         vector_index++;
       }

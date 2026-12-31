@@ -195,81 +195,43 @@ DictionaryVector::CreateReusableGlobalDictionary(const LogicalType& type,
   return entry;
 }
 
-void CachedTexts::KeepHashes(std::shared_ptr<TextHashes> made) {
-  if (keeps_hashes.exchange(true, std::memory_order_relaxed)) {
-    return;
-  }
-  if (!GlobalObjectCache::Get().Grow(
-        cache, key, *this, size_with_hashes - GetEstimatedCacheMemory())) {
-    keeps_hashes.store(false, std::memory_order_relaxed);
-    return;
-  }
-  hashes = std::move(made);
-  has_hashes.store(true, std::memory_order_release);
-}
-
-static const std::shared_ptr<TextHashes>& FindHashes(
-  const DictionaryEntry& entry)
-  ABSL_EXCLUSIVE_LOCKS_REQUIRED(entry.cached_hashes_lock) {
-  if (!entry.cached_hashes) {
-    if (const auto texts = entry.cached_texts.lock()) {
-      entry.cached_hashes = texts->GetHashes();
-    }
-  }
-  return entry.cached_hashes;
-}
-
-static bool NeedsFewTexts(const DictionaryEntry& entry, const idx_t rows) {
-  if (4 * rows >= entry.data.size()) {
-    return false;
-  }
-  const auto texts = entry.cached_texts.lock();
-  return texts && 4 * rows * texts->VectorCount() < entry.data.size();
-}
-
-static std::shared_ptr<TextHashes> MakeHashes(const DictionaryEntry& entry,
-                                              const idx_t rows) {
-  return NeedsFewTexts(entry, rows)
-           ? std::make_shared<TextHashes>(entry.data.size())
-           : std::make_shared<TextHashes>(entry.data);
-}
-
-const Vector& DictionaryVector::GetCachedHashes(const Vector& input,
-                                                const SelectionVector* rows,
-                                                const idx_t count) {
+const Vector& DictionaryVector::GetCachedHashes(const Vector& input) {
   D_ASSERT(CanCacheHashes(input));
 
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
   absl::MutexLock guard(entry.cached_hashes_lock);
 
-  if (!FindHashes(entry)) {
-    entry.cached_hashes = MakeHashes(entry, count);
+  if (!entry.cached_hashes) {
+    // Uninitialized: hash the dictionary
+    const auto dictionary_size = DictionarySize(input).GetIndex();
+    entry.cached_hashes =
+      std::make_unique<Vector>(LogicalType::HASH, dictionary_size);
+    VectorOperations::Hash(entry.data, *entry.cached_hashes);
   }
-  return NeedsFewTexts(entry, count)
-           ? entry.cached_hashes->Get(entry.data, SelVector(input), rows, count)
-           : entry.cached_hashes->GetAll(entry.data);
+  return *entry.cached_hashes;
 }
 
-bool DictionaryVector::HasCachedHashes(const Vector& input) {
-  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
-  const absl::MutexLock guard(entry.cached_hashes_lock);
-  return FindHashes(entry) != nullptr;
+void CachedTexts::KeepHashes() {
+  auto& objects = GlobalObjectCache::Get();
+  const auto added_size = size_with_hashes - GetEstimatedCacheMemory();
+  if (!objects.CanAdmit(cache, added_size) ||
+      keeps_hashes.exchange(true, std::memory_order_relaxed)) {
+    return;
+  }
+  if (objects.Grow(cache, key, *this, added_size)) {
+    hashes->Keep();
+  } else {
+    keeps_hashes.store(false, std::memory_order_relaxed);
+  }
 }
 
 void DictionaryVector::KeepHashes(const Vector& input) {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+  if (!MissesHashes(input)) {
     return;
   }
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
-  const absl::MutexLock guard(entry.cached_hashes_lock);
-  const auto texts = entry.cached_texts.lock();
-  if (!texts || FindHashes(entry)) {
-    return;
-  }
-  if (GlobalObjectCache::Get().CanAdmit(texts->cache,
-                                        entry.data.size() * sizeof(hash_t))) {
-    entry.cached_hashes = MakeHashes(entry, input.size());
-    texts->KeepHashes(entry.cached_hashes);
+  if (const auto texts = entry.cached_texts.lock()) {
+    texts->KeepHashes();
   }
 }
 

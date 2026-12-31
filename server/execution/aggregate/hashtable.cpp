@@ -208,12 +208,6 @@ void GroupedAggregateHashTable::ReferToStrings(
                            pipeline, copies);
 }
 
-void GroupedAggregateHashTable::KeepTextHashes(const DataChunk& groups) {
-  if (string_references.MayRefer(groups)) {
-    absl::c_for_each(groups.data, DictionaryVector::KeepHashes);
-  }
-}
-
 void GroupedAggregateHashTable::DropStringReferences() {
   string_references.Disable(partitioned_append.chunk_state);
 }
@@ -796,21 +790,15 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   return new_group_count;
 }
 
-static bool RarelyRepeatsCachedTexts(const Vector& input) {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-    return false;
-  }
-  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
-  const auto texts = entry.cached_texts.lock();
-  return texts && input.size() * texts->VectorCount() < 2 * entry.data.size();
-}
-
 void GroupedAggregateHashTable::PrefetchTexts(const DataChunk& groups,
                                               const data_ptr_t group_rows[],
                                               const idx_t count) {
   const auto& rows = state.group_compare_vector;
   for (idx_t column = 0; column < groups.ColumnCount(); column++) {
-    if (!RarelyRepeatsCachedTexts(groups.data[column])) {
+    const auto hashes = DictionaryVector::KeptHashes(groups.data[column]);
+    if (!hashes ||
+        (!hashes->AreComplete() && string_references.MakesHashes()) ||
+        groups.size() * hashes->vector_count >= 2 * hashes->text_count) {
       continue;
     }
     const auto& format =
@@ -831,19 +819,14 @@ void GroupedAggregateHashTable::PrefetchTexts(const DataChunk& groups,
   }
 }
 
-static void SliceDictionary(Vector& result, Vector& input,
+static void SliceDictionary(Vector& result, const Vector& input,
                             const SelectionVector& entries, const idx_t count) {
-  auto& dictionary = downCast<DictionaryBuffer>(input.BufferMutable());
-  const auto& entry = dictionary.GetEntry();
-  const auto is_cached = !entry.cached_texts.expired();
-  if (is_cached && DictionaryVector::HasCachedHashes(input)) {
-    result.Dictionary(dictionary.GetEntryPtr(), entries, count);
-    return;
-  }
+  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
   result.Slice(entry.data, entries, count);
-  if (is_cached) {
-    downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry().cached_texts =
-      entry.cached_texts;
+  if (entry.text_hashes) {
+    auto& slice = downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry();
+    slice.cached_texts = entry.cached_texts;
+    slice.text_hashes = entry.text_hashes;
   }
 }
 

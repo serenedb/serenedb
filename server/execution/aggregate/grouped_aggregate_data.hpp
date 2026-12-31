@@ -52,6 +52,7 @@ class GroupedAggregateData {
   Value minimum_value;
   idx_t hashed_groups = 0;
   optional_idx hash_column;
+  bool copies_texts = true;
 
  public:
   idx_t GroupCount() const { return groups.size(); }

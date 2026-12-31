@@ -1,4 +1,4 @@
-# description: a GROUP BY that hands its texts on to a second one copies them, so that the second one reads them in order: it holds no dictionary, only the scan holds that of its last block, but the hashes of the texts stay in the object cache
+# description: a GROUP BY that hands its texts on to a second one copies them, so that the second one reads them in order: it holds no dictionary, but the hashes of the texts stay in the object cache, 8 bytes for each of the 4001 entries of a dictionary
 
 control substitution on
 
@@ -55,7 +55,7 @@ query
 SELECT memory_usage_bytes - ${dictionaries} AS hashes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
 ----
 hashes
-128000
+128032
 
 endloop
 
@@ -84,10 +84,10 @@ SET GLOBAL sdb_object_cache_size = 1;
 
 
 query
-SELECT memory_usage_bytes BETWEEN 1 AND 700000 AS only_the_scan FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+SELECT memory_usage_bytes AS held FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
 ----
-only_the_scan
-t
+held
+0
 
 
 query

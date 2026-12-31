@@ -341,7 +341,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   }
   void ReferToStrings(StringReferenceLimits& limits,
                       optional_ptr<Pipeline> pipeline, bool copies);
-  void KeepTextHashes(const DataChunk& groups);
   void DropStringReferences();
   StringReferences& GetStringReferences() { return string_references; }
 

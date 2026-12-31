@@ -72,15 +72,14 @@ class StringReferences {
   void Enable(TupleDataChunkState& chunk_state, const TupleDataLayout& layout,
               StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline,
               bool copies = false);
-  bool MayRefer(const DataChunk& chunk) {
-    return limits && EnterBlock(chunk) && may_refer;
-  }
+  void KeepHashes(const DataChunk& chunk);
   bool TryRefer(const DataChunk& chunk, const TupleDataChunkState& chunk_state,
                 const SelectionVector& append_sel, idx_t rows);
   void Combine(StringReferences& other);
   void Clear();
   void Disable(TupleDataChunkState& chunk_state);
 
+  bool MakesHashes() const { return makes_hashes; }
   bool Empty() const { return dictionaries.empty(); }
   idx_t HeldSize() const { return held_size; }
   idx_t ReferredSize() const { return referred_size; }
@@ -101,6 +100,7 @@ class StringReferences {
   TextsSample seen;
   std::weak_ptr<CachedTexts> current_block;
   bool may_refer = false;
+  bool makes_hashes = false;
 };
 
 }  // namespace duckdb

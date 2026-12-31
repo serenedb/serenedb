@@ -42,7 +42,7 @@ SET threads = ${threads};
 
 query
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
-FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_groups_${threads} WHERE t LIKE 'kept%' GROUP BY t);
+FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_groups_${threads} WHERE t LIKE 'kept%' GROUP BY t HAVING sum(i) >= 0);
 ----
 groups	rows	wrong
 66880	133760	0
@@ -50,7 +50,7 @@ groups	rows	wrong
 
 query
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
-FROM (SELECT n, t, count(*) AS c, min(i) AS k FROM cfs_pairs_${threads} WHERE t LIKE '%kept%' GROUP BY n, t);
+FROM (SELECT n, t, count(*) AS c, min(i) AS k FROM cfs_pairs_${threads} WHERE t LIKE '%kept%' GROUP BY n, t HAVING sum(i) >= 0);
 ----
 groups	rows	wrong
 133440	133760	0
@@ -91,7 +91,7 @@ endloop
 connection one
 query async
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
-FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} WHERE t LIKE 'dropped%' GROUP BY t);
+FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} WHERE t LIKE 'dropped%' GROUP BY t HAVING sum(i) >= 0);
 ----
 groups	rows	wrong
 100000	266240	0
@@ -100,7 +100,7 @@ groups	rows	wrong
 connection two
 query async
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
-FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} WHERE i % 3 = 0 GROUP BY t);
+FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} WHERE i % 3 = 0 GROUP BY t HAVING sum(i) >= 0);
 ----
 groups	rows	wrong
 115137	133334	0
@@ -118,7 +118,7 @@ groups	rows	wrong
 connection four
 query async
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(k)) AS wrong
-FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} GROUP BY t);
+FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} GROUP BY t HAVING sum(i) >= 0);
 ----
 groups	rows	wrong
 166880	400000	0

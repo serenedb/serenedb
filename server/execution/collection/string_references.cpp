@@ -148,12 +148,22 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
     return false;
   }
   current_block = first;
+  makes_hashes = false;
   block.scanned_rows = first->row_count;
   block.added_rows = first->row_count;
   may_refer = limits->AllRowsFit(*pipeline, seen.added_rows == 0 ? block : seen,
                                  row_width);
   seen.scanned_rows += block.scanned_rows;
   return true;
+}
+
+void StringReferences::KeepHashes(const DataChunk& chunk) {
+  if (!limits || !absl::c_any_of(chunk.data, DictionaryVector::MissesHashes) ||
+      !EnterBlock(chunk) || !may_refer) {
+    return;
+  }
+  absl::c_for_each(chunk.data, DictionaryVector::KeepHashes);
+  makes_hashes = true;
 }
 
 bool StringReferences::TryRefer(const DataChunk& chunk,

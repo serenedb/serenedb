@@ -63,7 +63,7 @@ loop run 0 3
 
 query
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> chk_text(k)) AS wrong
-FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM chk_grouped GROUP BY t);
+FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM chk_grouped GROUP BY t HAVING sum(i) >= 0);
 ----
 groups	rows	wrong
 122880	491520	0
@@ -94,7 +94,7 @@ loop run 0 3
 
 query
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> chk_text(k)) AS wrong
-FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM chk_grouped GROUP BY t);
+FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM chk_grouped GROUP BY t HAVING sum(i) >= 0);
 ----
 groups	rows	wrong
 122880	491520	0

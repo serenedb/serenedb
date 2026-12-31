@@ -862,11 +862,8 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
 }
 
 static JoinSide GetCurrentJoinSide(LogicalJoin& join, const Expression& expr) {
-  irs::containers::FlatHashSet<TableIndex> left_bindings;
-  irs::containers::FlatHashSet<TableIndex> right_bindings;
-  LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
-  LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
-  return JoinSide::GetCurrentJoinSide(expr, left_bindings, right_bindings);
+  const JoinTables tables{*join.children[0], *join.children[1]};
+  return JoinSide::GetCurrentJoinSide(expr, tables.left, tables.right);
 }
 
 static std::unique_ptr<LogicalOperator>& GetJoinSideRoot(LogicalJoin& join,

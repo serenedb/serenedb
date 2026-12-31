@@ -12,7 +12,6 @@
 #include <ranges>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -105,19 +104,15 @@ static bool IsJoinTypeCondition(const JoinRefType ref_type,
 }
 
 //! Create a JoinCondition from a comparison
-static bool CreateJoinCondition(
-  Expression& expr,
-  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
-  std::vector<JoinCondition>& conditions) {
+static bool CreateJoinCondition(Expression& expr, const JoinTables& tables,
+                                std::vector<JoinCondition>& conditions) {
   // comparison
   auto& comparison = downCast<BoundFunctionExpression>(expr);
   auto& left_expr = BoundComparisonExpression::Left(comparison);
   auto& right_expr = BoundComparisonExpression::Right(comparison);
-  auto left_side =
-    JoinSide::GetJoinSide(left_expr, left_bindings, right_bindings);
+  auto left_side = JoinSide::GetJoinSide(left_expr, tables.left, tables.right);
   auto right_side =
-    JoinSide::GetJoinSide(right_expr, left_bindings, right_bindings);
+    JoinSide::GetJoinSide(right_expr, tables.left, tables.right);
   const bool normal =
     (left_side == JoinSide::LEFT || left_side == JoinSide::NONE) &&
     (right_side == JoinSide::RIGHT || right_side == JoinSide::NONE);
@@ -146,13 +141,11 @@ static bool CreateJoinCondition(
 void LogicalComparisonJoin::ExtractJoinConditions(
   ClientContext& context, JoinType type, JoinRefType ref_type,
   std::unique_ptr<LogicalOperator>& left_child,
-  std::unique_ptr<LogicalOperator>& right_child,
-  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
+  std::unique_ptr<LogicalOperator>& right_child, const JoinTables& tables,
   std::vector<std::unique_ptr<Expression>>& expressions,
   std::vector<JoinCondition>& conditions) {
   for (auto& expr : expressions) {
-    auto side = JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
+    auto side = JoinSide::GetJoinSide(*expr, tables.left, tables.right);
 
     if (side == JoinSide::NONE) {
       if (CanEliminate(context, type, expr)) {
@@ -172,8 +165,7 @@ void LogicalComparisonJoin::ExtractJoinConditions(
     if (side == JoinSide::BOTH || type == JoinType::MARK) {
       if (BoundComparisonExpression::IsComparison(*expr) &&
           IsJoinTypeCondition(ref_type, expr->GetExpressionType()) &&
-          CreateJoinCondition(*expr, left_bindings, right_bindings,
-                              conditions)) {
+          CreateJoinCondition(*expr, tables, conditions)) {
         continue;
       }
     }
@@ -188,12 +180,9 @@ void LogicalComparisonJoin::ExtractJoinConditions(
   std::unique_ptr<LogicalOperator>& right_child,
   std::vector<std::unique_ptr<Expression>>& expressions,
   std::vector<JoinCondition>& conditions) {
-  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
-  LogicalJoin::GetTableReferences(*left_child, left_bindings);
-  LogicalJoin::GetTableReferences(*right_child, right_bindings);
   return ExtractJoinConditions(context, type, ref_type, left_child, right_child,
-                               left_bindings, right_bindings, expressions,
-                               conditions);
+                               JoinTables{*left_child, *right_child},
+                               expressions, conditions);
 }
 
 void LogicalComparisonJoin::ExtractJoinConditions(
@@ -332,16 +321,14 @@ static std::unique_ptr<Expression> PushSingleSideConjuncts(
   std::unique_ptr<LogicalOperator>& left_child,
   std::unique_ptr<LogicalOperator>& right_child,
   std::unique_ptr<Expression> condition) {
-  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
-  LogicalJoin::GetTableReferences(*left_child, left_bindings);
-  LogicalJoin::GetTableReferences(*right_child, right_bindings);
+  const JoinTables tables{*left_child, *right_child};
 
   std::vector<std::unique_ptr<Expression>> expressions;
   expressions.push_back(std::move(condition));
   LogicalFilter::SplitPredicates(expressions);
   std::vector<std::unique_ptr<Expression>> remaining;
   for (auto& expr : expressions) {
-    auto side = JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
+    auto side = JoinSide::GetJoinSide(*expr, tables.left, tables.right);
     if (side == JoinSide::LEFT && CanPushToChild(type, ref_type, 0)) {
       PushFilterToChild(left_child, expr);
     } else if (side == JoinSide::RIGHT && CanPushToChild(type, ref_type, 1)) {

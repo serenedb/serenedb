@@ -13,7 +13,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -78,30 +77,26 @@ struct PairDependentSideRef {
   std::vector<ColumnBinding> domain_bindings;
 };
 
-static void AddCurrentJoinBinding(
-  const ColumnBinding& binding,
-  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
-  column_binding_set_t& left_references,
-  column_binding_set_t& right_references) {
-  if (left_bindings.count(binding.table_index)) {
+static void AddCurrentJoinBinding(const ColumnBinding& binding,
+                                  const JoinTables& tables,
+                                  column_binding_set_t& left_references,
+                                  column_binding_set_t& right_references) {
+  if (tables.left.count(binding.table_index)) {
     left_references.insert(binding);
-  } else if (right_bindings.count(binding.table_index)) {
+  } else if (tables.right.count(binding.table_index)) {
     right_references.insert(binding);
   }
 }
 
 static void CollectPairDependentBindings(
-  Expression& expression,
-  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
+  Expression& expression, const JoinTables& tables,
   column_binding_set_t& left_references,
   column_binding_set_t& right_references) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
     auto& colref = downCast<BoundColumnRefExpression>(expression);
     if (colref.Depth() == 0) {
-      AddCurrentJoinBinding(colref.Binding(), left_bindings, right_bindings,
-                            left_references, right_references);
+      AddCurrentJoinBinding(colref.Binding(), tables, left_references,
+                            right_references);
     }
     return;
   }
@@ -109,14 +104,14 @@ static void CollectPairDependentBindings(
     auto& subquery = downCast<BoundSubqueryExpression>(expression);
     for (auto& column : subquery.GetBinder()->correlated_columns) {
       if (column.depth == 1) {
-        AddCurrentJoinBinding(column.binding, left_bindings, right_bindings,
-                              left_references, right_references);
+        AddCurrentJoinBinding(column.binding, tables, left_references,
+                              right_references);
       }
     }
   }
   ExpressionIterator::EnumerateChildren(expression, [&](Expression& child) {
-    CollectPairDependentBindings(child, left_bindings, right_bindings,
-                                 left_references, right_references);
+    CollectPairDependentBindings(child, tables, left_references,
+                                 right_references);
   });
 }
 
@@ -240,15 +235,12 @@ class PairDependentFullOuterJoinBuilder {
   PairDependentFullOuterJoinBuilder(
     Binder& binder, std::unique_ptr<Expression> condition,
     std::unique_ptr<LogicalOperator> left,
-    std::unique_ptr<LogicalOperator> right,
-    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-    const irs::containers::FlatHashSet<TableIndex>& right_bindings)
+    std::unique_ptr<LogicalOperator> right, const JoinTables& tables)
     : binder(binder),
       condition(std::move(condition)),
       left(std::move(left)),
       right(std::move(right)),
-      left_table_bindings(left_bindings),
-      right_table_bindings(right_bindings) {}
+      tables(tables) {}
 
   PairDependentJoinPlan Build();
 
@@ -257,15 +249,13 @@ class PairDependentFullOuterJoinBuilder {
   std::unique_ptr<Expression> condition;
   std::unique_ptr<LogicalOperator> left;
   std::unique_ptr<LogicalOperator> right;
-  const irs::containers::FlatHashSet<TableIndex>& left_table_bindings;
-  const irs::containers::FlatHashSet<TableIndex>& right_table_bindings;
+  const JoinTables& tables;
 };
 
 PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
   column_binding_set_t left_references;
   column_binding_set_t right_references;
-  CollectPairDependentBindings(*condition, left_table_bindings,
-                               right_table_bindings, left_references,
+  CollectPairDependentBindings(*condition, tables, left_references,
                                right_references);
   auto preserve_row_identity = condition->IsVolatile();
 
@@ -361,11 +351,10 @@ PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
 PairDependentJoinPlan PairDependentFullOuterJoinPlanner::Plan(
   Binder& binder, std::unique_ptr<Expression> condition,
   std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right,
-  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  const irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  const JoinTables& tables) {
   PairDependentFullOuterJoinBuilder builder(binder, std::move(condition),
                                             std::move(left), std::move(right),
-                                            left_bindings, right_bindings);
+                                            tables);
   return builder.Build();
 }
 

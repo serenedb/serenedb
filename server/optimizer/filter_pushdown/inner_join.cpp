@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/planner/operator/any_join.hpp"
@@ -23,9 +22,7 @@ namespace duckdb {
 using Filter = FilterPushdown::Filter;
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(
-  std::unique_ptr<LogicalOperator> op,
-  irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  std::unique_ptr<LogicalOperator> op) {
   auto& join = downCast<LogicalJoin>(*op);
   D_ASSERT(join.join_type == JoinType::INNER);
   // inner join: gather all the conditions of the inner join and add to the

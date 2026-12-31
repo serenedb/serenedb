@@ -69,4 +69,15 @@ class LogicalJoin : public LogicalOperator {
   void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) override;
 };
 
+struct JoinTables {
+  JoinTables() = default;
+  JoinTables(LogicalOperator& left_child, LogicalOperator& right_child) {
+    LogicalJoin::GetTableReferences(left_child, left);
+    LogicalJoin::GetTableReferences(right_child, right);
+  }
+
+  irs::containers::FlatHashSet<TableIndex> left;
+  irs::containers::FlatHashSet<TableIndex> right;
+};
+
 }  // namespace duckdb

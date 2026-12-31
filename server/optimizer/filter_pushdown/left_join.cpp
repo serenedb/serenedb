@@ -43,7 +43,7 @@ using Filter = FilterPushdown::Filter;
 
 static std::unique_ptr<Expression> ReplaceColRefWithNull(
   std::unique_ptr<Expression> root_expr,
-  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
     root_expr, [&](BoundColumnRefExpression& bound_colref,
                    std::unique_ptr<Expression>& expr) {
@@ -60,7 +60,7 @@ static std::unique_ptr<Expression> ReplaceColRefWithNull(
 
 static bool FilterRemovesNull(
   ClientContext& context, ExpressionRewriter& rewriter, Expression* expr,
-  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  const irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   const auto is_null = [&](const Expression& child) {
     return ExpressionBecomesNull(
       child, [&](const BoundColumnRefExpression& column) {
@@ -105,10 +105,9 @@ static bool FilterRemovesNull(
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
-  std::unique_ptr<LogicalOperator> op,
-  irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  std::unique_ptr<LogicalOperator> op) {
   auto& join = downCast<LogicalJoin>(*op);
+  const JoinTables tables{*op->children[0], *op->children[1]};
   FilterPushdown left_pushdown(optimizer, options);
   FilterPushdown right_pushdown(optimizer, options);
   // for a comparison join we create a FilterCombiner that checks if we can push
@@ -133,8 +132,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
   // now check the set of filters
   std::vector<std::unique_ptr<Filter>> remaining_filters;
   for (idx_t i = 0; i < filters.size(); i++) {
-    auto side = JoinSide::GetJoinSide(filters[i]->bindings, left_bindings,
-                                      right_bindings);
+    auto side =
+      JoinSide::GetJoinSide(filters[i]->bindings, tables.left, tables.right);
     if (side == JoinSide::LEFT) {
       // bindings match left side
       // we can push the filter into the left side
@@ -158,7 +157,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
       // side, and the filter filters all tuples, then the inner join cannot be
       // converted.
       if (FilterRemovesNull(optimizer.context, optimizer.rewriter,
-                            filters[i]->filter.get(), right_bindings)) {
+                            filters[i]->filter.get(), tables.right)) {
         // the filter removes NULL values, turn it into an inner join
         join.join_type = JoinType::INNER;
         // now we can do more pushdown
@@ -167,7 +166,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
         filters.append_range(std::views::as_rvalue(left_pushdown.filters));
         filters.append_range(std::views::as_rvalue(remaining_filters));
         // now push down the inner join
-        return PushdownInnerJoin(std::move(op), left_bindings, right_bindings);
+        return PushdownInnerJoin(std::move(op));
       }
       // we should keep the filters which do not remove NULL values
       remaining_filters.push_back(std::move(filters[i]));
@@ -182,7 +181,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
   // only on JoinSide::RIGHT this happens if, e.g. a join condition is (i=a) and
   // there is a filter (i=500), we can then push the filter (a=500) into the RHS
   filter_combiner.GenerateFilters([&](std::unique_ptr<Expression> filter) {
-    if (JoinSide::GetJoinSide(*filter, left_bindings, right_bindings) ==
+    if (JoinSide::GetJoinSide(*filter, tables.left, tables.right) ==
         JoinSide::RIGHT) {
       right_pushdown.AddFilter(std::move(filter));
     }

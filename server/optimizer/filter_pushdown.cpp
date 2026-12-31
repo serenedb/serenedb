@@ -186,15 +186,14 @@ std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(
 ClientContext& FilterPushdown::GetContext() { return optimizer.GetContext(); }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownFlippedJoin(
-  std::unique_ptr<LogicalOperator> op,
-  irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  std::unique_ptr<LogicalOperator> op) {
+  const JoinTables tables{*op->children[0], *op->children[1]};
   FilterPushdown left_pushdown(optimizer, options);
   FilterPushdown right_pushdown(optimizer, options);
   const auto right_filters = absl::c_stable_partition(
     filters, [&](const std::unique_ptr<Filter>& filter) {
-      return JoinSide::GetJoinSide(filter->bindings, left_bindings,
-                                   right_bindings) != JoinSide::RIGHT;
+      return JoinSide::GetJoinSide(filter->bindings, tables.left,
+                                   tables.right) != JoinSide::RIGHT;
     });
   right_pushdown.filters.assign(std::make_move_iterator(right_filters),
                                 std::make_move_iterator(filters.end()));
@@ -211,25 +210,21 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(
            op->type == LogicalOperatorType::LOGICAL_ANY_JOIN);
   auto& join = downCast<LogicalJoin>(*op);
 
-  irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
-  LogicalJoin::GetTableReferences(*op->children[0], left_bindings);
-  LogicalJoin::GetTableReferences(*op->children[1], right_bindings);
-
   switch (join.join_type) {
     case JoinType::OUTER:
-      return PushdownOuterJoin(std::move(op), left_bindings, right_bindings);
+      return PushdownOuterJoin(std::move(op));
     case JoinType::INNER:
       // AsOf joins can't push anything into the RHS, so treat it as a left join
       if (op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
-        return PushdownLeftJoin(std::move(op), left_bindings, right_bindings);
+        return PushdownLeftJoin(std::move(op));
       }
-      return PushdownInnerJoin(std::move(op), left_bindings, right_bindings);
+      return PushdownInnerJoin(std::move(op));
     case JoinType::LEFT:
-      return PushdownLeftJoin(std::move(op), left_bindings, right_bindings);
+      return PushdownLeftJoin(std::move(op));
     case JoinType::MARK:
-      return PushdownMarkJoin(std::move(op), left_bindings, right_bindings);
+      return PushdownMarkJoin(std::move(op));
     case JoinType::SINGLE:
-      return PushdownSingleJoin(std::move(op), left_bindings, right_bindings);
+      return PushdownSingleJoin(std::move(op));
     case JoinType::SEMI:
     case JoinType::ANTI:
       return PushdownSemiAntiJoin(std::move(op));
@@ -239,7 +234,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownJoin(
       if (op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
         return FinishPushdown(std::move(op));
       }
-      return PushdownFlippedJoin(std::move(op), left_bindings, right_bindings);
+      return PushdownFlippedJoin(std::move(op));
     default:
       // unsupported join type: stop pushing down
       return FinishPushdown(std::move(op));

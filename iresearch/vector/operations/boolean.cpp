@@ -14,6 +14,7 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -32,9 +33,24 @@ struct Answers {
   RowMask is_false;
 };
 
-template<typename COMBINE>
-void CombineAnswers(const Vector& left, const Vector& right, Vector& result,
-                    COMBINE&& combine) {
+struct AndOperator {
+  static bool Operation(bool left, bool right) { return left & right; }
+  static void Combine(Answers& answers, const Answers& others) {
+    answers.is_true &= others.is_true;
+    answers.is_false |= others.is_false;
+  }
+};
+
+struct OrOperator {
+  static bool Operation(bool left, bool right) { return left | right; }
+  static void Combine(Answers& answers, const Answers& others) {
+    answers.is_true |= others.is_true;
+    answers.is_false &= others.is_false;
+  }
+};
+
+template<typename OP>
+void CombineAnswers(const Vector& left, const Vector& right, Vector& result) {
   D_ASSERT(left.GetType().id() == LogicalTypeId::BOOLEAN &&
            right.GetType().id() == LogicalTypeId::BOOLEAN &&
            result.GetType().id() == LogicalTypeId::BOOLEAN);
@@ -48,11 +64,18 @@ void CombineAnswers(const Vector& left, const Vector& right, Vector& result,
       ERR_MSG("Mismatch in input vector sizes for AND or OR - left has ",
               left.size(), " rows but right has ", right.size()));
   }
-  const bool is_constant = left_is_constant && right_is_constant;
   const auto count = left_is_constant ? right.size() : left.size();
+  if (!left.Validity().CanHaveNull() && !right.Validity().CanHaveNull()) {
+    BinaryExecutor::Execute<uint8_t, uint8_t, bool>(
+      left, right, result, count, [](uint8_t left, uint8_t right) {
+        return OP::Operation(left != 0, right != 0);
+      });
+    return;
+  }
+  const bool is_constant = left_is_constant && right_is_constant;
   const auto answer_count = is_constant ? 1 : count;
   Answers answers(left, answer_count);
-  combine(answers, Answers(right, answer_count));
+  OP::Combine(answers, Answers(right, answer_count));
   VectorOperations::SetBooleans(result, answers.is_true);
   auto unknown = ~answers.is_true;
   unknown -= answers.is_false;
@@ -74,20 +97,12 @@ struct NotOperator {
 
 void VectorOperations::And(const Vector& left, const Vector& right,
                            Vector& result) {
-  CombineAnswers(left, right, result,
-                 [](Answers& answers, const Answers& others) {
-                   answers.is_true &= others.is_true;
-                   answers.is_false |= others.is_false;
-                 });
+  CombineAnswers<AndOperator>(left, right, result);
 }
 
 void VectorOperations::Or(const Vector& left, const Vector& right,
                           Vector& result) {
-  CombineAnswers(left, right, result,
-                 [](Answers& answers, const Answers& others) {
-                   answers.is_true |= others.is_true;
-                   answers.is_false &= others.is_false;
-                 });
+  CombineAnswers<OrOperator>(left, right, result);
 }
 
 void VectorOperations::Not(const Vector& input, Vector& result) {

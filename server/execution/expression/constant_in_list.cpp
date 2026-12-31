@@ -88,7 +88,7 @@ class TypedInList final : public ConstantInList {
     std::array<bool, WORD_ROWS> matches = {};
     for (const auto& constant : constants) {
       for (idx_t i = 0; i < WORD_ROWS; i++) {
-        matches[i] |= Equals::Operation<T>(values[i], constant);
+        matches[i] |= CompareInLoop<Equals>(values[i], constant);
       }
     }
     return RowMask::Pack(matches.data()) & valid;

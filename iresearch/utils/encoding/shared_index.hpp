@@ -56,9 +56,14 @@ struct GroupedValues {
   std::vector<U> others;
 };
 
+enum class Unseen : uint8_t {
+  Repeated,
+  Left,
+};
+
 template<typename U>
 bool GroupValues(std::span<const U> values, std::span<const uint8_t> any,
-                 std::span<const uint32_t> groups, size_t size,
+                 std::span<const uint32_t> groups, size_t size, Unseen unseen,
                  GroupedValues<U>& grouped);
 
 }  // namespace irs::encoding

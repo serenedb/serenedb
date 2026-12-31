@@ -194,7 +194,7 @@ std::vector<uint32_t> GroupsOf(const byte_type* part, size_t rows,
 
 template<typename U>
 bool GroupValues(std::span<const U> values, std::span<const uint8_t> any,
-                 std::span<const uint32_t> groups, size_t size,
+                 std::span<const uint32_t> groups, size_t size, Unseen unseen,
                  GroupedValues<U>& grouped) {
   const size_t n = values.size();
   const auto there = [&](size_t row) { return any.empty() || any[row] == 0; };
@@ -227,6 +227,15 @@ bool GroupValues(std::span<const U> values, std::span<const uint8_t> any,
       }
     }
   }
+  if (unseen == Unseen::Left) {
+    size_t kept = 0;
+    for (size_t group = 0; group != size; ++group) {
+      usual[kept] = usual[group];
+      kept += seen[group];
+    }
+    usual.resize(kept);
+    return true;
+  }
   const auto first = absl::c_find(seen, 1);
   U last = first == seen.end()
              ? U{0}
@@ -243,6 +252,7 @@ bool GroupValues(std::span<const U> values, std::span<const uint8_t> any,
   template bool GroupValues<U>(std::span<const U>,                    \
                                std::span<const uint8_t>,              \
                                std::span<const uint32_t>, size_t,     \
+                               Unseen,                                \
                                GroupedValues<U>&);
 
 IRS_SHARED_INDEX_OF(uint8_t)

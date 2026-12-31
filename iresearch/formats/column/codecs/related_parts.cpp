@@ -38,6 +38,7 @@
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/encoding/number_estimate.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "iresearch/utils/encoding/shared_index.hpp"
@@ -53,12 +54,13 @@ using encoding::RowsOf;
 using encoding::SharedIndex;
 
 inline constexpr size_t kSampledBlocks = 4;
+inline constexpr size_t kEstimatedBlocks = 12;
 inline constexpr size_t kMostSampled = kSampledBlocks * kBlockRows;
 inline constexpr size_t kSampleWords = kMostSampled / 64;
 inline constexpr size_t kPartners = 2;
 inline constexpr size_t kLeastBytes = 256;
 inline constexpr double kLeastSaved = 32;
-inline constexpr double kPromising = 0.8;
+inline constexpr double kPromising = 0.6;
 inline constexpr double kPlaceBits = 5;
 inline constexpr uint32_t kMissing = ~uint32_t{0};
 inline constexpr uint64_t kScatter = 0x9E3779B97F4A7C15;
@@ -500,24 +502,54 @@ class Relations {
                 std::span<const uint32_t> groups) {
     const auto& column = _columns[to];
     const auto& index = _columns[source].IndexOver(over);
+    const size_t blocks = BlocksOf(_rows);
+    const size_t taken = std::min(blocks, kEstimatedBlocks);
     WithStored(column, [&]<typename U>(U bias) {
-      const auto rows = Decode<U>(column, bias);
+      StoredRows<U> rows{column, bias};
+      std::vector<U> values(taken * kBlockRows);
+      std::vector<uint32_t> places(taken * kBlockRows);
+      std::vector<uint8_t> any;
+      size_t n = 0;
+      for (size_t i = 0; i != taken; ++i) {
+        const size_t block = i * blocks / taken;
+        const size_t count = RowsOf(block, _rows);
+        rows.Read(block, values.data() + n);
+        absl::c_copy(groups.subspan(block * kBlockRows, count),
+                     places.begin() + static_cast<ptrdiff_t>(n));
+        if (const auto* const valid = rows.Valid(block)) {
+          any.resize(places.size());
+          for (size_t row = 0; row != count; ++row) {
+            any[n + row] = (valid[row / 64] >> row % 64 & 1) != 0 ? 0 : 1;
+          }
+        }
+        n += count;
+      }
+      values.resize(n);
       encoding::GroupedValues<U> grouped;
-      if (!encoding::GroupValues<U>(rows.values, rows.any, groups, index.size,
-                                    grouped)) {
+      if (!encoding::GroupValues<U>(values, any, places, index.size,
+                                    encoding::Unseen::Left, grouped) ||
+          grouped.usual.empty()) {
         return;
       }
       _numbers.Configure(NumberConfigFor(column.part->compression));
+      const auto per_value = [&](const std::vector<U>& some) {
+        return some.empty() ? 0
+                            : _numbers.Bits<U>(some, Floats(column)) /
+                                static_cast<double>(some.size());
+      };
+      const auto all = static_cast<double>(_rows);
+      const double share =
+        static_cast<double>(grouped.others.size()) / static_cast<double>(n);
       double bits = BitsBeside(column, index) +
-                    _numbers.Bits<U>(grouped.usual, Floats(column));
-      if (!grouped.rows.empty()) {
-        bits += _numbers.Bits<U>(grouped.others, Floats(column)) +
-                8 * static_cast<double>(
-                      encoding::RowSetBytes(grouped.rows, _rows));
+                    static_cast<double>(index.size) * per_value(grouped.usual);
+      if (share != 0) {
+        bits += all * (share * per_value(grouped.others) +
+                       encoding::PlacesBits(share));
       }
       if (column.nulls == NullsIn::Values) {
-        bits +=
-          8 * static_cast<double>(encoding::RowSetBytes(rows.nulls, _rows));
+        const double nulls = static_cast<double>(absl::c_count(any, 1)) /
+                             static_cast<double>(n);
+        bits += all * encoding::PlacesBits(nulls);
       }
       const double saved = (column.Bits() - bits) / 8;
       if (saved > kLeastSaved) {
@@ -532,7 +564,7 @@ class Relations {
     const auto rows = Decode<U>(column, bias);
     encoding::GroupedValues<U> grouped;
     encoding::GroupValues<U>(rows.values, rows.any, groups, index.size,
-                             grouped);
+                             encoding::Unseen::Repeated, grouped);
     const auto& part = *column.part;
     const bool texts = part.kind == Kind::Texts;
     const auto nulls_in =

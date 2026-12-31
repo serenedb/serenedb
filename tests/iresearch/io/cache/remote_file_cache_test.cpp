@@ -210,6 +210,7 @@ TEST_F(RemoteFileCacheTest, RemoteChangesInvalidateCachedFiles) {
   EXPECT_FALSE((fs.OpenBlockFile(file.path)));
   const std::string memory =
     std::string(MemoryFileSystem::PREFIX) + "database_fs.bin";
+  absl::Cleanup remove = [&] { fs.TryRemoveFile(memory); };
   auto writer = fs.OpenFileWriter(memory);
   writer->Window().data[0] = 1;
   writer->Commit(1, 0);

@@ -672,20 +672,20 @@ std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
 
 static void ChooseFirstUnits(ScanGlobalState& g,
                              duckdb::ClientContext& context) {
-  static const size_t kUnitsPerPlace =
-    std::getenv("UNITS_PER_PLACE") ? std::atoi(std::getenv("UNITS_PER_PLACE"))
-                                   : 16;
+  static constexpr size_t kFewUnits = 32;
+  static constexpr size_t kUnitsPerPlace = 8;
   static constexpr double kGoldenRatio = 0.6180339887498949;
   const size_t units = g.units.Size();
   static const size_t kLeastUnits =
-    std::getenv("LEAST_UNITS") ? std::atoi(std::getenv("LEAST_UNITS")) : 32;
+    std::getenv("LEAST_UNITS") ? std::atoi(std::getenv("LEAST_UNITS")) : 8;
   if (units < kLeastUnits || (g.workers == 1 && g.trial->DependsOnOrder())) {
     g.trial = nullptr;
     return;
   }
-  const size_t places =
-    std::clamp(std::min<size_t>(units / kUnitsPerPlace, g.workers),
-               irs::KeySampler::kLeastPlaces, irs::KeySampler::kMostPlaces);
+  const size_t places = std::clamp<size_t>(
+    g.workers, units < kFewUnits ? 2 : irs::KeySampler::kEnoughPlaces,
+    std::clamp(units / kUnitsPerPlace, irs::KeySampler::kEnoughPlaces,
+               irs::KeySampler::kMostPlaces));
   static const char* const kOffset = std::getenv("PLACE_OFFSET");
   const double offset = kOffset ? std::atof(kOffset) : 0;
   for (size_t place = 0; place < places; ++place) {
@@ -694,7 +694,9 @@ static void ChooseFirstUnits(ScanGlobalState& g,
     g.first_units.push_back(static_cast<uint32_t>((at - std::floor(at)) *
                                                   static_cast<double>(units)));
   }
-  g.trial->StartTrial(context, places, g.view.version->LiveDocs(),
+  const size_t rows_in_vain =
+    places > g.workers ? (places - g.workers) * g.rg_size : 0;
+  g.trial->StartTrial(context, places, g.view.version->LiveDocs(), rows_in_vain,
                       g.view.version);
 }
 

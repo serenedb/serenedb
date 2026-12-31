@@ -153,6 +153,7 @@ class FullScanner::Distinct {
     irs::WindowBits live;
     uint64_t live_begin = 0;
     uint64_t live_end = 0;
+    uint64_t applied_end = 0;
   };
 
   Distinct(irs::ColFilterChain& filters, irs::ReadContext& ctx)
@@ -335,14 +336,17 @@ class FullScanner::Distinct {
     if (live) {
       window.CutAt(_join->live_end);
       auto dead_until = row;
-      if (_applied) {
+      if (_applied && row >= _join->applied_end) {
         const auto masked = _filtered->reader->FilterMask(
           *_filtered->state, row, row % kBits,
           static_cast<uint32_t>(window.End() - window.Begin()), live,
           *_applied->column_state);
         SDB_ASSERT(masked.known_until > row);
-        window.CutAt(masked.known_until);
+        _join->applied_end = masked.known_until;
         dead_until = std::min(end, masked.same_until);
+      }
+      if (_applied) {
+        window.CutAt(_join->applied_end);
       }
       if (irs::CountBits(live, window.Words()) == 0) {
         return std::max(window.End(), dead_until);

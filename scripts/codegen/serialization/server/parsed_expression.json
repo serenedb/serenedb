@@ -569,9 +569,103 @@
     "class": "PatternExpression",
     "base": "ParsedExpression",
     "enum": "PATTERN",
-    "functions": [],
-    "custom_implementation": true,
-    "custom_switch_code": "result = PatternExpression::Deserialize(deserializer);\nbreak;"
+    "class_type": "type",
+    "members": []
+  },
+  {
+    "class": "AlternationExpression",
+    "base": "PatternExpression",
+    "enum": "ALTERNATION",
+    "members": [
+      {
+        "id": 200,
+        "name": "child_left",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 201,
+        "name": "child_right",
+        "type": "ParsedExpression*"
+      }
+    ],
+    "constructor": [
+      "child_left",
+      "child_right"
+    ]
+  },
+  {
+    "class": "ConcatenationExpression",
+    "base": "PatternExpression",
+    "enum": "CONCATENATION",
+    "members": [
+      {
+        "id": 200,
+        "name": "children",
+        "type": "std::vector<ParsedExpression*>"
+      }
+    ],
+    "constructor": [
+      "children"
+    ]
+  },
+  {
+    "class": "QuantifiedExpression",
+    "base": "PatternExpression",
+    "enum": "QUANTIFIER",
+    "members": [
+      {
+        "id": 200,
+        "name": "child",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 201,
+        "name": "min_count",
+        "type": "optional_idx",
+        "default": "optional_idx()"
+      },
+      {
+        "id": 202,
+        "name": "max_count",
+        "type": "optional_idx",
+        "default": "optional_idx()"
+      },
+      {
+        "id": 203,
+        "name": "excluded",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 204,
+        "name": "reluctant",
+        "type": "bool",
+        "default": "false"
+      }
+    ],
+    "constructor": [
+      "child",
+      "min_count",
+      "max_count",
+      "excluded",
+      "reluctant"
+    ]
+  },
+  {
+    "class": "AnchorExpression",
+    "base": "PatternExpression",
+    "enum": "ANCHOR",
+    "members": [
+      {
+        "id": 200,
+        "name": "at_end",
+        "type": "bool",
+        "default": "false"
+      }
+    ],
+    "constructor": [
+      "at_end"
+    ]
   },
   {
     "class": "PositionalReferenceExpression",

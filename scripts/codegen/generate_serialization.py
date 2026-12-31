@@ -133,31 +133,6 @@ CHILDREN = {
     "identifier_map_t<std::unique_ptr<ParsedExpression>>": ("item", ("*item.second",), ("item.second",)),
 }
 
-PATTERN_CHILDREN = """	case ExpressionClass::PATTERN: {
-		switch (GetExpressionType()) {
-		case ExpressionType::ALTERNATION: {
-			auto &cast_expr = downCast<AlternationExpression>(*this);
-			result.Append(@cast_expr.child_left);
-			result.Append(@cast_expr.child_right);
-			break;
-		}
-		case ExpressionType::CONCATENATION:
-			for (auto &child : downCast<ConcatenationExpression>(*this).children) {
-				result.Append(@child);
-			}
-			break;
-		case ExpressionType::QUANTIFIER:
-			result.Append(@downCast<QuantifiedExpression>(*this).child);
-			break;
-		case ExpressionType::ANCHOR:
-			break;
-		default:
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented pattern expression type ", ExpressionTypeToString(GetExpressionType())));
-		}
-		break;
-	}
-"""
-
 
 def check_keys(what, entry, known):
     unknown = entry.keys() - known
@@ -267,7 +242,7 @@ class Member:
         if self.cpp_type == "std::unique_ptr<ParsedExpression>":
             if self.is_nullable:
                 return f"if ({access}) {{\n\tresult.Append({star}{access});\n}}\n"
-            return f"result.Append({access});\n"
+            return f"result.Append({star if self.accessor == self.property else ''}{access});\n"
         if self.cpp_type == "std::unique_ptr<OrderModifier>":
             append = f"\t\tresult.Append({star}order.expression);\n"
             return f"if ({access}) {{\n\tfor (auto &order : {access}->orders) {{\n{append}\t}}\n}}\n"
@@ -324,6 +299,8 @@ class Class:
         self.base = classes[entry["base"]] if "base" in entry else None
         self.root = self.base.root if self.base else self
         self.class_type = entry.get("class_type")
+        self.is_group = bool(self.class_type and self.base)
+        self.inherited = self.base.inherited + self.base.members if self.base else []
         self.members = [Member(self.name, member) for member in entry.get("members", [])]
         self.text = [
             self.find(member) if isinstance(member, str) else TextMember(self.name, member)
@@ -343,6 +320,12 @@ class Class:
         check_keys(self.name, dict.fromkeys(self.functions), FUNCTIONS.keys())
         self.set_parameters = [self.find(name) for name in entry.get("set_parameters", [])]
         self.check_members()
+        self.kind = next(
+            (member for member in self.inherited + self.members if member.property == self.class_type),
+            None,
+        )
+        if self.is_group and (self.members or self.kind not in self.base.set_parameters):
+            raise ValueError(f"{self.name}: a class between others only passes on a member that {self.base.name} sets")
 
         values = entry.get("enum", [])
         for value in [values] if isinstance(values, str) else values:
@@ -351,12 +334,11 @@ class Class:
             self.base.children[value] = self
 
     def find(self, name):
-        return next(member for member in self.members if member.name == name)
+        return next(member for member in self.members + self.inherited if member.name == name)
 
     def check_members(self):
-        inherited = self.base.members if self.base else []
         for attribute in ("name", "id"):
-            values = [getattr(member, attribute) for member in inherited + self.members]
+            values = [getattr(member, attribute) for member in self.inherited + self.members]
             values = [value for value in values if value is not None]
             if len(values) != len(set(values)):
                 raise ValueError(f"{self.name}: two members have the same {attribute}")
@@ -365,14 +347,14 @@ class Class:
         return [member for member in self.members if member.serialized]
 
     def serialize(self):
-        code = f"\t{self.base.name}::Serialize(serializer);\n" if self.base else ""
+        code = f"\t{self.root.name}::Serialize(serializer);\n" if self.base else ""
         if self.text:
             code += in_text("serializer", "".join(member.write() for member in self.text) + "\treturn;\n") + "\n"
         code += "".join(member.write() for member in self.serialized())
         return f"\nvoid {self.name}::Serialize(Serializer &serializer) const {{\n{code}}}\n"
 
     def deserialize(self):
-        type = (self.base or self).name
+        type = self.root.name
         if self.pointer_type != "none":
             type = f"std::{self.pointer_type}<{type}>"
         code = self.dispatch() if self.class_type else self.construct()
@@ -380,8 +362,9 @@ class Class:
 
     def dispatch(self):
         members = self.serialized()
-        type = next(member for member in members if member.property == self.class_type)
-        if self.text:
+        if self.is_group:
+            code = f"\tauto {self.kind.local} = deserializer.Get<{self.kind.type}>();\n"
+        elif self.text:
 
             def read(fields):
                 return "".join(f"\t{field.read(f', {field.local}')}" for field in fields)
@@ -392,12 +375,12 @@ class Class:
             code = "".join(member.read_local() for member in members)
         for member in self.set_parameters:
             code += f"\tdeserializer.Set<{member.type}>({member.local});\n"
-        code += f"\tstd::{self.pointer_type}<{self.name}> result;\n\tswitch ({self.class_type}) {{\n"
+        code += f"\tstd::{self.pointer_type}<{self.root.name}> result;\n\tswitch ({self.class_type}) {{\n"
         for value, child in sorted(self.children.items()):
             if child.write_only:
                 continue
             lines = child.switch_code or f"result = {child.name}::Deserialize(deserializer);\nbreak;"
-            code += f"\tcase {type.type}::{value}:\n"
+            code += f"\tcase {self.kind.type}::{value}:\n"
             code += "".join(f"\t\t{line}\n" for line in lines.split("\n"))
         code += (
             f'\tdefault:\n\t\tdeserializer.ThrowInvalid("Unsupported type for deserialization of {self.name}!");\n'
@@ -406,7 +389,7 @@ class Class:
         for member in self.set_parameters:
             code += f"\tdeserializer.Unset<{member.type}>();\n"
         for member in members:
-            if member is not type and member not in self.set_parameters:
+            if member is not self.kind and member not in self.set_parameters:
                 code += f"\tresult->{member.property} = {member.taken()};\n"
         return code + "\treturn result;\n"
 
@@ -414,7 +397,7 @@ class Class:
         members = self.serialized()
         own = {member.name: member for member in members}
         arguments = ", ".join(
-            own[name].taken() if name in own else f"deserializer.Get<{self.base.find(name).type}>()"
+            own[name].taken() if name in own else f"deserializer.Get<{self.find(name).type}>()"
             for name in self.constructor
         )
         first_read = 1 + max((members.index(own[name]) for name in self.constructor if name in own), default=-1)
@@ -470,27 +453,26 @@ class Class:
             f"\treturn absl::HashState::combine({', '.join([state, *hashed])});\n}}\n"
         )
 
-    def child_cases(self, is_const):
-        type = next(member.type for member in self.members if member.property == self.class_type)
+    def append_children(self, is_const):
         code = childless = ""
         for value, child in self.children.items():
-            label = f"\tcase {type}::{value}:"
-            appends = "".join(member.children(is_const) for member in child.members)
-            if child.name == "PatternExpression":
-                code += PATTERN_CHILDREN.replace("@", "*" if is_const else "")
-            elif appends:
-                body = f"auto &cast_expr = downCast<{child.name}>(*this);\n{appends}break;\n"
-                code += f"{label} {{\n{indent(indent(body))}\t}}\n"
+            label = f"case {self.kind.type}::{value}:"
+            appends = child.append_children(is_const) if child.is_group else ""
+            if not child.is_group:
+                appends = "".join(member.children(is_const) for member in child.members)
+                appends = appends and f"auto &cast_expr = downCast<{child.name}>(*this);\n{appends}"
+            if appends:
+                code += f"{label} {{\n{indent(appends)}\tbreak;\n}}\n"
             else:
                 childless += f"{label}\n"
-        return f"{code}{childless}\t\tbreak;\n"
+        unknown = 'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented expression class"));'
+        childless = childless and f"{childless}\tbreak;\n"
+        return f"switch ({self.class_type}) {{\n{code}{childless}default:\n\t{unknown}\n}}\n"
 
     def child_views(self):
         return "".join(
-            f"\n{view} {self.name}::{signature} {{\n\t{view} result;\n\tswitch ({self.class_type}) {{\n"
-            f"{self.child_cases(is_const)}\tdefault:\n"
-            f'\t\tTHROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented expression class"));\n'
-            f"\t}}\n\treturn result;\n}}\n"
+            f"\n{view} {self.name}::{signature} {{\n\t{view} result;\n"
+            f"{indent(self.append_children(is_const))}\treturn result;\n}}\n"
             for view, signature, is_const in (
                 ("ConstChildrenView", "Children() const", True),
                 ("ChildrenView", "ChildrenMutable()", False),
@@ -507,17 +489,18 @@ class Class:
         return f"\nvoid {self.name}::CopyBase(const {self.name} &other) {{\n{code}}}\n"
 
     def copy(self):
-        known = {member.name: member for member in self.base.members + self.members}
-        arguments = ", ".join(known[name].copied() for name in self.constructor)
+        arguments = ", ".join(self.find(name).copied() for name in self.constructor)
         code = f"\tauto copy = std::unique_ptr<{self.name}>(new {self.name}({arguments}));\n"
         code += "".join(member.copy_to("copy->") for member in self.own() if member.name not in self.constructor)
         if self.base.copied:
             code += "\treturn WithChildren(std::move(copy));\n"
         else:
             code = f"\tStackDepth::Check();\n{code}\tcopy->CopyBase(*this);\n\treturn copy;\n"
-        return f"\nstd::unique_ptr<{self.base.name}> {self.name}::Copy() const {{\n{code}}}\n"
+        return f"\nstd::unique_ptr<{self.root.name}> {self.name}::Copy() const {{\n{code}}}\n"
 
     def generate(self):
+        if self.is_group:
+            return self.deserialize()
         code = ""
         if self.is_serialized:
             code += self.serialize()

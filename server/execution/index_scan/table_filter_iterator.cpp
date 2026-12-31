@@ -1140,7 +1140,12 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
 
 bool ColFilterChain::BoundMoved() const {
   return absl::c_any_of(_cols, [](const Col& f) {
-    return f.is_dynamic && !f.nested && f.state->zonemap_checker->HasChanged();
+    if (!f.is_dynamic || f.nested) {
+      return false;
+    }
+    const auto& checker = *f.state->zonemap_checker;
+    return !checker.IsFullyCompiled() ||
+           checker.BoundVersion(true) != f.bound_version;
   });
 }
 
@@ -1158,6 +1163,7 @@ uint64_t ColFilterChain::FindDeadUntil(uint64_t row) {
       }
       const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
       f.verdict = f.expr->CheckStatistics(stats, *f.state);
+      f.bound_version = f.state->zonemap_checker->BoundVersion(false);
     }
     if (ZoneDead(f.verdict)) {
       dead_end = std::max<uint64_t>(dead_end, f.checked.end);

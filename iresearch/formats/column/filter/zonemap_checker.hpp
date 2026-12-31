@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -63,7 +64,7 @@ class ZonemapChecker {
     const BaseStatistics& stats, optional_ptr<ClientContext> context) const = 0;
 
   virtual bool IsFullyCompiled() const { return true; }
-  virtual bool HasChanged() const { return !IsFullyCompiled(); }
+  virtual uint64_t BoundVersion(bool newest) const { return 0; }
 };
 
 }  // namespace duckdb

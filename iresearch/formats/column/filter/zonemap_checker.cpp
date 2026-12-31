@@ -407,9 +407,12 @@ class ConjunctionZonemapChecker final : public ZonemapChecker {
   }
 
   bool IsFullyCompiled() const final { return fully_compiled; }
-  bool HasChanged() const final {
-    return absl::c_any_of(
-      children, [](const auto& child) { return child->HasChanged(); });
+  uint64_t BoundVersion(bool newest) const final {
+    uint64_t version = 0;
+    for (const auto& child : children) {
+      version += child->BoundVersion(newest);
+    }
+    return version;
   }
 
  private:
@@ -438,8 +441,8 @@ class DynamicZonemapChecker final : public ZonemapChecker {
                     : FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
 
-  bool HasChanged() const final {
-    return !constant.IsNewest(filter_data->Constant());
+  uint64_t BoundVersion(bool newest) const final {
+    return newest ? filter_data->Constant().Version() : constant.Version();
   }
 
  private:

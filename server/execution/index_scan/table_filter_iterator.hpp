@@ -199,6 +199,7 @@ class ColFilterChain {
     // A dynamic filter's bound tightens while the scan runs; its verdict is
     // re-evaluated when the bound has moved.
     bool is_dynamic = false;
+    uint64_t bound_version = 0;
     // Bare IS [NOT] NULL on a filter-only column: GatherFilter answers it
     // from the validity child alone where the block codec keeps validity
     // separate (a projected column decodes anyway, so it filters as usual).

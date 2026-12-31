@@ -39,15 +39,15 @@ class GroupingSetTable {
 
   std::unique_ptr<GroupedAggregateHashTable> CreateHT(
     ClientContext& context, const idx_t capacity, const idx_t radix_bits) const;
-  bool HashHoldsKey() const;
-  void DropKey();
-  std::shared_ptr<TupleDataLayout> GetLayoutPtr() const { return layout_ptr; }
-  const TupleDataLayout& GetLayout() const { return *layout_ptr; }
+  bool StoresHashOnly() const;
+  const std::shared_ptr<TupleDataLayout>& GetLayoutPtr() const {
+    return StoresHashOnly() ? hash_layout_ptr : layout_ptr;
+  }
+  const TupleDataLayout& GetLayout() const { return *GetLayoutPtr(); }
   std::vector<column_t> ReadGroupColumns() const;
   bool ReadsValues() const {
     return op.ReadOf(*grouping_set.begin()) == GroupRead::VALUES;
   }
-  bool StoresHashOnly() const { return layout_ptr->ColumnCount() == 1; }
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;
 
@@ -60,17 +60,17 @@ class GroupingSetTable {
   std::vector<LogicalType> group_types;
   //! The GROUPING values that belong to this hash table
   std::vector<Value> grouping_values;
-  //! Whether there are no NULLs in the stored groups
-  TupleDataValidityType group_validity;
+  //! Whether there are no NULLs in the groups
+  const TupleDataValidityType group_validity;
 
  protected:
   void PopulateGroupChunk(DataChunk& group_chunk, DataChunk& input_chunk) const;
 
  private:
   void SetGroupingValues();
-  void InitializeLayout(std::vector<LogicalType> types);
 
   std::shared_ptr<TupleDataLayout> layout_ptr;
+  std::shared_ptr<TupleDataLayout> hash_layout_ptr;
 };
 
 }  // namespace duckdb

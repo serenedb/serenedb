@@ -93,14 +93,6 @@ bool BoundAggregateExpression::IsNullWithoutRows() const {
          Expression::PropagatesNullValues();
 }
 
-bool BoundAggregateExpression::IgnoresDuplicates() const {
-  return IsDistinct() ||
-         (function.GetDistinctDependent() ==
-            AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT &&
-          function.GetOrderDependent() ==
-            AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-}
-
 bool BoundAggregateExpression::PropagatesNullValues() const {
   const auto type = GetReturnType().InternalType();
   return type != PhysicalType::LIST && type != PhysicalType::STRUCT &&

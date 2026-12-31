@@ -132,7 +132,6 @@ class TableScanGlobalSourceState : public GlobalSourceState {
     input.partition_info = &partition_info;
     input.scope = op.scope.get();
     input.row_limit = op.row_limit;
-    input.distinct_hint = op.distinct_hint;
     global_state = op.function.init_global(context, input);
     max_threads = global_state ? global_state->MaxThreads() : 0;
   }

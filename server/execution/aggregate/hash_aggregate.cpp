@@ -380,13 +380,6 @@ class HashAggregateLocalSinkState : public LocalSinkState {
   }
 };
 
-void PhysicalHashAggregate::DropKeys() {
-  for (auto& grouping : groupings) {
-    std::visit([](GroupingSetTable& table) { table.DropKey(); },
-               grouping.table_data);
-  }
-}
-
 bool PhysicalHashAggregate::TryFuseTopN(ClientContext& context, idx_t offset) {
   auto& data = grouped_aggregate_data;
   D_ASSERT(data.group_limit.limit.GetIndex() != 0);
@@ -1313,7 +1306,7 @@ InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString()
   result["Aggregates"] =
     absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
   const bool counted = absl::c_all_of(groupings, [](const auto& grouping) {
-    return grouping.Table().HashHoldsKey() && !grouping.Table().ReadsValues();
+    return grouping.Table().StoresHashOnly() && !grouping.Table().ReadsValues();
   });
   std::vector<const Expression*> not_returned;
   for (idx_t i = 0; i < groups.size(); i++) {

@@ -112,6 +112,25 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
                 Index Filter Execute: Total: 0µs; Rows: 100,000
                   count::AllCount {Plans: 1; Calls: 15; Plan: 0µs; Time: 0µs; Rows: 100,000}
 
+statement ok
+SET disabled_optimizers = 'distinct_pushdown'
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a FROM rep_runs
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=100000, rows=2703, time=0.000000s) Projections: CAST(#0 AS BIGINT)
+      HASH_GROUP_BY (est=100000, rows=2703, time=0.000000s) Groups: #0
+        PROJECTION (est=100000, rows=100000, time=0.000000s) Projections: CAST(a AS UINTEGER)
+          TABLE_SCAN (est=100000, rows=100000, time=0.000000s) Table: rep_runs; Projections: a
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+statement ok
+RESET disabled_optimizers
+
 foreach columns a b c short n f same d a,b a,b,c c,d,b,a,same a,short a,n
 
 query

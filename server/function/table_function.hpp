@@ -125,11 +125,6 @@ struct TableFunctionBindInput {
   TableIndex table_index;
 };
 
-struct DistinctHint {
-  idx_t limit = 0;
-  bool reads_entries = false;
-};
-
 struct TableFunctionInitInput {
   TableFunctionInitInput(optional_ptr<const FunctionData> bind_data,
                          std::vector<column_t> column_ids,
@@ -157,7 +152,6 @@ struct TableFunctionInitInput {
   optional_ptr<const OperatorPartitionInfo> partition_info;
   const sdb::catalog::RunScope* scope = nullptr;
   optional_idx row_limit;
-  std::optional<DistinctHint> distinct_hint;
 };
 
 struct TableFunctionInput {

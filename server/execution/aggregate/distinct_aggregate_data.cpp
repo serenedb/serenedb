@@ -129,7 +129,6 @@ DistinctAggregateData::DistinctAggregateData(
                                                           group_expressions);
     radix_tables[table_idx] = std::make_unique<RadixPartitionedHashTable>(
       grouping_set, *grouped_aggregate_data[table_idx], distinct_validity);
-    radix_tables[table_idx]->DropKey();
 
     // Fill the chunk_types (only contains the payload of the distinct
     // aggregates)

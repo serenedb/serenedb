@@ -840,13 +840,14 @@ void ColumnQualifier::QualifyColumnNames(
   const bool counts_rows = Binder::CountedRelation(*expression) != nullptr;
   ParsedExpressionIterator::EnumerateChildren(
     *expression, [&](std::unique_ptr<ParsedExpression>& child) {
-      if (child->GetExpressionClass() != ExpressionClass::STAR) {
-        QualifyColumnNames(child, lambda_params, children_within_function);
-      } else if (!counts_rows) {
+      if (child->GetExpressionClass() == ExpressionClass::STAR &&
+          !counts_rows) {
         if (auto row = WholeRow(downCast<StarExpression>(*child))) {
           child = std::move(row);
+          return;
         }
       }
+      QualifyColumnNames(child, lambda_params, children_within_function);
     });
   if (auto column = ColumnOfRow(*expression)) {
     replace(std::move(column));

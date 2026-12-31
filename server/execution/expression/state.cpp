@@ -74,9 +74,19 @@ ClientContext& ExpressionState::GetContext() {
   return root.executor->GetContext();
 }
 
+static bool TakesRemainder(const Expression& operand) {
+  return ExpressionIterator::AnyNode(operand, [](const Expression& node) {
+    return node.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+           downCast<BoundFunctionExpression>(node)
+               .Function()
+               .GetPrimaryName() == "%";
+  });
+}
+
 void OperandState::AddOperand(const Expression& operand) {
   AddChild(operand);
-  costs.push_back(operand.CanThrow() || operand.IsVolatile()
+  costs.push_back(operand.CanThrow() || operand.IsVolatile() ||
+                      TakesRemainder(operand)
                     ? NEEDED_ROWS_ONLY
                     : ExpressionHeuristics::Cost(operand));
 }

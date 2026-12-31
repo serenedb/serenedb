@@ -38,6 +38,7 @@
 #include "server/catalog/oid.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/planner/operator/iceberg_files.hpp"
 #include "server/remote/iceberg/catalog/change.hpp"
 #include "server/remote/iceberg/catalog/layout.hpp"
 #include "server/remote/iceberg/catalog/names.hpp"
@@ -361,7 +362,7 @@ std::unique_ptr<LogicalOperator> Bind(ClientContext& context,
     rewrite.selected = Select(*manifests, metadata.default_spec_id, options);
   }
   if (rewrite.selected.files.empty()) {
-    return sdb::remote::PlanIcebergFiles(
+    return std::make_unique<LogicalIcebergFiles>(
       index, std::make_shared<RewriteJob>(std::move(rewrite)));
   }
   auto rows = ScanFiles(context, binder, table, rewrite.selected.files);

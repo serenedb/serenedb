@@ -14,8 +14,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <ranges>
-
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/keyword_helper.hpp"
@@ -48,14 +46,7 @@ std::string OnConflictToString(const OnConflictInfo& conflict_info) {
     conflict_info.condition ? conflict_info.condition->ToString()
                             : std::string(),
     " ", OnConflictInfo::ActionToString(conflict_info.action_type),
-    set_info ? " SET " : "",
-    absl::StrJoin(
-      std::views::iota(size_t{0}, set_info ? set_info->columns.size() : 0),
-      ", ",
-      [&](std::string* out, size_t i) {
-        absl::StrAppend(out, SQLIdentifier::ToString(set_info->columns[i]),
-                        " = ", set_info->expressions[i]->ToString());
-      }),
+    set_info ? " " : "", set_info ? set_info->ToString() : std::string(),
     has_set_condition ? " WHERE " : "",
     has_set_condition ? set_info->condition->ToString() : std::string());
 }

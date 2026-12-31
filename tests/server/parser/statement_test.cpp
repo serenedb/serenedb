@@ -63,6 +63,18 @@ TEST(StatementTest, TextOfAPragmaEndsWithItsNamedParameters) {
             "PRAGMA f(1, 2, 3, a = 4, b = 5);");
 }
 
+TEST(StatementTest, RowAssignedOnConflictIsPrintedAsWritten) {
+  constexpr std::string_view kSql =
+    "INSERT INTO t VALUES (1) ON CONFLICT (a) DO UPDATE SET "
+    "(b, c) = (SELECT 2, 3), d = 4 WHERE (t.b > 5)";
+  auto parser = duckdb::Parser::GetBuiltinParser();
+  parser.ParseQuery(kSql);
+  ASSERT_EQ(parser.statements.size(), 1);
+  EXPECT_TRUE(parser.statements[0]->ToString().contains(
+    "DO UPDATE SET (b, c) = (SELECT 2, 3), d = 4 WHERE (t.b > 5)"))
+    << parser.statements[0]->ToString();
+}
+
 TEST(StatementTest, WindowFrameIsPrintedWithBothBounds) {
   struct Case {
     std::string_view written;

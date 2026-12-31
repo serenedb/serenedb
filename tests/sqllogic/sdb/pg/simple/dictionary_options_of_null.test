@@ -11,7 +11,7 @@ CREATE TEXT SEARCH DICTIONARY doon AS generate_ngrams(2, 3) WITH (${option} = 'm
 statement error
 CREATE TEXT SEARCH DICTIONARY doon AS generate_ngrams(2, 3) WITH (${option} = NULL);
 ----
-<REGEX>:db error: ERROR: invalid value for CREATE TEXT SEARCH DICTIONARY parameter "[a-z]*": "NULL"
+<REGEX>:.*invalid value for CREATE TEXT SEARCH DICTIONARY parameter "[a-z]*": "NULL".*
 
 
 endloop

@@ -498,6 +498,49 @@ TEST(simd_test, count_true_counts_lanes_of_every_width) {
   check(float{});
 }
 
+template<typename T, size_t Bytes>
+void CheckMoveMask(std::mt19937_64& gen) {
+  using V = simd::Vec<T, Bytes / sizeof(T)>;
+  constexpr size_t kN = simd::kLanes<V>;
+  constexpr uint64_t kAll = ~uint64_t{0} >> (64 - kN);
+  const auto check = [](uint64_t ones, uint64_t others) {
+    V v{};
+    for (size_t i = 0; i != kN; ++i) {
+      v[i] = static_cast<T>((ones >> i & 1) != 0 ? 1 : 2 * (others >> i & 1));
+    }
+    ASSERT_EQ(ones, simd::MoveMask(v == T{1}))
+      << sizeof(T) << "-byte lanes in " << Bytes << " bytes";
+    ASSERT_EQ(ones | others, simd::MoveMask((v == T{1}) | (v == T{2})))
+      << sizeof(T) << "-byte lanes in " << Bytes << " bytes, " << ones;
+  };
+  if constexpr (kN <= 4) {
+    for (uint64_t ones = 0; ones <= kAll; ++ones) {
+      for (uint64_t others = 0; others <= kAll; ++others) {
+        check(ones, others);
+      }
+    }
+  }
+  for (int rep = 0; rep != 100; ++rep) {
+    check(gen() & kAll, gen() & kAll);
+  }
+}
+
+TEST(simd_test, move_mask_has_a_bit_for_every_lane) {
+  std::mt19937_64 gen{10};
+  const auto check = [&]<typename T>(T) {
+    CheckMoveMask<T, 16>(gen);
+    CheckMoveMask<T, 32>(gen);
+    CheckMoveMask<T, 64>(gen);
+  };
+  check(uint8_t{});
+  check(int8_t{});
+  check(uint16_t{});
+  check(uint32_t{});
+  check(uint64_t{});
+  check(float{});
+  check(double{});
+}
+
 TEST(simd_test, gather_reads_every_index) {
   std::vector<uint32_t> table(1024);
   for (uint32_t i = 0; i != table.size(); ++i) {

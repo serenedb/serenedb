@@ -157,6 +157,12 @@ template<typename V>
 IRS_FORCE_INLINE MaskBits<kLanes<V>> MoveMask(const V& lanes) noexcept {
   constexpr size_t kN = kLanes<V>;
   static_assert(std::has_single_bit(kN) && kN >= 2 && kN <= 64);
+#if defined(__x86_64__)
+  if constexpr (kN == 4 && sizeof(V) == sizeof(__m256d)) {
+    return static_cast<MaskBits<kN>>(
+      _mm256_movemask_pd(std::bit_cast<__m256d>(lanes)));
+  }
+#endif
   const auto bits =
     std::bit_cast<MaskBits<kN>>(__builtin_convertvector(lanes, Bools<kN>));
   if constexpr (kN < 8) {

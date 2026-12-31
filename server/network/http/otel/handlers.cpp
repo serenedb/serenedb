@@ -43,8 +43,7 @@
 #include "iresearch/utils/json/builder.hpp"
 #include "iresearch/utils/json/parser.hpp"
 #include "server/formats/otlp/model.hpp"
-#include "server/formats/otlp/protobuf.hpp"
-#include "server/formats/otlp/protojson.hpp"
+#include "server/formats/otlp/request.hpp"
 #include "server/formats/protobuf.hpp"
 #include "server/function/table/otel.hpp"
 #include "server/network/http/common.hpp"
@@ -265,15 +264,6 @@ struct LogsSignal {
     connector::kOtelSourceLogsFunction};
   static constexpr std::array<PreparedSlotId, 1> kSlots{
     PreparedSlotId::OtelLogs};
-
-  static void Decode(std::string_view raw, bool protobuf,
-                     utils::JsonParser& parser, Request& out) {
-    if (protobuf) {
-      DecodeLogsRequest(raw, out);
-    } else {
-      ParseLogsRequest(raw, parser, out);
-    }
-  }
 };
 
 struct TracesSignal {
@@ -285,15 +275,6 @@ struct TracesSignal {
     connector::kOtelSourceTracesFunction};
   static constexpr std::array<PreparedSlotId, 1> kSlots{
     PreparedSlotId::OtelTraces};
-
-  static void Decode(std::string_view raw, bool protobuf,
-                     utils::JsonParser& parser, Request& out) {
-    if (protobuf) {
-      DecodeTracesRequest(raw, out);
-    } else {
-      ParseTracesRequest(raw, parser, out);
-    }
-  }
 };
 
 // One payload feeds five tables; it is decoded once and each table's insert
@@ -310,15 +291,6 @@ struct MetricsSignal {
     PreparedSlotId::OtelMetricsExponentialHistogram,
     PreparedSlotId::OtelMetricsSummary,
   };
-
-  static void Decode(std::string_view raw, bool protobuf,
-                     utils::JsonParser& parser, Request& out) {
-    if (protobuf) {
-      DecodeMetricsRequest(raw, out);
-    } else {
-      ParseMetricsRequest(raw, parser, out);
-    }
-  }
 
   static std::array<bool, kSlots.size()> Present(const Request& request) {
     std::array<bool, kSlots.size()> present{};
@@ -379,8 +351,7 @@ class ExportHandler final : public HttpHandler {
     utils::JsonParser parser;
     typename Signal::Request decoded;
     try {
-      Signal::Decode(raw, protobuf, parser, decoded);
-      decoded.wire_bytes = raw.size();
+      ReadRequest(raw, protobuf, parser, decoded);
     } catch (const irs::SqlError& error) {
       WriteStatus(writer, HttpStatus::BadRequest, kCodeInvalidArgument,
                   error.Message(), protobuf);

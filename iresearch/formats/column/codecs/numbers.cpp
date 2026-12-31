@@ -435,10 +435,15 @@ template<typename T>
 struct GatheredRows {
   explicit GatheredRows(const PartRows& part);
 
+  bool IsConstant() const noexcept {
+    return nulls.empty() ? one_value : nulls.size() == values.size();
+  }
+
   ScratchVector<StoredOf<T>> values;
   std::vector<uint8_t> any;
   std::vector<uint32_t> nulls;
   duckdb::BaseStatistics stats;
+  bool one_value = false;
 };
 
 template<typename T>
@@ -448,6 +453,9 @@ GatheredRows<T>::GatheredRows(const PartRows& part)
   SDB_ASSERT(part.rows.count <= std::numeric_limits<uint32_t>::max());
   values.resize(part.rows.count);
   duckdb::StatsWriter<T> writer{part.has_sum};
+  const auto stored = [](T value) IRS_FORCE_INLINE {
+    return static_cast<U>(std::bit_cast<U>(value) - kBias<T>);
+  };
   size_t done = 0;
   U last = 0;
   for (const auto& chunk : part.rows.chunks) {
@@ -460,7 +468,9 @@ GatheredRows<T>::GatheredRows(const PartRows& part)
     const auto& validity = duckdb::FlatVector::Validity(chunk.data);
     auto* to = values.data() + done;
     if (validity.CheckAllValid(rows)) {
-      std::memcpy(to, from, rows * sizeof(T));
+      for (idx_t i = 0; i < rows; ++i) {
+        to[i] = stored(from[i]);
+      }
       for (idx_t i = 0; i < rows; ++i) {
         writer.UpdateMinMax(from[i]);
       }
@@ -469,7 +479,7 @@ GatheredRows<T>::GatheredRows(const PartRows& part)
       for (idx_t i = 0; i < rows; ++i) {
         if (validity.RowIsValidUnsafe(i)) {
           writer.UpdateMinMax(from[i]);
-          last = std::bit_cast<U>(from[i]);
+          last = stored(from[i]);
         } else {
           any[done + i] = 1;
           nulls.push_back(static_cast<uint32_t>(done + i));
@@ -488,11 +498,9 @@ GatheredRows<T>::GatheredRows(const PartRows& part)
   if (leading != values.size()) {
     std::fill_n(values.begin(), leading, values[leading]);
   }
-  for (auto& value : values) {
-    value = static_cast<U>(value - kBias<T>);
-  }
   if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
     writer.Merge(stats);
+    one_value = writer.IsConstant();
   } else {
     stats.AddCounts(nulls.size(), values.size() - nulls.size());
   }
@@ -515,6 +523,9 @@ WrittenPart Write(const PartRows& part, Encoder& encoder) {
   using U = StoredOf<T>;
   constexpr size_t kLeastSaved = 64;
   GatheredRows<T> rows{part};
+  if (rows.IsConstant()) {
+    return {Kind::Constant, std::move(rows.stats)};
+  }
   auto& bytes = encoder.bytes;
   const bool all_valid = rows.nulls.empty();
   if (all_valid && part.compression == Compression::None) {

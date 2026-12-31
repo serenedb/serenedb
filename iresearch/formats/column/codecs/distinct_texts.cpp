@@ -21,6 +21,8 @@
 #include "iresearch/formats/column/codecs/distinct_texts.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/stable_hash.h>
+#include <absl/strings/match.h>
 
 #include <algorithm>
 #include <array>
@@ -28,22 +30,32 @@
 #include <span>
 
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/encoding/pieces.hpp"
 #include "iresearch/utils/hash/scatter.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
 namespace irs::codecs {
 
 using duckdb::string_t;
 
-void DistinctTexts::Take(const WriteRows& rows) {
+void DistinctTexts::Take(const duckdb::LogicalType& type,
+                         const WriteRows& rows) {
   const auto expected = std::max<uint64_t>(distinct.size(), kFewestRows);
   null_count = 0;
   raw = 0;
+  distinct_bytes = 0;
+  holds_ends = false;
+  _stats = duckdb::StatsWriter<string_t>{type};
+  _is_varchar = type.id() == duckdb::LogicalTypeId::VARCHAR;
   _found = 0;
   _missed = 0;
   _last_code = 0;
   _last = nullptr;
   distinct.clear();
+  _hashes.clear();
   codes.clear();
   codes.reserve(rows.count);
   _codes.clear();
@@ -52,8 +64,37 @@ void DistinctTexts::Take(const WriteRows& rows) {
   if (rows.count >= kFewestRows) {
     _recent.resize(kRecent);
   }
-  for (const auto& chunk : rows.chunks) {
-    Add(chunk.data);
+  for (size_t at = 0; at != rows.chunks.size();) {
+    const auto taken = AddEntries(rows.chunks.subspan(at));
+    if (taken == 0) {
+      Add(rows.chunks[at].data);
+    }
+    at += std::max<size_t>(taken, 1);
+  }
+}
+
+duckdb::BaseStatistics DistinctTexts::Stats(
+  const duckdb::LogicalType& type) const {
+  auto writer = _stats;
+  writer.AddRepeated(Rows() - null_count - distinct.size(),
+                     raw - distinct_bytes);
+  writer.AddNulls(null_count);
+  auto stats = duckdb::BaseStatistics::CreateEmpty(type);
+  writer.Merge(stats);
+  return stats;
+}
+
+void DistinctTexts::See(const Hashed& key) {
+  distinct.push_back(key.value);
+  _hashes.push_back(key.hash);
+  const auto text = key.value.AsView();
+  distinct_bytes += text.size();
+  _stats.Update(key.value);
+  if (!_is_varchar) {
+    holds_ends =
+      holds_ends || absl::StrContains(text, static_cast<char>(encoding::kTextEnd));
+  } else if (!utf8_utils::IsValid(text.data(), text.size())) {
+    utf8_utils::ThrowInvalid(text, "a stored text");
   }
 }
 
@@ -63,7 +104,7 @@ uint32_t DistinctTexts::CodeOf(const Hashed& key) {
       construct(static_cast<uint32_t>(distinct.size() + 1));
     });
   if (code > distinct.size()) {
-    distinct.push_back(key.value);
+    See(key);
   }
   return code;
 }
@@ -201,6 +242,57 @@ void DistinctTexts::AddRows(Texts texts, std::span<uint32_t> rows) {
       _recent.clear();
     }
   }
+}
+
+size_t DistinctTexts::AddEntries(std::span<const WriteChunk> chunks) {
+  const auto entries_of = [](const WriteChunk& chunk) {
+    return chunk.data.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR
+             ? &duckdb::DictionaryVector::Child(chunk.data)
+             : nullptr;
+  };
+  const auto* const entries = entries_of(chunks.front());
+  if (!entries || entries->GetVectorType() != duckdb::VectorType::FLAT_VECTOR) {
+    return 0;
+  }
+  size_t taken = 0;
+  uint64_t rows = 0;
+  while (taken != chunks.size() && entries_of(chunks[taken]) == entries) {
+    rows += chunks[taken++].count;
+  }
+  if (entries->size() > kEntriesPerRow * rows) {
+    return 0;
+  }
+  const auto* const texts = duckdb::FlatVector::GetData<string_t>(*entries);
+  const auto& validity = duckdb::FlatVector::Validity(*entries);
+  _entries.assign(entries->size(), {});
+  const auto entry_of = [&](duckdb::sel_t at) {
+    return validity.RowIsValid(at)
+             ? Entry{CodeOf({texts[at], absl::StableHash(texts[at])}),
+                     static_cast<uint32_t>(texts[at].GetSize())}
+             : Entry{.code = 0};
+  };
+  auto row = codes.size();
+  codes.resize(row + rows);
+  uint64_t bytes = 0;
+  uint64_t nulls = 0;
+  for (const auto& chunk : chunks.first(taken)) {
+    const auto& sel = duckdb::DictionaryVector::SelVector(chunk.data);
+    for (duckdb::idx_t i = 0; i != chunk.count; ++i) {
+      const auto at = sel.get_index(i);
+      auto& entry = _entries[at];
+      if (entry.code == kUnseen) [[unlikely]] {
+        entry = entry_of(static_cast<duckdb::sel_t>(at));
+      }
+      codes[row++] = entry.code;
+      bytes += entry.size;
+      nulls += entry.code == 0 ? 1 : 0;
+    }
+  }
+  raw += bytes;
+  null_count += nulls;
+  _last = nullptr;
+  _last_code = 0;
+  return taken;
 }
 
 void DistinctTexts::Add(const duckdb::Vector& input) {

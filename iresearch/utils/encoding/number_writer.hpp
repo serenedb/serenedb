@@ -35,7 +35,7 @@ inline constexpr double kSizeOnly = 1e9;
 
 struct NumberConfig {
   double bit_price = 0.3;
-  unsigned tries = 1;
+  double slack = 1.05;
   uint32_t off = 0;
 
   bool Allows(NumberKind kind) const noexcept {

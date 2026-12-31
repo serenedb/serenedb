@@ -23,7 +23,8 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <limits>
+#include <iterator>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -31,9 +32,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/number_config.hpp"
 #include "iresearch/formats/column/codecs/text_column.hpp"
-#include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
-#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "iresearch/utils/encoding/text_writer.hpp"
@@ -82,10 +81,6 @@ bool PaysDictionary(const DistinctTexts& values, Encoder& encoder) {
   if (entries * 2 <= rows || entries < 64) {
     return true;
   }
-  uint64_t bytes = 0;
-  for (const auto& text : values.distinct) {
-    bytes += text.GetSize();
-  }
   const size_t looked = std::min(values.distinct.size(), kLookedAt);
   const double shared = SharedBytes(values.distinct, looked, encoder);
   const double shared_by_fewer =
@@ -96,7 +91,7 @@ bool PaysDictionary(const DistinctTexts& values, Encoder& encoder) {
   const double saved_by_sharing =
     entries * std::max(0.0, shared + growth - kNodeBytes);
   const double saved =
-    static_cast<double>(values.raw - bytes) + saved_by_sharing;
+    static_cast<double>(values.raw - values.distinct_bytes) + saved_by_sharing;
   size_t rising = 0;
   size_t pairs = 0;
   for (size_t i = 1; i < values.distinct.size();
@@ -130,23 +125,6 @@ RowCodes NullRows(std::span<const uint32_t> codes, uint64_t count) {
     }
   }
   return rows;
-}
-
-duckdb::BaseStatistics StatsOf(const DistinctTexts& values,
-                               const duckdb::LogicalType& type) {
-  duckdb::StatsWriter<string_t> writer{type};
-  uint64_t bytes = 0;
-  for (const auto& text : values.distinct) {
-    writer.Update(text);
-    bytes += text.GetSize();
-  }
-  writer.AddRepeated(
-    values.Rows() - values.null_count - values.distinct.size(),
-    values.raw - bytes);
-  writer.AddNulls(values.null_count);
-  auto stats = duckdb::BaseStatistics::CreateEmpty(type);
-  writer.Merge(stats);
-  return stats;
 }
 
 NullsIn WriteDictionary(const DistinctTexts& values, const RowCodes& rows,
@@ -189,7 +167,11 @@ NullsIn WriteDictionary(const DistinctTexts& values, const RowCodes& rows,
     encoding::WriteRowSet(rows.nulls, codes.size(), out);
   }
   encoding::Align(out);
-  encoder.texts.Write(texts, true, config, pool, out);
+  encoder.texts.Write({.texts = texts,
+                       .bytes = values.distinct_bytes,
+                       .sorted = true,
+                       .holds_ends = values.holds_ends},
+                      config, pool, out);
   return nulls_in;
 }
 
@@ -207,30 +189,41 @@ NullsIn WriteInOrder(const DistinctTexts& values, const RowCodes& rows,
       texts.push_back(values.distinct[code - 1].AsView());
     }
   }
-  encoder.texts.Write(texts, false, config, pool, out);
+  encoder.texts.Write(
+    {.texts = texts, .bytes = values.raw, .holds_ends = values.holds_ends},
+    config, pool, out);
   return rows.nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet;
 }
 
 }  // namespace
 
 WrittenPart WriteTexts(const PartRows& part, Encoder& encoder,
-                       encoding::PiecePool& pool) {
+                       std::unique_ptr<encoding::PiecePool>& pool) {
   auto& values = encoder.distinct;
-  values.Take(part.rows);
-  SDB_ASSERT(!values.distinct.empty());
+  values.Take(part.type, part.rows);
+  auto& bytes = encoder.bytes;
+  if (values.distinct.empty() ||
+      (values.distinct.size() == 1 && values.null_count == 0)) {
+    for (const auto& text : values.distinct) {
+      absl::c_copy(text.AsView(), std::back_inserter(bytes));
+    }
+    return {Kind::Constant, values.Stats(part.type)};
+  }
+  if (!pool) {
+    pool = std::make_unique<encoding::PiecePool>();
+  }
   const auto config = part.compression == Compression::Compact
                         ? encoding::kCompactTexts
                         : encoding::TextConfig{};
   encoder.numbers.Configure(NumberConfigFor(part.compression));
   const auto rows = NullRows(values.codes, values.null_count);
-  auto& bytes = encoder.bytes;
   bytes.push_back(byte_type{0});
   TextHead head{.dictionary = PaysDictionary(values, encoder), .nulls = {}};
   head.nulls = head.dictionary
-                 ? WriteDictionary(values, rows, config, encoder, pool)
-                 : WriteInOrder(values, rows, config, encoder, pool);
+                 ? WriteDictionary(values, rows, config, encoder, *pool)
+                 : WriteInOrder(values, rows, config, encoder, *pool);
   bytes.front() = head.Byte();
-  return {Kind::Texts, StatsOf(values, part.type)};
+  return {Kind::Texts, values.Stats(part.type)};
 }
 
 }  // namespace irs::codecs

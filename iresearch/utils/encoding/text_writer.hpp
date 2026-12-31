@@ -43,17 +43,24 @@ struct TextConfig {
 };
 
 inline constexpr TextConfig kCompactTexts{
-  .learn = {.share = 0.5, .least = 4},
+  .learn = {.share = 0.4, .least = 4},
   .prices = {.level = 8},
   .binned = 1,
+};
+
+struct TextInput {
+  std::span<const std::string_view> texts;
+  uint64_t bytes = 0;
+  bool sorted = false;
+  bool holds_ends = false;
 };
 
 class TextWriter {
  public:
   explicit TextWriter(NumberWriter& numbers) noexcept : _numbers{numbers} {}
 
-  void Write(std::span<const std::string_view> texts, bool sorted,
-             const TextConfig& config, PiecePool& pool, Buffer& out);
+  void Write(const TextInput& input, const TextConfig& config, PiecePool& pool,
+             Buffer& out);
 
  private:
   struct Page {

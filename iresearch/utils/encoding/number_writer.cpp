@@ -327,38 +327,7 @@ struct NumberWriter::State {
       .floats = input.floats,
     };
     const auto options = Estimate(SampleOf(values, facts), outlook, inner, depth);
-    const size_t tries = std::min<size_t>(config.tries, options.size());
-    if (tries == 1) {
-      return WriteAs(input, facts, options[0], depth, off, out);
-    }
-    Buffer best;
-    std::string best_trace;
-    Written best_written;
-    double least = std::numeric_limits<double>::max();
-    const size_t begin = out.size();
-    const size_t trace_begin = trace.size();
-    for (size_t i = 0; i != tries; ++i) {
-      if (i != 0 && options[i].Score(config.bit_price) >
-                      1.25 * options[0].Score(config.bit_price) + 0.02) {
-        break;
-      }
-      const auto written = WriteAs(input, facts, options[i], depth, off, out);
-      const double score =
-        8.0 * static_cast<double>(out.size() - begin) +
-        (written.holds_any ? 0 : input.any_bits) +
-        written.nanos / config.bit_price;
-      if (score < least) {
-        least = score;
-        best_written = written;
-        best.assign(out.begin() + static_cast<ptrdiff_t>(begin), out.end());
-        best_trace = trace.substr(trace_begin);
-      }
-      out.resize(begin);
-      trace.resize(trace_begin);
-    }
-    out.insert(out.end(), best.begin(), best.end());
-    trace += best_trace;
-    return best_written;
+    return WriteAs(input, facts, options.front(), depth, off, out);
   }
 
   template<typename U>

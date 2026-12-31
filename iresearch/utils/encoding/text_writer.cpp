@@ -350,10 +350,10 @@ void TextWriter::Number(const TextConfig& config, const CodeBits& bits,
                         PiecePool& pool) {
   const double most = config.binned * bits.fixed;
   _book.SetFixed(_used.size());
+  absl::c_sort(_used, [](const Used& a, const Used& b) {
+    return a.count != b.count ? a.count > b.count : a.code < b.code;
+  });
   if (_used.size() > kMostBins && bits.least < most) {
-    absl::c_sort(_used, [](const Used& a, const Used& b) {
-      return a.count != b.count ? a.count > b.count : a.code < b.code;
-    });
     std::vector<uint32_t> counts(_used.size());
     absl::c_transform(_used, counts.begin(),
                       [](const Used& used) { return used.count; });
@@ -468,16 +468,11 @@ void TextWriter::WritePieces(std::span<const std::string_view> texts,
   out.insert(out.end(), _data.begin(), _data.end());
 }
 
-void TextWriter::Write(std::span<const std::string_view> texts, bool sorted,
-                       const TextConfig& config, PiecePool& pool, Buffer& out) {
+void TextWriter::Write(const TextInput& input, const TextConfig& config,
+                       PiecePool& pool, Buffer& out) {
+  const auto [texts, bytes, sorted, holds_ends] = input;
   SDB_ASSERT(!texts.empty());
-  size_t bytes = 0;
-  _holds_ends = false;
-  for (const auto text : texts) {
-    bytes += text.size();
-    _holds_ends = _holds_ends ||
-                  std::memchr(text.data(), kTextEnd, text.size()) != nullptr;
-  }
+  _holds_ends = holds_ends;
   if (bytes < kLeastText) {
     WriteRaw(texts, bytes, out);
     return;

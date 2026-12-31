@@ -43,7 +43,7 @@ inline constexpr size_t kTextPerPair = 8;
 inline constexpr size_t kLookBack = size_t{1} << 16;
 inline constexpr size_t kLookedForSingles = size_t{1} << 16;
 inline constexpr size_t kWorthLooking = 8;
-inline constexpr uint32_t kFreshRoom = 12288;
+inline constexpr uint32_t kFreshRoom = 8192;
 inline constexpr double kLeastSaving = 0.02;
 inline constexpr double kLongPiecesOften = 0.08;
 inline constexpr double kLengthBytes = 5.0 / 8;
@@ -267,34 +267,27 @@ void PieceLearner::Continue(const PieceList& known,
     std::bit_ceil(static_cast<uint32_t>(known.Size()) + PiecesFor(text.size())),
     kCodeSpace));
   AddSingles(known);
-  _long_pieces = true;
-  uint32_t longest = 0;
-  for (size_t code = 0; code != known.Size(); ++code) {
+  const uint32_t room = std::min(kFreshRoom, _capacity / 2);
+  const uint32_t most = _limit > room ? _limit - room : 0;
+  size_t quite_long = 0;
+  _long_pieces = false;
+  for (size_t code = 0; code != known.Size() && _pieces.Size() < most; ++code) {
     const uint32_t size = known.sizes[code];
     if (size > 1 && known.bytes[code][0] != kTextEnd &&
         _finder.Insert(known.bytes[code], size,
                        static_cast<uint32_t>(_pieces.Size())) ==
           Inserted::Yes) {
       _pieces.Add(known.bytes[code], size);
-      longest = std::max(longest, size);
+      _long_pieces = _long_pieces || size > kShortPiece;
+      quite_long += size >= kQuiteLong ? 1 : 0;
     }
   }
-  _long_pieces = longest > kShortPiece;
+  _long_pieces =
+    _long_pieces || static_cast<double>(quite_long) >=
+                      kLongPiecesOften * static_cast<double>(_pieces.Size());
   if (_sample.ends.empty()) {
     return;
   }
-  CountUses();
-  if (!_long_pieces) {
-    uint64_t all = 0;
-    uint64_t quite_long = 0;
-    for (size_t code = 0; code != _pieces.Size(); ++code) {
-      all += _uses[code];
-      quite_long += _pieces.sizes[code] >= kQuiteLong ? _uses[code] : 0;
-    }
-    _long_pieces = static_cast<double>(quite_long) >=
-                   kLongPiecesOften * static_cast<double>(all);
-  }
-  KeepUsed(std::min(kFreshRoom, _capacity / 2));
   _parents.assign(_pieces.Size() - _single_count, {});
   _pairs.Clear(_sample.size / kTextPerPair);
   Pace pace{config.least};
@@ -316,48 +309,6 @@ size_t PieceLearner::ParseSample(size_t wanted) {
   }
   Parse(_runs);
   return from;
-}
-
-void PieceLearner::CountUses() {
-  ParseSample(_sample.size);
-  _uses.assign(kCodeSpace, 0);
-  for (const auto& run : _runs) {
-    for (const auto* code = run.begin; code != run.out; ++code) {
-      ++_uses[CodeOf(*code)];
-    }
-  }
-}
-
-void PieceLearner::KeepUsed(uint32_t room) {
-  _candidates.clear();
-  for (uint32_t code = _single_count; code != _pieces.Size(); ++code) {
-    if (_uses[code] != 0) {
-      _candidates.push_back({_uses[code], code});
-    }
-  }
-  absl::c_sort(_candidates, [](const Candidate& a, const Candidate& b) {
-    return a.count != b.count ? a.count > b.count : a.code < b.code;
-  });
-  const uint32_t taken = _single_count + room;
-  const uint32_t most = _limit > taken ? _limit - taken : 0;
-  if (_candidates.size() > most) {
-    _candidates.resize(most);
-  }
-  PieceList kept;
-  for (uint32_t code = 0; code != _single_count; ++code) {
-    kept.Add(_pieces.bytes[code], 1);
-  }
-  _finder.Clear();
-  _finder.SetSingles(_singles);
-  for (const auto& candidate : _candidates) {
-    const auto& piece = _pieces.bytes[candidate.code];
-    const uint32_t size = _pieces.sizes[candidate.code];
-    if (_finder.Insert(piece, size, static_cast<uint32_t>(kept.Size())) ==
-        Inserted::Yes) {
-      kept.Add(piece, size);
-    }
-  }
-  _pieces = std::move(kept);
 }
 
 void PieceLearner::Merge(size_t text, bool first) {

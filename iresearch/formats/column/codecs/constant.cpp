@@ -18,12 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
-#include <optional>
-#include <span>
-#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -33,7 +28,6 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
-#include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -215,63 +209,6 @@ constexpr Codec kCodec{
   .tables = TablesOf([]<ColumnOutput> { return &kRead<T>; }),
 };
 
-bool AnyRowIsNull(const WriteRows& rows) {
-  return absl::c_any_of(rows.chunks, [](const WriteChunk& chunk) {
-    return !duckdb::FlatVector::Validity(chunk.data)
-              .CheckAllValid(chunk.data.size());
-  });
-}
-
-bool EveryRowIsNull(const WriteRows& rows) {
-  return absl::c_none_of(rows.chunks, [](const WriteChunk& chunk) {
-    return duckdb::FlatVector::Validity(chunk.data)
-             .CountValid(chunk.data.size()) != 0;
-  });
-}
-
-bool OneText(const PartRows& part, duckdb::BaseStatistics& stats,
-             encoding::Buffer& out) {
-  duckdb::StatsWriter<duckdb::string_t> writer{part.type};
-  const duckdb::string_t* first = nullptr;
-  for (const auto& chunk : part.rows.chunks) {
-    for (const auto entry : chunk.data.Values<duckdb::string_t>()) {
-      const auto& value = entry.GetValueUnsafe();
-      if (!first) {
-        first = &value;
-        writer.Update(value);
-      } else if (value == *first) {
-        writer.UpdateRepeated(value);
-      } else {
-        return false;
-      }
-    }
-  }
-  SDB_ASSERT(first);
-  writer.Merge(stats);
-  const auto bytes = first->AsView();
-  out.insert(out.end(), bytes.begin(), bytes.end());
-  return true;
-}
-
-template<typename T>
-bool OneNumber(const PartRows& part, duckdb::BaseStatistics& stats) {
-  if (stats.GetStatsType() != duckdb::StatisticsType::NUMERIC_STATS) {
-    return false;
-  }
-  duckdb::StatsWriter<T> writer{part.has_sum};
-  for (const auto& chunk : part.rows.chunks) {
-    for (const auto value : chunk.data.Values<T>()) {
-      writer.UpdateMinMax(value.GetValueUnsafe());
-    }
-    if (!writer.IsConstant()) {
-      return false;
-    }
-    writer.AddRows(chunk.data);
-  }
-  writer.Merge(stats);
-  return duckdb::NumericStats::IsConstant(stats);
-}
-
 }  // namespace
 
 const Codec* ConstantCodec(duckdb::PhysicalType physical) noexcept {
@@ -284,33 +221,6 @@ const Codec* ConstantCodec(duckdb::PhysicalType physical) noexcept {
       return Resolve<NumericAxis>(
         physical, []<typename T> -> const Codec* { return &kCodec<T>; });
   }
-}
-
-std::optional<WrittenPart> WriteConstant(const PartRows& part,
-                                         encoding::Buffer& out) {
-  WrittenPart written{Kind::Constant,
-                      duckdb::BaseStatistics::CreateEmpty(part.type)};
-  const auto physical = part.type.InternalType();
-  if (part.rows.count == 0) {
-    return written;
-  }
-  if (AnyRowIsNull(part.rows)) {
-    if (!EveryRowIsNull(part.rows)) {
-      return std::nullopt;
-    }
-    written.stats.AddCounts(part.rows.count, 0);
-    return written;
-  }
-  const bool constant =
-    physical == duckdb::PhysicalType::VARCHAR
-      ? OneText(part, written.stats, out)
-      : Resolve<NumericAxis>(physical, [&]<typename T> {
-          return OneNumber<T>(part, written.stats);
-        });
-  if (!constant) {
-    return std::nullopt;
-  }
-  return written;
 }
 
 }  // namespace irs::codecs

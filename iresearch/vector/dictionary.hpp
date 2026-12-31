@@ -73,7 +73,7 @@ class DictionaryBuffer : public VectorBuffer {
 
   DictionaryEntry& GetEntry() { return *entry; }
   const DictionaryEntry& GetEntry() const { return *entry; }
-  std::shared_ptr<DictionaryEntry> GetEntryPtr() { return entry; }
+  const std::shared_ptr<DictionaryEntry>& GetEntryPtr() const { return entry; }
   void SetEntry(std::shared_ptr<DictionaryEntry> entry_p) {
     entry = std::move(entry_p);
   }
@@ -145,6 +145,10 @@ struct DictionaryVector {
   static Vector& Child(Vector& vector) {
     VerifyDictionary(vector);
     return downCast<DictionaryBuffer>(vector.BufferMutable()).GetEntry().data;
+  }
+  static const std::shared_ptr<DictionaryEntry>& Entry(const Vector& vector) {
+    VerifyDictionary(vector);
+    return downCast<DictionaryBuffer>(vector.Buffer()).GetEntryPtr();
   }
   static optional_idx DictionarySize(const Vector& vector) {
     VerifyDictionary(vector);

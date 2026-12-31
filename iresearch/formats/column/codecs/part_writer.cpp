@@ -21,7 +21,6 @@
 #include "iresearch/formats/column/codecs/part_writer.hpp"
 
 #include <memory>
-#include <utility>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 
@@ -34,16 +33,12 @@ WrittenPart WritePart(const PartRows& part, Encoder& encoder,
   if (physical == duckdb::PhysicalType::BIT) {
     return WriteNulls(part, encoder);
   }
-  if (auto constant = WriteConstant(part, encoder.bytes)) {
-    return *std::move(constant);
+  if (part.rows.count == 0) {
+    return {Kind::Constant, duckdb::BaseStatistics::CreateEmpty(part.type)};
   }
-  if (physical != duckdb::PhysicalType::VARCHAR) {
-    return WriteNumbers(part, encoder);
-  }
-  if (!pool) {
-    pool = std::make_unique<encoding::PiecePool>();
-  }
-  return WriteTexts(part, encoder, *pool);
+  return physical == duckdb::PhysicalType::VARCHAR
+           ? WriteTexts(part, encoder, pool)
+           : WriteNumbers(part, encoder);
 }
 
 }  // namespace irs::codecs

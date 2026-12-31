@@ -245,6 +245,10 @@ class ColumnWriter final {
   void Stage(uint64_t count, Fill&& fill);
   void AppendList(const duckdb::Vector& vec, duckdb::idx_t count);
   void AppendStruct(const duckdb::Vector& vec, duckdb::idx_t count);
+  bool KeepsEntries(const duckdb::Vector& vec) const;
+  void AppendEntries(const duckdb::Vector& vec, duckdb::idx_t count);
+  bool HasOpenChunk() const noexcept;
+  WriteChunk& AddChunk();
   WriteChunk& OpenChunk();
   void CloseChunk(WriteChunk& chunk);
   bool IngestsList() const noexcept {

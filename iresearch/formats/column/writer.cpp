@@ -48,6 +48,7 @@
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -603,10 +604,18 @@ void ColumnWriter::OpenRowGroup() noexcept {
   _rg_rows = _owner->RowGroupRows(_row_start, _options.row_group_size);
 }
 
-WriteChunk& ColumnWriter::OpenChunk() {
-  if (_staged_chunks != 0 &&
-      _staged[_staged_chunks - 1].count < duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
-    return _staged[_staged_chunks - 1];
+bool ColumnWriter::HasOpenChunk() const noexcept {
+  if (_staged_chunks == 0) {
+    return false;
+  }
+  const auto& last = _staged[_staged_chunks - 1];
+  return last.count < duckdb::idx_t{STANDARD_VECTOR_SIZE} &&
+         last.data.GetVectorType() == duckdb::VectorType::FLAT_VECTOR;
+}
+
+WriteChunk& ColumnWriter::AddChunk() {
+  if (HasOpenChunk()) {
+    CloseChunk(_staged[_staged_chunks - 1]);
   }
   if (!_deferred && !_budget.Grow(StagedBytes(), _staged_chunks)) {
     SealRowGroup(/*whole=*/false);
@@ -619,12 +628,18 @@ WriteChunk& ColumnWriter::OpenChunk() {
       STANDARD_VECTOR_SIZE);
     _staged.push_back(WriteChunk{duckdb::Vector{cache}, 0});
   }
-  auto& chunk = _staged[_staged_chunks];
-  chunk.data.ResetFromCache(_staged_caches[_staged_chunks]);
+  return _staged[_staged_chunks++];
+}
+
+WriteChunk& ColumnWriter::OpenChunk() {
+  if (HasOpenChunk()) {
+    return _staged[_staged_chunks - 1];
+  }
+  auto& chunk = AddChunk();
+  chunk.data.ResetFromCache(_staged_caches[_staged_chunks - 1]);
   chunk.count = 0;
   duckdb::FlatVector::ValidityMutable(chunk.data)
     .SetAllValid(STANDARD_VECTOR_SIZE);
-  ++_staged_chunks;
   return chunk;
 }
 
@@ -695,8 +710,57 @@ void ColumnWriter::AppendStruct(const duckdb::Vector& vec,
   });
 }
 
+bool ColumnWriter::KeepsEntries(const duckdb::Vector& vec) const {
+  if (_deferred || _options.distinct != DistinctStats::None ||
+      _type.InternalType() != duckdb::PhysicalType::VARCHAR ||
+      vec.GetVectorType() != duckdb::VectorType::DICTIONARY_VECTOR ||
+      duckdb::DictionaryVector::DictionaryId(vec).empty()) {
+    return false;
+  }
+  const auto& entries = duckdb::DictionaryVector::Child(vec);
+  return entries.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
+         entries.size() != 0 && duckdb::ImmutableStrings::Certified(entries);
+}
+
+void ColumnWriter::AppendEntries(const duckdb::Vector& vec,
+                                 duckdb::idx_t count) {
+  const auto& entry = duckdb::DictionaryVector::Entry(vec);
+  const auto& rows = duckdb::DictionaryVector::SelVector(vec);
+  const auto is_held = [&] {
+    if (_staged_chunks == 1) {
+      return false;
+    }
+    const auto& before = _staged[_staged_chunks - 2].data;
+    return before.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR &&
+           duckdb::DictionaryVector::Entry(before) == entry;
+  };
+  for (duckdb::idx_t done = 0; done != count;) {
+    const auto take = static_cast<duckdb::idx_t>(
+      std::min<uint64_t>(count - done, _rg_rows - _staged_rows));
+    auto& chunk = AddChunk();
+    duckdb::SelectionVector staged{take};
+    for (duckdb::idx_t i = 0; i != take; ++i) {
+      staged.set_index(i, rows.get_index(done + i));
+    }
+    chunk.data.Dictionary(entry, staged, take);
+    chunk.count = take;
+    _full_chunk_bytes += is_held()
+                           ? static_cast<size_t>(take) * sizeof(duckdb::sel_t)
+                           : size_t{chunk.data.GetAllocationSize()};
+    _staged_rows += take;
+    done += take;
+    if (_staged_rows == _rg_rows) {
+      SealRowGroup();
+    }
+  }
+}
+
 void ColumnWriter::Append(const duckdb::Vector& vec, duckdb::idx_t count) {
   SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
+  if (KeepsEntries(vec)) {
+    AppendEntries(vec, count);
+    return;
+  }
   if (IngestsList()) {
     AppendList(vec, count);
     return;
@@ -1005,7 +1069,9 @@ void ColumnWriter::SealRowGroup(bool whole) {
   }
   _budget.Sealed(StagedBytes(), _staged_rows);
   std::span<WriteChunk> chunks{_staged.data(), _staged_chunks};
-  DropAllValidMask(chunks.back());
+  if (HasOpenChunk()) {
+    DropAllValidMask(chunks.back());
+  }
   if (_options.distinct != DistinctStats::None) {
     for (auto& chunk : chunks) {
       UpdateDistinct(*_column.meta->distinct, _options.distinct, chunk.data,
@@ -1063,11 +1129,8 @@ size_t ColumnWriter::StagedBytes() const noexcept {
       bytes += ingest->Bytes();
     }
   }
-  if (_staged_chunks != 0) {
-    const auto& last = _staged[_staged_chunks - 1];
-    if (last.count < duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
-      bytes += last.data.GetAllocationSize();
-    }
+  if (HasOpenChunk()) {
+    bytes += _staged[_staged_chunks - 1].data.GetAllocationSize();
   }
   return bytes;
 }

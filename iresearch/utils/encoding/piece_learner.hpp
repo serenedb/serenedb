@@ -33,7 +33,7 @@
 namespace irs::encoding {
 
 struct LearnConfig {
-  double share = 0.3;
+  double share = 0.2;
   uint32_t least = 3;
 };
 
@@ -80,11 +80,6 @@ class PieceLearner {
  private:
   class Pace;
 
-  struct Candidate {
-    uint32_t count;
-    uint32_t code;
-  };
-
   struct TextSample {
     Buffer bytes;
     std::vector<uint32_t> ends;
@@ -95,8 +90,6 @@ class PieceLearner {
   void AddSingles(const PieceList& known);
   void SizeFor(uint32_t pieces) noexcept;
   size_t ParseSample(size_t wanted);
-  void CountUses();
-  void KeepUsed(uint32_t room);
   void Merge(size_t text, bool first);
   bool MergeSmaller(size_t text, uint32_t most);
   uint32_t FittingBits(size_t text);
@@ -117,7 +110,6 @@ class PieceLearner {
   std::vector<uint32_t> _uses;
   std::vector<uint32_t> _uses_apart;
   std::vector<uint32_t> _parts;
-  std::vector<Candidate> _candidates;
   size_t _next = 0;
   uint32_t _single_count = 0;
   uint32_t _capacity = 0;

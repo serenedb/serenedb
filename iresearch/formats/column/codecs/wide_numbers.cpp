@@ -289,6 +289,13 @@ WrittenPart Write(const PartRows& part, Encoder& encoder) {
     }
   }
   writer.Merge(stats);
+  bool constant = nulls.size() == count;
+  if constexpr (kBounded) {
+    constant = constant || (nulls.empty() && writer.IsConstant());
+  }
+  if (constant) {
+    return {Kind::Constant, std::move(stats)};
+  }
   size_t leading = 0;
   while (leading != nulls.size() && nulls[leading] == leading) {
     ++leading;

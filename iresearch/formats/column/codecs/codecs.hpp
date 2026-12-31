@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <optional>
+#include <memory>
 
 #include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/codecs/part_writer.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/piece_pool.hpp"
 
 namespace irs::codecs {
 
@@ -36,12 +36,10 @@ const Codec* WideNumbersCodec(duckdb::PhysicalType physical) noexcept;
 const Codec* TextsCodec(duckdb::PhysicalType physical) noexcept;
 const Codec* NullsCodec(duckdb::PhysicalType physical) noexcept;
 
-std::optional<WrittenPart> WriteConstant(const PartRows& part,
-                                         encoding::Buffer& out);
 WrittenPart WriteNumbers(const PartRows& part, Encoder& encoder);
 WrittenPart WriteWideNumbers(const PartRows& part, Encoder& encoder);
 WrittenPart WriteTexts(const PartRows& part, Encoder& encoder,
-                       encoding::PiecePool& pool);
+                       std::unique_ptr<encoding::PiecePool>& pool);
 WrittenPart WriteNulls(const PartRows& part, Encoder& encoder);
 
 }  // namespace irs::codecs

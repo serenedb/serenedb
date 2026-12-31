@@ -685,15 +685,11 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
       validity.SetInvalid(kNullEntry);
     }
     duckdb::StringVector::AddAuxiliaryData(
-      view,
-      std::make_unique<duckdb::VectorBufferHolder>(owner->data.GetBufferRef()));
-    duckdb::StringVector::AddAuxiliaryData(
-      view, std::make_unique<ImmutablePayloads>());
+      view, std::make_unique<duckdb::CachedTextsHolder>(cached));
     entries.dictionary =
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
     entries.dictionary->sorted = owner->sorted;
-    entries.dictionary->cached_texts = cached;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
     entries.heap = cached->Heap();
@@ -1331,8 +1327,7 @@ struct DictionaryScan final : SegmentScanState {
     if (accepted.empty()) {
       first += first_entry;
       const auto& whole = dictionary.Whole();
-      if ((column.ReadsEntries() && whole->sorted) ||
-          !whole->cached_texts.expired()) {
+      if (column.ReadsEntries() && whole->sorted) {
         result.Dictionary(whole, duckdb::SelectionVector(first, count), count);
       } else {
         result.Slice(whole->data, first, first + count);

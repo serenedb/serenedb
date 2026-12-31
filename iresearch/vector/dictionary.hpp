@@ -11,24 +11,12 @@
 
 #pragma once
 
-#include <atomic>
-#include <memory>
-#include <string>
-
-#include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-class CachedTexts : public ObjectCacheEntry {
- public:
-  idx_t row_count = 0;
-  idx_t mean_length = 0;
-  std::atomic<idx_t> holders{0};
-};
 
 //! The DictionaryEntry holds a child Vector for dictionary-encoded vectors
 class DictionaryEntry {
@@ -48,7 +36,6 @@ class DictionaryEntry {
   //! const)
   mutable absl::Mutex cached_hashes_lock;
   mutable std::unique_ptr<Vector> cached_hashes;
-  std::weak_ptr<CachedTexts> cached_texts;
 };
 
 //! The DictionaryBuffer holds a selection vector and a reference to a

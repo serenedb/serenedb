@@ -30,7 +30,6 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
@@ -796,14 +795,6 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   return new_group_count;
 }
 
-static void SliceDictionary(Vector& result, const Vector& input,
-                            const SelectionVector& entries, const idx_t count) {
-  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
-  result.Slice(entry.data, entries, count);
-  downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry().cached_texts =
-    entry.cached_texts;
-}
-
 optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
   DataChunk& groups, DataChunk& payload, const std::vector<idx_t>& filter) {
   // dictionary vector - check if this is a duplicate eliminated dictionary from
@@ -815,14 +806,15 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
     // storage
     return optional_idx();
   }
+  const auto& dictionary_vector = DictionaryVector::Child(dict_col);
   return AddDictionaryGroups(
     groups, payload, filter, opt_dict_size.GetIndex(),
     DictionaryVector::DictionaryId(dict_col),
     DictionaryVector::SelVector(dict_col),
     [&](DataChunk& unique_values, const SelectionVector& unique_entries,
         idx_t unique_count) {
-      SliceDictionary(unique_values.data[0], groups.data[0], unique_entries,
-                      unique_count);
+      unique_values.data[0].Slice(dictionary_vector, unique_entries,
+                                  unique_count);
     });
 }
 
@@ -882,8 +874,9 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryCombinationGroups(
                                         strides[col_idx + 1] /
                                         strides[col_idx]);
         }
-        SliceDictionary(unique_values.data[col_idx], groups.data[col_idx],
-                        column_entries, unique_count);
+        unique_values.data[col_idx].Slice(
+          DictionaryVector::Child(groups.data[col_idx]), column_entries,
+          unique_count);
       }
     });
 }

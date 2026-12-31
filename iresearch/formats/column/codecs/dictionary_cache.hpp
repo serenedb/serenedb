@@ -32,6 +32,7 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/cached_texts.hpp"
 #include "iresearch/vector/dictionary.hpp"
 
 namespace irs::codecs {

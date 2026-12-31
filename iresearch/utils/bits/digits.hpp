@@ -30,6 +30,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string_view>
 
 #include "iresearch/utils/compiler.hpp"
@@ -113,6 +114,21 @@ inline size_t BitsToBytes(std::string_view bits, uint8_t* out) noexcept {
   return absl::c_find_if_not(bits,
                              [](char c) { return c == '0' || c == '1'; }) -
          bits.begin();
+}
+
+inline std::optional<uint32_t> ReadHexDigits(std::string_view text,
+                                             size_t count) noexcept {
+  if (text.size() < count) {
+    return std::nullopt;
+  }
+  uint32_t value = 0;
+  for (const char digit : text.substr(0, count)) {
+    if (!absl::IsHexDigit(digit)) {
+      return std::nullopt;
+    }
+    value = value << 4 | static_cast<uint32_t>(absl::HexDigitValue(digit));
+  }
+  return value;
 }
 
 inline size_t HexToBytes(std::string_view hex, uint8_t* out) noexcept {

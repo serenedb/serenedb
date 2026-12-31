@@ -660,6 +660,9 @@ std::unique_ptr<OperatorState> PhysicalSpatialJoin::GetOperatorState(
 OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState&, OperatorState& operator_state) const {
+  if (downCast<SpatialJoinGlobalSinkState>(*sink_state).rows.Count() == 0) {
+    return JoinEmptyRight(input, chunk, /*has_null=*/false, &left_output);
+  }
   auto& state = downCast<SpatialJoinOperatorState>(operator_state);
   if (!state.IsStarted()) {
     state.Start(input);

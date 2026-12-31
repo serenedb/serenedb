@@ -1,6 +1,6 @@
 control substitution on
 
-# A change of a table sends its whole schema to the catalog. The types of the columns that stay as they are keep the names the table gave them, and a new column with a coordinate system of its own brings the property that defines it.
+# A change of a table sends its whole schema to the catalog. The types of the columns that stay as they are keep the names the table gave them, also those SereneDB has no type of its own for, and a new column with a coordinate system of its own brings the property that defines it.
 
 let grid
 SELECT '{"type":"GeographicCRS","name":"Own globe","datum":{"type":"GeodeticReferenceFrame","name":"Own datum","ellipsoid":{"name":"Own ellipsoid","semi_major_axis":6378000,"inverse_flattening":300}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Longitude","abbreviation":"lon","direction":"east","unit":"degree"},{"name":"Latitude","abbreviation":"lat","direction":"north","unit":"degree"}]}}' AS grid;
@@ -9,12 +9,14 @@ SELECT '{"type":"GeographicCRS","name":"Own globe","datum":{"type":"GeodeticRefe
 statement ok
 SET VARIABLE parcels = json_merge_patch(json('{
     "format-version":3, "table-uuid":"11111111-2222-3333-4444-555555555555",
-    "location":"${__TEST_DIR__}/parcels", "last-sequence-number":0, "last-updated-ms":1, "last-column-id":4,
+    "location":"${__TEST_DIR__}/parcels", "last-sequence-number":0, "last-updated-ms":1, "last-column-id":6,
     "current-schema-id":0, "schemas":[{"type":"struct","schema-id":0,"fields":[
       {"id":1,"name":"id","required":false,"type":"int"},
       {"id":2,"name":"parcel","required":false,"type":"geometry(projjson:parcels.grid)"},
       {"id":3,"name":"route","required":false,"type":"geography(srid:4326, karney)"},
-      {"id":4,"name":"later","required":false,"type":"unknown"}
+      {"id":4,"name":"later","required":false,"type":"unknown"},
+      {"id":5,"name":"digest","required":false,"type":"fixed[16]"},
+      {"id":6,"name":"size","required":false,"type":"int"}
     ]}],
     "partition-specs":[{"spec-id":0,"fields":[]}], "default-spec-id":0, "last-partition-id":999,
     "sort-orders":[{"order-id":0,"fields":[]}], "default-sort-order-id":0, "next-row-id":0
@@ -53,6 +55,8 @@ id	INTEGER
 parcel	GEOMETRY('<own globe>')
 route	GEOGRAPHY
 later	"NULL"
+digest	BLOB
+size	INTEGER
 
 
 statement ok
@@ -70,10 +74,12 @@ query
 SELECT action, name, type FROM sent WHERE action = 'add-schema' ORDER BY name;
 ----
 action	name	type
+add-schema	digest	fixed[16]
 add-schema	id	int
 add-schema	later	unknown
 add-schema	parcel	geometry(projjson:parcels.grid)
 add-schema	route	geography(srid:4326, karney)
+add-schema	size	int
 add-schema	spot	geometry(projjson:crs-571244075dc590e9)
 
 
@@ -82,6 +88,18 @@ SELECT key, value = '${grid}' AS is_definition FROM sent, json_each_text(updates
 ----
 key	is_definition
 crs-571244075dc590e9	t
+
+
+statement ok
+ALTER TABLE land.db.parcels ALTER COLUMN size TYPE BIGINT;
+
+
+query
+SELECT name, type FROM sent WHERE action = 'add-schema' AND name IN ('digest', 'size') ORDER BY name;
+----
+name	type
+digest	fixed[16]
+size	long
 
 
 statement ok
@@ -118,10 +136,12 @@ query
 SELECT name, type FROM sent WHERE action = 'add-schema' ORDER BY name;
 ----
 name	type
+digest	fixed[16]
 id	int
 later	geography
 parcel	geometry(projjson:parcels.grid)
 route	geography(srid:4326, karney)
+size	int
 
 
 statement ok

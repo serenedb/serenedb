@@ -29,15 +29,12 @@ using IcebergProperties =
 
 class IcebergTypeHelper {
  public:
-  //! What stands before the name of the table property that defines a
-  //! coordinate system
-  static constexpr std::string_view kDefinedBy = "projjson:";
-
-  static rest_api_objects::StructField CreateIcebergRestType(
-    std::string_view name, const LogicalType& type, bool required,
-    const Value& default_value, absl::FunctionRef<idx_t()> get_next_id,
-    idx_t iceberg_version, IcebergProperties& properties);
   static std::string LogicalTypeToIcebergType(const LogicalType& type);
+  //! Adds the properties the name of the type refers to
+  static void DefineType(const LogicalType& type,
+                         IcebergProperties& properties);
+  static LogicalType IcebergTypeToLogicalType(
+    std::string_view name, const IcebergProperties& properties = {});
   //! The lowest format version whose spec allows this type, including any
   //! nested types
   static int32_t MinimumFormatVersion(const LogicalType& type);

@@ -23,6 +23,7 @@
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/extension_operator.hpp"
 #include "server/planner/operator/merge_into.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 
 namespace duckdb {
 

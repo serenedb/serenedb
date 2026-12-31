@@ -207,6 +207,10 @@ std::unique_ptr<FunctionData> BindScan(
     return function.bind(binder.context, input, types, names);
   }();
   properties.AddFiles(files);
+  if (auto* reads = binder.context.ReadsOfPlan();
+      reads && own.looks_at_files.load(std::memory_order_relaxed)) {
+    reads->files = true;
+  }
   if (own.uses_files.load(std::memory_order_relaxed)) {
     files.storage_locations = std::move(own.storage_locations);
     file_scan = std::make_unique<FileScan>(access.role, access.secrets, names,

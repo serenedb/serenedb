@@ -31,12 +31,12 @@ struct IcebergColumnDefinition {
   static std::unique_ptr<IcebergColumnDefinition> ParseStructField(
     const rest_api_objects::StructField& field,
     const IcebergProperties& properties);
+  static std::unique_ptr<IcebergColumnDefinition> Create(
+    std::string_view name, const LogicalType& type, bool required,
+    const Value& default_value, absl::FunctionRef<idx_t()> next_id,
+    idx_t iceberg_version, IcebergProperties& properties);
 
  public:
-  static LogicalType ParsePrimitiveType(
-    const rest_api_objects::PrimitiveType& type,
-    const IcebergProperties& properties);
-  static LogicalType ParseDecimalType(std::string_view type_str);
   static Value ParsePrimitiveValue(
     const LogicalType& type,
     const rest_api_objects::PrimitiveTypeValue& primitive_value,
@@ -48,7 +48,7 @@ struct IcebergColumnDefinition {
   std::unique_ptr<IcebergColumnDefinition> Copy() const;
   bool Equals(const IcebergColumnDefinition& other) const;
   void SetWriteDefault(const Value& default_value, idx_t iceberg_version);
-  Value GetWriteDefault() const;
+  Value GetWriteDefault() const { return GetDefault(true); }
 
  public:
   void AddChild(std::unique_ptr<IcebergColumnDefinition>&& child);
@@ -64,7 +64,7 @@ struct IcebergColumnDefinition {
   void RewriteType();
 
  private:
-  Value GetInitialDefault() const;
+  Value GetDefault(bool for_write) const;
 
  public:
   int32_t id;
@@ -72,9 +72,9 @@ struct IcebergColumnDefinition {
   std::optional<std::string> doc;
   std::string name;
   LogicalType type;
-  //! How the table names the type of a geometry or geography column: other
-  //! names can stand for the same coordinate system or edges
-  std::string geo_type;
+  //! What the table calls the type of a column without fields: several names
+  //! can stand for one type
+  std::string type_name;
   std::unique_ptr<Value> initial_default;
   std::unique_ptr<Value> write_default;
 

@@ -11,12 +11,9 @@
 
 #include "server/planner/operator/set_operation.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include <memory>
 #include <span>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -96,25 +93,12 @@ LogicalSetOperation::LogicalSetOperation(
   children.push_back(std::move(bottom));
 }
 
-std::vector<TableIndex> LogicalSetOperation::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 bool LogicalSetOperation::AgreesOnEqualRows(ClientContext& context,
                                             const Expression& condition) {
   if (types.empty()) {
     ResolveOperatorTypes();
   }
   return AgreesOnEqualValues(context, condition, types);
-}
-
-std::string LogicalSetOperation::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
 }
 
 }  // namespace duckdb

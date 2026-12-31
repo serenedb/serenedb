@@ -44,7 +44,6 @@ target_sources(
         scalar/json/pg_json.cpp
         scalar/json/pretty.cpp
         scalar/json/register.cpp
-        scalar/json/serialize_plan.cpp
         scalar/json/serialize_sql.cpp
         scalar/json/strip_nulls.cpp
         scalar/json/structure.cpp
@@ -367,7 +366,6 @@ sdb_unity_sources(
     sereneserver
     function_scalar_string
     scalar/string/ascii.cpp
-    scalar/string/ascii_translate.cpp
     scalar/string/bar.cpp
     scalar/string/caseconvert.cpp
     scalar/string/chr.cpp

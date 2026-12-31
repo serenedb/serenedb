@@ -210,10 +210,8 @@ sdb_unity_sources(
     operator/deep_copy.cpp
     operator/delete.cpp
     operator/dependent_join.cpp
-    operator/dummy_scan.cpp
     operator/empty_result.cpp
     operator/explain.cpp
-    operator/expression_get.cpp
     operator/extension_operator.cpp
     operator/filter.cpp
     operator/get.cpp

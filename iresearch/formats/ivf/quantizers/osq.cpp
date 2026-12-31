@@ -537,11 +537,8 @@ class OsqQuantizerReader final : public QuantizerReader {
 
   void ComputeBlock(std::span<const byte_type> block, score_t /*threshold*/,
                     score_t* out) final {
-    SDB_ASSERT(block.size() % _lay.record_size == 0);
-    const size_t rows = block.size() / _lay.record_size;
-    for (size_t i = 0; i < rows; ++i) {
-      out[i] = ScoreRow(block.data() + i * _lay.record_size);
-    }
+    ScoreBlockRows(block, _lay.record_size, out,
+                   [this](const byte_type* r) { return ScoreRow(r); });
   }
 
   void ComputeGathered(const byte_type* base, uint32_t record_size,
@@ -554,17 +551,12 @@ class OsqQuantizerReader final : public QuantizerReader {
   void ScoreErrors(const byte_type* base, uint32_t record_size,
                    std::span<const uint32_t> ids, std::span<score_t> /*scores*/,
                    score_t* errors) final {
-    Errors(
-      [&](size_t i) {
-        return base + static_cast<size_t>(ids[i]) * record_size;
-      },
-      ids.size(), errors);
+    Errors(GatheredRows{base, record_size, ids.data()}, ids.size(), errors);
   }
 
   void BlockErrors(std::span<const byte_type> block, std::span<score_t> scores,
                    score_t* errors) final {
-    Errors([&](size_t i) { return block.data() + i * _lay.record_size; },
-           scores.size(), errors);
+    Errors(BlockRows{block.data(), _lay.record_size}, scores.size(), errors);
   }
 
   bool Decode(const byte_type* code, float* out) const final {
@@ -594,12 +586,7 @@ class OsqQuantizerReader final : public QuantizerReader {
   }
 
   bool SetQuery(std::span<const float> query) final {
-    if (!_own) {
-      _own = std::make_unique<OsqQuantizerCodebook<M>>(_cb->StatsPtr(), query);
-      _cur = _own.get();
-    } else {
-      _own->Rekey(query);
-    }
+    _cur = KeyOwnCodebook(_own, *_cb, query);
     if (_cluster) {
       KeyQuery();
     }

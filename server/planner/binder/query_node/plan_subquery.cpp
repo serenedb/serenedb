@@ -1711,20 +1711,21 @@ class SubqueryPlanner final {
       if (!operand->IsObservable()) {
         continue;
       }
-      auto needed = std::make_unique<BoundConjunctionExpression>(
-        ExpressionType::CONJUNCTION_AND);
+      std::vector<std::unique_ptr<Expression>> tests;
       for (const auto& answer : _answers) {
         if (!IsVolatile(*answer.expression)) {
-          needed->GetChildrenMutable().push_back(answer.Test());
+          tests.push_back(answer.Test());
         }
       }
-      if (needed->GetChildren().empty()) {
+      if (tests.empty()) {
         return;
       }
       auto unknown = std::make_unique<BoundConstantExpression>(
         Value{operand->GetReturnType()});
       operand = std::make_unique<BoundCaseExpression>(
-        std::move(needed), std::move(operand), std::move(unknown));
+        BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                           std::move(tests)),
+        std::move(operand), std::move(unknown));
     }
   }
 

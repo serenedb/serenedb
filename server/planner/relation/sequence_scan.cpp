@@ -67,11 +67,10 @@ void ReadSequence(duckdb::ClientContext& context,
   }
   const auto& view = ConnectionContext::Get(context).View();
   const auto& data = irs::utils::downCast<SequenceScanData>(*input.bind_data);
-  const auto value =
-    data.of_directory
-      ? data.of_directory->Value()
-      : view.NewestOf(view.Get(data.sequence)).RunningAs<catalog::Counter>()
-          .Value();
+  const auto value = data.of_directory ? data.of_directory->Value()
+                                       : view.NewestOf(view.Get(data.sequence))
+                                           .RunningAs<catalog::Counter>()
+                                           .Value();
   const auto write = [&](size_t column, auto written) {
     duckdb::FlatVector::Writer<decltype(written)>(output.data[column], 1)
       .WriteValue(written);

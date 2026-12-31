@@ -128,8 +128,8 @@ CursorStep Cursor::Step(const FetchTarget& target, bool moves, uint64_t begin,
   const auto step = StepOf(target, position, end);
   const auto passed =
     _declared.scroll == CursorScroll::Forward ? position : begin;
-  const bool stays = moves && target.count == 0 &&
-                     target.direction != FetchDirection::Absolute;
+  const bool stays =
+    moves && target.count == 0 && target.direction != FetchDirection::Absolute;
   if (!stays && (step.position < passed ||
                  (step.count != 0 && step.Lowest() <= passed))) {
     THROW_SQL_ERROR(

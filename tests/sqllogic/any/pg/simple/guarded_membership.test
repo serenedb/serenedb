@@ -155,3 +155,35 @@ b
 
 statement error (?i)division by zero
 SELECT 100 / b IN (SELECT v FROM gdm_values) FROM gdm_t;
+
+
+# in a part of a statement that changes data
+statement ok
+CREATE TABLE gmb_from (id INT PRIMARY KEY, b INT);
+
+
+statement ok
+CREATE TABLE gmb_to (id INT, b INT);
+
+
+statement ok
+INSERT INTO gmb_from VALUES (0, 7), (1, 4), (2, 50), (3, 5);
+
+
+statement count 2
+WITH moved AS (DELETE FROM gmb_from WHERE id = 0 OR 100 / id IN (SELECT b FROM gmb_from) RETURNING id, b)
+INSERT INTO gmb_to SELECT id, b FROM moved;
+
+
+query
+SELECT 'left' AS place, id FROM gmb_from UNION ALL SELECT 'moved', id FROM gmb_to ORDER BY id;
+----
+place	id
+moved	0
+left	1
+moved	2
+left	3
+
+
+statement ok
+DROP TABLE gmb_from, gmb_to;

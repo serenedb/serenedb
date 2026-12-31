@@ -114,7 +114,7 @@ WRONG = [
     (PIVOT, f"{PIVOTS}.entries[0]", {"values": []}, NO_PIVOT),
     (PIVOT, f"{PIVOTS}.entries[0]", {"values": [NUMBER]}, NO_PIVOT),
     (PIVOT, f"{PIVOTS}.entries[0]", {"values": [TEXT, NUMBER]}, NO_PIVOT),
-    (PIVOT, f"{PIVOTS}.entries[0]", {"values": [NOTHING]}, NO_PIVOT),
+    (PIVOT, f"{PIVOTS}.entries[0]", {"values": [{"type": {"id": "VARCHAR"}} | NOTHING]}, NO_PIVOT),
     (PIVOT, f"{PIVOTS}.entries[0]", {"values": [NUMBER], "star_expr": COLUMN}, NO_PIVOT),
     (PIVOT, "from_table.aggregates", [], NO_UNPIVOT),
     (UNPIVOT, f"{PIVOTS}.pivot_expressions", [COLUMN], NO_UNPIVOT),

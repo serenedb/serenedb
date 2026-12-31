@@ -2597,8 +2597,7 @@ CursorStep PgWireSession::MoveCursor(const duckdb::FetchStatement& fetch) {
   auto& exec = portal.exec;
   const auto passed = exec.wire->rows.load(std::memory_order_relaxed);
   const auto end = exec.kept ? exec.kept->End() : passed;
-  const auto step =
-    portal.cursor->Step(fetch.target, fetch.moves, passed, end);
+  const auto step = portal.cursor->Step(fetch.target, fetch.moves, passed, end);
   const bool needs_all =
     step.position > end ||
     (fetch.target.direction == duckdb::FetchDirection::Absolute &&

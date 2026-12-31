@@ -460,7 +460,8 @@ static bool PassesThrough(const LogicalOperator& op) {
 }
 
 // Puts the conditions that read columns below the others: a condition without a
-// column runs on the rows they leave, and they can move between the joins below.
+// column runs on the rows they leave, and they can move between the joins
+// below.
 static void SplitOffColumnConditions(LogicalOperator& filter) {
   auto& conditions = filter.expressions;
   const auto stay = absl::c_stable_partition(

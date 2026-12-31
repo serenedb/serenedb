@@ -1,7 +1,7 @@
 # Numeric fields take the numeric strings Elasticsearch parses.
 
 statement ok
-CALL es_create_index('slt_es_num', '{"mappings":{"properties":{"l":{"type":"long"},"i":{"type":"integer"},"d":{"type":"double"}}}}');
+CALL es_create_index('slt_es_num', '{"mappings":{"properties":{"l":{"type":"long"},"i":{"type":"integer"},"d":{"type":"double"},"f":{"type":"float"}}}}');
 
 
 statement count 6
@@ -35,7 +35,7 @@ f	9223372036854775807	0	0
 control substitution on
 
 
-foreach text +-5 ++5 + abc 5x +09223372036854775808
+foreach text +-5 ++5 + abc 5x +09223372036854775808 0x10 0X1F -0x10 0b11
 
 
 statement error
@@ -51,6 +51,37 @@ INSERT INTO es.slt_es_num SELECT * FROM es_doc('slt_es_num', 'z', '{"d":"${text}
 
 
 endloop
+
+
+foreach value "NaN" "Infinity" "-Infinity" "1e400" 1e400
+
+
+statement error
+INSERT INTO es.slt_es_num SELECT * FROM es_doc('slt_es_num', 'z', '{"d":${value}}');
+----
+<REGEX>:.*failed to parse field \[d\] for index \[slt_es_num\]: expected a number.*
+
+
+statement error
+INSERT INTO es.slt_es_num SELECT * FROM es_doc('slt_es_num', 'z', '{"f":${value}}');
+----
+<REGEX>:.*failed to parse field \[f\] for index \[slt_es_num\]: expected a number.*
+
+
+endloop
+
+
+statement error
+INSERT INTO es.slt_es_num SELECT * FROM es_doc('slt_es_num', 'z', '{"f":1e300}');
+----
+<REGEX>:.*failed to parse field \[f\] for index \[slt_es_num\]: expected a number.*
+
+
+query
+INSERT INTO es.slt_es_num SELECT * FROM es_doc('slt_es_num', 'g', '{"d":"1e300","f":"3.5","l":"0e5","i":"0"}') RETURNING d, f, l, i;
+----
+d	f	l	i
+1e+300	3.5	0	0
 
 
 query

@@ -247,6 +247,9 @@ class StatisticsPropagator {
   //! Whether statistics changed which relations a filter depends on
   bool filter_bindings_changed = false;
   bool inside_try = false;
+  //! False inside an expression without volatile parts, so that its parts
+  //! aren't asked again
+  bool may_be_volatile = true;
   bool statistics_hidden = false;
   bool whole_columns = false;
   //! Whether any expression, filter or join condition was removed, leaving

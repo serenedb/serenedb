@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
@@ -256,9 +257,9 @@ TEST(LiteralConversionTest, EqualityAndHashing) {
   const auto one = Literal::Number("1");
   const auto same = Literal::Number("1");
   EXPECT_EQ(one, same);
-  const auto hash = one.Hash();
-  EXPECT_EQ(hash, same.Hash());
-  EXPECT_NE(hash, Literal::String("1").Hash());
+  const auto hash = absl::HashOf(one);
+  EXPECT_EQ(hash, absl::HashOf(same));
+  EXPECT_NE(hash, absl::HashOf(Literal::String("1")));
 
   // A leading zero distinguishes stored spellings. Compact integers compare
   // and hash by value.
@@ -267,7 +268,7 @@ TEST(LiteralConversionTest, EqualityAndHashing) {
   EXPECT_NE(spelled, Literal::String("1"));
   const auto padded = Literal::Number("01");
   EXPECT_EQ(one, padded);
-  EXPECT_EQ(hash, padded.Hash());
+  EXPECT_EQ(hash, absl::HashOf(padded));
 
   EXPECT_EQ(Literal::Null(), Literal::Null());
   EXPECT_NE(Literal{}, Literal::Null());

@@ -11,6 +11,7 @@
 
 #include "server/optimizer/statistics_propagator.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/time/clock.h>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -242,10 +243,15 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
 #ifdef DEBUG
   auto return_type = expr->GetReturnType();
 #endif
+  const auto outer_may_be_volatile = may_be_volatile;
+  const absl::Cleanup restore = [&] {
+    may_be_volatile = outer_may_be_volatile;
+  };
+  may_be_volatile = may_be_volatile && expr->IsVolatile();
   auto stats = PropagateExpression(*expr, expr);
   D_ASSERT(expr->GetReturnType() != return_type ||
            expr->GetReturnType().EqualsIncludingCollation(return_type));
-  if (!stats || expr->IsVolatile()) {
+  if (!stats || (may_be_volatile && expr->IsVolatile())) {
     return nullptr;
   }
   if (!whole_columns ||

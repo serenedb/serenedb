@@ -74,11 +74,11 @@ struct ICUDateFunc : ICUHelpers {
                                                     std::string_view source,
                                                     std::string_view target);
 
-  //! The rows of a cast that need the calendar. A TRY_CAST makes the ones that
+  //! The rows of a cast that need the time zone. A TRY_CAST makes the ones that
   //! fail NULL
-  class CalendarRows {
+  class ZonedRows {
    public:
-    explicit CalendarRows(CastParameters& parameters)
+    explicit ZonedRows(CastParameters& parameters)
       : parameters(parameters), info(GetInfo(*parameters.cast_data)) {}
 
     const ZoneLUT& GetTable() const {
@@ -86,13 +86,6 @@ struct ICUDateFunc : ICUHelpers {
     }
 
     const TimestampTzZone* GetZone() const { return info.zone.get(); }
-
-    Calendar* GetCalendar() {
-      if (!calendar) {
-        calendar = info.calendar->Copy();
-      }
-      return calendar.get();
-    }
 
     void Fail(std::string_view error,
               int errcode = ERRCODE_DATETIME_VALUE_OUT_OF_RANGE) {
@@ -105,7 +98,6 @@ struct ICUDateFunc : ICUHelpers {
    private:
     CastParameters& parameters;
     const BindData& info;
-    CalendarPtr calendar;
     bool all_converted = true;
   };
 
@@ -208,6 +200,7 @@ struct ICUDateFunc : ICUHelpers {
   //! cannot represent it
   static int32_t GetTimeTZOffset(Calendar* calendar);
   static std::string TimeTZOffsetError(int32_t offset);
+  [[noreturn]] static void ThrowTimeTZOffset(int32_t offset);
   //! Subtracts the field of the given date from the calendar
   static int32_t SubtractField(Calendar* calendar, CalendarField field,
                                timestamp_tz_t end_date);

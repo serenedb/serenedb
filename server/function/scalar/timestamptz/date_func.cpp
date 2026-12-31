@@ -256,8 +256,7 @@ timestamp_t ICUDateFunc::LocalToday(const TimeZone& zone, int64_t now) {
 int32_t ICUDateFunc::GetTimeTZOffset(Calendar* calendar) {
   int32_t offset;
   if (!TryGetTimeTZOffset(calendar, offset)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
-                    ERR_MSG(TimeTZOffsetError(offset)));
+    ThrowTimeTZOffset(offset);
   }
   return offset;
 }
@@ -267,6 +266,11 @@ std::string ICUDateFunc::TimeTZOffsetError(int32_t offset) {
   return absl::StrCat(
     "Time zone offset ", Interval::ToString(interval),
     " is out of range, expected a value between -15:59:59 and +15:59:59");
+}
+
+void ICUDateFunc::ThrowTimeTZOffset(int32_t offset) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
+                  ERR_MSG(TimeTZOffsetError(offset)));
 }
 
 int32_t ICUDateFunc::SubtractField(Calendar* calendar, CalendarField field,

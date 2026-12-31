@@ -158,7 +158,7 @@ struct ICUNaiveConversion : public ICUDateFunc {
   }
 
   template<typename SRC>
-  static bool TryRow(CalendarRows& rows, SRC input, Converted<SRC>& result) {
+  static bool TryRow(ZonedRows& rows, SRC input, Converted<SRC>& result) {
     std::string_view error;
     if (TryOperation(rows.GetZone(), input, result, error)) {
       return true;
@@ -189,7 +189,7 @@ struct ICUFromNaiveTimestamp
   template<typename SRC, typename DST>
   static bool CastFromNaive(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-    CalendarRows rows(parameters);
+    ZonedRows rows(parameters);
     ICUZoneCasts::Execute<SRC, DST>(
       rows.GetTable(), source, result, count,
       [&](SRC input) -> std::optional<DST> {
@@ -250,7 +250,7 @@ struct ICUToNaiveTimestamp : public ICUNaiveConversion<ICUToNaiveTimestamp> {
   template<typename SRC, typename DST>
   static bool CastToNaive(Vector& source, Vector& result, idx_t count,
                           CastParameters& parameters) {
-    CalendarRows rows(parameters);
+    ZonedRows rows(parameters);
     ICUZoneCasts::Execute<SRC, DST>(
       rows.GetTable(), source, result, count,
       [&](SRC input) -> std::optional<DST> {
@@ -389,42 +389,33 @@ dtime_tz_t ICUToTimeTZ::Operation(Calendar* calendar, dtime_tz_t timetz) {
   return dtime_tz_t(time, offset);
 }
 
-bool ICUToTimeTZ::ToTimeTZ(Calendar* calendar, timestamp_tz_t instant,
+bool ICUToTimeTZ::ToTimeTZ(const TimestampTzZone* zone, timestamp_tz_t instant,
                            dtime_tz_t& result,
                            optional_ptr<std::string> error_message) {
   if (!instant.IsFinite()) {
     return false;
   }
 
-  // Time in current TZ
-  auto micros = int32_t(SetTime(calendar, instant));
-  const auto hour = ExtractField(calendar, CAL_HOUR_OF_DAY);
-  const auto minute = ExtractField(calendar, CAL_MINUTE);
-  const auto second = ExtractField(calendar, CAL_SECOND);
-  const auto millis = ExtractField(calendar, CAL_MILLISECOND);
-  micros += millis * int32_t(Interval::MICROS_PER_MSEC);
-  if (!Time::IsValidTime(hour, minute, second, micros)) {
-    return false;
-  }
-  const auto time = Time::FromTime(hour, minute, second, micros);
-
-  // Offset in current TZ
-  int32_t offset;
-  if (!error_message) {
-    offset = GetTimeTZOffset(calendar);
-  } else if (!TryGetTimeTZOffset(calendar, offset)) {
+  // Time and offset in current TZ
+  const ZonedTimestamp local(instant, zone);
+  const auto offset =
+    UnsafeNumericCast<int32_t>(local.offset / Interval::MICROS_PER_SEC);
+  if (offset < dtime_tz_t::MIN_OFFSET || offset > dtime_tz_t::MAX_OFFSET) {
+    if (!error_message) {
+      ThrowTimeTZOffset(offset);
+    }
     *error_message = TimeTZOffsetError(offset);
     return false;
   }
 
-  result = dtime_tz_t(time, offset);
+  result = dtime_tz_t(local.time, offset);
   return true;
 }
 
 template<typename SOURCE>
 bool ICUToTimeTZ::CastToTimeTZ(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-  CalendarRows rows(parameters);
+  ZonedRows rows(parameters);
   ICUZoneCasts::Execute<SOURCE, dtime_tz_t>(
     rows.GetTable(), source, result, count,
     [&](SOURCE input) -> std::optional<dtime_tz_t> {
@@ -441,7 +432,7 @@ bool ICUToTimeTZ::CastToTimeTZ(Vector& source, Vector& result, idx_t count,
       }
       dtime_tz_t output;
       std::string error;
-      if (ToTimeTZ(rows.GetCalendar(), instant, output, error)) {
+      if (ToTimeTZ(rows.GetZone(), instant, output, error)) {
         return output;
       }
       if (!error.empty()) {

@@ -227,19 +227,20 @@ TEST_F(S3UploadTest, abort_detaches_the_upload_even_when_cleanup_fails) {
 
 TEST_F(S3UploadTest, an_abort_without_an_answer_is_the_last_one_of_its_query) {
   for (bool drop : {false, true}) {
-    UploadServer mock{.deny_abort = !drop, .drop_abort = drop};
     query = std::make_shared<QueryState>();
-    for (int uploads = 1; uploads != 3; ++uploads) {
+    for (bool is_first : {true, false}) {
+      UploadServer mock{.deny_abort = !drop, .drop_abort = drop};
       Upload upload{LocalStore(mock.server), "key", buffers, config, query};
       Write(upload, "abcde", 0);
       const auto error = Error([&] { upload.Abort(); });
-      EXPECT_EQ(error.contains("did not answer the abort of another upload"),
-                drop && uploads == 2)
+      const bool is_sent = is_first || !drop;
+      EXPECT_NE(error.contains("did not answer the abort of another upload"),
+                is_sent)
         << error;
+      std::lock_guard lock{mock.mutex};
+      EXPECT_EQ(mock.starts, 1);
+      EXPECT_EQ(mock.aborts != 0, is_sent);
     }
-    std::lock_guard lock{mock.mutex};
-    EXPECT_EQ(mock.starts, 2);
-    EXPECT_EQ(mock.aborts, drop ? 1 : 2);
   }
 }
 

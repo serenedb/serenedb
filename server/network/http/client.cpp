@@ -317,6 +317,10 @@ std::string BasicCredentials(std::string_view user, std::string_view password) {
                       absl::Base64Escape(absl::StrCat(user, ":", password)));
 }
 
+bool IsRefusal(const pg::SqlErrorData& error) noexcept {
+  return error.http_status != 0 && !IsRetryable(error.http_status);
+}
+
 bool SecureUrl(std::string_view url) {
   const auto parsed = ada::parse<ada::url_aggregator>(url);
   if (!parsed) {

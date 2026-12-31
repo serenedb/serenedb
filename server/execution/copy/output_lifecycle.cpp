@@ -23,7 +23,7 @@
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/string/util.hpp"
-#include "server/network/http/status.hpp"
+#include "server/network/http/client.hpp"
 
 namespace duckdb {
 
@@ -54,7 +54,7 @@ static void RemoveWhileAnswered(
       remove(path);
     } catch (const std::exception& ex) {
       if (FileSystem::IsRemoteFile(path) &&
-          !sdb::network::http::IsRefusal(irs::pg::ToSqlError(ex))) {
+          !irs::http::IsRefusal(irs::pg::ToSqlError(ex))) {
         return;
       }
     }

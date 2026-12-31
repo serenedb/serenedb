@@ -227,17 +227,4 @@ int ErrcodeOf(uint16_t code) noexcept {
   }
 }
 
-bool IsRefusal(const irs::pg::SqlErrorData& error) noexcept {
-  switch (error.errcode) {
-    case ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION:
-    case ERRCODE_INSUFFICIENT_PRIVILEGE:
-    case ERRCODE_UNDEFINED_FILE:
-    case ERRCODE_T_R_SERIALIZATION_FAILURE:
-    case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
-      return error.remote;
-    default:
-      return false;
-  }
-}
-
 }  // namespace sdb::network::http

@@ -31,6 +31,7 @@
 #define ERR_CODE(code) sdb_sql_error_data.errcode = (code)
 #define CURSOR_POS(location) ::duckdb::SetLocation(sdb_sql_error_data, location)
 #define ERR_REMOTE() sdb_sql_error_data.remote = true
+#define ERR_HTTP_STATUS(status) sdb_sql_error_data.http_status = (status)
 
 #define ERR_MSG(...) sdb_sql_error_data.errmsg = absl::StrCat(__VA_ARGS__)
 #define ERR_HINT(...) sdb_sql_error_data.errhint = absl::StrCat(__VA_ARGS__)

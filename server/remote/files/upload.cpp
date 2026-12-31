@@ -35,7 +35,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
-#include "server/network/http/status.hpp"
+#include "server/network/http/client.hpp"
 
 namespace irs::httpfs {
 namespace {
@@ -332,7 +332,7 @@ std::exception_ptr Upload::SendAbort(const std::string& upload) noexcept {
     _store->UploadAbort(_key, upload);
     return nullptr;
   } catch (const std::exception& ex) {
-    if (!sdb::network::http::IsRefusal(pg::ToSqlError(ex))) {
+    if (!http::IsRefusal(pg::ToSqlError(ex))) {
       _query->aborts_unanswered.store(true, std::memory_order_relaxed);
     }
     return std::current_exception();

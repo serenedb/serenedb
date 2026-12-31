@@ -1037,6 +1037,7 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
   irs::MergeProgress makes_way;
   if (self._origin == MergeOrigin::Background) {
     self._watch.emplace();
+    self._threads = workers.threads;
     makes_way = [&self] { return self.MakesWay(); };
   }
   try {
@@ -1075,9 +1076,10 @@ bool Store::Merge::Progress() {
 }
 
 bool Store::Merge::MakesWay() {
-  const bool undisturbed =
-    duckdb::DiskTurns::Quiet() && !duckdb::TaskScheduler::OthersWait();
-  if (undisturbed || !Progress() ||
+  if (duckdb::TaskScheduler::OthersNeed(_threads)) {
+    duckdb::DiskTurns::Disturb();
+  }
+  if (duckdb::DiskTurns::Quiet() || !Progress() ||
       _store->_merges_awaited.load(std::memory_order_relaxed) != 0) {
     return false;
   }

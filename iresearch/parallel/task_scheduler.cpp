@@ -836,14 +836,18 @@ bool TaskScheduler::YieldsDisk() noexcept {
          scheduler_class == SchedulerClass::BACKGROUND;
 }
 
-bool TaskScheduler::OthersWait() noexcept {
+bool TaskScheduler::OthersNeed(idx_t threads) noexcept {
   const auto* worker = current_worker;
   if (!worker || !worker->account) {
     return false;
   }
-  const auto mine =
-    worker->account->queued_tasks.load(std::memory_order_relaxed);
-  return std::cmp_greater(worker->scheduler.queue.GetTasksInQueue(), mine);
+  const auto& scheduler = worker->scheduler;
+  const auto& mine = *worker->account;
+  return std::cmp_greater(scheduler.queue.GetTasksInQueue(),
+                          mine.queued_tasks.load(std::memory_order_relaxed)) ||
+         scheduler.running.load(std::memory_order_relaxed) + threads >
+           mine.bound.load(std::memory_order_relaxed) +
+             scheduler.target.load(std::memory_order_relaxed);
 }
 
 bool TaskScheduler::ShouldYield() {

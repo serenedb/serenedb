@@ -177,7 +177,7 @@ class TaskScheduler {
   //! unless an InterruptScope sets another, none outside a task
   static std::shared_ptr<SchedulerAccount> CurrentAccount();
   static bool YieldsDisk() noexcept;
-  static bool OthersWait() noexcept;
+  static bool OthersNeed(idx_t threads) noexcept;
 
   void SetThreads(idx_t total, idx_t external);
   void SetAsyncThreads(idx_t n) {

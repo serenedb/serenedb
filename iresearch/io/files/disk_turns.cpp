@@ -37,8 +37,7 @@ void DiskTurns::ReadsSlow(const void* address, idx_t bytes) noexcept {
 
 void DiskTurns::Mark() noexcept {
   if (!TaskScheduler::YieldsDisk()) {
-    _read.store(_turn.load(std::memory_order_relaxed),
-                std::memory_order_relaxed);
+    Disturb();
   }
 }
 

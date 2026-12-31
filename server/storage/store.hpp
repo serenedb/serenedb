@@ -472,6 +472,7 @@ class Store::Merge final {
   MergeOrigin _origin;
   absl::Status _error;
   MergeDone _done;
+  size_t _threads = 0;
   std::optional<duckdb::DiskTurns::Watch> _watch;
   std::optional<MergeContexts::Lease> _lease;
   std::unique_ptr<irs::RunningMerge> _running;

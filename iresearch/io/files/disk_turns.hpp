@@ -55,6 +55,11 @@ class DiskTurns {
     _turn.fetch_add(1, std::memory_order_relaxed);
   }
 
+  static void Disturb() noexcept {
+    _read.store(_turn.load(std::memory_order_relaxed),
+                std::memory_order_relaxed);
+  }
+
   static Duration Last() noexcept {
     return _last.load(std::memory_order_relaxed);
   }

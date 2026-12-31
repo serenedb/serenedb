@@ -289,6 +289,46 @@ static bool FastDates(const Vector& string_vector, Vector& result,
   return true;
 }
 
+static bool ParseTimestamps(Vector& string_vector, Vector& result,
+                            const idx_t count, JSONTransformOptions& options) {
+  static const StrpTimeFormat NO_FORMAT;
+  const auto& type = result.GetType();
+  TimestampTzReader zoned(*options.parameters.context);
+  const ValueParseContext context{
+    .date_format = &NO_FORMAT,
+    .timestamp_format =
+      &options.date_format_map->GetFormats(type.id()).front().format,
+    .limit = nullptr,
+    .separator = '.',
+    .zoned = &zoned,
+  };
+  idx_t failed = count;
+  WithValueParser<TextForm::DuckDB>(
+    type, context, [&](auto parsed, auto parse) {
+      using T = typename decltype(parsed)::type;
+      const auto strings = FlatVector::GetData<string_t>(string_vector);
+      const auto& string_validity = FlatVector::Validity(string_vector);
+      auto values = FlatVector::GetDataMutable<T>(result);
+      auto& validity = FlatVector::ValidityMutable(result);
+      for (idx_t i = count; i-- > 0;) {
+        if (!string_validity.RowIsValid(i)) {
+          validity.SetInvalid(i);
+        } else if (!parse(strings[i].GetData(), strings[i].GetSize(),
+                          values[i])) {
+          validity.SetInvalid(i);
+          failed = i;
+        }
+      }
+      return true;
+    });
+  if (failed == count) {
+    return true;
+  }
+  Vector string(string_vector, failed, failed + 1);
+  Vector value(type, 1);
+  return JSONTransform::CastValues(string, value, 1, options, true);
+}
+
 bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
                                      const idx_t count,
                                      const uint32_t fitting_formats,
@@ -303,6 +343,11 @@ bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
   if (result.GetType() == LogicalType::DATE &&
       FastDates(string_vector, result, count)) {
     return true;
+  }
+  if (options.date_format_map && options.parameters.context &&
+      options.rendering == ValueRendering::NATIVE &&
+      options.date_format_map->HasFormats(result.GetType().id())) {
+    return ParseTimestamps(string_vector, result, count, options);
   }
   return CastValues(string_vector, result, count, options, true);
 }

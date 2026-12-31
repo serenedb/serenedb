@@ -22,6 +22,8 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/random/functions.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
+#include "server/function/scalar/timestamptz/scalar_fast.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/session/connection_context.hpp"
 
@@ -155,8 +157,10 @@ void GenerateUUIDv7Function(DataChunk& args, ExpressionState& state,
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<hugeint_t>(result, args.size());
+  const auto millis = Timestamp::GetEpochMs(Timestamp::GetCurrentTimestamp());
   for (idx_t i = 0; i < args.size(); i++) {
-    result_data.WriteValue(UUIDv7::GenerateRandomUUID(lstate.random_engine));
+    result_data.WriteValue(
+      UUIDv7::GenerateRandomUUID(lstate.random_engine, millis));
   }
 }
 
@@ -165,18 +169,44 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
   auto& engine =
     downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state))
       .random_engine;
+  const auto& info = downCast<ICUDateFunc::BindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
+  const timestamp_tz_t now{Timestamp::GetCurrentTimestamp()};
+  const auto moment =
+    info.lut ? ICUScalarFast::Moment::Of(*info.lut, now.value) : std::nullopt;
+  std::optional<TZCalendar> calendar;
   const auto shifts = args.data[0].Values<interval_t>();
   auto rows = FlatVector::Writer<hugeint_t>(result, args.size());
+  std::optional<interval_exact_t> added;
+  uint64_t millis = 0;
   for (idx_t row = 0; row < args.size(); row++) {
-    const auto shift = shifts[row];
-    if (!shift.IsValid()) {
+    const auto entry = shifts[row];
+    if (!entry.IsValid()) {
       rows.WriteNull();
       continue;
     }
-    const auto shifted =
-      Interval::Add(Timestamp::GetCurrentTimestamp(), shift.GetValue());
-    rows.WriteValue(
-      UUIDv7::GenerateRandomUUID(engine, Timestamp::GetEpochMs(shifted)));
+    const interval_exact_t shift{entry.GetValue()};
+    if (!added || *added != shift) {
+      timestamp_tz_t at;
+      if (!moment || (!moment->TryAddWithinPeriod(shift, at.value) &&
+                      !moment->TryAdd(*info.lut, shift, at.value))) {
+        if (!calendar) {
+          calendar.emplace(*info.calendar, info.cal_setting);
+        }
+        at = ICUDateFunc::Add(*calendar, now, shift);
+      }
+      millis = static_cast<uint64_t>(at.value) /
+               static_cast<uint64_t>(Interval::MICROS_PER_MSEC);
+      if (millis >= uint64_t{1} << 48) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+          ERR_MSG("timestamp out of range for UUID version 7"),
+          ERR_DETAIL("UUID version 7 supports timestamps from 1970-01-01 to "
+                     "approximately year 10889."));
+      }
+      added = shift;
+    }
+    rows.WriteValue(UUIDv7::GenerateRandomUUID(engine, millis));
   }
 }
 
@@ -223,6 +253,7 @@ ScalarFunctionSet UUIDv7Fun::GetFunctions() {
   auto shifted =
     VolatileFunction({}, LogicalType::UUID, GenerateShiftedUUIDv7Function);
   shifted.GetSignature().AddParameter("shift", LogicalType::INTERVAL);
+  shifted.SetBindCallback(ICUDateFunc::Bind);
   shifted.SetFallible();
   set.AddFunction(std::move(shifted));
   return set;

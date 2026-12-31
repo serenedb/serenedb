@@ -1,4 +1,9 @@
 SetStatement <- 'SET' SetAssignmentOrTimeZone
+SetConstraintsStatement <- 'SET' 'CONSTRAINTS' ConstraintsToSet ConstraintsTime
+ConstraintsToSet <- AllConstraints / NamedConstraints
+AllConstraints <- 'ALL'
+NamedConstraints <- List(QualifiedName)
+ConstraintsTime <- ImmediateConstraint / DeferredConstraint
 VariableAssignment <- '$' Identifier ':=' Expression
 SetAssignmentOrTimeZone <- SetSessionCharacteristics / SetScopedSessionAuthorization / SetSessionAuthorization / SetTransaction / SetRole / SetSchema / StandardAssignment / SetTimeZone / SetNames
 

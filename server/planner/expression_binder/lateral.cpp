@@ -193,6 +193,13 @@ class LateralScopeInserter : public LogicalOperatorVisitor {
     return std::move(correlated_columns);
   }
 
+  void Extend(LogicalOperator& op, CorrelatedColumns& correlated) {
+    correlated_columns = std::move(correlated);
+    CollectLocalBindings(op);
+    VisitOperatorExpressions(op);
+    correlated = std::move(correlated_columns);
+  }
+
  protected:
   void VisitOperator(LogicalOperator& op) override {
     if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
@@ -280,6 +287,13 @@ CorrelatedColumns LateralBinder::InsertLateralScope(
   const irs::containers::FlatHashSet<TableIndex>& lateral_bindings) {
   LateralScopeInserter inserter(lateral_bindings);
   return inserter.Insert(op);
+}
+
+void LateralBinder::ExtendLateralScope(
+  LogicalOperator& op,
+  const irs::containers::FlatHashSet<TableIndex>& lateral_bindings,
+  CorrelatedColumns& correlated) {
+  LateralScopeInserter{lateral_bindings}.Extend(op, correlated);
 }
 
 }  // namespace duckdb

@@ -20,13 +20,31 @@
 
 #pragma once
 
-#include "iresearch/vector/vector.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <string>
+#include <vector>
+
+#include "iresearch/utils/string/util.hpp"
+#include "server/parser/qualified_name.hpp"
+#include "server/parser/statement/statement_of.hpp"
 
 namespace duckdb {
 
-struct FastTrim {
-  static void Execute(const Vector& input, Vector& result, bool ltrim,
-                      bool rtrim);
+class SetConstraintsStatement final
+  : public StatementOf<SetConstraintsStatement,
+                       StatementType::SET_CONSTRAINTS_STATEMENT> {
+ public:
+  std::string ToString() const final {
+    return absl::StrCat(
+      "SET CONSTRAINTS ",
+      names.empty() ? "ALL" : absl::StrJoin(names, ", ", ToStringFormatter{}),
+      deferred ? " DEFERRED;" : " IMMEDIATE;");
+  }
+
+  std::vector<QualifiedName> names;
+  bool deferred = false;
 };
 
 }  // namespace duckdb

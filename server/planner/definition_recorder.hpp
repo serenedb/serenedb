@@ -67,6 +67,7 @@ class DefinitionRecorder final {
   void Uses(const sdb::catalog::Object& object);
 
   void Read(uint32_t node, uint32_t column);
+  void GroupedBy(uint32_t node, sdb::catalog::Oid key);
   void ReadVirtual(uint32_t node, std::string_view name,
                    const LogicalType& type);
   void Star(uint32_t node);
@@ -137,7 +138,7 @@ class DefinitionRecorder final {
   };
   struct Answer {
     Reference reference;
-    std::string_view builtin_schema;
+    optional_ptr<const sdb::catalog::Object> builtin;
     SeenRelation seen;
     std::vector<bool> read;
     std::vector<SeenColumn> virtual_columns;

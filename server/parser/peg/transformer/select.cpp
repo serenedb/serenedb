@@ -915,16 +915,12 @@ void PEGTransformerFactory::AddGroupByExpression(
       return;
     }
   }
-  auto entry = map.map.find(*expression);
-  ProjectionIndex result_idx;
-  if (entry == map.map.end()) {
-    result_idx = ProjectionIndex(result.group_expressions.size());
-    map.map[*expression] = result_idx;
+  const auto [entry, inserted] = map.map.try_emplace(
+    ExpressionKey(*expression), result.group_expressions.size());
+  if (inserted) {
     result.group_expressions.push_back(std::move(expression));
-  } else {
-    result_idx = entry->second;
   }
-  result_set.push_back(result_idx);
+  result_set.push_back(entry->second);
 }
 
 static void AddCubeSets(const GroupingSet& current_set,
@@ -1092,13 +1088,11 @@ CommonTableExpressionMap PEGTransformerFactory::TransformWithClause(
       query_node = ToRecursiveCTE(std::move(query_node), cte_name,
                                   info->aliases, std::move(key_targets));
     }
-    auto it = result.map.find(cte_name);
-    if (it != result.map.end()) {
+    if (!result.map.insert(cte_name, std::move(info)).second) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_ALIAS),
                       ERR_MSG("Duplicate CTE name ",
                               SQLQuotedIdentifier::ToString(cte_name)));
     }
-    result.map.insert(cte_name, std::move(info));
   }
   return result;
 }

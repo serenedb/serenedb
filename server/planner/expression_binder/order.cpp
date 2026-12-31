@@ -64,7 +64,7 @@ std::unique_ptr<Expression> OrderBinder::CreateExtraReference(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("CreateExtraReference called without extra_list"));
   }
-  bind_state.projection_map[*expr] = extra_list->size();
+  bind_state.projection_map[ExpressionKey(*expr)] = extra_list->size();
   auto result = CreateProjectionReference(*expr, extra_list->size());
   extra_list->push_back(std::move(expr));
   return result;
@@ -201,7 +201,7 @@ std::unique_ptr<Expression> OrderBinder::Bind(
   }
   // first check if the ORDER BY clause already points to an entry in the
   // projection list
-  auto entry = bind_state.projection_map.find(*expr);
+  auto entry = bind_state.projection_map.find(ExpressionKey(*expr));
   if (entry != bind_state.projection_map.end()) {
     if (entry->second == DConstants::INVALID_INDEX) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
@@ -210,7 +210,7 @@ std::unique_ptr<Expression> OrderBinder::Bind(
     // there is a matching entry in the projection list
     // just point to that entry
     if (auto recorder = binders[0].get().GetRecorder()) {
-      recorder->SameAs(*expr, entry->first.get());
+      recorder->SameAs(*expr, entry->first.Get());
     }
     bind_state.NoteItem(binders[0], entry->second);
     return CreateProjectionReference(*expr, entry->second);

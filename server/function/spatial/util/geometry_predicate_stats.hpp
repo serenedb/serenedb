@@ -115,11 +115,8 @@ inline bool TryCaptureGeometryPredicateConstant(
   if (arguments.size() < 2) {
     return false;
   }
-  const auto is_const = [](const Expression& expr) {
-    return expr.IsFoldable() && !expr.IsVolatile();
-  };
-  const bool first_const = is_const(*arguments[0]);
-  const bool second_const = is_const(*arguments[1]);
+  const bool first_const = arguments[0]->IsFoldable();
+  const bool second_const = arguments[1]->IsFoldable();
   if (first_const == second_const) {
     return false;
   }

@@ -20,27 +20,39 @@
 
 #include "server/storage/keys/hot_keys.hpp"
 
-#include <absl/cleanup/cleanup.h>
+#include <absl/algorithm/container.h>
 
-#include "iresearch/utils/meta/type_limits.hpp"
+#include <utility>
+
+#include "iresearch/utils/containers/find_or_make.hpp"
 
 namespace sdb::search {
 
-void HotKeys::Add(irs::field_id field, std::string_view key,
-                  irs::doc_id_t doc) {
+void HotKeys::Add(std::span<const KeyedRow> rows) {
   absl::MutexLock lock{&_mutex};
-  auto& entry = _fields[field];
-  const auto [it, inserted] =
-    entry.newest.try_emplace(MakeHashedKey(key), irs::doc_limits::kInvalid);
-  if (!inserted) {
-    entry.previous.emplace(doc, it->second);
-    it->second = doc;
-    return;
+  while (!rows.empty()) {
+    const auto field = rows.front().field;
+    const auto end = absl::c_find_if(
+      rows, [&](const KeyedRow& row) { return row.field != field; });
+    const auto of_field = rows.first(end - rows.begin());
+    rows = rows.subspan(of_field.size());
+    auto& [newest, previous] = _fields[field];
+    newest.reserve(newest.size() + of_field.size());
+    for (const auto& row : of_field) {
+      const HashedKey key{row.key};
+      bool is_new = false;
+      const auto it = irs::containers::FindOrMake(
+        newest, key, [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
+          is_new = true;
+          return std::pair{HashedKey{_keys.AddBlob(row.key.AsView()), key.hash},
+                           row.doc};
+        });
+      if (!is_new) {
+        previous.emplace(row.doc, it->second);
+        it->second = row.doc;
+      }
+    }
   }
-  absl::Cleanup erase = [&] { entry.newest.erase(it); };
-  it->first.key = _keys.AddBlob(key.data(), key.size());
-  std::move(erase).Cancel();
-  it->second = doc;
 }
 
 void HotKeys::Clear() noexcept {
@@ -49,7 +61,7 @@ void HotKeys::Clear() noexcept {
   _keys.Destroy();
 }
 
-void HotKeys::ForEach(irs::field_id field, std::string_view key,
+void HotKeys::ForEach(irs::field_id field, const HashedKey& key,
                       absl::FunctionRef<bool(irs::doc_id_t)> visit) const {
   absl::ReaderMutexLock lock{&_mutex};
   const auto found = _fields.find(field);
@@ -57,7 +69,7 @@ void HotKeys::ForEach(irs::field_id field, std::string_view key,
     return;
   }
   const auto& entry = found->second;
-  const auto it = entry.newest.find(MakeHashedKey(key));
+  const auto it = entry.newest.find(key);
   if (it == entry.newest.end()) {
     return;
   }

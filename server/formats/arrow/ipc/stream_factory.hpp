@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/ipc/array_stream.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
@@ -43,8 +45,9 @@ class ArrowIPCStreamFactory : public ArrowScanFactory {
   //! Opens the file, wraps it in the ArrowIpcInputStream, and wraps it in
   //! the ArrowArrayStream reader.
   virtual void InitReader() {
-    throw NotImplementedException(
-      "ArrowIPCStreamFactory::InitReader not implemented");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ArrowIPCStreamFactory::InitReader not implemented"));
   }
 
   Allocator& allocator;

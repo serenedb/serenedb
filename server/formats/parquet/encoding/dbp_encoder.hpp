@@ -28,7 +28,8 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
@@ -73,8 +74,9 @@ class DbpEncoder {
 
   void Finish(WriteStream& writer) {
     if (_count != _total_count) {
-      throw InternalException(
-        "value count mismatch when writing DELTA_BINARY_PACKED");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("value count mismatch when writing DELTA_BINARY_PACKED"));
     }
     if (_count == 0) {
       WriteHeader(writer, 0);

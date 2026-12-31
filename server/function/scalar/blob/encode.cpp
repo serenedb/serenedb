@@ -10,7 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
@@ -26,23 +27,23 @@ void EncodeFunction(DataChunk& args, ExpressionState& state, Vector& result) {
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowInvalidUtf8() {
-  throw ConversionException(
-    "Failure in decode: could not convert blob to UTF8 string, the blob "
-    "contained invalid UTF8 characters. \n"
-    "Use try(decode(BLOB)) to return NULL and continue instead of "
-    "returning an error. "
-    "Specify decode(BLOB, 'replace') to replace invalid characters with "
-    "'?'. "
-    "Specify decode(BLOB, 'ignore') to remove invalid characters when "
-    "encountered.");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+    ERR_MSG(
+      "Failure in decode: could not convert blob to UTF8 string, the blob "
+      "contained invalid UTF8 characters. \nUse try(decode(BLOB)) to return "
+      "NULL and continue instead of returning an error. Specify decode(BLOB, "
+      "'replace') to replace invalid characters with '?'. Specify decode(BLOB, "
+      "'ignore') to remove invalid characters when encountered."));
 }
 
 Utf8Validation ParseMode(std::string_view text) {
   if (const auto mode = TryEnumFromString<Utf8Validation>(text)) {
     return *mode;
   }
-  throw ConversionException(
-    "decode error behavior specifier \"%s\" not recognized", text);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("decode error behavior specifier \"", text, "\" not recognized"));
 }
 
 void UnaryDecodeFunction(DataChunk& args, ExpressionState& state,

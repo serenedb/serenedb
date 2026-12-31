@@ -30,6 +30,8 @@
 #include "iresearch/io/cache/file_buffer_handle_group.hpp"
 #include "iresearch/io/files/file_range.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "parquet_types.h"
 #include "server/formats/parquet/resizable_buffer.hpp"
 
@@ -65,8 +67,9 @@ struct ReadHead {
 
   void CheckBounds(CachingFileHandle& file_handle) const {
     if (GetEnd() > file_handle.GetFileSize()) {
-      throw std::runtime_error(
-        "Prefetch registered requested for bytes outside file");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Prefetch registered requested for bytes outside file"));
     }
   }
 
@@ -135,8 +138,9 @@ struct ReadHead {
     }
     while (offset >= pin_start + pins[pin].Size()) {
       if (pin + 1 == pins.size()) {
-        throw InternalException(
-          "ReadHead: offset %llu is outside the %llu bytes read", offset, size);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("ReadHead: offset ", offset, " is outside the ",
+                                size, " bytes read"));
       }
       pin_start += pins[pin].Size();
       pin++;
@@ -225,10 +229,11 @@ class ReadAheadBuffer {
   void Check(FileRange range) const {
     const auto file_size = _file_handle.GetFileSize();
     if (range.size > file_size || range.offset > file_size - range.size) {
-      throw IOException(
-        "Prefetch registered for bytes outside file: %s, attempted range: "
-        "%llu bytes at %llu, file size: %llu",
-        _file_handle.GetPath(), range.size, range.offset, file_size);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Prefetch registered for bytes outside file: ",
+                _file_handle.GetPath(), ", attempted range: ", range.size,
+                " bytes at ", range.offset, ", file size: ", file_size));
     }
   }
 
@@ -399,7 +404,7 @@ bool TryReadThrift(const_data_ptr_t data, idx_t size, bool more,
   ThriftCompactReader reader(data, size);
   try {
     ThriftRead(reader, arena, object);
-  } catch (IOException&) {
+  } catch (const irs::BadCopyFileFormat&) {
     if (!more || !reader.RanOut()) {
       throw;
     }

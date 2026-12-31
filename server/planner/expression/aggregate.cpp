@@ -116,7 +116,8 @@ bool BoundAggregateExpression::IsNullWithoutRows() const {
 bool BoundAggregateExpression::PropagatesNullValues() const {
   const auto type = GetReturnType().InternalType();
   return type != PhysicalType::LIST && type != PhysicalType::STRUCT &&
-         type != PhysicalType::ARRAY && IsNullWithoutRows();
+         type != PhysicalType::ARRAY &&
+         !function.GetDefinition()->KeepsNullRows() && IsNullWithoutRows();
 }
 
 std::unique_ptr<Expression> BoundAggregateExpression::Copy() const {
@@ -172,7 +173,7 @@ std::unique_ptr<Expression> BoundAggregateExpression::Deserialize(
                                                AggregateStateExportMode::NONE);
   if (result->state_export_mode == AggregateStateExportMode::STATE_EXPORT) {
     if (!return_type.IsAggregateState()) {
-      throw SerializationException(
+      deserializer.ThrowInvalid(
         "Aggregate State export should return an aggregate state type");
     }
     ExportAggregateFunction::SetStateExport(*result, return_type);

@@ -12,6 +12,8 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/fixed_string.hpp"
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/set.hpp"
@@ -32,9 +34,9 @@ struct ToInterval {
   static TR Operation(TA input) {
     TR result{0, 0, 0};
     if (!Multiply(input, result.*FIELD)) {
-      throw OutOfRangeException("Interval value %s %s out of range",
-                                NumericHelper::ToString(input),
-                                std::string_view{UNIT});
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval value ", NumericHelper::ToString(input),
+                              " ", std::string_view{UNIT}, " out of range"));
     }
     return result;
   }
@@ -42,8 +44,10 @@ struct ToInterval {
  private:
   template<typename TA>
   static bool Multiply(TA input, int32_t& result) {
-    return TryMultiplyOperator::Operation(Cast::Operation<TA, int32_t>(input),
-                                          static_cast<int32_t>(FACTOR), result);
+    int32_t value;
+    return TryCast::Operation<TA, int32_t>(input, value) &&
+           TryMultiplyOperator::Operation(value, static_cast<int32_t>(FACTOR),
+                                          result);
   }
 
   template<typename TA>

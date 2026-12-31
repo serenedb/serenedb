@@ -379,6 +379,9 @@ std::optional<ObjectIdentity> IdentifyObject(const Session& session,
 std::optional<std::string> DescribeObject(const Session& session,
                                           uint64_t classid, uint64_t objid,
                                           int32_t objsubid) {
+  if (classid == 0 && objid == 0) {
+    return std::nullopt;
+  }
   auto identity = IdentifyObject(session, {classid, objid, objsubid});
   return identity ? std::move(identity->description) : std::nullopt;
 }

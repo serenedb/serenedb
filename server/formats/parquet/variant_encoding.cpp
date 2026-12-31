@@ -37,8 +37,8 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -116,10 +116,10 @@ static void CreateMetadata(UnifiedVariantVectorData& variant, Vector& metadata,
       dictionary_size += key.GetSize();
     }
     if (dictionary_size >= std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "The total length of the dictionary exceeds a 4 byte value (uint32_t), "
-        "failed "
-        "to export VARIANT to Parquet");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+        ERR_MSG("The total length of the dictionary exceeds a 4 byte value "
+                "(uint32_t), failed to export VARIANT to Parquet"));
     }
 
     auto byte_length = CalculateByteLength(dictionary_size);
@@ -185,18 +185,19 @@ struct NestedEntry {
 }  // namespace
 
 [[noreturn]] static void ThrowNotInParquet(VariantLogicalType type_id) {
-  throw InvalidInputException(
-    "Can't convert VARIANT of type '%s' to Parquet VARIANT",
-    magic_enum::enum_name(type_id));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CANNOT_COERCE),
+    ERR_MSG("Can't convert VARIANT of type '", magic_enum::enum_name(type_id),
+            "' to Parquet VARIANT"));
 }
 
 template<typename F>
 static decltype(auto) ResolveDecimalStorage(const VariantDecimalData& decimal,
                                             F&& f) {
   if (decimal.width > Decimal::MAX_WIDTH_DECIMAL) {
-    throw InvalidInputException(
-      "Can't convert VARIANT DECIMAL(%d, %d) to Parquet VARIANT", decimal.width,
-      decimal.scale);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("Can't convert VARIANT DECIMAL(", decimal.width,
+                            ", ", decimal.scale, ") to Parquet VARIANT"));
   }
   using enum VariantPrimitiveType;
   return irs::Resolve<DecimalTypes>(

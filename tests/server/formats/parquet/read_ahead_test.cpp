@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "iresearch/io/cache/caching_file_system.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/formats/parquet/thrift/tools.hpp"
 #include "tests/iresearch/io/cache/caching_test_utils.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -89,9 +89,9 @@ TEST_F(ParquetReadAheadTest, GroupsOfRangesAreJoinedApart) {
 TEST_F(ParquetReadAheadTest, RangesOutsideTheFileAreRefused) {
   ReadAheadBuffer buffer{*handle, 100};
   buffer.Register({kFileSize - 10, 10});
-  EXPECT_THROW(buffer.Register({kFileSize - 10, 11}), duckdb::IOException);
-  EXPECT_THROW(buffer.Register({kFileSize + 1, 0}), duckdb::IOException);
-  EXPECT_THROW(buffer.Add({10, ~idx_t{0}}), duckdb::IOException);
+  EXPECT_THROW(buffer.Register({kFileSize - 10, 11}), irs::BadCopyFileFormat);
+  EXPECT_THROW(buffer.Register({kFileSize + 1, 0}), irs::BadCopyFileFormat);
+  EXPECT_THROW(buffer.Add({10, ~idx_t{0}}), irs::BadCopyFileFormat);
 }
 
 TEST_F(ParquetReadAheadTest, ALookupFindsAHeadThatHoldsAllItsBytes) {

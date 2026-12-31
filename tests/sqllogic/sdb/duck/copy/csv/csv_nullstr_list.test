@@ -161,11 +161,15 @@ COPY data_with_format FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_null
 <slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
 
 
-statement error
-COPY data_with_format FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (FORMAT text, nullstr ['none','null'], DELIMITER ',');
-----
-db error: ERROR: NULL requires a single string value
+statement ok
+CREATE TABLE data_as_text AS FROM data LIMIT 0;
 
+statement count 3
+COPY data_as_text FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (FORMAT text, nullstr ['','none','null'], DELIMITER ',', HEADER);
+
+query
+FROM data_as_text EXCEPT ALL FROM data;
+----
 
 statement error NULL is not supported
 COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr NULL, HEADER 1);

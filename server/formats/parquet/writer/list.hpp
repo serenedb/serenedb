@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/parquet/column_writer.hpp"
 
 namespace duckdb {
@@ -113,10 +115,11 @@ class ListColumnWriter : public ColumnWriter {
         level_index += length;
       } else {
         if (!can_have_nulls) {
-          throw IOException(
-            "Parquet writer: a REQUIRED column (a map key, or a field "
-            "FIELD_IDS marks as not nullable) is not allowed to contain NULL "
-            "values");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+            ERR_MSG("Parquet writer: a REQUIRED column (a map key, or a field "
+                    "FIELD_IDS marks as not nullable) is not allowed to "
+                    "contain NULL values"));
         }
         state.own_null_count++;
         state.num_values++;

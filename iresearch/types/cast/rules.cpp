@@ -254,7 +254,7 @@ static bool IsNumberOfObject(const LogicalType& from, const LogicalType& to) {
     case LogicalTypeId::SMALLINT:
     case LogicalTypeId::INTEGER:
     case LogicalTypeId::BIGINT:
-      return !from.IsNamed() && to.GetTypeInfo().numbers_objects;
+      return !from.IsNamed() && sdb::catalog::NumbersObjects(to.BaseOid());
     default:
       return false;
   }
@@ -293,6 +293,9 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
     }
     if (to.id() == LogicalTypeId::VARCHAR && !to.IsNamed()) {
       return 1;
+    }
+    if (TakesOnlyItself(to)) {
+      return 20;
     }
     // Prefer numeric types over date/time types for string literals,
     // matching PostgreSQL's type category preference (numeric is "preferred").

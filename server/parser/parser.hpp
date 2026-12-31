@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include "iresearch/utils/error/parser_exception.hpp"
 #include "server/parser/options.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/peg/matcher/matcher.hpp"
@@ -73,7 +72,7 @@ class Parser {
   //! Parses a list of expressions (i.e. the list found in a SELECT clause)
   std::vector<std::unique_ptr<ParsedExpression>> ParseExpressionList(
     std::string_view select_list);
-  //! Parses exactly one expression, throwing an InternalException otherwise
+  //! Parses exactly one expression, throwing irs::InternalError otherwise
   std::unique_ptr<ParsedExpression> ParseSingleExpression(
     std::string_view expression);
   //! Parses a single SELECT statement into its node

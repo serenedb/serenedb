@@ -30,11 +30,11 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 #include "server/network/http/header.hpp"
 #include "server/network/http/status.hpp"
-#include "server/remote/files/http_exception.hpp"
 
 namespace irs::httpfs {
 namespace {
@@ -64,8 +64,8 @@ void Store::Select(Call& call, const ReadOptions& read) const {
 Version Store::VersionOf(const http::Headers&) const { return {}; }
 
 void Store::Unsupported(std::string_view what) const {
-  throw duckdb::NotImplementedException("%s is not supported for '%s'", what,
-                                        Display({}));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(what, " is not supported for '", Display({}), "'"));
 }
 
 void Store::DeleteMany(std::span<const std::string> keys) {
@@ -91,8 +91,9 @@ bool Store::Execute(const Call& call, std::string& body, Failure& failure) {
 void Store::ThrowCreate(const Call& call, const Failure& failure,
                         bool exclusive) const {
   if (exclusive && AlreadyExists(failure)) {
-    throw duckdb::IOException("Cannot create file \"%s\": File exists",
-                              Display(call.key));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DUPLICATE_FILE),
+      ERR_MSG("Cannot create file \"", Display(call.key), "\": File exists"));
   }
   Throw(call, failure);
 }
@@ -156,19 +157,16 @@ void Store::Throw(const Call& call, const Failure& failure) const {
   const auto method = http::MethodName(call.method);
   const auto display = Display(call.key);
   if (!failure.Received()) {
-    throw duckdb::IOException("%s for HTTP %s to '%s'", failure.error, method,
-                              failure.url.empty() ? display : failure.url);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+                    ERR_MSG(failure.error, " for HTTP ", method, " to '",
+                            failure.url.empty() ? display : failure.url, "'"));
   }
-  const std::string reason{sdb::network::http::ReasonPhrase(failure.status)};
-  std::vector<std::pair<std::string, std::string>> headers;
-  headers.reserve(failure.headers.size());
-  for (const auto& [name, value] : failure.headers) {
-    headers.emplace_back(name, value);
-  }
-  throw duckdb::HTTPException(
-    failure.status, failure.body, headers, reason,
-    "HTTP %s error %s '%s' (HTTP %d %s)%s", method, Verb(call.op), display,
-    static_cast<int>(failure.status), reason, Explain(call, failure));
+  THROW_SQL_ERROR(ERR_REMOTE(),
+                  ERR_CODE(sdb::network::http::ErrcodeOf(failure.status)),
+                  ERR_MSG("HTTP ", method, " error ", Verb(call.op), " '",
+                          display, "' (HTTP ", failure.status, " ",
+                          sdb::network::http::ReasonPhrase(failure.status), ")",
+                          Explain(call, failure)));
 }
 
 bool ParseHttpDate(std::string_view text, duckdb::timestamp_t& result) {
@@ -179,9 +177,7 @@ bool ParseHttpDate(std::string_view text, duckdb::timestamp_t& result) {
     SDB_ASSERT(error.empty());
     return format;
   }();
-  duckdb::StrpTimeFormat::ParseResult parsed;
-  return kFormat.Parse(text.data(), text.size(), parsed) &&
-         parsed.TryToTimestamp(result);
+  return kFormat.TryParse(text, result);
 }
 
 std::optional<duckdb::timestamp_t> FreshUntil(const http::Headers& headers,

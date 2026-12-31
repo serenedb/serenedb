@@ -14,6 +14,8 @@
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/deserializer.hpp"
 #include "iresearch/utils/json/serializer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -106,10 +108,8 @@ void SerializeStatements(DataChunk& args, ExpressionState& state,
           }
           writer.EndArray();
           writer.EndObject();
-        } catch (const OutOfMemoryException&) {
-          throw;
-        } catch (const std::exception& ex) {
-          WriteJSONError(writer, ex);
+        } catch (const irs::SqlError& ex) {
+          WriteJSONError(writer, ex.Error());
         }
       });
     });
@@ -122,8 +122,9 @@ void SerializeSqlFunction(DataChunk& args, ExpressionState& state,
     [](std::unique_ptr<SQLStatement>& statement, const SerializeOptions&,
        const auto& write) {
       if (statement->type != StatementType::SELECT_STATEMENT) {
-        throw NotImplementedException(
-          "Only SELECT statements can be serialized to json!");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Only SELECT statements can be serialized to json!"));
       }
       write(downCast<SelectStatement>(*statement));
     });
@@ -134,8 +135,9 @@ void CheckSerializable(const LogicalOperator& op) {
     CheckSerializable(*child);
   }
   if (!op.SupportSerialization()) {
-    throw InvalidInputException("Operator '%s' does not support serialization",
-                                magic_enum::enum_name(op.type));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Operator '", magic_enum::enum_name(op.type),
+                            "' does not support serialization"));
   }
 }
 
@@ -150,8 +152,9 @@ void SerializePlanFunction(DataChunk& args, ExpressionState& state,
       planner.CreatePlan(std::move(statement));
       auto plan = std::move(planner.plan);
       if (!plan) {
-        throw InvalidInputException(
-          "Cannot serialize the plan of a statement with parameters");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Cannot serialize the plan of a statement with parameters"));
       }
       if (options.optimize && plan->RequireOptimizer()) {
         Optimizer optimizer(*planner.binder, context);
@@ -195,20 +198,23 @@ static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(
     auto err_msg = root.Get("error_message");
     if (err_type && err_msg && err_type->type == JSONValueType::STRING &&
         err_msg->type == JSONValueType::STRING) {
-      throw ParserException("Error parsing json: %s: %s", err_type->GetString(),
-                            err_msg->GetString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Error parsing json: ", err_type->GetString(),
+                              ": ", err_msg->GetString()));
     }
-    throw ParserException(
-      "Error parsing json, expected error property to contain 'error_type' and "
-      "'error_message'");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Error parsing json, expected error property to "
+                            "contain 'error_type' and 'error_message'"));
   }
 
   auto statements = root.Get("statements");
   if (!statements || statements->type != JSONValueType::ARRAY) {
-    throw ParserException("Error parsing json: no statements array");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Error parsing json: no statements array"));
   }
   if (statements->size == 0) {
-    throw ParserException("Error parsing json: no statements");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Error parsing json: no statements"));
   }
 
   std::vector<std::unique_ptr<SelectStatement>> result;
@@ -216,9 +222,11 @@ static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(
 
   for (auto& stmt_json : statements->Elements()) {
     if (!stmt_json.Get("node")) {
-      throw ParserException("Error parsing json: no select node found in json");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Error parsing json: no select node found in json"));
     }
-    JsonDeserializer deserializer(&stmt_json);
+    JsonDeserializer deserializer(&stmt_json, JsonDocumentSource::INPUT);
     result.push_back(SelectStatement::Deserialize(deserializer));
   }
 
@@ -261,15 +269,18 @@ static std::string ExecuteJsonSerializedSqlPragmaFunction(
   JSONTreeParser parser(JSONCommon::READ_FLAG);
 
   if (parameters.values[0].IsNull()) {
-    throw BinderException(
-      "json_execute_serialized_sql cannot execute NULL plan");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG("json_execute_serialized_sql cannot execute NULL plan"));
   }
 
   auto input = parameters.values[0].GetValueUnsafe<string_t>();
   auto stmts = DeserializeSelectStatement(input, parser);
   if (stmts.size() != 1) {
-    throw BinderException(
-      "json_execute_serialized_sql pragma expects exactly one statement");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "json_execute_serialized_sql pragma expects exactly one statement"));
   }
   return stmts[0]->ToString();
 }
@@ -289,14 +300,16 @@ static std::unique_ptr<TableRef> ExecuteJsonSerializedSqlBindReplace(
   JSONTreeParser parser(JSONCommon::READ_FLAG);
 
   if (input.inputs[0].IsNull()) {
-    throw BinderException(
-      "json_execute_serialized_sql cannot execute NULL plan");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG("json_execute_serialized_sql cannot execute NULL plan"));
   }
   const auto& serialized = StringValue::Get(input.inputs[0]);
   auto stmts = DeserializeSelectStatement(serialized, parser);
   if (stmts.size() != 1) {
-    throw BinderException(
-      "json_execute_serialized_sql expects exactly one statement");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("json_execute_serialized_sql expects exactly one statement"));
   }
   return std::make_unique<SubqueryRef>(std::move(stmts[0]));
 }

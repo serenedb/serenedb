@@ -147,6 +147,7 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
   bool _finite{false};
   bool _text{true};
   bool _contained{false};
+  int _split{0};
   bstring _lower;
   std::vector<bstring> _suffixes;
   std::vector<ExemptKey> _exempt;
@@ -163,7 +164,6 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
   mutable std::vector<int> _resolved;
   mutable std::vector<uint32_t> _resolved_index;
   std::unique_ptr<re2::Prog> _bytes_prog;
-  int _split{0};
 };
 
 }  // namespace irs

@@ -44,7 +44,9 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -177,7 +179,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN: {
       if (stats.size() != sizeof(bool)) {
-        throw InvalidInputException("Incorrect stats size for type BOOLEAN");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type BOOLEAN"));
       }
       return Value::BOOLEAN(Load<bool>(stats_data));
     }
@@ -185,36 +188,42 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     case LogicalTypeId::USMALLINT:
     case LogicalTypeId::UINTEGER:
       if (stats.size() != sizeof(uint32_t)) {
-        throw InvalidInputException("Incorrect stats size for type UINTEGER");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type UINTEGER"));
       }
       return Value::UINTEGER(Load<uint32_t>(stats_data));
     case LogicalTypeId::UBIGINT:
       if (stats.size() != sizeof(uint64_t)) {
-        throw InvalidInputException("Incorrect stats size for type UBIGINT");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type UBIGINT"));
       }
       return Value::UBIGINT(Load<uint64_t>(stats_data));
     case LogicalTypeId::TINYINT:
     case LogicalTypeId::SMALLINT:
     case LogicalTypeId::INTEGER:
       if (stats.size() != sizeof(int32_t)) {
-        throw InvalidInputException("Incorrect stats size for type INTEGER");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type INTEGER"));
       }
       return Value::INTEGER(Load<int32_t>(stats_data));
     case LogicalTypeId::BIGINT:
       if (stats.size() != sizeof(int64_t)) {
-        throw InvalidInputException("Incorrect stats size for type BIGINT");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type BIGINT"));
       }
       return Value::BIGINT(Load<int64_t>(stats_data));
     case LogicalTypeId::FLOAT: {
       float val;
       if (schema_ele.type_info == ParquetExtraTypeInfo::FLOAT16) {
         if (stats.size() != sizeof(uint16_t)) {
-          throw InvalidInputException("Incorrect stats size for type FLOAT16");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG("Incorrect stats size for type FLOAT16"));
         }
         val = Float16ToFloat32(Load<uint16_t>(stats_data));
       } else {
         if (stats.size() != sizeof(float)) {
-          throw InvalidInputException("Incorrect stats size for type FLOAT");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG("Incorrect stats size for type FLOAT"));
         }
         val = Load<float>(stats_data);
       }
@@ -230,7 +239,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
           stats_data, stats.size(), schema_ele));
       }
       if (stats.size() != sizeof(double)) {
-        throw InvalidInputException("Incorrect stats size for type DOUBLE");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type DOUBLE"));
       }
       auto val = Load<double>(stats_data);
       if (!std::isfinite(val)) {
@@ -244,14 +254,16 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       switch (schema_ele.type_info) {
         case ParquetExtraTypeInfo::DECIMAL_INT32:
           if (stats.size() != sizeof(int32_t)) {
-            throw InvalidInputException("Incorrect stats size for type %s",
-                                        type.ToString());
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+              ERR_MSG("Incorrect stats size for type ", type.ToString()));
           }
           return Value::DECIMAL(Load<int32_t>(stats_data), width, scale);
         case ParquetExtraTypeInfo::DECIMAL_INT64:
           if (stats.size() != sizeof(int64_t)) {
-            throw InvalidInputException("Incorrect stats size for type %s",
-                                        type.ToString());
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+              ERR_MSG("Incorrect stats size for type ", type.ToString()));
           }
           return Value::DECIMAL(Load<int64_t>(stats_data), width, scale);
         case ParquetExtraTypeInfo::DECIMAL_BYTE_ARRAY:
@@ -263,12 +275,12 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
                                     width, scale);
             },
             [&] {
-              throw InvalidInputException(
-                "Unsupported internal type for decimal");
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                              ERR_MSG("Unsupported internal type for decimal"));
             });
         default:
-          throw NotImplementedException(
-            "Unrecognized Parquet type for Decimal");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                          ERR_MSG("Unrecognized Parquet type for Decimal"));
       }
     }
     case LogicalTypeId::BLOB:
@@ -280,7 +292,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       return Value(stats);
     case LogicalTypeId::DATE:
       if (stats.size() != sizeof(int32_t)) {
-        throw InvalidInputException("Incorrect stats size for type DATE");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type DATE"));
       }
       return Value::DATE(date_t(Load<int32_t>(stats_data)));
     case LogicalTypeId::TIME: {
@@ -290,7 +303,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       } else if (stats.size() == sizeof(int64_t)) {
         val = Load<int64_t>(stats_data);
       } else {
-        throw InvalidInputException("Incorrect stats size for type TIME");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type TIME"));
       }
       switch (schema_ele.type_info) {
         case ParquetExtraTypeInfo::UNIT_MS:
@@ -303,10 +317,12 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     }
     case LogicalTypeId::TIME_NS: {
       if (stats.size() != sizeof(int64_t)) {
-        throw InvalidInputException("Incorrect stats size for type TIME_NS");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type TIME_NS"));
       }
       if (schema_ele.type_info != ParquetExtraTypeInfo::UNIT_NS) {
-        throw InternalException("TIME_NS requires nanosecond type info");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("TIME_NS requires nanosecond type info"));
       }
       return Value::TIME_NS(ParquetIntToTimeNs(Load<int64_t>(stats_data)));
     }
@@ -317,7 +333,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       } else if (stats.size() == sizeof(int64_t)) {
         val = Load<int64_t>(stats_data);
       } else {
-        throw InvalidInputException("Incorrect stats size for type TIMETZ");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type TIMETZ"));
       }
       switch (schema_ele.type_info) {
         case ParquetExtraTypeInfo::UNIT_MS:
@@ -334,14 +351,14 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       timestamp_t timestamp_value;
       if (schema_ele.type_info == ParquetExtraTypeInfo::IMPALA_TIMESTAMP) {
         if (stats.size() != sizeof(Int96)) {
-          throw InvalidInputException(
-            "Incorrect stats size for type TIMESTAMP");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG("Incorrect stats size for type TIMESTAMP"));
         }
         timestamp_value = ImpalaTimestampToTimestamp(Load<Int96>(stats_data));
       } else {
         if (stats.size() != sizeof(int64_t)) {
-          throw InvalidInputException(
-            "Incorrect stats size for type TIMESTAMP");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG("Incorrect stats size for type TIMESTAMP"));
         }
         auto val = Load<int64_t>(stats_data);
         switch (schema_ele.type_info) {
@@ -362,11 +379,12 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::TIMESTAMP_NS: {
       if (stats.size() != sizeof(int64_t)) {
-        throw InvalidInputException(
-          "Incorrect stats size for type TIMESTAMP_NS");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type TIMESTAMP_NS"));
       }
       if (schema_ele.type_info != ParquetExtraTypeInfo::UNIT_NS) {
-        throw InternalException("TIMESTAMP_NS requires nanosecond type info");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("TIMESTAMP_NS requires nanosecond type info"));
       }
       const timestamp_ns_t timestamp_value(Load<int64_t>(stats_data));
       if (type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
@@ -376,7 +394,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     }
     case LogicalTypeId::UUID: {
       if (stats.size() != 16) {
-        throw InvalidInputException("Incorrect stats size for type UUID");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type UUID"));
       }
       auto uuid_val = BaseUUID::FromBlob(const_data_ptr_cast(stats.data()));
       return Value::UUID(uuid_val);
@@ -385,7 +404,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     case LogicalTypeId::INTERVAL:
       return Value();
     default:
-      throw InternalException("Unsupported type for stats %s", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type for stats ", type.ToString()));
   }
 }
 
@@ -1021,15 +1041,19 @@ static bool BloomFilterExcludes(const Value& constant,
   // equal, so no single hash can rule out a row group containing one.
   switch (constant.type().InternalType()) {
     case PhysicalType::FLOAT: {
-      auto float_value = constant.GetValue<float>();
-      if (Value::IsNan(float_value)) {
+      const auto value = constant.GetValue<float>();
+      if (Value::IsNan(value)) {
         return false;
       }
-      if (float_value == 0.0f) {
-        return !bloom_filter.FilterCheck(ValueXH64FixedWidth(0.0f)) &&
-               !bloom_filter.FilterCheck(ValueXH64FixedWidth(-0.0f));
-      }
-      break;
+      const auto lacks = [&](float stored) {
+        if (schema.type_info != ParquetExtraTypeInfo::FLOAT16) {
+          return !bloom_filter.FilterCheck(ValueXH64FixedWidth(stored));
+        }
+        const auto half = static_cast<_Float16>(stored);
+        return half != stored || !bloom_filter.FilterCheck(ValueXH64FixedWidth(
+                                   std::bit_cast<uint16_t>(half)));
+      };
+      return lacks(value) && (value != 0 || lacks(-value));
     }
     case PhysicalType::DOUBLE: {
       auto double_value = constant.GetValue<double>();
@@ -1150,6 +1174,12 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(
       return ParquetBloomFilterHashStrategy::STANDARD;
     case LogicalTypeId::FLOAT:
     case LogicalTypeId::DOUBLE:
+      if (schema.parquet_type != duckdb_parquet::Type::FLOAT &&
+          schema.parquet_type != duckdb_parquet::Type::DOUBLE &&
+          schema.type_info != ParquetExtraTypeInfo::FLOAT16) {
+        return std::nullopt;
+      }
+      return ParquetBloomFilterHashStrategy::STANDARD;
     case LogicalTypeId::VARCHAR:
     case LogicalTypeId::BLOB:
     case LogicalTypeId::DATE:

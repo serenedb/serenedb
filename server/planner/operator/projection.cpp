@@ -14,6 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/result_modifier.hpp"
@@ -79,8 +81,9 @@ void LogicalProjection::ResolveTypes() { AppendTypesOf(expressions); }
 const Expression& LogicalProjection::GetExpression(
   ColumnBinding binding) const {
   if (binding.table_index != table_index) {
-    throw InternalException(
-      "LogicalProjection::GetExpression - table index mismatch");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("LogicalProjection::GetExpression - table index mismatch"));
   }
   return *expressions[binding.column_index];
 }

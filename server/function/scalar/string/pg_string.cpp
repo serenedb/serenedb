@@ -420,7 +420,7 @@ void DecodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         const duckdb::TextParsed parsed =
           parse(target.GetDataWriteable(), size);
         if (!parsed.Ok()) {
-          THROW_SQL_ERROR_FROM_DATA(irs::pg::ByteaInputError(input, parsed));
+          irs::ThrowSqlError(irs::pg::ByteaInputError(input, parsed));
         }
         target.SetSizeAndFinalize(static_cast<uint32_t>(size), capacity);
         return target;
@@ -623,7 +623,7 @@ std::unique_ptr<duckdb::FunctionData> PgFormatBind(
     try {
       data =
         std::make_unique<FormatBindData>(format->ToString(), arguments.size());
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlError&) {
     }
   }
   if (!data || absl::c_any_of(data->pieces, [](const FormatPiece& piece) {

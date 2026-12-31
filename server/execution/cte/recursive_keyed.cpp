@@ -19,6 +19,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_heap.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/buffer.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -607,7 +609,8 @@ const RecursiveCTEPartialKeyIndex& RecursiveCTEKeyedState::GetPartialKeyIndex(
       return *index;
     }
   }
-  throw InternalException("USING KEY partial-key index is missing");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("USING KEY partial-key index is missing"));
 }
 
 void RecursiveCTEKeyedState::AppendOutput(DataChunk& chunk) {
@@ -1337,7 +1340,8 @@ SourceResultType RecursiveCTEKeyedState::GetUsingKeyDataInternal(
       case RecursiveCTEKeyedSourcePhase::FINISHED:
         return SourceResultType::FINISHED;
       default:
-        throw InternalException("Unsupported recursive CTE key source phase");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported recursive CTE key source phase"));
     }
   }
 }
@@ -1396,8 +1400,9 @@ std::unique_ptr<LocalSourceState>
 PhysicalRecursiveCTEStateScan::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
   if (!recursive_cte) {
-    throw InternalException(
-      "USING KEY state scan is not linked to its recursive CTE");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("USING KEY state scan is not linked to its recursive CTE"));
   }
   return std::make_unique<RecursiveCTEStateScanLocalState>(context.client,
                                                            *recursive_cte);
@@ -1407,7 +1412,8 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
   if (!recursive_cte || !recursive_cte->sink_state) {
-    throw InternalException("USING KEY state scan has no recursive state");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("USING KEY state scan has no recursive state"));
   }
   auto& recursive_state =
     downCast<RecursiveCTEKeyedState>(*recursive_cte->sink_state);
@@ -1468,9 +1474,10 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataFromState(
     const auto found_count = recursive_state.GetHashTable().LookupGroups(
       lstate.distinct_rows, lstate.lookup_state, lstate.found_groups);
     if (found_count != group_count) {
-      throw InternalException(
-        "USING KEY state scan could not find %d of %d frozen groups",
-        group_count - found_count, group_count);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("USING KEY state scan could not find ",
+                              group_count - found_count, " of ", group_count,
+                              " frozen groups"));
     }
     recursive_state.FinalizeStateRows(
       lstate.row_state, lstate.lookup_state.addresses, lstate.distinct_rows,

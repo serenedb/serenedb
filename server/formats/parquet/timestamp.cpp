@@ -15,7 +15,6 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/typedefs.hpp"
 

@@ -31,7 +31,9 @@
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/cloud/command.hpp"
 
 namespace irs::cloud {
@@ -87,7 +89,8 @@ class Refreshing {
           };
           duckdb::TaskScheduler::Await(_mutex, idle);
           if (_fetching) {
-            throw duckdb::InterruptException();
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                            ERR_MSG(irs::pg::kCanceledByUser));
           }
           force = force && _current.get() == stale;
           continue;

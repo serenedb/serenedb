@@ -18,7 +18,8 @@
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -65,7 +66,8 @@ void PackPair(Vector inputs[], idx_t count, Vector& packed) {
   for (idx_t i = 0; i < count; i++) {
     if (!key_validity.IsValid(i)) {
       // Similar to JSON, we do not accept NULL key values.
-      throw InvalidInputException("variant_group_object key cannot be NULL");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("variant_group_object key cannot be NULL"));
     }
   }
 }
@@ -107,14 +109,16 @@ class VariantObjSource {
     const auto key_validity = keys.Validity();
     for (idx_t i = 0; key_validity.CanHaveNull() && i < logical_count; i++) {
       if (!key_validity.IsValid(i)) {
-        throw InvalidInputException("variant_group_object key cannot be NULL");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                        ERR_MSG("variant_group_object key cannot be NULL"));
       }
     }
 
     // The VARIANT type does not support duplicate keys
     if (const auto duplicate = FindDuplicateKey(keys)) {
-      throw InvalidInputException(
-        "variant_group_object contains duplicate key \"%s\"", *duplicate);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_JSON_OBJECT_KEY_VALUE),
+                      ERR_MSG("variant_group_object contains duplicate key \"",
+                              *duplicate, "\""));
     }
 
     VariantIterator value_it(values);

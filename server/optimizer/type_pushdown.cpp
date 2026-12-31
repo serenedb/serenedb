@@ -21,7 +21,6 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/execution/join/filter_pushdown.hpp"
@@ -38,7 +37,6 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/comparison_join.hpp"
-#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -128,12 +126,6 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_BUILD_INDEX:
       if (!casts) {
-        return;
-      }
-      break;
-    case LogicalOperatorType::LOGICAL_EXPLAIN:
-      if (downCast<LogicalExplain>(op).explain_type ==
-          ExplainType::EXPLAIN_SQL) {
         return;
       }
       break;

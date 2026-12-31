@@ -29,7 +29,8 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -177,7 +178,8 @@ class TemporalCast {
         Timestamp::ThrowInfiniteTime(std::is_same_v<DST, dtime_ns_t> ? "TIME_NS"
                                                                      : "TIME");
       }
-      throw ConversionException(std::string{ErrorText<SRC, DST>()});
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG((ErrorText<SRC, DST>())));
     }
     return result;
   }

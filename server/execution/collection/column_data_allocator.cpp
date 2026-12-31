@@ -21,6 +21,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
@@ -49,7 +51,8 @@ ColumnDataAllocator::ColumnDataAllocator(ClientContext& context,
       alloc.allocator = &Allocator::Get(context);
       break;
     default:
-      throw InternalException("Unrecognized column data allocator type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized column data allocator type"));
   }
 }
 
@@ -64,7 +67,8 @@ ColumnDataAllocator::ColumnDataAllocator(ColumnDataAllocator& other) {
       alloc.allocator = other.alloc.allocator;
       break;
     default:
-      throw InternalException("Unrecognized column data allocator type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized column data allocator type"));
   }
 }
 
@@ -201,7 +205,8 @@ void ColumnDataAllocator::AllocateData(idx_t size, uint32_t& block_id,
       AllocateMemory(size, block_id, offset, chunk_state);
       break;
     default:
-      throw InternalException("Unrecognized allocator type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized allocator type"));
   }
 }
 
@@ -307,8 +312,9 @@ Allocator& ColumnDataAllocator::GetAllocator() {
 
 BufferManager& ColumnDataAllocator::GetBufferManager() {
   if (type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR) {
-    throw InternalException(
-      "cannot obtain the buffer manager for in memory allocations");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("cannot obtain the buffer manager for in memory allocations"));
   }
   return *alloc.buffer_manager;
 }

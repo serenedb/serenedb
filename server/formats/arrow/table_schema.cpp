@@ -18,7 +18,9 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/arrow/arrow.hpp"
 #include "server/formats/arrow/extension.hpp"
@@ -69,8 +71,9 @@ std::unique_ptr<ArrowType> DecimalOf(const ArrowFormat& format,
                                      std::string_view text) {
   if (format.size == 0 || format.size > 38 || format.scale > format.size ||
       format.bits > 128) {
-    throw NotImplementedException(
-      "Unsupported Internal Arrow Type for Decimal %s", text);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Unsupported Internal Arrow Type for Decimal ", text));
   }
   const auto width = format.bits == 32   ? DecimalBitWidth::DECIMAL_32
                      : format.bits == 64 ? DecimalBitWidth::DECIMAL_64
@@ -118,10 +121,9 @@ void ArrowType::SetRunEndEncoded() {
 
 void ArrowType::ThrowIfInvalid() const {
   if (type.id() == LogicalTypeId::INVALID) {
-    if (not_implemented) {
-      throw NotImplementedException(error_message);
-    }
-    throw InvalidInputException(error_message);
+    THROW_SQL_ERROR(ERR_CODE(not_implemented ? ERRCODE_FEATURE_NOT_SUPPORTED
+                                             : ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(error_message));
   }
 }
 
@@ -130,8 +132,9 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(
   using enum ArrowFormatKind;
   const auto format = ArrowFormat::Parse(text);
   if (!format) {
-    throw InvalidInputException(
-      "The Arrow format string \"%s\" is not supported", text);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("The Arrow format string \"", text, "\" is not supported"));
   }
   const auto plain = [](LogicalType type) {
     return std::make_unique<ArrowType>(std::move(type));
@@ -241,9 +244,9 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(
     }
     case SparseUnion: {
       if (schema.n_children == 0) {
-        throw InvalidInputException(
-          "Attempted to convert a UNION with no fields, which is not "
-          "supported");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Attempted to convert a UNION with no fields, "
+                                "which is not supported"));
       }
       auto info = children_info(schema);
       return std::make_unique<ArrowType>(
@@ -276,7 +279,8 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(
     case DenseUnion:
       break;
   }
-  throw NotImplementedException("Unsupported Internal Arrow Type %s", text);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Unsupported Internal Arrow Type ", text));
 }
 
 std::unique_ptr<ArrowType> ArrowType::CreateListType(
@@ -397,12 +401,13 @@ void ArrowType::SetExtension(const ArrowExtension& extension,
   }();
   if (extension.format.empty() ? type.id() != held
                                : format != extension.format) {
-    throw InvalidInputException(
-      "%s column must have a %s storage type, got format '%s'", extension.name,
-      extension.format.empty()
-        ? absl::AsciiStrToLower(magic_enum::enum_name(held))
-        : extension.format,
-      format);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(extension.name, " column must have a ",
+              extension.format.empty()
+                ? absl::AsciiStrToLower(magic_enum::enum_name(held))
+                : extension.format,
+              " storage type, got format '", format, "'"));
   }
   switch (extension.type) {
     case LogicalTypeId::VARCHAR:

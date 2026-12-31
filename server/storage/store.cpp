@@ -1076,9 +1076,7 @@ bool Store::Merge::Progress() {
 }
 
 bool Store::Merge::MakesWay() {
-  const bool undisturbed =
-    duckdb::DiskTurns::Quiet() && !duckdb::TaskScheduler::OthersWait();
-  if (undisturbed || !Progress() ||
+  if (duckdb::DiskTurns::Quiet() || !Progress() ||
       _store->_merges_awaited.load(std::memory_order_relaxed) != 0) {
     return false;
   }

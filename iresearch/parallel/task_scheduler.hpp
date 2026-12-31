@@ -178,7 +178,6 @@ class TaskScheduler {
   static std::shared_ptr<SchedulerAccount> CurrentAccount();
   static int64_t BlockedTicks();
   static bool YieldsDisk() noexcept;
-  static bool OthersWait() noexcept;
 
   void SetThreads(idx_t total, idx_t external);
   void SetAsyncThreads(idx_t n) {

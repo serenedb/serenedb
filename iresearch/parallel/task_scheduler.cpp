@@ -836,16 +836,6 @@ bool TaskScheduler::YieldsDisk() noexcept {
          scheduler_class == SchedulerClass::BACKGROUND;
 }
 
-bool TaskScheduler::OthersWait() noexcept {
-  const auto* worker = current_worker;
-  if (!worker || !worker->account) {
-    return false;
-  }
-  const auto mine =
-    worker->account->queued_tasks.load(std::memory_order_relaxed);
-  return std::cmp_greater(worker->scheduler.queue.GetTasksInQueue(), mine);
-}
-
 int64_t TaskScheduler::BlockedTicks() {
   return current_worker ? current_worker->blocked_ticks : 0;
 }

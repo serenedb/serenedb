@@ -21,11 +21,13 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <random>
 #include <string>
 #include <string_view>
 
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "re2/literal_finder.h"
 #include "server/function/scalar/string/string_common.hpp"
@@ -47,8 +49,11 @@ class FindStrInStrTest : public testing::Test {
     const duckdb::idx_t expected = at == std::string_view::npos
                                      ? duckdb::DConstants::INVALID_INDEX
                                      : at;
-    ASSERT_EQ(expected, duckdb::FindStrInStr(haystack, text.size(), searched,
-                                             needle.size()))
+    const duckdb::string_t haystack_s{reinterpret_cast<const char*>(haystack),
+                                      static_cast<uint32_t>(text.size())};
+    const duckdb::string_t needle_s{reinterpret_cast<const char*>(searched),
+                                    static_cast<uint32_t>(needle.size())};
+    ASSERT_EQ(expected, duckdb::FindStrInStr(haystack_s, needle_s))
       << needle << " in " << text;
     const re2::LiteralFinder finder{needle};
     ASSERT_EQ(expected, duckdb::FindStrInStr(haystack, text.size(), searched,

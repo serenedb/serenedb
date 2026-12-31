@@ -80,11 +80,12 @@ namespace {
 
 void BlobPositionFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                           duckdb::Vector& result) {
+  duckdb::NeedleFinder finders{args.data[1]};
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t, int64_t>(
     args.data[0], args.data[1], result, args.size(),
-    [](const duckdb::string_t& data,
-       const duckdb::string_t& search) -> int64_t {
-      const auto location = duckdb::FindStrInStr(data, search);
+    [&](const duckdb::string_t& data,
+        const duckdb::string_t& search) -> int64_t {
+      const auto location = finders.Find(data, search);
       return location == duckdb::DConstants::INVALID_INDEX
                ? 0
                : static_cast<int64_t>(location) + 1;

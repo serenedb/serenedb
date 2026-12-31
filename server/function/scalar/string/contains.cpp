@@ -146,8 +146,6 @@ void ContainsFunction(DataChunk& args, ExpressionState& state, Vector& result) {
     args.data[0], args.data[1], result, args.size());
 }
 
-}  // namespace
-
 idx_t FindSeveralBytes(const unsigned char* haystack, idx_t haystack_size,
                        const unsigned char* needle, idx_t needle_size) {
   if (UseFinder(haystack_size, needle_size)) {
@@ -158,6 +156,8 @@ idx_t FindSeveralBytes(const unsigned char* haystack, idx_t haystack_size,
   return FindShort(haystack, haystack_size, needle, needle_size);
 }
 
+}  // namespace
+
 idx_t FindStrInStr(const string_t& haystack_s, const string_t& needle_s) {
   auto haystack = const_uchar_ptr_cast(haystack_s.GetData());
   auto haystack_size = haystack_s.GetSize();
@@ -167,7 +167,9 @@ idx_t FindStrInStr(const string_t& haystack_s, const string_t& needle_s) {
     // empty needle: always true
     return 0;
   }
-  return FindStrInStr(haystack, haystack_size, needle, needle_size);
+  return needle_size == 1
+           ? FindByte(haystack, haystack_size, *needle)
+           : FindSeveralBytes(haystack, haystack_size, needle, needle_size);
 }
 
 static FilterPropagateResult ContainsFilterPrune(

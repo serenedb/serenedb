@@ -30,17 +30,17 @@ constexpr idx_t STRING_SPLIT_CHECK_ELEMENTS = 1 << 14;
 
 struct SplitAtDelimiter {
   template<typename CB>
-  void operator()(const string_t& input, const string_t& delim,
-                  CB&& emit) const {
+  void operator()(const string_t& input, const string_t& delim, CB&& emit) {
     const auto delim_size = delim.GetSize();
     D_ASSERT(delim_size != 0);
     const auto input_data = input.GetData();
     const auto input_size = input.GetSize();
+    const auto& finder = finders.Get(delim, input_size);
     idx_t start = 0;
     while (start < input_size) {
       const auto pos = FindStrInStr(
         const_uchar_ptr_cast(input_data + start), input_size - start,
-        const_uchar_ptr_cast(delim.GetData()), delim_size);
+        const_uchar_ptr_cast(delim.GetData()), delim_size, finder);
       if (pos == DConstants::INVALID_INDEX) {
         break;
       }
@@ -50,6 +50,8 @@ struct SplitAtDelimiter {
     }
     emit(input_data + start, input_size - start);
   }
+
+  NeedleFinder finders;
 };
 
 template<typename NEXT, typename CB>
@@ -169,16 +171,19 @@ void StringSplitExecutor(DataChunk& args, ExpressionState& state,
 
 void StringSplitFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
-  StringSplitExecutor<false>(args, state, result, SplitAtDelimiter{});
+  StringSplitExecutor<false>(args, state, result,
+                             SplitAtDelimiter{NeedleFinder{args.data[1]}});
 }
 
 void StringToArrayFunction(DataChunk& args, ExpressionState& state,
                            Vector& result) {
-  StringSplitExecutor<false, true>(args, state, result, SplitAtDelimiter{});
+  StringSplitExecutor<false, true>(
+    args, state, result, SplitAtDelimiter{NeedleFinder{args.data[1]}});
 }
 
 string_t SplitPart(const string_t& input, const string_t& delimiter,
-                   int64_t position, std::vector<idx_t>& delimiters) {
+                   int64_t position, NeedleFinder& finders,
+                   std::vector<idx_t>& delimiters) {
   const auto input_data = input.GetData();
   const auto input_size = input.GetSize();
   const auto empty = string_t(input_data, 0);
@@ -189,8 +194,7 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
   if (delimiter_size == 0) {
     return position == 1 || position == -1 ? input : empty;
   }
-  const re2::LiteralFinder finder(
-    absl::string_view(delimiter.GetData(), delimiter_size));
+  const auto& finder = finders.Get(delimiter, input_size);
   const auto find = [&](idx_t start) {
     return FindStrInStr(
       const_uchar_ptr_cast(input_data) + start, input_size - start,
@@ -234,11 +238,12 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
 
 void SplitPartFunction(DataChunk& args, ExpressionState& state,
                        Vector& result) {
+  NeedleFinder finders{args.data[1]};
   std::vector<idx_t> delimiters;
   TernaryExecutor::Execute<string_t, string_t, int64_t, string_t>(
     args.data[0], args.data[1], args.data[2], result,
     [&](const string_t& input, const string_t& delimiter, int64_t position) {
-      return SplitPart(input, delimiter, position, delimiters);
+      return SplitPart(input, delimiter, position, finders, delimiters);
     });
   StringVector::AddHeapReference(result, args.data[0]);
 }

@@ -303,17 +303,10 @@ struct ICUScalarFast {
     data[7] = int32_t(offset / Interval::MICROS_PER_SEC);
   }
 
-  template<typename WRITE>
-  static void Emit(Vector& result, idx_t length, string_t& out, WRITE&& write) {
-    out = StringVector::EmptyString(result, length);
-    write(out.GetDataWriteable());
-    out.Finalize();
-  }
-
   template<typename T>
   static inline bool FormatRow(const ZoneLUT& lut, T input,
                                StrfTimeFormat& format, const char* tz_name,
-                               Vector& result, string_t& out) {
+                               StringHeap& heap, string_t& out) {
     constexpr int64_t PER_MICRO =
       std::is_same_v<T, timestamp_tz_ns_t> ? Interval::NANOS_PER_MICRO : 1;
     int64_t offset = 0;
@@ -329,22 +322,20 @@ struct ICUScalarFast {
     Components(date, dtime_t(time / PER_MICRO), offset, data);
     data[6] =
       data[6] * int32_t(Interval::NANOS_PER_MICRO) + int32_t(time % PER_MICRO);
-    Emit(result, format.GetLength(date, data, tz_name), out, [&](char* target) {
-      format.FormatStringNS(date, data, tz_name, target);
-    });
+    out = format.FormatRow(date, data, tz_name, heap);
     return true;
   }
 
   template<typename T, typename FALLBACK>
   static inline string_t FormatOrFallback(const ZoneLUT& lut, T input,
                                           StrfTimeFormat& format,
-                                          const char* tz_name, Vector& result,
+                                          const char* tz_name, StringHeap& heap,
                                           FALLBACK&& fallback) {
     if (!input.IsFinite()) {
-      return StringVector::AddString(result, Date::ToInfinity(input));
+      return heap.AddString(Date::ToInfinity(input));
     }
     string_t out;
-    if (FormatRow(lut, input, format, tz_name, result, out)) {
+    if (FormatRow(lut, input, format, tz_name, heap, out)) {
       return out;
     }
     return fallback();
@@ -367,8 +358,9 @@ struct ICUScalarFast {
       return false;
     }
     const auto& lut = *info.lut;
+    auto& heap = StringVector::GetStringHeap(result);
     UnaryExecutor::Execute<T, string_t>(source, result, count, [&](T input) {
-      return FormatOrFallback(lut, input, format, tz_name, result,
+      return FormatOrFallback(lut, input, format, tz_name, heap,
                               [&] { return fallback(input); });
     });
     return true;
@@ -383,13 +375,14 @@ struct ICUScalarFast {
       return false;
     }
     const auto& lut = *info.lut;
+    auto& heap = StringVector::GetStringHeap(result);
     irs::containers::NodeHashMap<std::string, StrfTimeFormat> cache;
     string_t last_spec;
     optional_ptr<StrfTimeFormat> last_format;
     BinaryExecutor::Execute<T, string_t, string_t>(
       source, formats, result, count, [&](T input, string_t spec) {
         if (!input.IsFinite()) {
-          return StringVector::AddString(result, Date::ToInfinity(input));
+          return heap.AddString(Date::ToInfinity(input));
         }
         if (!last_format || spec != last_spec) {
           const auto [entry, added] = cache.try_emplace(spec.AsView());
@@ -402,7 +395,7 @@ struct ICUScalarFast {
           last_spec = spec;
           last_format = &entry->second;
         }
-        return FormatOrFallback(lut, input, *last_format, tz_name, result,
+        return FormatOrFallback(lut, input, *last_format, tz_name, heap,
                                 [&] { return fallback(input, spec); });
       });
     return true;

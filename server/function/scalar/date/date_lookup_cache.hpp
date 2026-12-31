@@ -36,7 +36,7 @@ class DateLookupCache {
       if (!Value::IsFinite(date)) [[unlikely]] {
         return std::nullopt;
       }
-      return OP::template Operation<date_t, int64_t>(date);
+      return OP::Of(date);
     }
     return cache[GetDateCacheEntry(date)];
   }
@@ -55,9 +55,8 @@ class DateLookupCache {
                                                          CACHE_MIN_DATE);
     for (int32_t d = CACHE_MIN_DATE; d < CACHE_MAX_DATE; d++) {
       date_t date(d);
-      auto cache_entry = OP::template Operation<date_t, int64_t>(date);
       cache[GetDateCacheEntry(date)] =
-        UnsafeNumericCast<CACHE_TYPE>(cache_entry);
+        UnsafeNumericCast<CACHE_TYPE>(OP::Of(date));
     }
   }
 

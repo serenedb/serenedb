@@ -11,7 +11,9 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/string_type.hpp"
@@ -23,6 +25,10 @@ namespace duckdb {
 class BuiltinFunctions;
 
 void RegisterICUStrptimeFunctions(BuiltinFunctions& loader);
+
+std::unique_ptr<FunctionData> BindZonedStrptime(
+  BindScalarFunctionInput& input, std::vector<StrpTimeFormat> formats,
+  bool has_nanos);
 
 class TimestampTzReader {
  public:

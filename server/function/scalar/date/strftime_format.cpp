@@ -16,12 +16,14 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <iterator>
 #include <string>
+#include <type_traits>
 
 #include "iresearch/types/date.hpp"
-#include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
@@ -81,14 +83,6 @@ static idx_t StrfTimeYearLength(int32_t year) {
     NumericHelper::SignedLength<int32_t, uint32_t>(year));
 }
 
-static void StrfTimeSplitOffset(int offset, int& hh, int& mm, int& ss) {
-  hh = offset / Interval::SECS_PER_HOUR;
-  offset = offset % Interval::SECS_PER_HOUR;
-
-  mm = offset / Interval::SECS_PER_MINUTE;
-  ss = offset % Interval::SECS_PER_MINUTE;
-}
-
 void StrTimeFormat::AddLiteral(std::string literal) {
   constant_size += literal.size();
   literals.push_back(std::move(literal));
@@ -128,12 +122,12 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier,
       len += month >= 10;
       return len;
     }
-    case StrTimeSpecifier::UTC_OFFSET: {
+    case StrTimeSpecifier::UTC_OFFSET:
       // ±HH or ±HH:MM or ±HH:MM:SS
-      int hh, mm, ss;
-      StrfTimeSplitOffset(data[7], hh, mm, ss);
-      return ss ? 9 : (mm ? 6 : 3);
-    }
+      if (data[7] % Interval::SECS_PER_MINUTE) {
+        return 9;
+      }
+      return data[7] % Interval::SECS_PER_HOUR ? 6 : 3;
     case StrTimeSpecifier::TZ_NAME:
       if (tz_name) {
         return strlen(tz_name);
@@ -208,16 +202,6 @@ idx_t StrfTimeFormat::GetLength(date_t date, int32_t data[8],
     size += GetSpecifierLength(specifier, date, data, tz_name);
   }
   return size;
-}
-
-idx_t StrfTimeFormat::GetLength(date_t date, dtime_t time, int32_t utc_offset,
-                                const char* tz_name) {
-  int32_t data[8];
-  Date::Convert(date, data[0], data[1], data[2]);
-  Time::Convert(time, data[3], data[4], data[5], data[6]);
-  data[6] *= Interval::NANOS_PER_MICRO;
-  data[7] = utc_offset;
-  return GetLength(date, data, tz_name);
 }
 
 char* StrfTimeFormat::WriteString(char* target, const string_t& str) const {
@@ -429,23 +413,9 @@ char* StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier,
       target = WritePadded3(target, UnsafeNumericCast<uint32_t>(
                                       data[6] / Interval::NANOS_PER_MSEC));
       break;
-    case StrTimeSpecifier::UTC_OFFSET: {
-      *target++ = (data[7] < 0) ? '-' : '+';
-
-      auto offset = abs(data[7]);
-      int hh, mm, ss;
-      StrfTimeSplitOffset(offset, hh, mm, ss);
-      target = WritePadded2(target, UnsafeNumericCast<uint32_t>(hh));
-      if (mm || ss) {
-        *target++ = ':';
-        target = WritePadded2(target, UnsafeNumericCast<uint32_t>(mm));
-      }
-      if (ss) {
-        *target++ = ':';
-        target = WritePadded2(target, UnsafeNumericCast<uint32_t>(ss));
-      }
+    case StrTimeSpecifier::UTC_OFFSET:
+      target += Time::WriteUTCOffset(data[7], target);
       break;
-    }
     case StrTimeSpecifier::TZ_NAME:
       if (tz_name) {
         memcpy(target, tz_name, tz_len);
@@ -494,8 +464,8 @@ char* StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier,
   return target;
 }
 
-void StrfTimeFormat::FormatStringNS(date_t date, int32_t data[8],
-                                    const char* tz_name, char* target) const {
+void StrfTimeFormat::FormatString(date_t date, int32_t data[8],
+                                  const char* tz_name, char* target) const {
   D_ASSERT(specifiers.size() + 1 == literals.size());
   idx_t i;
   for (i = 0; i < specifiers.size(); i++) {
@@ -515,34 +485,55 @@ void StrfTimeFormat::FormatStringNS(date_t date, int32_t data[8],
   memcpy(target, literals[i].c_str(), literals[i].size());
 }
 
-void StrfTimeFormat::FormatString(date_t date, int32_t data[8],
-                                  const char* tz_name, char* target) {
-  data[6] *= Interval::NANOS_PER_MICRO;
-  FormatStringNS(date, data, tz_name, target);
-  data[6] /= Interval::NANOS_PER_MICRO;
+string_t StrfTimeFormat::FormatRow(date_t date, int32_t data[8],
+                                   const char* tz_name,
+                                   StringHeap& heap) const {
+  string_t target = heap.EmptyString(GetLength(date, data, tz_name));
+  FormatString(date, data, tz_name, target.GetDataWriteable());
+  target.Finalize();
+  return target;
 }
 
-void StrfTimeFormat::FormatString(date_t date, dtime_t time, char* target) {
-  int32_t data[8];  // year, month, day, hour, min, sec, µs, offset
-  Date::Convert(date, data[0], data[1], data[2]);
-  Time::Convert(time, data[3], data[4], data[5], data[6]);
-  data[7] = 0;
+namespace {
 
-  FormatString(date, data, nullptr, target);
+// year, month, day, hour, min, sec, ns, offset
+template<typename T>
+date_t SplitRow(T input, int32_t (&data)[8]) {
+  if constexpr (std::is_same_v<T, date_t>) {
+    Date::Convert(input, data[0], data[1], data[2]);
+    std::fill(data + 3, std::end(data), 0);
+    return input;
+  } else {
+    date_t date;
+    dtime_t time;
+    int32_t nanos = 0;
+    if constexpr (std::is_same_v<T, timestamp_ns_t>) {
+      Timestamp::Convert(input, date, time, nanos);
+    } else {
+      Timestamp::Convert(input, date, time);
+    }
+    Date::Convert(date, data[0], data[1], data[2]);
+    Time::Convert(time, data[3], data[4], data[5], data[6]);
+    data[6] *= Interval::NANOS_PER_MICRO;
+    data[6] += nanos;
+    data[7] = 0;
+    return date;
+  }
 }
+
+}  // namespace
 
 std::string StrfTimeFormat::Format(timestamp_t timestamp,
                                    const std::string& format_str) {
   StrfTimeFormat format;
   format.ParseFormatSpecifier(format_str, format);
 
-  auto date = Timestamp::GetDate(timestamp);
-  auto time = Timestamp::GetTime(timestamp);
-
-  auto len = format.GetLength(date, time, 0, nullptr);
+  int32_t data[8];
+  const auto date = SplitRow(timestamp, data);
+  const auto len = format.GetLength(date, data, nullptr);
   std::string result;
   result.resize_and_overwrite(len, [&](char* buffer, size_t size) {
-    format.FormatString(date, time, buffer);
+    format.FormatString(date, data, nullptr, buffer);
     return size;
   });
   return result;
@@ -744,94 +735,49 @@ std::string StrTimeFormat::ParseFormatSpecifier(std::string_view format_string,
   return std::string();
 }
 
-void StrfTimeFormat::ConvertDateVector(const Vector& input, Vector& result) {
-  D_ASSERT(input.GetType().id() == LogicalTypeId::DATE);
+void StrTimeFormat::ParseOrThrow(std::string_view format_string,
+                                 StrTimeFormat& format,
+                                 QueryLocation location) {
+  const auto error = ParseFormatSpecifier(format_string, format);
+  if (!error.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                    ERR_MSG("Failed to parse format specifier ", format_string,
+                            ": ", error),
+                    CURSOR_POS(location));
+  }
+}
+
+template<typename T>
+void StrfTimeFormat::ConvertVector(const Vector& input, Vector& result) const {
   D_ASSERT(result.GetType().id() == LogicalTypeId::VARCHAR);
   auto& heap = StringVector::GetStringHeap(result);
-  UnaryExecutor::Execute<date_t, string_t>(input, result, [&](date_t input) {
-    if (input.IsFinite()) {
-      int32_t data[8] = {};
-      Date::Convert(input, data[0], data[1], data[2]);
-      string_t target = heap.EmptyString(GetLength(input, data, nullptr));
-      FormatStringNS(input, data, nullptr, target.GetDataWriteable());
-      target.Finalize();
-      return target;
-    } else {
-      return heap.AddString(Date::ToString(input));
+  UnaryExecutor::Execute<T, string_t>(input, result, [&](T value) {
+    if (!value.IsFinite()) {
+      return heap.AddString(Date::ToInfinity(value));
     }
+    int32_t data[8];
+    const auto date = SplitRow(value, data);
+    return FormatRow(date, data, nullptr, heap);
   });
 }
 
-string_t StrfTimeFormat::ConvertTimestampValue(const timestamp_t& input,
-                                               StringHeap& heap) const {
-  if (input.IsFinite()) {
-    date_t date;
-    dtime_t time;
-    Timestamp::Convert(input, date, time);
-
-    int32_t data[8];  // year, month, day, hour, min, sec, ns, offset
-    Date::Convert(date, data[0], data[1], data[2]);
-    Time::Convert(time, data[3], data[4], data[5], data[6]);
-    data[6] *= Interval::NANOS_PER_MICRO;
-    data[7] = 0;
-    const char* tz_name = nullptr;
-
-    idx_t len = GetLength(date, data, tz_name);
-    string_t target = heap.EmptyString(len);
-    FormatStringNS(date, data, tz_name, target.GetDataWriteable());
-    target.Finalize();
-    return target;
-  } else {
-    return heap.AddString(Timestamp::ToString(input));
-  }
-}
-
-string_t StrfTimeFormat::ConvertTimestampValue(const timestamp_ns_t& input,
-                                               StringHeap& heap) const {
-  if (input.IsFinite()) {
-    date_t date;
-    dtime_t time;
-    int32_t nanos;
-    Timestamp::Convert(input, date, time, nanos);
-
-    int32_t data[8];  // year, month, day, hour, min, sec, ns, offset
-    Date::Convert(date, data[0], data[1], data[2]);
-    Time::Convert(time, data[3], data[4], data[5], data[6]);
-    data[6] *= Interval::NANOS_PER_MICRO;
-    data[6] += nanos;
-    data[7] = 0;
-    const char* tz_name = nullptr;
-
-    idx_t len = GetLength(date, data, tz_name);
-    string_t target = heap.EmptyString(len);
-    FormatStringNS(date, data, tz_name, target.GetDataWriteable());
-    target.Finalize();
-    return target;
-  } else {
-    return heap.AddString(Timestamp::ToString(timestamp_t(input.value)));
-  }
+void StrfTimeFormat::ConvertDateVector(const Vector& input, Vector& result) {
+  D_ASSERT(input.GetType().id() == LogicalTypeId::DATE);
+  ConvertVector<date_t>(input, result);
 }
 
 void StrfTimeFormat::ConvertTimestampVector(const Vector& input,
                                             Vector& result) {
   D_ASSERT(input.GetType().id() == LogicalTypeId::TIMESTAMP ||
            input.GetType().id() == LogicalTypeId::TIMESTAMP_TZ);
-  D_ASSERT(result.GetType().id() == LogicalTypeId::VARCHAR);
-  auto& heap = StringVector::GetStringHeap(result);
-  UnaryExecutor::Execute<timestamp_t, string_t>(
-    input, result,
-    [&](timestamp_t ts) { return ConvertTimestampValue(ts, heap); });
+  ConvertVector<timestamp_t>(input, result);
 }
 
 void StrfTimeFormat::ConvertTimestampNSVector(const Vector& input,
                                               Vector& result) {
   D_ASSERT(input.GetType().id() == LogicalTypeId::TIMESTAMP_NS ||
            input.GetType().id() == LogicalTypeId::TIMESTAMP_TZ_NS);
-  D_ASSERT(result.GetType().id() == LogicalTypeId::VARCHAR);
-  auto& heap = StringVector::GetStringHeap(result);
-  UnaryExecutor::Execute<timestamp_ns_t, string_t>(
-    input, result,
-    [&](timestamp_ns_t ts) { return ConvertTimestampValue(ts, heap); });
+  ConvertVector<timestamp_ns_t>(input, result);
 }
 
 void StrpTimeFormat::AddFormatSpecifier(std::string preceding_literal,
@@ -989,6 +935,63 @@ int32_t StrpTimeFormat::TryParseCollection(const char* data, idx_t& pos,
   }
   return -1;
 }
+
+namespace {
+
+bool TryParseOffset(const char* data, idx_t& pos, idx_t size, int32_t& offset) {
+  idx_t at = pos;
+  if (at >= size || (data[at] != '+' && data[at] != '-')) {
+    return false;
+  }
+  const int sign = data[at++] == '-' ? -1 : 1;
+  const auto starts_pair = [&] {
+    return at + 2 <= size && absl::ascii_isdigit(data[at]);
+  };
+  const auto read_pair = [&](int32_t& value) {
+    if (!absl::ascii_isdigit(data[at + 1])) {
+      return false;
+    }
+    value = (data[at] - '0') * 10 + (data[at + 1] - '0');
+    at += 2;
+    return true;
+  };
+  int32_t hours;
+  int32_t minutes = 0;
+  int32_t seconds = 0;
+  if (!starts_pair() || !read_pair(hours)) {
+    return false;
+  }
+  // optional minute specifier: expected either "MM" or ":MM"
+  const bool colons_used = at < size && data[at] == ':';
+  at += colons_used;
+  if (starts_pair()) {
+    if (!read_pair(minutes)) {
+      return false;
+    }
+    // optional seconds specifier: must be ":SS"
+    if (colons_used && at < size && data[at] == ':') {
+      at++;
+      if (!starts_pair()) {
+        pos = at;
+        return false;
+      }
+      if (!read_pair(seconds)) {
+        return false;
+      }
+    }
+  } else if (colons_used) {
+    pos = at;
+    return false;
+  }
+  offset =
+    sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
+              Interval::SECS_PER_MINUTE +
+            seconds);
+  pos = at;
+  return true;
+}
+
+}  // namespace
 
 static constexpr std::string_view INVALID_HALF_DAY_HOUR =
   " AM/PM, expected an hour within the range [0..12]";
@@ -1508,18 +1511,13 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           result_data[1] = month + 1;
           break;
         }
-        case StrTimeSpecifier::UTC_OFFSET: {
-          int hh, mm, ss;
-          if (!Timestamp::TryParseUTCOffset(data, pos, size, hh, mm, ss)) {
+        case StrTimeSpecifier::UTC_OFFSET:
+          if (!TryParseOffset(data, pos, size, result_data[7])) {
             error_message = "Expected ±HH[MM] or -HH[:MM[:SS]]";
             error_position = pos;
             return false;
           }
-          result_data[7] =
-            (hh * Interval::MINS_PER_HOUR + mm) * Interval::SECS_PER_MINUTE +
-            ss;
           break;
-        }
         case StrTimeSpecifier::TZ_NAME: {
           // skip leading spaces
           while (pos < size && absl::ascii_isspace(data[pos])) {
@@ -1680,15 +1678,11 @@ int32_t StrpTimeFormat::ParseResult::GetMicros() const {
 }
 
 dtime_t StrpTimeFormat::ParseResult::ToTime() {
-  int hh, mm, ss;
-  StrfTimeSplitOffset(data[7], hh, mm, ss);
-  return Time::FromTime(data[3] - hh, data[4] - mm, data[5] - ss, GetMicros());
+  return Time::FromTime(data[3], data[4], data[5] - data[7], GetMicros());
 }
 
 int64_t StrpTimeFormat::ParseResult::ToTimeNS() {
-  int hh, mm, ss;
-  StrfTimeSplitOffset(data[7], hh, mm, ss);
-  return Time::ToNanoTime(data[3] - hh, data[4] - mm, data[5] - ss, data[6]);
+  return Time::ToNanoTime(data[3], data[4], data[5] - data[7], data[6]);
 }
 
 timestamp_t StrpTimeFormat::ParseResult::ToTimestamp() {
@@ -1717,38 +1711,25 @@ bool StrpTimeFormat::ParseResult::TryTo(timestamp_t& result) {
 
 timestamp_ns_t StrpTimeFormat::ParseResult::ToTimestampNS() {
   timestamp_ns_t result;
-  if (is_special) {
-    if (special == date_t::infinity()) {
-      result.value = timestamp_t::infinity().value;
-    } else if (special == date_t::ninfinity()) {
-      result.value = timestamp_t::ninfinity().value;
-    } else {
-      result.value = special.days * Interval::NANOS_PER_DAY;
-    }
-  } else {
-    // Don't use rounded µs
-    const auto date = ToDate();
-    const auto time = ToTimeNS();
+  if (!TryTo(result)) [[unlikely]] {
+    int64_t midnight;
     if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
-          date.days, Interval::NANOS_PER_DAY, result.value)) {
+          ToDate().days, Interval::NANOS_PER_DAY, midnight)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG("Date out of nanosecond range: ", data[0], "-",
                               data[1], "-", data[2]));
     }
-    if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
-          result.value, time, result.value)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-        ERR_MSG("Overflow exception in date/time -> timestamp_ns conversion"));
-    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Overflow exception in date/time -> timestamp_ns conversion"));
   }
-
   return result;
 }
 
 bool StrpTimeFormat::ParseResult::TryTo(timestamp_ns_t& result) {
   if (is_special) {
-    result = ToTimestampNS();
+    result.value = special.IsFinite() ? special.days * Interval::NANOS_PER_DAY
+                                      : Timestamp::FromInfinity(special).value;
     return true;
   }
   date_t date;
@@ -1757,16 +1738,10 @@ bool StrpTimeFormat::ParseResult::TryTo(timestamp_ns_t& result) {
   }
 
   // Don't use rounded µs
-  const auto time = ToTimeNS();
-  if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
-        date.days, Interval::NANOS_PER_DAY, result.value)) {
-    return false;
-  }
-  if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(result.value, time,
-                                                            result.value)) {
-    return false;
-  }
-  return result.IsFinite();
+  const auto value =
+    __int128{date.days} * Interval::NANOS_PER_DAY + ToTimeNS();
+  result.value = static_cast<int64_t>(value);
+  return result.value == value && result.IsFinite();
 }
 
 std::string StrpTimeFormat::ParseResult::FormatError(

@@ -569,6 +569,31 @@ uint32_t ExpandRuns(std::span<const uint32_t> ends, const U* values,
 }
 
 template<typename U, typename T>
+uint32_t SelectRuns(std::span<const uint32_t> ends, const U* values,
+                    uint32_t run, uint32_t row,
+                    std::span<const duckdb::sel_t> rows, T* out) noexcept {
+  constexpr uint32_t kBits = BitsRequired<uint64_t>();
+  constexpr uint32_t kWords = STANDARD_VECTOR_SIZE / kBits;
+  const auto first = rows.front();
+  const auto span = rows.back() - first + 1;
+  SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
+  uint64_t ended[kWords];
+  uint32_t run_of_word[kWords];
+  const auto next = MarkRunEnds(ends, run, row, span, ended);
+  for (uint32_t word = 0; word != (span + kBits - 1) / kBits; ++word) {
+    run_of_word[word] = run;
+    run += std::popcount(ended[word]);
+  }
+  for (const auto selected : rows) {
+    const auto at = selected - first;
+    const auto before = ended[at / kBits] & LowBits(at % kBits);
+    *out++ =
+      std::bit_cast<T>(values[run_of_word[at / kBits] + std::popcount(before)]);
+  }
+  return std::min(next, static_cast<uint32_t>(ends.size()) - 1);
+}
+
+template<typename U, typename T>
 void PickRuns(std::span<const uint64_t> ends, const uint64_t* kept,
               const uint64_t* ended, const U* runs, size_t count,
               T* out) noexcept {

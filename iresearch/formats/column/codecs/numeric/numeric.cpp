@@ -51,6 +51,7 @@
 #include "iresearch/formats/column/codecs/numeric/writer.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
+#include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/io/buffer/handle.hpp"
@@ -927,8 +928,13 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
   }
   auto* out = duckdb::FlatVector::GetDataMutable<typename R::Value>(result) +
               result_offset;
-  for (idx_t i = 0; i < sel_count; ++i) {
-    out[i] = frames.Get(start + sel.get_index(i));
+  if constexpr (requires { frames.Select(start, {}, out); }) {
+    SDB_ASSERT(sel.data() && ListsWindowRows(sel, sel_count, vector_count));
+    frames.Select(start, {sel.data(), sel_count}, out);
+  } else {
+    for (idx_t i = 0; i < sel_count; ++i) {
+      out[i] = frames.Get(start + sel.get_index(i));
+    }
   }
 }
 

@@ -374,6 +374,35 @@ class RunsReader final : public FrameReader<T> {
     return this->Scaled(_values[r]);
   }
 
+  void Select(uint64_t start, std::span<const duckdb::sel_t> rows, T* out) {
+    constexpr size_t kRowsPerSelected = 32;
+    while (!rows.empty()) {
+      const auto row = start + rows.front();
+      Seek(row);
+      const auto inside = [&](size_t i) {
+        return start + rows[i] < this->_end;
+      };
+      const auto some =
+        inside(rows.size() - 1)
+          ? rows
+          : rows.first(PartitionIndex(1, rows.size() - 1, inside));
+      const size_t span = some.back() - some.front() + 1;
+      if (span > std::min<size_t>(kRowsPerSelected * some.size(),
+                                  STANDARD_VECTOR_SIZE)) {
+        for (const auto selected : some) {
+          *out++ = At(start + selected);
+        }
+      } else {
+        const auto pos = static_cast<uint32_t>(row - this->_begin);
+        _hint = SelectRuns(std::span<const uint32_t>{_ends}, _values.data(),
+                           RunOf(pos), pos, some, out);
+        this->Rescale(out, some.size());
+        out += some.size();
+      }
+      rows = rows.subspan(some.size());
+    }
+  }
+
   void Copy(uint64_t row, uint64_t count, T* out) noexcept {
     const auto pos = static_cast<uint32_t>(row - this->_begin);
     if (_short_runs) {

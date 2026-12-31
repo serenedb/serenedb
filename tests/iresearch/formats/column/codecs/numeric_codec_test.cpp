@@ -5280,6 +5280,56 @@ TEST(ColNumericKernelsTest, MarksEndsInWindowsThatBeginBeforeTheirFrame) {
   }
 }
 
+TEST(ColNumericKernelsTest, SelectsRowsFromRunsLikeOneAtATime) {
+  constexpr uint32_t kRows = 3 * STANDARD_VECTOR_SIZE + 77;
+  const auto check = []<typename U>() {
+    for (const uint64_t longest : {1, 2, 12, 40, 3000}) {
+      std::vector<uint32_t> ends;
+      std::vector<U> values;
+      std::vector<U> rows;
+      std::vector<uint32_t> run_of;
+      while (rows.size() < kRows) {
+        const auto run = static_cast<uint32_t>(ends.size());
+        values.push_back(static_cast<U>(Mix(run * 977 + sizeof(U))));
+        const auto length = 1 + Mix(run * 31 + longest) % longest;
+        for (uint64_t i = 0; i != length && rows.size() < kRows; ++i) {
+          rows.push_back(values.back());
+          run_of.push_back(run);
+        }
+        ends.push_back(static_cast<uint32_t>(rows.size()));
+      }
+      for (const uint32_t begin : {0U, 1U, 63U, 2047U, 3001U, 4173U}) {
+        for (const uint64_t one_in : {1, 2, 9, 64, 900}) {
+          SCOPED_TRACE(testing::Message() << sizeof(U) << " " << longest << " "
+                                          << begin << " " << one_in);
+          std::vector<duckdb::sel_t> selected;
+          for (uint32_t i = 0; i != STANDARD_VECTOR_SIZE && begin + i < kRows;
+               ++i) {
+            if (i == begin % 7 || Mix(i * 131 + begin) % one_in == 0) {
+              selected.push_back(i);
+            }
+          }
+          const auto first = begin + selected.front();
+          const auto last = begin + selected.back();
+          std::vector<U> out(selected.size() + 1, U{0x5a});
+          const auto run = irs::codecs::numeric::SelectRuns(
+            std::span<const uint32_t>{ends}, values.data(), run_of[first],
+            first, selected, out.data());
+          EXPECT_EQ(run, run_of[std::min(last + 1, kRows - 1)]);
+          EXPECT_EQ(out.back(), U{0x5a});
+          for (size_t i = 0; i != selected.size(); ++i) {
+            ASSERT_EQ(out[i], rows[begin + selected[i]]) << i;
+          }
+        }
+      }
+    }
+  };
+  check.template operator()<uint8_t>();
+  check.template operator()<uint16_t>();
+  check.template operator()<uint32_t>();
+  check.template operator()<uint64_t>();
+}
+
 TEST(ColNumericKernelsTest, PacksEveryWidthOfEveryType) {
   const auto check = []<typename U>() {
     using Word = irs::codecs::numeric::LaneWord<U>;

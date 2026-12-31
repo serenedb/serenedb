@@ -50,6 +50,34 @@
 #include "server/execution/pipeline/pipeline.hpp"
 #include "server/execution/sort/top_n_rows.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+
+namespace irs {
+
+static bool ProbeMain() {
+  static const bool main = [] {
+    const char* const side = std::getenv("PROBE_SIDE");
+    return side && std::string_view{side}.starts_with("main");
+  }();
+  return main;
+}
+
+static void ProbeWrite(const size_t partitions, const size_t rows,
+                       const size_t width) {
+  static FILE* const file = [] {
+    const char* const path = std::getenv("PROBE_DIAG");
+    return path ? std::fopen(path, "a") : nullptr;
+  }();
+  if (file) {
+    std::fprintf(file, "phase 0 0 %zu %zu %zu\n", partitions, rows, width);
+    std::fflush(file);
+  }
+}
+
+}  // namespace irs
+
 namespace duckdb {
 
 void RadixPartitionedHashTable::AddParams(
@@ -1728,7 +1756,7 @@ static bool ExpectsFewRows(ExecutionContext& context,
                            RadixHTGlobalSinkState& gstate,
                            const RadixHTLocalSinkState& lstate) {
   static constexpr idx_t TABLES_PER_PARTITION = 4;
-  if (!gstate.Pruning() || !context.pipeline ||
+  if (irs::ProbeMain() || !gstate.Pruning() || !context.pipeline ||
       context.pipeline->GetSource()->type != PhysicalOperatorType::TABLE_SCAN) {
     return false;
   }
@@ -2944,6 +2972,8 @@ void RadixHTLocalSourceState::EndScan(RadixHTGlobalSinkState& sink,
   const absl::MutexLock guard{sink.lock};
   if (++gstate.task_done == sink.partitions.size()) {
     gstate.finished = true;
+    irs::ProbeWrite(sink.partitions.size(), sink.count_before_combining,
+                    sink.radix_ht.GetLayout().GetRowWidth());
   }
 }
 

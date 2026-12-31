@@ -1,0 +1,33 @@
+! 250K	CREATE TABLE t250K WITH (compaction_interval = 0) AS SELECT i, hash(i) AS k, 'a page with a number ' || hash(i) AS url FROM range(250000) t(i)
+! 500K	CREATE TABLE t500K WITH (compaction_interval = 0) AS SELECT i, hash(i) AS k, 'a page with a number ' || hash(i) AS url FROM range(500000) t(i)
+! 1M	CREATE TABLE t1M WITH (compaction_interval = 0) AS SELECT i, hash(i) AS k, 'a page with a number ' || hash(i) AS url FROM range(1000000) t(i)
+! 2M	CREATE TABLE t2M WITH (compaction_interval = 0) AS SELECT i, hash(i) AS k, 'a page with a number ' || hash(i) AS url FROM range(2000000) t(i)
+! 4M	CREATE TABLE t4M WITH (compaction_interval = 0) AS SELECT i, hash(i) AS k, 'a page with a number ' || hash(i) AS url FROM range(4000000) t(i)
+! 8M	CREATE TABLE t8M WITH (compaction_interval = 0) AS SELECT i, hash(i) AS k, 'a page with a number ' || hash(i) AS url FROM range(8000000) t(i)
+table 250K, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t250K GROUP BY k ORDER BY c DESC LIMIT 10) q
+table 250K, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t250K GROUP BY url ORDER BY c DESC LIMIT 10) q
+table 500K, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t500K GROUP BY k ORDER BY c DESC LIMIT 10) q
+table 500K, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t500K GROUP BY url ORDER BY c DESC LIMIT 10) q
+table 1M, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t1M GROUP BY k ORDER BY c DESC LIMIT 10) q
+table 1M, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t1M GROUP BY url ORDER BY c DESC LIMIT 10) q
+table 2M, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t2M GROUP BY k ORDER BY c DESC LIMIT 10) q
+table 2M, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t2M GROUP BY url ORDER BY c DESC LIMIT 10) q
+table 4M, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t4M GROUP BY k ORDER BY c DESC LIMIT 10) q
+table 4M, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t4M GROUP BY url ORDER BY c DESC LIMIT 10) q
+table 8M, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t8M GROUP BY k ORDER BY c DESC LIMIT 10) q
+table 8M, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t8M GROUP BY url ORDER BY c DESC LIMIT 10) q
+filter 500K of 8M, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t8M WHERE i < 500000 AND k % 1 = 0 GROUP BY k ORDER BY c DESC LIMIT 10) q
+filter 500K of 8M, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t8M WHERE i < 500000 AND k % 1 = 0 GROUP BY url ORDER BY c DESC LIMIT 10) q
+filter 1M of 8M, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t8M WHERE i < 1000000 AND k % 1 = 0 GROUP BY k ORDER BY c DESC LIMIT 10) q
+filter 1M of 8M, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t8M WHERE i < 1000000 AND k % 1 = 0 GROUP BY url ORDER BY c DESC LIMIT 10) q
+filter 2M of 8M, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t8M WHERE i < 2000000 AND k % 1 = 0 GROUP BY k ORDER BY c DESC LIMIT 10) q
+filter 2M of 8M, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t8M WHERE i < 2000000 AND k % 1 = 0 GROUP BY url ORDER BY c DESC LIMIT 10) q
+filter 4M of 8M, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t8M WHERE i < 4000000 AND k % 1 = 0 GROUP BY k ORDER BY c DESC LIMIT 10) q
+filter 4M of 8M, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t8M WHERE i < 4000000 AND k % 1 = 0 GROUP BY url ORDER BY c DESC LIMIT 10) q
+filter 1 of 4 of 8M, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t8M WHERE i % 4 = 0 GROUP BY k ORDER BY c DESC LIMIT 10) q
+filter 1 of 4 of 8M, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t8M WHERE i % 4 = 0 GROUP BY url ORDER BY c DESC LIMIT 10) q
+filter 1 of 16 of 8M, numbers	SELECT count(*), max(c) FROM (SELECT k, count(*) AS c FROM t8M WHERE i % 16 = 0 GROUP BY k ORDER BY c DESC LIMIT 10) q
+filter 1 of 16 of 8M, texts	SELECT count(*), max(c) FROM (SELECT url, count(*) AS c FROM t8M WHERE i % 16 = 0 GROUP BY url ORDER BY c DESC LIMIT 10) q
+30K groups in 8M rows	SELECT count(*), max(c) FROM (SELECT k % 30000 AS g, count(*) AS c FROM t8M GROUP BY g ORDER BY c DESC LIMIT 10) q
+150K groups in 8M rows	SELECT count(*), max(c) FROM (SELECT k % 150000 AS g, count(*) AS c FROM t8M GROUP BY g ORDER BY c DESC LIMIT 10) q
+1000K groups in 8M rows	SELECT count(*), max(c) FROM (SELECT k % 1000000 AS g, count(*) AS c FROM t8M GROUP BY g ORDER BY c DESC LIMIT 10) q

@@ -1,0 +1,28 @@
+# date_diff counts the same centuries, millennia and other periods that extract numbers
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+statement ok
+CREATE TABLE spans AS SELECT id, CASE WHEN id % 11 <> 0 THEN DATE '1699-12-20' + id * 23 END AS d, CASE WHEN id % 7 <> 0 THEN DATE '2320-05-31' - id * 17 END AS e, CASE WHEN id % 13 <> 0 THEN TIMESTAMP '1899-12-20 23:59:58.5' + id * INTERVAL '23 days 1 hour 2 minutes' END AS ts, TIMESTAMP '2100-12-31 00:00:00' - id * INTERVAL '14 days 6 hours 56 minutes' AS te, CASE WHEN id % 17 <> 0 THEN TIMESTAMPTZ '1999-12-20 22:59:58.5+00' + id * INTERVAL '2 days 1 hour 2 minutes' END AS tz, TIMESTAMPTZ '2030-01-01 04:59:59+00' - id * INTERVAL '1 day 6 hours 56 minutes' AS tze FROM generate_series(0, 5999) AS t(id);
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE date_diff('century', d, e) <> extract(century FROM e) - extract(century FROM d)) AS centuries, count(*) FILTER (WHERE date_diff('millennium', d, e) <> extract(millennium FROM e) - extract(millennium FROM d)) AS millennia, count(*) FILTER (WHERE date_diff('decade', d, e) <> extract(decade FROM e) - extract(decade FROM d)) AS decades, count(*) FILTER (WHERE date_diff('year', d, e) <> extract(year FROM e) - extract(year FROM d)) AS years, count(*) FILTER (WHERE date_diff('isoyear', d, e) <> extract(isoyear FROM e) - extract(isoyear FROM d)) AS isoyears, count(*) FILTER (WHERE date_diff('quarter', d, e) <> (extract(year FROM e) - extract(year FROM d)) * 4 + extract(quarter FROM e) - extract(quarter FROM d)) AS quarters, count(*) FILTER (WHERE date_diff('month', d, e) <> (extract(year FROM e) - extract(year FROM d)) * 12 + extract(month FROM e) - extract(month FROM d)) AS months, count(*) FILTER (WHERE date_diff('day', d, e) <> e - d) AS days, sum(date_diff('century', d, e)) AS total FROM spans;
+----
+rows	centuries	millennia	decades	years	isoyears	quarters	months	days	total
+6000	0	0	0	0	0	0	0	0	13475
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE date_diff('century', ts, te) <> extract(century FROM te) - extract(century FROM ts)) AS centuries, count(*) FILTER (WHERE date_diff('year', ts, te) <> extract(year FROM te) - extract(year FROM ts)) AS years, count(*) FILTER (WHERE date_diff('month', ts, te) <> (extract(year FROM te) - extract(year FROM ts)) * 12 + extract(month FROM te) - extract(month FROM ts)) AS months, count(*) FILTER (WHERE date_diff('day', ts, te) <> te::DATE - ts::DATE) AS days, count(*) FILTER (WHERE date_diff('hour', ts, te) <> (te::DATE - ts::DATE) * 24 + extract(hour FROM te) - extract(hour FROM ts)) AS hours, sum(date_diff('minute', ts, te)) AS minutes FROM spans;
+----
+rows	centuries	years	months	days	hours	minutes
+6000	0	0	0	0	0	-307525217868
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE date_diff('century', tz, tze) <> extract(century FROM tze) - extract(century FROM tz)) AS centuries, count(*) FILTER (WHERE date_diff('year', tz, tze) <> extract(year FROM tze) - extract(year FROM tz)) AS years, count(*) FILTER (WHERE date_diff('month', tz, tze) <> (extract(year FROM tze) - extract(year FROM tz)) * 12 + extract(month FROM tze) - extract(month FROM tz)) AS months, count(*) FILTER (WHERE date_diff('day', tz, tze) <> tze::DATE - tz::DATE) AS days, count(date_diff('second', tz, tze)) AS filled, sum(date_diff('second', tz, tze)) AS seconds, sum(date_diff('hour', tz, tze)) AS hours FROM spans;
+----
+rows	centuries	years	months	days	filled	seconds	hours
+6000	0	0	0	0	5647	474994878127	131942926
+
+statement ok
+DROP TABLE spans;

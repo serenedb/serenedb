@@ -76,7 +76,7 @@ std::string SocketPath(const ConnHost& host);
 
 std::string ServerIdentity(const ConnHost& host, std::string_view address);
 
-std::string_view CheckConnInfo(const ConnInfo& conninfo);
+std::string CheckConnInfo(const ConnInfo& conninfo);
 
 enum class SslAnswer : uint8_t {
   Tls,

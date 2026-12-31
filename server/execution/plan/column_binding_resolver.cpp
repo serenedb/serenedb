@@ -23,6 +23,7 @@
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/extension_operator.hpp"
 #include "server/planner/operator/merge_into.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 
 namespace duckdb {
 
@@ -90,6 +91,16 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       VisitOperator(*op.children[0]);
       VisitOperatorExpressions(op);
       VisitOperator(*op.children[1]);
+      SetBindings(op.GetColumnBindings(), op.types);
+      return;
+    }
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN: {
+      auto& predicate = downCast<BoundFunctionExpression>(
+        *downCast<LogicalSpatialJoin>(op).spatial_predicate);
+      for (idx_t side = 0; side < op.children.size(); side++) {
+        VisitOperator(*op.children[side]);
+        VisitExpression(&predicate.GetChildrenMutable()[side]);
+      }
       SetBindings(op.GetColumnBindings(), op.types);
       return;
     }

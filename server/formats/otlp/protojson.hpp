@@ -22,7 +22,7 @@
 
 #include <string_view>
 
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "server/formats/otlp/model.hpp"
 
 namespace sdb::otel {

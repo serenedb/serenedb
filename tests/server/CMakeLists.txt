@@ -47,7 +47,6 @@ add_library(
     execution/aggregate/group_pruning_test.cpp
     execution/collection/column_data_allocator_test.cpp
     execution/collection/column_data_collection_test.cpp
-    execution/collection/partitioned_column_data_test.cpp
     execution/collection/tuple_data_collection_test.cpp
     execution/cte/recursive_state_test.cpp
     execution/dml/row_id_deduplication_test.cpp
@@ -63,6 +62,7 @@ add_library(
     execution/index_scan/small_batches_test.cpp
     execution/index_scan/units_test.cpp
     execution/join/ie_join_test.cpp
+    execution/join/probe_spill_test.cpp
     execution/pipeline/progress_verifier_test.cpp
     execution/scan/row_group_order_keys_test.cpp
     execution/scan/sampling_test.cpp
@@ -75,6 +75,7 @@ add_library(
     formats/arrow/arrow_nested_scan_test.cpp
     formats/arrow/arrow_roundtrip_test.cpp
     formats/arrow/extension_test.cpp
+    formats/arrow/format_test.cpp
     formats/arrow/scan_test.cpp
     formats/copy/async_file_writer_test.cpp
     formats/copy/from_test.cpp
@@ -87,6 +88,7 @@ add_library(
     formats/parquet/decoder_test.cpp
     formats/parquet/metadata_cache_size_test.cpp
     formats/parquet/metadata_cache_test.cpp
+    formats/parquet/read_ahead_test.cpp
     formats/parquet/variant_decoder_test.cpp
     formats/protobuf_test.cpp
     formats/rows/boundary_test.cpp
@@ -218,7 +220,9 @@ add_library(
     remote/files/s3_response_test.cpp
     remote/files/s3_upload_test.cpp
     remote/iceberg/deletes/delete_data_test.cpp
+    remote/iceberg/expression/transform_test.cpp
     remote/iceberg/metadata/table_metadata_test.cpp
+    remote/iceberg/metadata/type_test.cpp
     remote/source_test.cpp
     remote/sql/writer_test.cpp
     remote/test_source.cpp

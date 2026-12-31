@@ -46,6 +46,7 @@
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -571,12 +572,8 @@ struct UuidBinCore {
   static constexpr uint32_t kMaxBytes = 16;
   static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value uuid) {
-    // Binary format: flip top bit back to get original UUID bytes
-    const uint64_t high =
-      static_cast<uint64_t>(uuid.upper) ^ (uint64_t{1} << 63);
-    absl::big_endian::Store64(dst, high);
-    absl::big_endian::Store64(dst + 8, uuid.lower);
-    return 16;
+    duckdb::BaseUUID::ToBlob(uuid, dst);
+    return kMaxBytes;
   }
 };
 

@@ -1,0 +1,62 @@
+control substitution on
+
+statement ok
+SET threads = 2;
+
+statement ok
+SET SESSION async_threads = 0;
+
+statement count 131072
+COPY (SELECT i AS tick FROM range(131072) t(i) ORDER BY i)
+TO '${__TEST_DIR__}/pudge_pings.parquet' (FORMAT parquet, ROW_GROUP_SIZE 16384, PRESERVE_ORDER true);
+
+query
+WITH clipped AS (
+    COPY (SELECT tick FROM read_parquet('${__TEST_DIR__}/pudge_pings.parquet') WHERE tick % 7 <> 6)
+    TO '${__TEST_DIR__}/spotted.parquet' (FORMAT parquet, PRESERVE_ORDER true, WRITE_EMPTY_FILE false,
+        ROW_GROUP_SIZE 4096, ROW_GROUP_SIZE_BYTES '24 KiB', RETURN_STATS)
+)
+SELECT "count" AS pings, extra_info['row_group_count']::INT > 8 AS split FROM clipped;
+----
+pings	split
+112348	t
+
+query
+SELECT count(*) AS pings, bool_and(tick - tick // 7 = file_row_number) AS ordered
+FROM read_parquet('${__TEST_DIR__}/spotted.parquet', file_row_number = true);
+----
+pings	ordered
+112348	t
+
+query
+WITH debounced AS (
+    COPY (SELECT tick FROM read_parquet('${__TEST_DIR__}/pudge_pings.parquet') WHERE tick % 8192 < 4097)
+    TO '${__TEST_DIR__}/cooldown.parquet' (FORMAT parquet, PRESERVE_ORDER true, ROW_GROUP_SIZE 4096, RETURN_FILES)
+)
+SELECT "Count" AS pings, "Files" = ['${__TEST_DIR__}/cooldown.parquet'] AS named FROM debounced;
+----
+pings	named
+65552	t
+
+query
+SELECT count(*) AS pings, bool_and(tick // 8192 * 4097 + tick % 8192 = file_row_number) AS ordered
+FROM read_parquet('${__TEST_DIR__}/cooldown.parquet', file_row_number = true);
+----
+pings	ordered
+65552	t
+
+query
+WITH silence AS (
+    COPY (SELECT tick FROM read_parquet('${__TEST_DIR__}/pudge_pings.parquet') WHERE tick = 131072)
+    TO '${__TEST_DIR__}/riki.parquet' (FORMAT parquet, PRESERVE_ORDER true, WRITE_EMPTY_FILE false, RETURN_STATS)
+)
+SELECT count(*) AS files FROM silence;
+----
+files
+0
+
+query
+SELECT count(*) AS files FROM glob('${__TEST_DIR__}/riki.parquet');
+----
+files
+0

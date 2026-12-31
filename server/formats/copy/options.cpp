@@ -25,7 +25,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
-#include "fast_float/fast_float.h"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
@@ -37,6 +36,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/formats/values/parse_integer.hpp"
 #include "server/function/binder.hpp"
 #include "server/parser/sql_utils.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -152,16 +152,7 @@ int64_t ParseBigint(std::span<const Value> values, std::string_view option) {
     ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                    absl::StrCat(option, " requires a numeric value"));
   }
-  const auto text = OptionText(values);
-  int64_t result = 0;
-  const auto end = text.data() + text.size();
-  const auto parsed = fast_float::from_chars(text.data(), end, result);
-  if (parsed.ec != std::errc() || parsed.ptr != end) {
-    ThrowCopyError(
-      ERRCODE_INVALID_TEXT_REPRESENTATION,
-      absl::StrCat("invalid input syntax for type bigint: \"", text, "\""));
-  }
-  return result;
+  return irs::pg::ParseInteger<int64_t>("bigint", OptionText(values));
 }
 
 void CheckRejectLimit(int64_t limit) {

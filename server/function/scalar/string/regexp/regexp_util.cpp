@@ -201,12 +201,6 @@ void VerifyUTF8Result(const char* data, idx_t size) {
   }
 }
 
-void VerifyUTF8Result(const re2::RE2& pattern, const char* data, idx_t size) {
-  if (pattern.SplitsRunes()) {
-    VerifyUTF8Result(data, size);
-  }
-}
-
 void ThrowPatternError(const re2::RE2& pattern) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
                   ERR_MSG("invalid regular expression: ", pattern.error()));
@@ -294,9 +288,8 @@ RegexRowPattern::RegexRowPattern(ExpressionState& state) {
   if (downCast<RegexpBaseBindData>(
         *downCast<BoundFunctionExpression>(state.expr).BindInfo())
         .constant_pattern) {
-    auto& regex = downCast<RegexLocalState>(local);
-    constant = &regex.constant_pattern;
-    literal = regex.literal ? &*regex.literal : nullptr;
+    constant = &downCast<RegexLocalState>(local);
+    literal = constant->literal ? &*constant->literal : nullptr;
   } else {
     cache = &downCast<RegexPatternCacheState>(local).cache;
   }

@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 extern "C" {
 
 int sgemm_(const char* transa, const char* transb, const int* m, const int* n,
@@ -39,3 +41,19 @@ int ssyevd_(const char* jobz, const char* uplo, const int* n, float* a,
             const int* lda, float* w, float* work, const int* lwork, int* iwork,
             const int* liwork, int* info);
 }
+
+namespace irs {
+
+inline void Gemm(const char* transa, const char* transb, size_t m, size_t n,
+                 size_t k, float alpha, const float* a, size_t lda,
+                 const float* b, size_t ldb, float beta, float* c,
+                 size_t ldc) noexcept {
+  const int dims[]{
+    static_cast<int>(m),   static_cast<int>(n),   static_cast<int>(k),
+    static_cast<int>(lda), static_cast<int>(ldb), static_cast<int>(ldc),
+  };
+  sgemm_(transa, transb, &dims[0], &dims[1], &dims[2], &alpha, a, &dims[3], b,
+         &dims[4], &beta, c, &dims[5]);
+}
+
+}  // namespace irs

@@ -36,8 +36,10 @@ class PhysicalJoin : public CachingPhysicalOperator {
 
  public:
   bool EmptyResultIfRHSIsEmpty() const;
+  OperatorResultType JoinEmptyRight(
+    DataChunk& left, DataChunk& result, bool has_null = false,
+    optional_ptr<const std::vector<idx_t>> left_columns = nullptr) const;
 
-  static bool HasNullValues(DataChunk& chunk);
   static void ConstructSemiJoinResult(DataChunk& left, DataChunk& result,
                                       bool found_match[]);
   static void ConstructAntiJoinResult(DataChunk& left, DataChunk& result,

@@ -44,7 +44,6 @@ target_sources(
         scalar/json/pg_json.cpp
         scalar/json/pretty.cpp
         scalar/json/register.cpp
-        scalar/json/serialize_plan.cpp
         scalar/json/serialize_sql.cpp
         scalar/json/strip_nulls.cpp
         scalar/json/structure.cpp
@@ -343,8 +342,6 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     function_scalar_string
-    scalar/string/ascii.cpp
-    scalar/string/ascii_translate.cpp
     scalar/string/bar.cpp
     scalar/string/caseconvert.cpp
     scalar/string/chr.cpp
@@ -370,7 +367,6 @@ sdb_unity_sources(
     scalar/string/printf.cpp
     scalar/string/regexp.cpp
     scalar/string/regexp/regexp_extract_all.cpp
-    scalar/string/regexp/regexp_replace_constant.cpp
     scalar/string/regexp/regexp_util.cpp
     scalar/string/regexp_escape.cpp
     scalar/string/repeat.cpp

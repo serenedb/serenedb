@@ -272,6 +272,14 @@ std::vector<LogicalType> LogicalOperator::MapTypes(
   }
 }
 
+void LogicalOperator::AppendTypesOf(
+  std::span<const std::unique_ptr<Expression>> values) {
+  types.append_range(
+    std::views::transform(values, [](const auto& value) -> const LogicalType& {
+      return value->GetReturnType();
+    }));
+}
+
 void LogicalOperator::KeepBindings(std::vector<ProjectionIndex>& projection_map,
                                    LogicalOperator& child,
                                    std::span<const ColumnBinding> bindings) {

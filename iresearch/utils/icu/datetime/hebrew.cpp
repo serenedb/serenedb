@@ -95,7 +95,8 @@ static int32_t MonthsInYear(int32_t year) {
 //! on certain days of the week, so the start of the year is postponed to avoid
 //! them.
 static int64_t StartOfYear(int32_t year, bool& failed) {
-  const auto months = FloorDiv::Divide(235 * int64_t(year) - 234, int64_t(19));
+  const auto months =
+    DateTrunc::FloorDiv(235 * int64_t(year) - 234, int64_t(19));
   auto fraction = months * MONTH_FRACT + BAHARAD;
   auto day = months * 29LL + fraction / DAY_PARTS;
   fraction = fraction % DAY_PARTS;
@@ -309,8 +310,8 @@ void HebrewCalendar::HandleComputeFields(int32_t julian_day) {
   // parts of a day are whole numbers, so the estimate is exact rather than the
   // nearest a double can hold.
   const auto months =
-    FloorDiv::Divide(days * int64_t(DAY_PARTS), int64_t(MONTH_PARTS));
-  auto year = int32_t(FloorDiv::Divide(19 * months + 234, int64_t(235)) + 1);
+    DateTrunc::FloorDiv(days * int64_t(DAY_PARTS), int64_t(MONTH_PARTS));
+  auto year = int32_t(DateTrunc::FloorDiv(19 * months + 234, int64_t(235)) + 1);
 
   auto failure = false;
   auto year_start = StartOfYear(year, failure);

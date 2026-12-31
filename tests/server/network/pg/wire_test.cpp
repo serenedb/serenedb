@@ -347,5 +347,50 @@ TEST(PgWire, FormatDiagnosticTruncatesLongLines) {
             "ERROR:  m\nLINE 1: ..." + tail + "' + x\n" + Caret(69));
 }
 
+TEST(PgWire, ReaderStopsAtTheFirstMissingByte) {
+  const std::string message{"\x01\x02\x03name\0\xff\xfftail", 14};
+  WireReader reader{message};
+  EXPECT_EQ(reader.Read<char>(), 1);
+  EXPECT_EQ(reader.Read<uint16_t>(), 0x0203);
+  EXPECT_EQ(reader.Text(), "name");
+  EXPECT_EQ(reader.Read<int16_t>(), -1);
+  EXPECT_EQ(reader.Take(2), "ta");
+  EXPECT_EQ(reader.Rest(), "il");
+  EXPECT_TRUE(reader.Ok());
+  EXPECT_EQ(reader.Read<uint32_t>(), 0u);
+  EXPECT_FALSE(reader.Ok());
+  EXPECT_EQ(reader.Rest(), "");
+  EXPECT_EQ(reader.Read<char>(), 0);
+  EXPECT_FALSE(reader.Ok());
+
+  WireReader unterminated{"name"};
+  EXPECT_EQ(unterminated.Text(), "");
+  EXPECT_FALSE(unterminated.Ok());
+  WireReader empty{""};
+  EXPECT_EQ(empty.Take(0), "");
+  EXPECT_TRUE(empty.Ok());
+}
+
+TEST(PgWire, ReaderReadsSeveralValuesOrNone) {
+  const std::string message{"\0\0\0\7\0\x2a\0\0\0\1\0\0\0\2\0\0\0", 17};
+  WireReader reader{message};
+  uint32_t type = 0;
+  int16_t size = 0;
+  EXPECT_TRUE(reader.Read(type, size));
+  EXPECT_EQ(type, 7u);
+  EXPECT_EQ(size, 42);
+  EXPECT_EQ(reader.ReadList<uint32_t>(2), (std::vector<uint32_t>{1, 2}));
+  EXPECT_TRUE(reader.ReadList<uint32_t>(0).empty());
+  EXPECT_TRUE(reader.Ok());
+  EXPECT_EQ(reader.Left(), 3u);
+  EXPECT_FALSE(reader.Read(type));
+  EXPECT_FALSE(reader.Ok());
+  EXPECT_EQ(type, 7u);
+
+  WireReader cut{message};
+  EXPECT_TRUE(cut.ReadList<uint32_t>(5).empty());
+  EXPECT_FALSE(cut.Ok());
+}
+
 }  // namespace
 }  // namespace irs::pg

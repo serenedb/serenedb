@@ -413,7 +413,7 @@ std::string SsoToken(const Files& files, std::string_view profile,
     };
     start_url = value("sso_start_url");
     region = value("sso_region");
-    key = std::string{session};
+    key = session;
     refreshable = true;
   } else {
     start_url = files.Get(profile, "sso_start_url");

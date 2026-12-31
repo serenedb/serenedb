@@ -68,7 +68,6 @@ class LogicalAggregate : public LogicalOperator {
   std::unique_ptr<LogicalOperator> Copy() const final;
   idx_t EstimateCardinality(ClientContext& context) override;
   std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
 
   const Expression& GetExpression(ColumnBinding binding) const;
   const Expression& GetGroupExpression(ProjectionIndex group_col_idx) const {

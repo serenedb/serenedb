@@ -366,6 +366,10 @@ void IcebergManifestFile::SetPartitionsFromEntries(
         continue;
       }
       auto typed_value = value->DefaultCastAs(type);
+      if (IcebergValue::IsNaN(typed_value)) {
+        summary.contains_nan = true;
+        continue;
+      }
       if (min_value.IsNull() || typed_value < min_value) {
         min_value = typed_value;
       }

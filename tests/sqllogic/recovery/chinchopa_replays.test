@@ -1,0 +1,44 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Pudge' AS hero, 0 AS hooks) TO '${__TEST_DIR__}/chinchopa_cut.csv' (FORMAT csv, HEADER);
+
+statement error
+SELECT * FROM sql_auto_complete('SELECT * FROM ''${__TEST_DIR__}/chinchopa_c', max_file_suggestion_count := NULL);
+----
+db error: ERROR: sql_auto_complete max_file_suggestion_count cannot be NULL
+
+
+query
+SELECT suggestion, suggestion_type
+FROM sql_auto_complete('SELECT * FROM ''${__TEST_DIR__}/chinchopa_c', max_file_suggestion_count := 1)
+WHERE suggestion LIKE 'chinchopa%';
+----
+suggestion	suggestion_type
+chinchopa_cut.csv'	file_name
+
+query
+SELECT count(*) AS replays
+FROM sql_auto_complete('SELECT * FROM ''${__TEST_DIR__}/chinchopa_c', max_file_suggestion_count := 0)
+WHERE suggestion_type = 'file_name';
+----
+replays
+0
+
+statement ok
+SET enable_external_access = false;
+
+query
+SELECT count(*) AS replays
+FROM sql_auto_complete('SELECT * FROM ''${__TEST_DIR__}/chinchopa_c', max_file_suggestion_count := 1)
+WHERE suggestion_type = 'file_name';
+----
+replays
+0
+
+query
+SELECT trim(suggestion) AS keyword, suggestion_start
+FROM sql_auto_complete('SELECT 322 AS gold FR', max_suggestion_count := 0, max_exact_suggestion_count := 1);
+----
+keyword	suggestion_start
+FROM	19

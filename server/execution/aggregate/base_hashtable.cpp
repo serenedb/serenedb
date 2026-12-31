@@ -70,9 +70,9 @@ void BaseAggregateHashTable::UpdateOneGroup(RowOperationsState& row_state,
   FlatVector::SetSize(*group_address, count);
   ClusteredAggr clustered;
   clustered.SetSingleRun(reinterpret_cast<data_ptr_t>(address), count);
-  RowOperations::UpdateStatesClustered(row_state, layout_ptr->GetAggregates(),
-                                       &filter_set, filter, *group_address,
-                                       payload, clustered, all_clustered);
+  RowOperations::UpdateAggregates(row_state, layout_ptr->GetAggregates(),
+                                  &filter_set, filter, *group_address, payload,
+                                  clustered, all_clustered);
 }
 
 }  // namespace duckdb

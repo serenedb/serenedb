@@ -78,6 +78,19 @@ std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
 
 }  // namespace
 
+SqlErrorData InvalidSyntax(std::string_view type, std::string_view text,
+                           int errcode) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(errcode),
+    ERR_MSG("invalid input syntax for type ", type, ": \"", text, "\""));
+}
+
+SqlErrorData OutOfRange(std::string_view type, std::string_view text) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("value \"", text, "\" is out of range for type ", type));
+}
+
 std::exception_ptr InvalidUtf8Error(std::string_view field) {
   return irs::MakeSqlError(
     SQL_ERROR_DATA(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
@@ -127,9 +140,7 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
         ERR_MSG("date/time field value out of range: \"", value, "\"")));
     }
     return irs::MakeSqlError(
-      SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-                     ERR_MSG("invalid input syntax for type ", datetime, ": \"",
-                             value, "\"")));
+      InvalidSyntax(datetime, value, ERRCODE_INVALID_DATETIME_FORMAT));
   }
   if (type.id() == duckdb::LogicalTypeId::BLOB && !parsed.Ok()) {
     return irs::MakeSqlError(ByteaInputError(value, parsed));
@@ -141,13 +152,9 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
   }
   const auto name = TypeName(context, type);
   if ((money || type.IsIntegral()) && parsed.OutOfRange()) {
-    return irs::MakeSqlError(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("value \"", value, "\" is out of range for type ", name)));
+    return irs::MakeSqlError(OutOfRange(name, value));
   }
-  return irs::MakeSqlError(SQL_ERROR_DATA(
-    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-    ERR_MSG("invalid input syntax for type ", name, ": \"", value, "\"")));
+  return irs::MakeSqlError(InvalidSyntax(name, value));
 }
 
 void ThrowInContext(const std::exception_ptr& error, std::string context) {

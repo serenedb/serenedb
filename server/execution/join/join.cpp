@@ -14,6 +14,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "server/execution/join/hash_join.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -23,6 +24,28 @@ namespace duckdb {
 bool PhysicalJoin::EmptyResultIfRHSIsEmpty() const {
   // then no row of the LHS has a match
   return DropsUnmatched(join_type, 0);
+}
+
+OperatorResultType PhysicalJoin::JoinEmptyRight(
+  DataChunk& left, DataChunk& result, bool has_null,
+  optional_ptr<const std::vector<idx_t>> left_columns) const {
+  if (EmptyResultIfRHSIsEmpty()) {
+    return OperatorResultType::FINISHED;
+  }
+  const auto kept = left_columns ? left_columns->size() : left.ColumnCount();
+  for (idx_t i = 0; i < kept; i++) {
+    result.data[i].Reference(left.data[left_columns ? (*left_columns)[i] : i]);
+  }
+  for (idx_t i = kept; i < result.ColumnCount(); i++) {
+    ConstantVector::SetNull(result.data[i], count_t(left.size()));
+  }
+  if (join_type == JoinType::MARK && !has_null) {
+    auto& mark = result.data.back();
+    ConstantVector::SetNull(mark, false);
+    ConstantVector::GetData<bool>(mark)[0] = false;
+  }
+  result.SetCardinalityUnsafe(left.size());
+  return OperatorResultType::NEED_MORE_INPUT;
 }
 
 //===--------------------------------------------------------------------===//

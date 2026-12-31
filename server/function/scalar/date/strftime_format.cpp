@@ -1693,12 +1693,8 @@ int64_t StrpTimeFormat::ParseResult::ToTimeNS() {
 
 timestamp_t StrpTimeFormat::ParseResult::ToTimestamp() {
   if (is_special) {
-    if (special == date_t::infinity()) {
-      return timestamp_t::infinity();
-    } else if (special == date_t::ninfinity()) {
-      return timestamp_t::ninfinity();
-    }
-    return Timestamp::FromDatetime(special, dtime_t(0));
+    return special.IsFinite() ? Timestamp::FromDatetime(special, dtime_t(0))
+                              : Timestamp::FromInfinity(special);
   }
 
   date_t date = ToDate();

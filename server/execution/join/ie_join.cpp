@@ -109,10 +109,7 @@ class IEJoinGlobalState : public GlobalSinkState {
       context, std::span(op.rhs_orders).first(1), rhs.GetTypes(), op,
       rhs.estimated_cardinality);
 
-    if (op.filter_pushdown) {
-      skip_filter_pushdown = op.filter_pushdown->probe_info.empty();
-      global_filter_state = op.filter_pushdown->GetGlobalState(context, op);
-    }
+    global_filter_state = op.GlobalFilterState(context);
   }
 
   void Sink(ExecutionContext& context, DataChunk& input,
@@ -129,11 +126,9 @@ class IEJoinGlobalState : public GlobalSinkState {
     D_ASSERT(child < tables.size());
     tables[child]->Materialize(pipeline, event);
     child = child ? 0 : 2;
-    skip_filter_pushdown = true;
+    global_filter_state.reset();
   }
 
-  //! Should we not bother pushing down filters?
-  bool skip_filter_pushdown = false;
   //! The two input tables (IEJoin materialises both sides)
   std::vector<std::unique_ptr<GlobalSortedTable>> tables;
   //! The child that is being materialised (right/1 then left/0)
@@ -149,10 +144,7 @@ class IEJoinLocalState : public LocalSinkState {
   IEJoinLocalState(ExecutionContext& context, const PhysicalRangeJoin& op,
                    IEJoinGlobalState& gstate)
     : table(context, *gstate.tables[gstate.child], gstate.child) {
-    if (op.filter_pushdown) {
-      local_filter_state =
-        op.filter_pushdown->GetLocalState(*gstate.global_filter_state);
-    }
+    local_filter_state = op.LocalFilterState(gstate.global_filter_state.get());
   }
 
   //! The local sort state
@@ -191,7 +183,7 @@ SinkResultType PhysicalIEJoin::Sink(ExecutionContext& context, DataChunk& chunk,
 
   gstate.Sink(context, chunk, lstate);
 
-  if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
+  if (lstate.local_filter_state) {
     filter_pushdown->Sink(lstate.table.join_keys.keys,
                           *lstate.local_filter_state);
   }
@@ -204,12 +196,10 @@ SinkCombineResultType PhysicalIEJoin::Combine(
   auto& gstate = downCast<IEJoinGlobalState>(input.global_state);
   auto& lstate = downCast<IEJoinLocalState>(input.local_state);
   gstate.tables[gstate.child]->Combine(context, lstate.table);
-  auto& client_profiler = QueryProfiler::Get(context.client);
 
-  context.thread.profiler.Flush(*this);
-  client_profiler.Flush(context.thread.profiler);
+  QueryProfiler::FlushOperator(context, *this);
 
-  if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
+  if (lstate.local_filter_state) {
     filter_pushdown->Combine(*gstate.global_filter_state,
                              *lstate.local_filter_state);
   }
@@ -224,7 +214,7 @@ SinkFinalizeType PhysicalIEJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& client,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<IEJoinGlobalState>(input.global_state);
-  if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
+  if (gstate.global_filter_state) {
     filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
   }
   auto& table = *gstate.tables[gstate.child];

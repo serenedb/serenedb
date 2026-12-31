@@ -44,6 +44,7 @@
 #include "server/execution/operator.hpp"
 #include "server/execution/scan/column_data_scan.hpp"
 #include "server/execution/scan/table_scan.hpp"
+#include "server/execution/thread_context.hpp"
 #include "server/remote/files/file_system.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/profiler/gathered_metrics.hpp"
@@ -513,6 +514,12 @@ void OperatorProfiler::Flush(const PhysicalOperator& phys_op) {
   if (info.name.empty()) {
     info.name = magic_enum::enum_name(phys_op.type);
   }
+}
+
+void QueryProfiler::FlushOperator(ExecutionContext& context,
+                                  const PhysicalOperator& op) {
+  context.thread.profiler.Flush(op);
+  Get(context.client).Flush(context.thread.profiler);
 }
 
 void QueryProfiler::Flush(OperatorProfiler& profiler) {

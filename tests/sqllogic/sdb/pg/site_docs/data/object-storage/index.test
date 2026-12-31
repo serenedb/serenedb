@@ -220,7 +220,7 @@ SELECT count(*)
 FROM read_parquet('s3://my-bucket/orders/2025-01.parquet');
 ----
 db error: ERROR: permission denied to access "s3://my-bucket/orders/2025-01.parquet"
-DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+DETAIL: Only roles with privileges of the "pg_read_server_files" role or USAGE on a persistent secret for this URL may read it.
 
 
 connection os_analyst user=os_analyst password=os-analyst-password
@@ -228,7 +228,7 @@ statement error
 COPY (SELECT 1 AS n) TO 's3://my-bucket/exports/n.csv';
 ----
 db error: ERROR: permission denied to access "s3://my-bucket/exports/n.csv"
-DETAIL: Only roles with privileges of the "pg_write_server_files" role may write to server files and URLs.
+DETAIL: Only roles with privileges of the "pg_write_server_files" role or USAGE on a persistent secret for this URL may write to it.
 
 
 # DOCS_TEST_END

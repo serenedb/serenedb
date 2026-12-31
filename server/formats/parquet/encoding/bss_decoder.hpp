@@ -22,6 +22,9 @@ namespace duckdb {
 /// Decoder for the Byte Stream Split encoding
 class BssDecoder {
  public:
+  static constexpr std::string_view NAME = "BYTE_STREAM_SPLIT";
+  static constexpr bool DECODES_FLOATS = true;
+
   /// Create a decoder object. buffer/buffer_len is the encoded data.
   BssDecoder(data_ptr_t buffer, uint32_t buffer_len)
     : buffer_(buffer, buffer_len) {}

@@ -34,13 +34,13 @@
 namespace duckdb::cache_test {
 namespace {
 
-class RemoteFileCacheTest : public TestBase {
+class RemoteFileCacheTest : public FileCacheTest {
  protected:
   void TearDown() override {
     auto& cache = irs::Runtime::Get().FileCache();
     cache.SetEnabled(true);
     cache.ForgetDirectory("remote://" + test_dir().string());
-    TestBase::TearDown();
+    FileCacheTest::TearDown();
   }
 };
 
@@ -210,6 +210,7 @@ TEST_F(RemoteFileCacheTest, RemoteChangesInvalidateCachedFiles) {
   EXPECT_FALSE((fs.OpenBlockFile(file.path)));
   const std::string memory =
     std::string(MemoryFileSystem::PREFIX) + "database_fs.bin";
+  absl::Cleanup remove = [&] { fs.TryRemoveFile(memory); };
   auto writer = fs.OpenFileWriter(memory);
   writer->Window().data[0] = 1;
   writer->Commit(1, 0);

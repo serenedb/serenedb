@@ -29,60 +29,6 @@
 
 namespace duckdb {
 
-static Value TransformPartitionValueFromBlob(const string_t& blob,
-                                             const LogicalType& type) {
-  auto result = IcebergValue::DeserializeValue(blob, type);
-  if (result.HasError()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                    ERR_MSG(result.GetError()));
-  }
-  return result.GetValue();
-}
-
-template<typename T>
-static Value TransformPartitionValueTemplated(const Value& value,
-                                              const LogicalType& type) {
-  T val = value.GetValue<T>();
-  string_t blob((const char*)&val, sizeof(T));
-  return TransformPartitionValueFromBlob(blob, type);
-}
-
-Value IcebergValue::TransformPartitionValue(const Value& value,
-                                            const LogicalType& type) {
-  D_ASSERT(!value.type().IsNested());
-  // COPY's partition map contains textual values. VARCHAR and BLOB share a
-  // physical type, but only BLOB contains bytes that should be decoded as
-  // Iceberg values.
-  if (value.type().id() == LogicalTypeId::VARCHAR) {
-    return value.DefaultCastAs(type);
-  }
-  // DECIMAL partition values are already decoded as proper DuckDB DECIMALs by
-  // the Avro reader. The blob round-trip below misinterprets the little-endian
-  // internal representation as big-endian Iceberg bytes, producing garbage.
-  // Return directly (or cast if params differ).
-  if (value.type().id() == LogicalTypeId::DECIMAL) {
-    if (value.type() == type) {
-      return value;
-    }
-    return value.DefaultCastAs(type);
-  }
-  return irs::ResolveOr<DecimalTypes::With<bool, int8_t, float, double>>(
-    value.type().InternalType(),
-    [&]<typename T> {
-      return TransformPartitionValueTemplated<T>(value, type);
-    },
-    [&] {
-      if (value.type().InternalType() == PhysicalType::VARCHAR) {
-        return TransformPartitionValueFromBlob(value.GetValueUnsafe<string_t>(),
-                                               type);
-      }
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("TransformPartitionValue: Value: '", value.ToString(), "' -> '",
-                type.ToString(), "'"));
-    });
-}
-
 static DeserializeResult DeserializeError(const string_t& blob,
                                           const LogicalType& type) {
   return DeserializeResult(absl::StrCat(

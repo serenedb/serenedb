@@ -394,7 +394,7 @@ class TokenSink : util::Noncopyable {
       SDB_ASSERT(n <= size);
       std::memcpy(&slot, &n, sizeof n);
     } else {
-      auto* mem = AllocateTerm(size);
+      auto* mem = AllocateTerm(_arena, size);
       const auto n = static_cast<uint32_t>(build(mem));
       SDB_ASSERT(n <= size);
       StoreTermViewPadded(&_batch.terms[i], mem, n);
@@ -564,18 +564,12 @@ class TokenSink : util::Noncopyable {
   }
 
  private:
-  IRS_FORCE_INLINE byte_type* AllocateTerm(size_t size) {
-    return _arena.Allocate(std::max(size, kTermViewSlack));
-  }
-
   IRS_FORCE_INLINE byte_type* AllocateStaged(size_t size) {
     return _arena.Allocate(size + kTermViewSlack);
   }
 
   IRS_NO_INLINE duckdb::string_t CopyTerm(const char* data, uint32_t size) {
-    auto* mem = AllocateTerm(size);
-    std::memcpy(mem, data, size);
-    return MakeTermViewPadded(mem, size);
+    return irs::CopyTerm(_arena, data, size);
   }
 
   uint32_t Next() {

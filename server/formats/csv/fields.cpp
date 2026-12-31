@@ -311,12 +311,9 @@ std::string CopyPrintout(std::string_view value) {
   if (value.size() <= PRINTOUT_BYTES) {
     return std::string(value);
   }
-  idx_t size = PRINTOUT_BYTES;
-  while (size != 0 &&
-         irs::utf8_utils::IsContinuation(static_cast<uint8_t>(value[size]))) {
-    size--;
-  }
-  return absl::StrCat(value.substr(0, size), "...");
+  return absl::StrCat(
+    value.substr(0, irs::utf8_utils::CharacterStart(value, PRINTOUT_BYTES)),
+    "...");
 }
 
 std::string CopyInvalidUtf8(std::string_view bytes) {

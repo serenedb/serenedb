@@ -20,27 +20,15 @@
 
 #include "server/planner/operator/write.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include <string>
 #include <variant>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/planner/relation/plan.hpp"
 
 namespace duckdb {
-
-std::string LogicalWrite::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
-}
 
 void LogicalWrite::Serialize(Serializer& serializer) const {
   LogicalOperator::Serialize(serializer);

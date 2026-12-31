@@ -33,12 +33,13 @@ class LogicalDummyScan : public LogicalOperator {
   TableIndex table_index;
 
  public:
-  std::vector<ColumnBinding> GetColumnBindings() override;
+  std::vector<ColumnBinding> GetColumnBindings() final {
+    return {ColumnBinding(table_index, ProjectionIndex(0))};
+  }
   idx_t EstimateCardinality(ClientContext& context) override { return 1; }
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
-  std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
+  std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
 
  protected:
   void ResolveTypes() override {

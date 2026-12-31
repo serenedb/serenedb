@@ -11,6 +11,8 @@
 
 #include "server/execution/join/nested_loop_join.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -18,6 +20,7 @@
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/join/mark_join_row_comparison.hpp"
 #include "server/execution/join/nested_loop.hpp"
@@ -50,21 +53,6 @@ PhysicalNestedLoopJoin::PhysicalNestedLoopJoin(
   }
 }
 
-bool PhysicalJoin::HasNullValues(DataChunk& chunk) {
-  for (idx_t col_idx = 0; col_idx < chunk.ColumnCount(); col_idx++) {
-    auto entries = chunk.data[col_idx].Validity();
-    if (!entries.CanHaveNull()) {
-      continue;
-    }
-    for (idx_t i = 0; i < chunk.size(); i++) {
-      if (!entries.IsValid(i)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 template<bool MATCH>
 static void ConstructSemiOrAntiJoinResult(DataChunk& left, DataChunk& result,
                                           bool found_match[]) {
@@ -83,7 +71,6 @@ static void ConstructSemiOrAntiJoinResult(DataChunk& left, DataChunk& result,
     // project them using the result selection vector
     // reference the columns of the left side from the result
     result.Slice(left, sel, result_count);
-  } else {
   }
 }
 
@@ -119,7 +106,9 @@ void PhysicalJoin::ConstructMarkJoinResult(
       continue;
     }
     for (idx_t i = 0; i < join_keys.size(); i++) {
-      mask.Set(i, entries.IsValid(i));
+      if (!entries.IsValid(i)) {
+        mask.SetInvalid(i);
+      }
     }
   }
   // now set the remaining entries to either true or false based on whether a
@@ -200,8 +189,6 @@ class NestedLoopJoinGlobalState : public GlobalSinkState {
   ColumnDataCollection right_condition_data;
   //! Whether or not the RHS of the nested loop join has NULL values
   std::atomic<bool> has_null;
-  //! Should we not bother pushing down filters?
-  bool skip_filter_pushdown = false;
   //! A bool indicating for each tuple in the RHS if they found a match (only
   //! used in FULL OUTER JOIN)
   OuterJoinMarker right_outer;
@@ -214,13 +201,7 @@ class NestedLoopJoinGlobalState : public GlobalSinkState {
     right_condition_data.Reset();
     has_null = false;
     right_outer.Reset();
-    if (op.filter_pushdown) {
-      skip_filter_pushdown = op.filter_pushdown->probe_info.empty();
-      global_filter_state = op.filter_pushdown->GetGlobalState(context, op);
-    } else {
-      skip_filter_pushdown = false;
-      global_filter_state.reset();
-    }
+    global_filter_state = op.GlobalFilterState(context);
     GlobalSinkState::Reset(context);
   }
 
@@ -256,12 +237,7 @@ class NestedLoopJoinLocalState : public LocalSinkState {
  private:
   void ResetState(NestedLoopJoinGlobalState& gstate) {
     right_condition.Reset();
-    if (op.filter_pushdown) {
-      local_filter_state =
-        op.filter_pushdown->GetLocalState(*gstate.global_filter_state);
-    } else {
-      local_filter_state.reset();
-    }
+    local_filter_state = op.LocalFilterState(gstate.global_filter_state.get());
   }
 
  public:
@@ -291,16 +267,15 @@ SinkResultType PhysicalNestedLoopJoin::Sink(ExecutionContext& context,
   lstate.right_condition.Reset();
   lstate.rhs_executor.Execute(chunk, lstate.right_condition);
 
-  if (filter_pushdown && !gstate.skip_filter_pushdown) {
+  if (lstate.local_filter_state) {
     filter_pushdown->Sink(lstate.right_condition, *lstate.local_filter_state);
   }
 
   // if we have not seen any NULL values yet, and we are performing a MARK join,
   // check if there are NULL values in this chunk
-  if (join_type == JoinType::MARK && !gstate.has_null) {
-    if (HasNullValues(lstate.right_condition)) {
-      gstate.has_null = true;
-    }
+  if (join_type == JoinType::MARK && !gstate.has_null &&
+      absl::c_any_of(lstate.right_condition.data, VectorOperations::HasNull)) {
+    gstate.has_null = true;
   }
 
   // append the payload data and the conditions
@@ -315,10 +290,8 @@ SinkCombineResultType PhysicalNestedLoopJoin::Combine(
   auto& gstate = downCast<NestedLoopJoinGlobalState>(input.global_state);
   auto& lstate = downCast<NestedLoopJoinLocalState>(input.local_state);
 
-  auto& client_profiler = QueryProfiler::Get(context.client);
-  context.thread.profiler.Flush(*this);
-  client_profiler.Flush(context.thread.profiler);
-  if (filter_pushdown && !gstate.skip_filter_pushdown) {
+  QueryProfiler::FlushOperator(context, *this);
+  if (lstate.local_filter_state) {
     filter_pushdown->Combine(*gstate.global_filter_state,
                              *lstate.local_filter_state);
   }
@@ -329,7 +302,7 @@ SinkFinalizeType PhysicalNestedLoopJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   auto& gsink = downCast<NestedLoopJoinGlobalState>(input.global_state);
-  if (filter_pushdown && !gsink.skip_filter_pushdown) {
+  if (gsink.global_filter_state) {
     filter_pushdown->Finalize(context, *gsink.global_filter_state, *this);
   }
 
@@ -449,19 +422,13 @@ OperatorResultType PhysicalNestedLoopJoin::ExecuteInternal(
   GlobalOperatorState& gstate_p, OperatorState& state_p) const {
   auto& gstate = downCast<NestedLoopJoinGlobalState>(*sink_state);
   auto& state = downCast<PhysicalNestedLoopJoinState>(state_p);
+  if (gstate.right_payload_data.Count() == 0) {
+    return JoinEmptyRight(
+      input, chunk, gstate.has_null,
+      join_type == JoinType::MARK ? &mark_projection_map : nullptr);
+  }
   if (join_type == JoinType::MARK) {
     state.mark_payload.ReferenceColumns(input, mark_projection_map);
-  }
-
-  if (gstate.right_payload_data.Count() == 0) {
-    // empty RHS
-    if (!EmptyResultIfRHSIsEmpty()) {
-      auto& payload = join_type == JoinType::MARK ? state.mark_payload : input;
-      ConstructEmptyJoinResult(join_type, gstate.has_null, payload, chunk);
-      return OperatorResultType::NEED_MORE_INPUT;
-    } else {
-      return OperatorResultType::FINISHED;
-    }
   }
 
   switch (join_type) {

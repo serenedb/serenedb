@@ -153,6 +153,7 @@ add_library(
     io/cache/versioned_cache_spill_test.cpp
     io/files/async_write_queue_test.cpp
     io/files/file_io_test.cpp
+    io/files/file_range_test.cpp
     io/files/file_system_test.cpp
     io/files/gzip_file_system_test.cpp
     io/files/local_path_test.cpp

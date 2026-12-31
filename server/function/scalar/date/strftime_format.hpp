@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/error/query_location.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar_function.hpp"
 
@@ -103,6 +104,8 @@ struct StrTimeFormat {
 
   static std::string ParseFormatSpecifier(std::string_view format_string,
                                           StrTimeFormat& format);
+  static void ParseOrThrow(std::string_view format_string,
+                           StrTimeFormat& format, QueryLocation location = {});
 
   bool HasFormatSpecifier(StrTimeSpecifier s) const {
     return absl::c_linear_search(specifiers, s);

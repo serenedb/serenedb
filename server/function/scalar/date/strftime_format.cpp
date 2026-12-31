@@ -744,6 +744,18 @@ std::string StrTimeFormat::ParseFormatSpecifier(std::string_view format_string,
   return std::string();
 }
 
+void StrTimeFormat::ParseOrThrow(std::string_view format_string,
+                                 StrTimeFormat& format,
+                                 QueryLocation location) {
+  const auto error = ParseFormatSpecifier(format_string, format);
+  if (!error.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                    ERR_MSG("Failed to parse format specifier ", format_string,
+                            ": ", error),
+                    CURSOR_POS(location));
+  }
+}
+
 void StrfTimeFormat::ConvertDateVector(const Vector& input, Vector& result) {
   D_ASSERT(input.GetType().id() == LogicalTypeId::DATE);
   D_ASSERT(result.GetType().id() == LogicalTypeId::VARCHAR);

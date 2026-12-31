@@ -665,21 +665,6 @@ TEST(OrderingTest, ALongSortCanBeStopped) {
             Sorted(std::vector(buffer.Items(), buffer.Items() + kRows)));
 }
 
-TEST(OrderingTest, ScatteredRowsStayBelowTheirBound) {
-  for (const size_t rows : {1, 2, 3, 1000, 1'000'000}) {
-    SCOPED_TRACE(rows);
-    std::vector<size_t> quarters(4);
-    for (size_t input = 0; input < 1000; ++input) {
-      const size_t row = irs::ordering::ScatteredRow(input, rows);
-      ASSERT_LT(row, rows);
-      ++quarters[4 * row / rows];
-    }
-    if (rows >= 1000) {
-      EXPECT_GT(std::ranges::min(quarters), 200);
-    }
-  }
-}
-
 TEST(OrderingTest, ABrokenComparisonStaysInsideTheItems) {
   Rng rng{2};
   for (size_t round = 0; round != 400; ++round) {

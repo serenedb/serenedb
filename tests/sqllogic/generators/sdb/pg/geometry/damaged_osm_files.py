@@ -43,10 +43,10 @@ def blob(kind, content, raw_size=None, blob_size=None):
     return struct.pack(">i", len(header)) + header + data
 
 
-def osm(*groups):
+def osm(*groups, block=b""):
     table = b"".join(message(1, string) for string in STRINGS)
     return (blob(HEADER, b"") +
-            blob(DATA, message(1, table) + b"".join(message(2, group) for group in groups)))
+            blob(DATA, message(1, table) + b"".join(message(2, group) for group in groups) + block))
 
 
 def tags(keys, values):
@@ -85,8 +85,8 @@ def write(name, data):
     t.statement(f"printf '{octal}' > $__TEST_DIR__/{name}.osm.pbf", kind="system ok")
 
 
-def read(name):
-    return f"SELECT * FROM ST_ReadOSM('${{__TEST_DIR__}}/{name}.osm.pbf')"
+def read(name, columns="*"):
+    return f"SELECT {columns} FROM ST_ReadOSM('${{__TEST_DIR__}}/{name}.osm.pbf')"
 
 
 t.section("One element of every kind.")
@@ -99,6 +99,16 @@ t.expect(read("good"), ["kind", "id", "tags", "refs", "lat", "lon", "ref_roles",
           ["way", 7, '{"(key,value)"}', "{1,2,1}", "NULL", "NULL", "NULL", "NULL"],
           ["relation", 7, '{"(key,value)"}', "{5,6}", "NULL", "NULL", "{key,NULL}",
            "{node,relation}"]])
+
+t.section("The granularity and the offsets of a block, each with and without the others.")
+for name, block, places in [
+    ("offsets", number(19, 10 ** 9) + number(20, -2 * 10 ** 9), [[2, 0], [2, -1]]),
+    ("longitude_offset", number(20, 10 ** 9), [[1, 3], [1, 2]]),
+    ("granularity", number(17, 1000), [[10, 20], [10, 10]]),
+    ("granularity_and_offset", number(17, 1000) + number(19, 5 * 10 ** 8), [[10.5, 20], [10.5, 10]]),
+]:
+    write(name, osm(node(ID, COORDINATES), dense(ids=1, lats=1, lons=1, keys_values=()), block=block))
+    t.expect(read(name, "round(lat, 6) AS lat, round(lon, 6) AS lon"), ["lat", "lon"], places)
 
 t.section("Damaged files.")
 for name, data, error in [

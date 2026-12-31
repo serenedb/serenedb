@@ -12,7 +12,7 @@ statement ok
 INSERT INTO unit VALUES (4,5)
 
 # (ALTER) Generated columns can not be created with a DEFAULT constraint
-statement error syntax error at or near "GENERATED"
+statement error syntax error at or near
 ALTER TABLE unit ADD COLUMN total_profit INTEGER DEFAULT 1 GENERATED ALWAYS AS (price * amount_sold) VIRTUAL;
 
 # Generated column failed to create

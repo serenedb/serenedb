@@ -26,7 +26,6 @@ class BoundDefaultExpression : public Expression {
 
  public:
   bool IsScalar() const override { return false; }
-  bool IsFoldable() const override { return false; }
 
   std::string ToString() const override { return "DEFAULT"; }
 

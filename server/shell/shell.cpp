@@ -74,6 +74,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/posix.hpp"
@@ -944,7 +945,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
   auto& explain = irs::utils::downCast<duckdb::ExplainStatement>(statement);
   last_explain_analyze =
     explain.explain_type == duckdb::ExplainType::EXPLAIN_ANALYZE;
-  if (explain.format != duckdb::ProfilerPrintFormat::Default()) {
+  if (!explain.format.IsDefault()) {
     // the user explicitly requested an output format (e.g. EXPLAIN (FORMAT
     // json))
     return;
@@ -959,7 +960,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
   if (agent_mode_active) {
     // one operator per line - cheaper to read than the box-drawing tree, and
     // easier to parse than JSON/YAML
-    explain.format = duckdb::ProfilerPrintFormat("compact");
+    explain.format.format = "compact";
     return;
   }
   // default to the full plan; only fold low-impact operators in an interactive
@@ -975,7 +976,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
     return;
   }
   // render the plan as a highlighted string
-  explain.format = duckdb::ProfilerPrintFormat("shell_explain_printer");
+  explain.format.format = "shell_explain_printer";
 }
 
 namespace {
@@ -1614,7 +1615,7 @@ bool ShellState::ImportData(std::span<const std::string> args) {
   }
   std::string table_name;
   std::string file_name;
-  irs::containers::FlatHashMap<std::string, std::string> generic_parameters;
+  duckdb::InsertionOrderPreservingMap<std::string> generic_parameters;
   std::string function;
 
   for (idx_t i = 1; i < args.size(); i++) {
@@ -1665,39 +1666,23 @@ bool ShellState::ImportData(std::span<const std::string> args) {
   if (function.empty()) {
     // derive function to use from file extension
     // FIXME: get this list from the system somehow
-    irs::containers::FlatHashMap<std::string, std::string> function_map;
-    function_map[".parquet"] = "read_parquet";
-    function_map[".csv"] = "read_csv";
-    function_map[".tsv"] = "read_csv";
-    function_map[".tbl"] = "read_csv";
-    function_map[".json"] = "read_json";
-    function_map[".jsonl"] = "read_json";
-    function_map[".ndjson"] = "read_json";
-    function_map[".avro"] = "read_avro";
-    function_map[".xlsx"] = "read_xlsx";
-
-    std::vector<std::string> compression_suffixes{"", ".gz", ".zst"};
-
-    for (auto& entry : function_map) {
-      for (auto& compression_suffix : compression_suffixes) {
-        auto suffix = entry.first + compression_suffix;
-        if (absl::EndsWith(file_name, suffix)) {
-          function = entry.second;
-          break;
-        }
-      }
-      if (!function.empty()) {
-        break;
-      }
+    static constexpr std::pair<std::string_view, std::string_view> kReaders[] =
+      {
+        {".parquet", "read_parquet"}, {".json", "read_json"},
+        {".jsonl", "read_json"},      {".ndjson", "read_json"},
+        {".avro", "read_avro"},       {".xlsx", "read_xlsx"},
+    };
+    std::string_view name = file_name;
+    if (!absl::ConsumeSuffix(&name, ".gz")) {
+      absl::ConsumeSuffix(&name, ".zst");
     }
-    if (function.empty()) {
-      // fallback to read_csv
-      function = "read_csv";
-    }
+    const auto reader = absl::c_find_if(kReaders, [&](const auto& known) {
+      return absl::EndsWith(name, known.first);
+    });
+    function = reader == std::end(kReaders) ? "read_csv" : reader->second;
   }
-  if (function == "read_csv" &&
-      generic_parameters.find("ignore_errors") == generic_parameters.end()) {
-    generic_parameters["ignore_errors"] = "true";
+  if (function == "read_csv") {
+    generic_parameters.try_emplace("ignore_errors", "true");
   }
   ClearInterrupt();
   auto& con = *conn;

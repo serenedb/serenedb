@@ -33,6 +33,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/probe.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -45,12 +47,11 @@ namespace duckdb {
 class HashSet {
  public:
   static idx_t SlotsFor(const idx_t most) {
-    return std::bit_ceil(most + most / 2 + BUCKET);
+    return std::bit_ceil(std::max(most + most / 2, BUCKET) + BUCKET);
   }
 
   explicit HashSet(const std::span<hash_t> slots)
-    : slots(slots), shift(64 - std::countr_zero(slots.size())) {
-    D_ASSERT(std::has_single_bit(slots.size()) && slots.size() >= BUCKET);
+    : slots(slots), shift(irs::ScatterShift(slots.size() / BUCKET)) {
     absl::c_fill(slots, FREE);
   }
 
@@ -58,17 +59,20 @@ class HashSet {
     if (hash == FREE) {
       return !std::exchange(has_free, true);
     }
-    for (auto at = hash * SPREAD >> shift;; at += BUCKET) {
-      auto* bucket = slots.data() + (at & (slots.size() - BUCKET));
-      const auto held = irs::simd::Load<irs::simd::U64x4>(bucket);
-      const uint32_t same = irs::simd::MoveMask(held == hash);
-      const uint32_t free = irs::simd::MoveMask(held == FREE);
-      const auto usable = same != 0 ? same : free;
-      if (usable != 0) [[likely]] {
-        bucket[std::countr_zero(usable)] = hash;
-        return same == 0;
-      }
-    }
+    uint32_t same = 0;
+    uint32_t usable = 0;
+    const auto bucket = irs::ProbeSlots(
+      slots.size() / BUCKET, irs::ScatteredSlot(hash, shift),
+      [&](const idx_t at) IRS_FORCE_INLINE {
+        const auto held =
+          irs::simd::Load<irs::simd::U64x4>(slots.data() + at * BUCKET);
+        same = irs::simd::MoveMask(held == hash);
+        const uint32_t free = irs::simd::MoveMask(held == FREE);
+        usable = same != 0 ? same : free;
+        return usable != 0;
+      });
+    slots[bucket * BUCKET + std::countr_zero(usable)] = hash;
+    return same == 0;
   }
 
   idx_t Count() const {
@@ -82,7 +86,6 @@ class HashSet {
 
  private:
   static constexpr hash_t FREE = 0;
-  static constexpr hash_t SPREAD = 0x9E3779B97F4A7C15;
   static constexpr idx_t BUCKET = irs::simd::kLanes<irs::simd::U64x4>;
 
   const std::span<hash_t> slots;

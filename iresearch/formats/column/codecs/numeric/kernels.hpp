@@ -494,7 +494,7 @@ inline uint32_t MarkRunEnds(std::span<const uint32_t> ends, uint32_t run,
                             uint32_t row, uint32_t rows,
                             uint64_t* ended) noexcept {
   constexpr uint32_t kBits = BitsRequired<uint64_t>();
-  constexpr uint32_t kRowsPerEnd = 16;
+  constexpr uint32_t kRowsPerEnd = 32;
   constexpr uint32_t kMarks = 8;
   const auto runs = static_cast<uint32_t>(ends.size());
   if (kRowsPerEnd * (runs - run) < ends.back() - row) {
@@ -510,7 +510,11 @@ inline uint32_t MarkRunEnds(std::span<const uint32_t> ends, uint32_t run,
   while (rows != 0) {
     const auto some = std::min<uint32_t>(rows, STANDARD_VECTOR_SIZE);
     const auto words = (some + kBits - 1) / kBits;
-    const auto before = int64_t{static_cast<int32_t>(row)} + 1;
+    const auto first = std::bit_cast<uintptr_t>(&marks[0]) -
+                       static_cast<uintptr_t>(static_cast<int32_t>(row)) - 1;
+    const auto mark = [&](uint32_t end) IRS_FORCE_INLINE {
+      *std::bit_cast<uint8_t*>(first + end) = 0xFF;
+    };
     row += some;
     rows -= some;
     std::memset(marks, 0, size_t{words} * kBits);
@@ -518,11 +522,11 @@ inline uint32_t MarkRunEnds(std::span<const uint32_t> ends, uint32_t run,
          run += kMarks) {
 #pragma clang loop unroll(full)
       for (uint32_t k = 0; k != kMarks; ++k) {
-        marks[ends[run + k] - before] = 0xFF;
+        mark(ends[run + k]);
       }
     }
     for (; run != runs && ends[run] <= row; ++run) {
-      marks[ends[run] - before] = 0xFF;
+      mark(ends[run]);
     }
     for (uint32_t word = 0; word != words; ++word) {
       *ended++ = simd::MoveMask(
@@ -535,17 +539,32 @@ inline uint32_t MarkRunEnds(std::span<const uint32_t> ends, uint32_t run,
 template<typename U, typename T>
 void ExpandRuns(const uint64_t* ended, const U* runs, size_t rows,
                 T* out) noexcept {
-  const auto* masks = reinterpret_cast<const uint8_t*>(ended);
-  size_t row = 0;
-#pragma clang loop unroll_count(8)
-  for (; row + 8 <= rows; row += 8) {
-    const uint32_t mask = masks[row / 8];
-    ExpandRunRows(runs, mask, out + row);
+  constexpr uint32_t kBits = BitsRequired<uint64_t>();
+  const auto expand_eight = [&](uint64_t& word) IRS_FORCE_INLINE {
+    const uint32_t mask = word & 0xFF;
+    ExpandRunRows(runs, mask, out);
     runs += std::popcount(mask);
+    out += 8;
+    word >>= 8;
+  };
+  for (; rows >= kBits; rows -= kBits) {
+    auto word = *ended++;
+#pragma clang loop unroll(full)
+    for (uint32_t k = 0; k != kBits; k += 8) {
+      expand_eight(word);
+    }
   }
-  for (; row != rows; ++row) {
-    out[row] = std::bit_cast<T>(*runs);
-    runs += masks[row / 8] >> row % 8 & 1;
+  if (rows == 0) {
+    return;
+  }
+  auto word = *ended;
+  for (; rows >= 8; rows -= 8) {
+    expand_eight(word);
+  }
+  for (; rows != 0; --rows) {
+    *out++ = std::bit_cast<T>(*runs);
+    runs += word & 1;
+    word >>= 1;
   }
 }
 

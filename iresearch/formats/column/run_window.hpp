@@ -63,6 +63,11 @@ class RunWindow {
       return words[row / kBits] >> row % kBits & 1;
     }
 
+    void Put(uint32_t word, uint64_t bits) noexcept {
+      words[word] = bits;
+      count += std::popcount(bits);
+    }
+
     std::array<uint64_t, STANDARD_VECTOR_SIZE / kBits + 1> words{};
     uint32_t count = 0;
   };
@@ -173,15 +178,15 @@ class RunWindow {
       }
       const auto found = CompressBits(bits[word], kept);
       const auto shift = at % kBits;
-      const auto next = at + std::popcount(kept);
+      const auto next = at + static_cast<uint32_t>(std::popcount(kept));
       packed |= found << shift;
-      picked.words[at / kBits] = packed;
-      packed =
-        next / kBits == at / kBits ? packed : found >> 1 >> (kBits - 1 - shift);
-      picked.count += std::popcount(found);
+      if (next / kBits != at / kBits) {
+        picked.Put(at / kBits, packed);
+        packed = found >> 1 >> (kBits - 1 - shift);
+      }
       at = next;
     }
-    picked.words[at / kBits] = packed;
+    picked.Put(at / kBits, packed);
     return picked;
   }
 

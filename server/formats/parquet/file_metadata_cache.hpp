@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "iresearch/io/cache/external_file_cache.hpp"
@@ -93,7 +94,7 @@ class ParquetFileMetadataCache : public ObjectCacheEntry {
   bool IsEncrypted() const { return crypto_metadata != nullptr; }
   bool CanUseMetadataStatistics(
     const std::shared_ptr<ParquetEncryptionConfig>& encryption_config,
-    optional_ptr<const EncryptionKeyHash> encryption_key_hash = nullptr) const;
+    std::optional<EncryptionKeyHash>& key_hash) const;
   static EncryptionKeyHash CreateEncryptionKeyHash(
     const ParquetEncryptionConfig& encryption_config);
   bool IsValid(CachingFileHandle& new_handle) const;

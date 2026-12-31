@@ -96,60 +96,48 @@ static bool KnowsDeprecatedOrder(
   }
 }
 
-static std::optional<std::string_view> FindMin(
+struct ParquetBounds {
+  std::optional<std::string_view> min;
+  std::optional<std::string_view> max;
+};
+
+static ParquetBounds FindBounds(
   const LogicalType& type, const ParquetColumnSchema& schema_ele,
   const duckdb_parquet::Statistics& parquet_stats) {
-  if (parquet_stats.__isset.min_value) {
-    return parquet_stats.min_value;
-  }
-  if (parquet_stats.__isset.min &&
-      KnowsDeprecatedOrder(type, schema_ele, parquet_stats)) {
-    return parquet_stats.min;
-  }
-  return std::nullopt;
-}
-
-static std::optional<std::string_view> FindMax(
-  const LogicalType& type, const ParquetColumnSchema& schema_ele,
-  const duckdb_parquet::Statistics& parquet_stats) {
-  if (parquet_stats.__isset.max_value) {
-    return parquet_stats.max_value;
-  }
-  if (parquet_stats.__isset.max &&
-      KnowsDeprecatedOrder(type, schema_ele, parquet_stats)) {
-    return parquet_stats.max;
-  }
-  return std::nullopt;
-}
-
-static Value ValueOf(const LogicalType& type,
-                     const ParquetColumnSchema& schema_ele,
-                     std::optional<std::string_view> stats) {
-  return stats ? ParquetStatisticsUtils::ConvertValue(type, schema_ele, *stats)
-               : Value(type);
+  const auto& isset = parquet_stats.__isset;
+  const auto find =
+    [&](bool has_value, std::string_view value, bool has_deprecated,
+        std::string_view deprecated) -> std::optional<std::string_view> {
+    if (has_value) {
+      return value;
+    }
+    if (has_deprecated &&
+        KnowsDeprecatedOrder(type, schema_ele, parquet_stats)) {
+      return deprecated;
+    }
+    return std::nullopt;
+  };
+  return {
+    .min = find(isset.min_value, parquet_stats.min_value, isset.min,
+                parquet_stats.min),
+    .max = find(isset.max_value, parquet_stats.max_value, isset.max,
+                parquet_stats.max),
+  };
 }
 
 std::unique_ptr<BaseStatistics> ParquetStatisticsUtils::CreateNumericStats(
   const LogicalType& type, const ParquetColumnSchema& schema_ele,
-  const duckdb_parquet::Statistics& parquet_stats) {
+  const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan) {
+  const auto bounds = FindBounds(type, schema_ele, parquet_stats);
+  const auto value_of = [&](std::optional<std::string_view> bound) {
+    return bound ? ConvertValue(type, schema_ele, *bound) : Value(type);
+  };
   auto stats = NumericStats::CreateUnknown(type);
-  NumericStats::SetMin(
-    stats, ValueOf(type, schema_ele, FindMin(type, schema_ele, parquet_stats)));
-  NumericStats::SetMax(
-    stats, ValueOf(type, schema_ele, FindMax(type, schema_ele, parquet_stats)));
-  return stats.ToUnique();
-}
-
-static std::unique_ptr<BaseStatistics> CreateFloatingPointStats(
-  const LogicalType& type, const ParquetColumnSchema& schema_ele,
-  const duckdb_parquet::Statistics& parquet_stats) {
-  auto stats = NumericStats::CreateUnknown(type);
-
-  // floating point values can always have NaN values - hence we cannot use the
-  // max value from the file
-  NumericStats::SetMin(
-    stats, ValueOf(type, schema_ele, FindMin(type, schema_ele, parquet_stats)));
-  NumericStats::SetMax(stats, Value("nan").DefaultCastAs(type));
+  NumericStats::SetMin(stats, value_of(bounds.min));
+  // NaN compares larger than anything else and is not included in the Parquet
+  // min/max - hence we cannot use the max value from the file
+  NumericStats::SetMax(stats, can_have_nan ? Value("nan").DefaultCastAs(type)
+                                           : value_of(bounds.max));
   return stats.ToUnique();
 }
 
@@ -559,15 +547,8 @@ ParquetStatisticsUtils::TransformParquetStatistics(
       return CreateNumericStats(type, schema, parquet_stats);
     case LogicalTypeId::FLOAT:
     case LogicalTypeId::DOUBLE:
-      if (CanHaveNaN(parquet_stats, can_have_nan)) {
-        // The column can contain NaN values - create stats without an upper max
-        // value, as NaN compares larger than anything else and is not included
-        // in the Parquet min/max
-        return CreateFloatingPointStats(type, schema, parquet_stats);
-      } else {
-        // Otherwise we use the numeric stats as usual
-        return CreateNumericStats(type, schema, parquet_stats);
-      }
+      return CreateNumericStats(type, schema, parquet_stats,
+                                CanHaveNaN(parquet_stats, can_have_nan));
     case LogicalTypeId::BLOB:
     case LogicalTypeId::VARCHAR: {
       if (schema.schema_type != ParquetColumnSchemaType::COLUMN) {
@@ -582,12 +563,11 @@ ParquetStatisticsUtils::TransformParquetStatistics(
                                 parquet_stats.is_max_value_exact
                               ? StringStatsType::EXACT_STATS
                               : StringStatsType::TRUNCATED_STATS;
-      auto min_stats = FindMin(type, schema, parquet_stats);
+      auto [min_stats, max_stats] = FindBounds(type, schema, parquet_stats);
       if (min_stats &&
           !StringStatsAreValid(*min_stats, is_varchar, min_stats_type)) {
         min_stats.reset();
       }
-      auto max_stats = FindMax(type, schema, parquet_stats);
       if (max_stats &&
           !StringStatsAreValid(*max_stats, is_varchar, max_stats_type)) {
         max_stats.reset();

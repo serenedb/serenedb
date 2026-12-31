@@ -63,16 +63,19 @@ idx_t ParquetFileMetadataCache::UnaccountedMemory() const {
 
 bool ParquetFileMetadataCache::CanUseMetadataStatistics(
   const std::shared_ptr<ParquetEncryptionConfig>& encryption_config,
-  optional_ptr<const EncryptionKeyHash> provided_key_hash) const {
+  std::optional<EncryptionKeyHash>& key_hash) const {
   if (!IsEncrypted()) {
     // This can run from planner paths before ParquetReader validates the
     // encryption configuration.
     return !encryption_config;
   }
-  if (!encryption_config || !provided_key_hash) {
+  if (!encryption_config) {
     return false;
   }
-  return encryption_key_hash == *provided_key_hash;
+  if (!key_hash) {
+    key_hash = CreateEncryptionKeyHash(*encryption_config);
+  }
+  return encryption_key_hash == *key_hash;
 }
 
 ParquetFileMetadataCache::EncryptionKeyHash

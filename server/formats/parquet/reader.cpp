@@ -20,6 +20,7 @@
 #include <bit>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -478,16 +479,9 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
 static bool CanUseParquetMetadataStatistics(
   const std::shared_ptr<ParquetFileMetadataCache>& metadata,
   const ParquetOptions& parquet_options) {
-  ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash{};
-  optional_ptr<const ParquetFileMetadataCache::EncryptionKeyHash>
-    encryption_key_hash_ptr;
-  if (metadata->IsEncrypted() && parquet_options.encryption_config) {
-    encryption_key_hash = ParquetFileMetadataCache::CreateEncryptionKeyHash(
-      *parquet_options.encryption_config);
-    encryption_key_hash_ptr = encryption_key_hash;
-  }
+  std::optional<ParquetFileMetadataCache::EncryptionKeyHash> key_hash;
   return metadata->CanUseMetadataStatistics(parquet_options.encryption_config,
-                                            encryption_key_hash_ptr);
+                                            key_hash);
 }
 
 LogicalType ParquetReader::DeriveLogicalType(
@@ -900,6 +894,28 @@ static ColumnIndex CreateVariantTypedValuePushdown(
   return result_index;
 }
 
+static std::unique_ptr<ColumnReader> ExpressionReader(
+  ClientContext& context, std::vector<std::unique_ptr<ColumnReader>> children,
+  std::unique_ptr<Expression> expression) {
+  auto schema = std::make_unique<ParquetColumnSchema>(
+    ParquetColumnSchema::FromParentSchema(children[0]->Schema(),
+                                          expression->GetReturnType(),
+                                          ParquetColumnSchemaType::EXPRESSION));
+  return std::make_unique<ExpressionColumnReader>(
+    context, std::move(children), std::move(expression), std::move(schema));
+}
+
+static std::unique_ptr<ColumnReader> CastReader(
+  ClientContext& context, std::unique_ptr<ColumnReader> reader,
+  const LogicalType& type) {
+  auto cast = BoundCastExpression::AddCastToType(
+    context, std::make_unique<BoundReferenceExpression>(reader->Type(), 0ULL),
+    type);
+  std::vector<std::unique_ptr<ColumnReader>> children;
+  children.push_back(std::move(reader));
+  return ExpressionReader(context, std::move(children), std::move(cast));
+}
+
 std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
   ClientContext& context, const ColumnIndex& column_id,
   const ParquetColumnSchema& schema) const {
@@ -948,23 +964,10 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
             auto& child = indexes[0];
             auto child_index = child.GetPrimaryIndex();
             auto column_reader = std::move(children[child_index]);
-            auto& child_type = column_reader->Type();
-            if (!child.HasChildren() && child_type != child.GetType()) {
-              auto input =
-                std::make_unique<BoundReferenceExpression>(child_type, 0ULL);
-              auto cast_expression = BoundCastExpression::AddCastToType(
-                context, std::move(input), child.GetType());
-              auto expr_schema = std::make_unique<ParquetColumnSchema>(
-                ParquetColumnSchema::FromParentSchema(
-                  column_reader->Schema(), cast_expression->GetReturnType(),
-                  ParquetColumnSchemaType::EXPRESSION));
-
-              std::vector<std::unique_ptr<ColumnReader>> expression_children;
-              expression_children.push_back(std::move(column_reader));
-              auto expr_reader = std::make_unique<ExpressionColumnReader>(
-                context, std::move(expression_children),
-                std::move(cast_expression), std::move(expr_schema));
-              return std::move(expr_reader);
+            if (!child.HasChildren() &&
+                column_reader->Type() != child.GetType()) {
+              return CastReader(context, std::move(column_reader),
+                                child.GetType());
             }
             return column_reader;
           }
@@ -1015,20 +1018,8 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
           column_id.GetScanType().id() == LogicalTypeId::VARIANT) {
         return std::move(column_reader);
       }
-      const auto& scan_type = column_id.GetScanType();
-      auto input = std::make_unique<BoundReferenceExpression>(
-        LogicalType::VARIANT(), 0ULL);
-      auto cast_expression = BoundCastExpression::AddCastToType(
-        context, std::move(input), scan_type);
-      auto expr_schema = std::make_unique<ParquetColumnSchema>(
-        ParquetColumnSchema::FromParentSchema(
-          column_reader->Schema(), cast_expression->GetReturnType(),
-          ParquetColumnSchemaType::EXPRESSION));
-      std::vector<std::unique_ptr<ColumnReader>> child_readers;
-      child_readers.push_back(std::move(column_reader));
-      return std::make_unique<ExpressionColumnReader>(
-        context, std::move(child_readers), std::move(cast_expression),
-        std::move(expr_schema));
+      return CastReader(context, std::move(column_reader),
+                        column_id.GetScanType());
     }
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -1337,14 +1328,6 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
   }
 }
 
-static ParquetColumnSchema FileRowNumberSchema() {
-  return ParquetColumnSchema::FileRowNumber();
-}
-
-static ParquetColumnSchema FileRowGroupNumberSchema() {
-  return ParquetColumnSchema::FileRowGroupNumber();
-}
-
 std::unique_ptr<ParquetColumnSchema> ParquetReader::ParseSchema(
   ClientContext& context) {
   auto file_meta_data = GetFileMetadata();
@@ -1439,10 +1422,10 @@ void ParquetReader::InitializeSchema(ClientContext& context) {
 
 void ParquetReader::AddVirtualColumn(column_t virtual_column_id) {
   if (virtual_column_id == MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
-    root_schema->children.push_back(FileRowNumberSchema());
+    root_schema->children.push_back(ParquetColumnSchema::FileRowNumber());
   } else if (virtual_column_id ==
              ParquetReader::COLUMN_IDENTIFIER_FILE_ROW_GROUP_NUMBER) {
-    root_schema->children.push_back(FileRowGroupNumberSchema());
+    root_schema->children.push_back(ParquetColumnSchema::FileRowGroupNumber());
   } else {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Unsupported virtual column id ", virtual_column_id,
@@ -2101,14 +2084,8 @@ void ParquetReader::InitializeScan(ClientContext& context,
         auto& schema = root_schema->children[id.GetPrimaryIndex()];
         child_readers.push_back(CreateReaderRecursive(context, id, schema));
       }
-      auto expr_schema = std::make_unique<ParquetColumnSchema>(
-        ParquetColumnSchema::FromParentSchema(
-          child_readers[0]->Schema(), expression->GetReturnType(),
-          ParquetColumnSchemaType::EXPRESSION));
-      auto expr_reader = std::make_unique<ExpressionColumnReader>(
-        context, std::move(child_readers), expression->Copy(),
-        std::move(expr_schema));
-      state.column_readers[i] = std::move(expr_reader);
+      state.column_readers[i] = ExpressionReader(
+        context, std::move(child_readers), expression->Copy());
     } else {
       auto& index = column_indexes[i];
       auto column_id = index.GetPrimaryIndex();

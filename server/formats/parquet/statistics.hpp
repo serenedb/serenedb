@@ -102,7 +102,7 @@ struct ParquetStatisticsUtils {
 
   static std::unique_ptr<BaseStatistics> CreateNumericStats(
     const LogicalType& type, const ParquetColumnSchema& schema_ele,
-    const duckdb_parquet::Statistics& parquet_stats);
+    const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan = false);
 
  private:
   static Value ConvertValueInternal(const LogicalType& type,

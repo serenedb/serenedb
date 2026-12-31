@@ -26,7 +26,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
   const std::optional<OnConflictAction>& or_action,
   std::unique_ptr<BaseTableRef> insert_target,
   const std::optional<InsertColumnOrder>& by_name_or_position,
-  const std::optional<std::vector<std::string>>& insert_column_list,
+  std::optional<std::vector<Identifier>> insert_column_list,
   const std::optional<InsertOverriding>& overriding, InsertValues insert_values,
   std::optional<std::unique_ptr<OnConflictInfo>> on_conflict_clause,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>>
@@ -62,7 +62,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
     by_name_or_position.value_or(InsertColumnOrder::INSERT_BY_POSITION);
   node.overriding = overriding.value_or(InsertOverriding::NONE);
   if (insert_column_list) {
-    node.columns = StringsToIdentifiers(*insert_column_list);
+    node.columns = std::move(*insert_column_list);
   }
   node.default_values = insert_values.default_values;
   node.select_statement = std::move(insert_values.select_statement);
@@ -144,11 +144,6 @@ InsertValues PEGTransformerFactory::TransformSelectInsertValues(
   InsertValues result;
   result.select_statement = std::move(select_statement_internal);
   return result;
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformColumnList(
-  PEGTransformer& transformer, const std::vector<Identifier>& col_id) {
-  return IdentifiersToStrings(col_id);
 }
 
 }  // namespace duckdb

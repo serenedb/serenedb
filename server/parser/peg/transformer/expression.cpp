@@ -1521,7 +1521,7 @@ std::string PEGTransformerFactory::TransformQuestionMarkOperator(
 
 std::string PEGTransformerFactory::TransformQualifiedOperatorContents(
   PEGTransformer& transformer,
-  const std::optional<std::vector<std::string>>& col_id_dot,
+  const std::optional<std::vector<Identifier>>& col_id_dot,
   const std::string& any_operator_literal) {
   if (!col_id_dot || col_id_dot->empty()) {
     return any_operator_literal;
@@ -1657,8 +1657,7 @@ PEGTransformerFactory::TransformCollateExpression(
 }
 
 CollateExpressionTail PEGTransformerFactory::TransformCollateExpressionTail(
-  PEGTransformer& transformer,
-  const std::vector<std::string>& dotted_identifier,
+  PEGTransformer& transformer, const std::vector<Identifier>& dotted_identifier,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> cast_operator) {
   return {absl::StrJoin(dotted_identifier, "."), std::move(cast_operator)};
 }
@@ -2005,15 +2004,10 @@ PEGTransformerFactory::TransformTableReservedColumnName(
                                                std::move(table_qualification));
 }
 
-std::string PEGTransformerFactory::TransformColIdDot(
-  PEGTransformer& transformer, const Identifier& col_id) {
-  return col_id.GetIdentifierName();
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformStarExpression(
   PEGTransformer& transformer,
-  const std::optional<std::vector<std::string>>& star_qualifier_list,
+  std::optional<std::vector<Identifier>> star_qualifier_list,
   const std::optional<qualified_column_set_t>& exclude_list,
   std::optional<identifier_map_t<std::unique_ptr<ParsedExpression>>>
     replace_list,
@@ -2025,7 +2019,7 @@ PEGTransformerFactory::TransformStarExpression(
                       ERR_MSG("Did not expect more than one column in front "
                               "of a star expression"));
     }
-    result->RelationNameMutable() = Identifier{star_qualifier_list->front()};
+    result->RelationNameMutable() = std::move(star_qualifier_list->front());
   }
   const auto refuse_in_both = [](std::string_view column, std::string_view one,
                                  std::string_view other) {
@@ -2085,10 +2079,8 @@ qualified_column_set_t PEGTransformerFactory::TransformExcludeNameSingle(
 }
 
 QualifiedColumnName PEGTransformerFactory::TransformExcludeDottedName(
-  PEGTransformer& transformer,
-  const std::vector<std::string>& dotted_identifier) {
-  return QualifiedColumnName::FromParts(
-    StringsToIdentifiers(dotted_identifier));
+  PEGTransformer& transformer, std::vector<Identifier> dotted_identifier) {
+  return QualifiedColumnName::FromParts(std::move(dotted_identifier));
 }
 
 QualifiedColumnName PEGTransformerFactory::TransformExcludeColumnName(

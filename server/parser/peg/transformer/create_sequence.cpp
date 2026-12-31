@@ -128,9 +128,8 @@ SequenceOptions PEGTransformerFactory::TransformSeqAsType(
 }
 
 SequenceOptions PEGTransformerFactory::TransformSeqOwnedBy(
-  PEGTransformer& transformer, const std::vector<std::string>& column) {
-  return {.owned_by =
-            QualifiedColumnName::FromParts(StringsToIdentifiers(column))};
+  PEGTransformer& transformer, std::vector<Identifier> column) {
+  return {.owned_by = QualifiedColumnName::FromParts(std::move(column))};
 }
 
 }  // namespace duckdb

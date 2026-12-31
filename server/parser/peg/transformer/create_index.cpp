@@ -125,14 +125,9 @@ ParsedIndexKey PEGTransformerFactory::TransformIndexElement(
 }
 
 OpclassClause PEGTransformerFactory::TransformIndexOpclass(
-  PEGTransformer& transformer, const Identifier& name,
-  const std::optional<std::vector<std::string>>& labels,
+  PEGTransformer& transformer, std::vector<Identifier> name,
   std::optional<ParsedOptions> options) {
-  std::vector<Identifier> parts{name};
-  if (labels) {
-    parts.append_range(StringsToIdentifiers(*labels));
-  }
-  OpclassClause opclass{.name = QualifiedName::FromParts(std::move(parts))};
+  OpclassClause opclass{.name = QualifiedName::FromParts(std::move(name))};
   if (options) {
     opclass.options = ValuesOf(*options);
   }
@@ -179,11 +174,6 @@ OptionClause PEGTransformerFactory::TransformRelOption(
   std::optional<std::unique_ptr<ParsedExpression>> value) {
   return {name,
           value ? SharedExpression{std::move(*value)} : SharedExpression{}};
-}
-
-Identifier PEGTransformerFactory::TransformRelOptionName(
-  PEGTransformer& transformer, std::string name) {
-  return Identifier{std::move(name)};
 }
 
 std::string PEGTransformerFactory::TransformDottedColLabel(

@@ -52,8 +52,8 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentRoutine(
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentColumn(
-  PEGTransformer& transformer, const std::vector<std::string>& path) {
-  auto name = QualifiedColumnName::FromParts(StringsToIdentifiers(path));
+  PEGTransformer& transformer, std::vector<Identifier> path) {
+  auto name = QualifiedColumnName::FromParts(std::move(path));
   if (name.table.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("column name must be qualified"));

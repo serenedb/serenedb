@@ -91,13 +91,12 @@ std::string PluralOf(Kind kind) {
   return absl::StrCat(noun, noun.ends_with('x') ? "es" : "s");
 }
 
-ParsedConstraint KeyOf(ConstraintType type,
-                       std::span<const std::string> columns,
+ParsedConstraint KeyOf(ConstraintType type, std::vector<Identifier> columns,
                        std::optional<ConstraintCheckMode> check_mode) {
   return {
     .type = type,
     .check_mode = check_mode.value_or(ConstraintCheckMode::DEFAULT),
-    .columns = {columns.begin(), columns.end()},
+    .columns = std::move(columns),
   };
 }
 
@@ -500,16 +499,15 @@ ColumnWithClauses PEGTransformerFactory::TransformColumnDefinition(
 }
 
 ColumnWithClauses PEGTransformerFactory::TransformAddColumnEntry(
-  PEGTransformer&, const std::vector<std::string>& path,
+  PEGTransformer&, std::vector<Identifier> path,
   const std::optional<LogicalType>& type,
   std::optional<GeneratedClause> generated,
   std::optional<std::vector<ColumnClause>> clauses) {
-  auto names = StringsToIdentifiers(path);
-  auto name = std::move(names.back());
-  names.pop_back();
+  auto name = std::move(path.back());
+  path.pop_back();
   auto column =
     MakeColumn(std::move(name), type, std::move(generated), std::move(clauses));
-  column.parent = std::move(names);
+  column.parent = std::move(path);
   return column;
 }
 
@@ -599,7 +597,7 @@ ColumnClause PEGTransformerFactory::TransformCheckConstraint(
 
 ColumnClause PEGTransformerFactory::TransformForeignKeyConstraint(
   PEGTransformer&, std::unique_ptr<BaseTableRef> table,
-  const std::optional<std::vector<std::string>>& columns,
+  std::optional<std::vector<Identifier>> columns,
   const std::optional<bool>& key_actions,
   const std::optional<ConstraintCheckMode>& check_mode) {
   ParsedConstraint constraint{
@@ -608,16 +606,16 @@ ColumnClause PEGTransformerFactory::TransformForeignKeyConstraint(
   };
   constraint.referenced_table = table->GetQualifiedName();
   if (columns) {
-    constraint.referenced_columns = StringsToIdentifiers(*columns);
+    constraint.referenced_columns = std::move(*columns);
   }
   return constraint;
 }
 
 ColumnClause PEGTransformerFactory::TransformColumnCollation(
-  PEGTransformer&, const std::vector<std::string>& name) {
+  PEGTransformer&, const std::vector<Identifier>& name) {
   const bool in_pg_catalog = name.size() == 2 && name[0] == "pg_catalog";
-  return CollationClause{.name =
-                           in_pg_catalog ? name[1] : absl::StrJoin(name, ".")};
+  return CollationClause{.name = in_pg_catalog ? name[1].GetIdentifierName()
+                                               : absl::StrJoin(name, ".")};
 }
 
 ColumnClause PEGTransformerFactory::TransformIdentityConstraint(
@@ -704,28 +702,22 @@ ParsedConstraint PEGTransformerFactory::TransformTopCheckConstraint(
 }
 
 ParsedConstraint PEGTransformerFactory::TransformTopPrimaryKeyConstraint(
-  PEGTransformer&, const std::vector<std::string>& columns,
+  PEGTransformer&, std::vector<Identifier> columns,
   const std::optional<ConstraintCheckMode>& check_mode) {
-  return KeyOf(ConstraintType::Primary, columns, check_mode);
+  return KeyOf(ConstraintType::Primary, std::move(columns), check_mode);
 }
 
 ParsedConstraint PEGTransformerFactory::TransformTopUniqueConstraint(
-  PEGTransformer&, const std::vector<std::string>& columns,
+  PEGTransformer&, std::vector<Identifier> columns,
   const std::optional<ConstraintCheckMode>& check_mode) {
-  return KeyOf(ConstraintType::Unique, columns, check_mode);
+  return KeyOf(ConstraintType::Unique, std::move(columns), check_mode);
 }
 
 ParsedConstraint PEGTransformerFactory::TransformTopForeignKeyConstraint(
-  PEGTransformer&, const std::vector<std::string>& columns,
-  ColumnClause foreign_key) {
+  PEGTransformer&, std::vector<Identifier> columns, ColumnClause foreign_key) {
   auto constraint = std::get<ParsedConstraint>(std::move(foreign_key));
-  constraint.columns = StringsToIdentifiers(columns);
+  constraint.columns = std::move(columns);
   return constraint;
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformColumnIdList(
-  PEGTransformer&, const std::vector<Identifier>& columns) {
-  return IdentifiersToStrings(columns);
 }
 
 bool PEGTransformerFactory::TransformDeleteRows(PEGTransformer&) {
@@ -788,14 +780,14 @@ Identifier PEGTransformerFactory::TransformStringLiteralIdentifier(
   return Identifier{std::move(literal)};
 }
 
-std::vector<std::string> PEGTransformerFactory::TransformDottedIdentifier(
-  PEGTransformer&, const Identifier& name,
-  const std::optional<std::vector<std::string>>& labels) {
-  std::vector<std::string> parts;
+std::vector<Identifier> PEGTransformerFactory::TransformDottedIdentifier(
+  PEGTransformer&, Identifier name,
+  std::optional<std::vector<std::string>> labels) {
+  std::vector<Identifier> parts;
   parts.reserve(labels ? labels->size() + 1 : 1);
-  parts.push_back(name.GetIdentifierName());
+  parts.push_back(std::move(name));
   if (labels) {
-    parts.append_range(*labels);
+    parts.append_range(std::views::as_rvalue(*labels));
   }
   return parts;
 }

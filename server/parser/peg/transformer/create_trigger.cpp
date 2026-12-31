@@ -69,14 +69,9 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTriggerStmt(
 }
 
 TriggerEventClause PEGTransformerFactory::TransformTriggerEventUpdateOf(
-  PEGTransformer& transformer, const std::vector<std::string>& columns) {
+  PEGTransformer& transformer, std::vector<Identifier> columns) {
   return {.event = TriggerEventType::UPDATE_EVENT,
-          .columns = StringsToIdentifiers(columns)};
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformTriggerColumnList(
-  PEGTransformer& transformer, const std::vector<Identifier>& columns) {
-  return IdentifiersToStrings(columns);
+          .columns = std::move(columns)};
 }
 
 TransitionTables PEGTransformerFactory::TransformReferencingNewTableAs(

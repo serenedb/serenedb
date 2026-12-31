@@ -222,7 +222,7 @@ VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(
   PEGTransformer& transformer, const std::optional<std::string>& full,
   const std::optional<std::string>& freeze,
   const std::optional<std::string>& verbose,
-  const std::optional<std::string>& analyze) {
+  const std::optional<Identifier>& analyze) {
   if (full) {
     ThrowUnsupported(*full);
   }
@@ -283,16 +283,6 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(
   return options;
 }
 
-std::string PEGTransformerFactory::TransformOptAnalyze(
-  PEGTransformer& transformer, const Identifier& keyword) {
-  return "analyze";
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformNameList(
-  PEGTransformer& transformer, const std::vector<Identifier>& names) {
-  return IdentifiersToStrings(names);
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(
   PEGTransformer& transformer, const Identifier& keyword,
   const std::optional<std::vector<GenericCopyOption>>& options,
@@ -309,10 +299,10 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(
 
 VacuumTarget PEGTransformerFactory::TransformAnalyzeTarget(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> table,
-  const std::optional<std::vector<std::string>>& columns) {
+  std::optional<std::vector<Identifier>> columns) {
   VacuumTarget target{.name = table->GetQualifiedName()};
   if (columns) {
-    target.columns = StringsToIdentifiers(*columns);
+    target.columns = std::move(*columns);
   }
   return target;
 }

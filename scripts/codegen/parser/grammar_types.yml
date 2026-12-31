@@ -849,23 +849,6 @@ IdentifierVector:
     - IdentifierList
     - PrivilegeColumns
     - ColumnAliases
-
-RoleSpecList:
-  type: "std::vector<RoleSpec>"
-  rules:
-    - DefaultPrivForRole
-    - MemberList
-
-PrivilegeList:
-  type: "std::vector<PrivilegeClause>"
-  rules:
-    - AllPrivileges
-    - PrivilegeList
-    - SomePrivileges
-
-StringList:
-  type: "std::vector<std::string>"
-  rules:
     - ColumnIdList
     - InsertColumnList
     - ColumnList
@@ -885,6 +868,19 @@ StringList:
     - StarPartitionByColumnList: "{}"
     - ParenthesizedPartitionByColumnList
     - SinglePartitionByColumnList
+
+RoleSpecList:
+  type: "std::vector<RoleSpec>"
+  rules:
+    - DefaultPrivForRole
+    - MemberList
+
+PrivilegeList:
+  type: "std::vector<PrivilegeClause>"
+  rules:
+    - AllPrivileges
+    - PrivilegeList
+    - SomePrivileges
 
 GenericCopyOptionList:
   type: "std::vector<GenericCopyOption>"
@@ -1385,7 +1381,6 @@ String:
     - AnyAllOperatorName
     - QuestionMarkOperator
     - OtherOperator
-    - ColIdDot
     - AnyOperatorLiteral
     - Term
     - ZoneSign
@@ -1414,7 +1409,6 @@ String:
     - OperatorLiteral
     - CustomPrefixOperator
     - QualifiedPrefixOperator
-    - OptAnalyze
     - OptFull: "full"
     - OptFreeze: "freeze"
     - OptVerbose: "verbose"
@@ -1899,7 +1893,9 @@ IdentifierType:
     - CloseTarget
     - CloseAll: ""
     - AnalyzeKeyword: "analyze"
+    - OptAnalyze
     - ColId
+    - ColIdDot
     - ColIdOrString
     - TriggerTarget
     - AllTriggers: ""

@@ -151,16 +151,16 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyChanges(
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFile(
   PEGTransformer& transformer, std::string source,
-  const std::optional<std::vector<std::string>>& columns,
+  std::optional<std::vector<Identifier>> columns,
   std::unique_ptr<ParsedExpression> path,
   const std::optional<std::vector<GenericCopyOption>>& options) {
   auto rows = std::make_unique<SelectNode>();
   rows->from_table = std::make_unique<FileRef>(std::move(source));
   if (columns) {
     rows->select_list.reserve(columns->size());
-    for (const auto& column : *columns) {
+    for (auto& column : *columns) {
       rows->select_list.push_back(
-        std::make_unique<ColumnRefExpression>(Identifier{column}));
+        std::make_unique<ColumnRefExpression>(std::move(column)));
     }
   } else {
     rows->select_list.push_back(std::make_unique<StarExpression>());
@@ -186,7 +186,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFromDatabase(
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyTable(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> table,
-  const std::optional<std::vector<std::string>>& columns, const bool& from,
+  std::optional<std::vector<Identifier>> columns, const bool& from,
   std::unique_ptr<ParsedExpression> path,
   const std::optional<std::vector<GenericCopyOption>>& options,
   std::optional<std::unique_ptr<ParsedExpression>> condition) {
@@ -194,7 +194,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyTable(
   auto& info = *statement->info;
   info.table = table->GetQualifiedName();
   if (columns) {
-    info.select_list = StringsToIdentifiers(*columns);
+    info.select_list = std::move(*columns);
   }
   info.is_from = from;
   SetFile(info, std::move(path), options);
@@ -275,7 +275,7 @@ GenericCopyOption PEGTransformerFactory::TransformEncodingOption(
 
 GenericCopyOption PEGTransformerFactory::TransformForceQuoteOption(
   PEGTransformer& transformer, const std::optional<bool>& force_quote,
-  const std::vector<std::string>& star_symbol_column_list) {
+  const std::vector<Identifier>& star_symbol_column_list) {
   std::string func_name = force_quote ? "force_quote" : "quote";
   auto result = GenericCopyOption();
   result.name = Identifier(func_name);
@@ -297,7 +297,7 @@ GenericCopyOption PEGTransformerFactory::TransformQuoteAsOption(
 
 GenericCopyOption PEGTransformerFactory::TransformForceNullOption(
   PEGTransformer& transformer, const std::optional<bool>& force_not_null,
-  const std::vector<std::string>& column_list) {
+  const std::vector<Identifier>& column_list) {
   auto result = GenericCopyOption();
   result.name = force_not_null ? "force_not_null" : "force_null";
   for (auto& col : column_list) {
@@ -308,7 +308,7 @@ GenericCopyOption PEGTransformerFactory::TransformForceNullOption(
 
 GenericCopyOption PEGTransformerFactory::TransformPartitionByOption(
   PEGTransformer& transformer,
-  const std::vector<std::string>& partition_by_column_list) {
+  const std::vector<Identifier>& partition_by_column_list) {
   auto result = GenericCopyOption();
   result.name = "partition_by";
   if (partition_by_column_list.empty()) {
@@ -321,10 +321,10 @@ GenericCopyOption PEGTransformerFactory::TransformPartitionByOption(
   return result;
 }
 
-std::vector<std::string>
+std::vector<Identifier>
 PEGTransformerFactory::TransformSinglePartitionByColumnList(
   PEGTransformer& transformer, const Identifier& col_id) {
-  return {col_id.GetIdentifierName()};
+  return {col_id};
 }
 
 GenericCopyOption PEGTransformerFactory::TransformNullAsOption(

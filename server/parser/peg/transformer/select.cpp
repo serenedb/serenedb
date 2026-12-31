@@ -351,10 +351,10 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformJoinedTableRefChain(
 
 std::unique_ptr<TableRef>
 PEGTransformerFactory::TransformTableUnpivotClauseBody(
-  PEGTransformer& transformer, const std::vector<std::string>& unpivot_header,
+  PEGTransformer& transformer, std::vector<Identifier> unpivot_header,
   std::vector<PivotColumn> unpivot_value_list) {
   auto result = std::make_unique<PivotRef>();
-  result->unpivot_names = StringsToIdentifiers(unpivot_header);
+  result->unpivot_names = std::move(unpivot_header);
   result->pivots = std::move(unpivot_value_list);
   if (result->pivots.size() > 1) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -425,12 +425,12 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTablePivotClauseBody(
   PEGTransformer& transformer,
   std::vector<std::unique_ptr<ParsedExpression>> target_list,
   std::vector<PivotColumn> pivot_value_list,
-  const std::optional<std::vector<std::string>>& pivot_group_by_list) {
+  std::optional<std::vector<Identifier>> pivot_group_by_list) {
   auto result = std::make_unique<PivotRef>();
   result->aggregates = std::move(target_list);
   result->pivots = std::move(pivot_value_list);
   if (pivot_group_by_list) {
-    result->groups = StringsToIdentifiers(*pivot_group_by_list);
+    result->groups = std::move(*pivot_group_by_list);
   }
   return std::move(result);
 }
@@ -1322,10 +1322,10 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformParensTableRef(
 }
 
 PivotColumn PEGTransformerFactory::TransformUnpivotValueList(
-  PEGTransformer& transformer, const std::vector<std::string>& unpivot_header,
+  PEGTransformer& transformer, std::vector<Identifier> unpivot_header,
   std::vector<PivotColumnEntry> unpivot_target_list) {
   PivotColumn result;
-  result.unpivot_names = StringsToIdentifiers(unpivot_header);
+  result.unpivot_names = std::move(unpivot_header);
   if (result.unpivot_names.size() != 1) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),

@@ -31,10 +31,10 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/size.hpp"
 #include "server/execution/aggregate/top_amounts.hpp"
 

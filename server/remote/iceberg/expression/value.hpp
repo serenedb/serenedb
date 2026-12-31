@@ -53,7 +53,7 @@ struct DeserializeResult {
 struct SerializeResult {
  public:
   SerializeResult(const LogicalType& column_type, Value serialized_value)
-    : original_type(column_type), value(serialized_value) {}
+    : original_type(column_type), value(std::move(serialized_value)) {}
 
   SerializeResult() : original_type(LogicalType::INVALID), value(Value()) {}
 
@@ -99,7 +99,7 @@ struct IcebergValue {
                                         const LogicalType& column_type,
                                         SerializeBound bound_type);
   static SerializeResult SerializeValue(
-    Value input_value, const LogicalType& column_type,
+    const Value& input_value, const LogicalType& column_type,
     SerializeBound bound_type,
     const IcebergMetricsConfig& metrics_config = IcebergMetricsConfig());
   static std::string_view TruncateString(

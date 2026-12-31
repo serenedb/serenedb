@@ -19,56 +19,47 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 #include "simdutf.h"
 
 namespace duckdb {
 
-bool IsRegularCharacter(data_t c) {
-  return c >= 32 && c <= 126 && c != '\\' && c != '\'' && c != '"';
+static const ByteSet& EscapedBytes() {
+  static const ByteSet BYTES = [] {
+    ByteSet bytes("\\'\"");
+    bytes.AddRange('\x00', '\x1F');
+    bytes.AddRange('\x7F', '\xFF');
+    return bytes;
+  }();
+  return BYTES;
 }
 
 idx_t Blob::GetStringSize(string_t blob) {
-  auto data = const_data_ptr_cast(blob.GetData());
-  auto len = blob.GetSize();
-  idx_t str_len = 0;
-  for (idx_t i = 0; i < len; i++) {
-    if (IsRegularCharacter(data[i])) {
-      // ascii characters are rendered as-is
-      str_len++;
-    } else {
-      // non-ascii characters are rendered as hexadecimal (e.g. \x00)
-      str_len += 4;
-    }
-  }
-  return str_len;
+  return blob.GetSize() + 3 * CountSpecials(blob.AsView(), EscapedBytes());
 }
 
 void Blob::ToString(string_t blob, char* output) {
-  auto data = const_data_ptr_cast(blob.GetData());
-  auto len = blob.GetSize();
-  idx_t str_idx = 0;
-  for (idx_t i = 0; i < len; i++) {
-    if (IsRegularCharacter(data[i])) {
-      // ascii characters are rendered as-is
-      output[str_idx++] = UnsafeNumericCast<char>(data[i]);
-    } else {
-      // non-ascii characters are rendered as hexadecimal (e.g. \x00)
-      output[str_idx++] = '\\';
-      output[str_idx++] = 'x';
-      absl::BytesToHexStringInternal<true>(data + i, output + str_idx, 1);
-      str_idx += 2;
-    }
-  }
-  D_ASSERT(str_idx == GetStringSize(blob));
+  WriteEscaped(output, blob.AsView(), EscapedBytes(),
+               [](char* cursor, char byte) {
+                 cursor[0] = '\\';
+                 cursor[1] = 'x';
+                 absl::BytesToHexStringInternal<true>(
+                   const_data_ptr_cast(&byte), cursor + 2, 1);
+                 return cursor + 4;
+               });
 }
 
 std::string Blob::ToString(string_t blob) {
-  auto str_len = GetStringSize(blob);
-  auto buffer = std::make_unique_for_overwrite<char[]>(str_len);
-  Blob::ToString(blob, buffer.get());
-  return std::string(buffer.get(), str_len);
+  std::string result;
+  result.resize_and_overwrite(GetStringSize(blob),
+                              [&](char* data, size_t size) {
+                                ToString(blob, data);
+                                return size;
+                              });
+  return result;
 }
 
 void Blob::ToHex(std::string_view blob, char* output) {
@@ -108,7 +99,8 @@ bool Blob::TryGetBlobSize(string_t str, idx_t& str_len,
   if (parsed.Ok()) {
     return true;
   }
-  HandleCastError::AssignError(BlobTextError(str, parsed), parameters);
+  HandleCastError::AssignError(BlobTextError(str, parsed), parameters,
+                               ERRCODE_INVALID_TEXT_REPRESENTATION);
   return false;
 }
 
@@ -116,8 +108,9 @@ idx_t Blob::GetBlobSize(string_t str, CastParameters& parameters) {
   idx_t str_len;
   auto result = Blob::TryGetBlobSize(str, str_len, parameters);
   if (!result) {
-    throw InternalException(
-      "Blob::TryGetBlobSize failed but no exception was thrown!?");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Blob::TryGetBlobSize failed but no exception was thrown!?"));
   }
   return str_len;
 }
@@ -127,7 +120,8 @@ void Blob::ToBlob(string_t str, data_ptr_t output) {
   const auto parsed = TextParse::Blob<TextForm::DuckDB>(
     str.GetData(), str.GetSize(), char_ptr_cast(output), written);
   if (!parsed.Ok()) {
-    throw ConversionException(BlobTextError(str, parsed));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(BlobTextError(str, parsed)));
   }
 }
 
@@ -139,7 +133,8 @@ bool Blob::TryToBlob(string_t str, data_ptr_t output, idx_t& size,
   if (parsed.Ok()) {
     return true;
   }
-  HandleCastError::AssignError(BlobTextError(str, parsed), parameters);
+  HandleCastError::AssignError(BlobTextError(str, parsed), parameters,
+                               ERRCODE_INVALID_TEXT_REPRESENTATION);
   return false;
 }
 
@@ -201,8 +196,9 @@ std::string Blob::FromBase64(string_t blob) {
                                 return success ? size : 0;
                               });
   if (!success) {
-    throw ConversionException("Could not decode string \"%s\" as base64",
-                              blob.AsView());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Could not decode string \"", blob.AsView(), "\" as base64"));
   }
   return result;
 }
@@ -215,8 +211,9 @@ idx_t Blob::FromBase64Size(string_t str) {
 idx_t Blob::FromBase64(string_t str, data_ptr_t output, idx_t output_size) {
   size_t decoded_size = output_size;
   if (!TryFromBase64(str, char_ptr_cast(output), decoded_size)) {
-    throw ConversionException("Could not decode string \"%s\" as base64",
-                              str.AsView());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Could not decode string \"", str.AsView(), "\" as base64"));
   }
   return decoded_size;
 }

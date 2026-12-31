@@ -31,6 +31,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -161,14 +162,6 @@ BodyScope& RunsIn(Binder& binder, Oid place) {
 
 const RoleAccess& Binder::CheckAs() const {
   return scope->unchecked ? RoleAccess::System() : ActsAs();
-}
-
-const RoleAccess& Binder::ActsAs() const {
-  return *scope->lookup.ActsAs().privileges;
-}
-
-const RoleAccess& Binder::Role() const {
-  return *scope->lookup.ActsAs().current_user;
 }
 
 const RoleAccess& Binder::OwnerOf(const Object& object) {
@@ -394,7 +387,7 @@ void Binder::Call(const Object& routine, uint32_t node) {
   }
   if (IsCreated(routine) &&
       routine.As<sdb::catalog::FunctionDefinition>().result.empty()) {
-    throw ParameterNotResolvedException{};
+    throw irs::ParameterNotResolved{};
   }
 }
 
@@ -626,10 +619,6 @@ void Binder::NoteStar(const ParsedExpression& star, const LogicalType& value) {
     recorder->StarOfValue(star.node, value,
                           sdb::catalog::ColumnsOfRow(View(), value));
   }
-}
-
-void Binder::CheckPrivileges() {
-  global_binder_state->relation_check.Require();
 }
 
 }  // namespace duckdb

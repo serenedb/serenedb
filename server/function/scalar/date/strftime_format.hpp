@@ -13,8 +13,12 @@
 
 #include <absl/algorithm/container.h>
 
+#include <string>
+#include <string_view>
 #include <vector>
 
+#include "iresearch/utils/containers/small_vector.hpp"
+#include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar_function.hpp"
 
 namespace duckdb {
@@ -98,19 +102,19 @@ struct StrTimeFormat {
  public:
   virtual ~StrTimeFormat() = default;
 
-  static std::string ParseFormatSpecifier(const std::string& format_string,
+  static std::string ParseFormatSpecifier(std::string_view format_string,
                                           StrTimeFormat& format);
 
-  inline bool HasFormatSpecifier(StrTimeSpecifier s) const {
+  bool HasFormatSpecifier(StrTimeSpecifier s) const {
     return absl::c_linear_search(specifiers, s);
   }
   //! If the string format is empty
-  bool Empty() const;
+  bool Empty() const { return format_specifier.empty(); }
 
   //! The full format specifier, for error messages
   std::string format_specifier;
   //! The format specifiers
-  std::vector<StrTimeSpecifier> specifiers;
+  irs::containers::SmallVector<StrTimeSpecifier, 16> specifiers;
   //! The literals that appear in between the format specifiers
   //! The following must hold: literals.size() = specifiers.size() + 1
   //! Format is literals[0], specifiers[0], literals[1], ..., specifiers[n - 1],
@@ -124,21 +128,25 @@ struct StrTimeFormat {
   //! -1 if it is not a number
   std::vector<int> numeric_width;
 
-  void AddLiteral(std::string literal);
-  virtual void AddFormatSpecifier(std::string preceding_literal,
-                                  StrTimeSpecifier specifier);
+  virtual void AddFormatSpecifier(StrTimeSpecifier specifier);
+  virtual void Finish() {}
+
+ private:
+  static std::string AppendFormat(std::string_view format_string,
+                                  StrTimeFormat& format);
 };
 
 struct StrpTimeFormat
   : public StrTimeFormat {  // NOLINT: work-around bug in clang-tidy
  public:
-  StrpTimeFormat();
+  StrpTimeFormat() {}
 
   //! Type-safe parsing argument
   struct ParseResult {
     int32_t data[8];  // year, month, day, hour, min, sec, ns, offset
     std::string tz;
-    std::string error_message;
+    std::string_view error_message;
+    std::string_view expected;
     optional_idx error_position;
 
     bool is_special;
@@ -152,44 +160,49 @@ struct StrpTimeFormat
     timestamp_t ToTimestamp();
     timestamp_ns_t ToTimestampNS();
 
-    bool TryToDate(date_t& result);
-    bool TryToTimestamp(timestamp_t& result);
-    bool TryToTimestampNS(timestamp_ns_t& result);
+    bool TryTo(date_t& result);
+    bool TryTo(timestamp_t& result);
+    bool TryTo(timestamp_ns_t& result);
 
-    std::string FormatError(string_t input,
-                            const std::string& format_specifier);
+    std::string FormatError(std::string_view input,
+                            std::string_view format_specifier) const;
   };
 
  public:
   bool operator==(const StrpTimeFormat& other) const {
     return format_specifier == other.format_specifier;
   }
-  static bool TryParse(const std::string& format, const std::string& text,
-                       ParseResult& result);
 
   bool Parse(string_t str, ParseResult& result, bool strict = false) const;
 
   bool Parse(const char* data, size_t size, ParseResult& result,
              bool strict = false) const;
 
-  bool TryParseDate(const char* data, size_t size, date_t& result) const;
-  bool TryParseTimestamp(const char* data, size_t size,
-                         timestamp_t& result) const;
+  bool TryParse(std::string_view text, date_t& result,
+                std::string* error_message = nullptr) const;
+  bool TryParse(std::string_view text, timestamp_t& result,
+                std::string* error_message = nullptr) const;
+  bool TryParse(std::string_view text, timestamp_ns_t& result,
+                std::string* error_message = nullptr) const;
 
-  bool TryParseDate(string_t str, date_t& result,
-                    std::string& error_message) const;
-  bool TryParseTimestamp(string_t str, timestamp_t& result,
-                         std::string& error_message) const;
+  const irs::civil::PlansBySize& Plans() const { return plans; }
 
  protected:
   static std::string FormatStrpTimeError(std::string_view input,
                                          optional_idx position);
-  void AddFormatSpecifier(std::string preceding_literal,
-                          StrTimeSpecifier specifier) override;
+  void AddFormatSpecifier(StrTimeSpecifier specifier) override;
   int NumericSpecifierWidth(StrTimeSpecifier specifier);
   int32_t TryParseCollection(const char* data, idx_t& pos, idx_t size,
                              const string_t collection[],
                              idx_t collection_count) const;
+  void Finish() final;
+
+ private:
+  template<typename T>
+  bool TryParseAs(std::string_view text, T& result, std::string_view type,
+                  std::string* error_message) const;
+
+  irs::civil::PlansBySize plans;
 };
 
 }  // namespace duckdb

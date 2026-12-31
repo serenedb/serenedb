@@ -13,6 +13,8 @@
 
 #include <absl/strings/ascii.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/parser/peg/inlined_grammar.hpp"
@@ -44,19 +46,20 @@ enum class PEGParseState {
 class PEGExpressionParser {
  public:
   explicit PEGExpressionParser(const std::vector<PEGToken>& tokens_p)
-    : tokens(tokens_p), pos(0) {}
+    : tokens(tokens_p) {}
 
   PEGExpression Parse() {
     auto root = ParseChoice();
     if (pos != tokens.size()) {
-      throw InternalException("Unexpected trailing tokens in PEG rule");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected trailing tokens in PEG rule"));
     }
     return root;
   }
 
  private:
   const std::vector<PEGToken>& tokens;
-  idx_t pos;
+  idx_t pos{0};
 
   bool HasNext() const { return pos < tokens.size(); }
   const PEGToken& Peek() const { return tokens[pos]; }
@@ -123,7 +126,8 @@ class PEGExpressionParser {
       Advance();
       auto inner = ParseChoice();
       if (!IsOp(')')) {
-        throw InternalException("Expected closing ')' in PEG rule");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Expected closing ')' in PEG rule"));
       }
       Advance();
       if (inner.type == PEGExpression::Type::SEQUENCE) {
@@ -139,7 +143,8 @@ class PEGExpressionParser {
       return ParsePrimary();
     }
     if (!HasNext()) {
-      throw InternalException("Unexpected end of PEG rule tokens");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected end of PEG rule tokens"));
     }
     auto& token = Advance();
     switch (token.type) {
@@ -151,9 +156,9 @@ class PEGExpressionParser {
         PEGExpression fn(PEGExpression::Type::FUNCTION_CALL, token.text);
         auto body = ParseChoice();  // same "consume until close" as '(' does
         if (!IsOp(')')) {
-          throw InternalException(
-            "Expected closing ')' after function call '%s'",
-            token.text.AsView());
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Expected closing ')' after function call '",
+                                  token.text.AsView(), "'"));
         }
         Advance();
         fn.children.push_back(std::move(body));
@@ -162,12 +167,13 @@ class PEGExpressionParser {
       case PEGTokenType::REGEX:
         return PEGExpression(PEGExpression::Type::REGEX, token.text);
       default:
-        throw InternalException("unrecognized peg token type");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("unrecognized peg token type"));
     }
   }
 };
 
-static PEGExpression BuildExpression(const std::vector<PEGToken>& tokens) {
+PEGExpression BuildExpression(const std::vector<PEGToken>& tokens) {
   PEGExpressionParser parser(tokens);
   return parser.Parse();
 }
@@ -226,10 +232,10 @@ void PEGParser::ParseRules(const char* grammar) {
           c++;
         }
         if (c == start_pos) {
-          throw InternalException(
-            "Failed to parse grammar - expected an alpha-numeric rule name "
-            "(pos %d)",
-            c);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Failed to parse grammar - expected an "
+                                  "alpha-numeric rule name (pos ",
+                                  c, ")"));
         }
         rule_name = string_t(grammar + start_pos,
                              UnsafeNumericCast<uint32_t>(c - start_pos));
@@ -240,9 +246,11 @@ void PEGParser::ParseRules(const char* grammar) {
       case PEGParseState::RULE_SEPARATOR: {
         if (grammar[c] == '(') {
           if (!parameters.empty()) {
-            throw InternalException(
-              "Failed to parse grammar - multiple parameters at position %d",
-              c);
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG(
+                "Failed to parse grammar - multiple parameters at position ",
+                c));
           }
           // parameter
           c++;
@@ -251,27 +259,29 @@ void PEGParser::ParseRules(const char* grammar) {
             c++;
           }
           if (parameter_start == c) {
-            throw InternalException(
-              "Failed to parse grammar - expected a parameter at position %d",
-              c);
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG(
+                "Failed to parse grammar - expected a parameter at position ",
+                c));
           }
-          parameters.insert(std::make_pair(
+          parameters.emplace(
             string_t(grammar + parameter_start,
                      UnsafeNumericCast<uint32_t>(c - parameter_start)),
-            parameters.size()));
+            parameters.size());
           if (grammar[c] != ')') {
-            throw InternalException(
-              "Failed to parse grammar - expected closing bracket at position "
-              "%d",
-              c);
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("Failed to parse grammar - expected "
+                                    "closing bracket at position ",
+                                    c));
           }
           c++;
         } else {
           if (grammar[c] != '<' || grammar[c + 1] != '-') {
-            throw InternalException(
-              "Failed to parse grammar - expected a rule definition (<-) (pos "
-              "%d)",
-              c);
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("Failed to parse grammar - expected a rule "
+                                    "definition (<-) (pos ",
+                                    c, ")"));
           }
           c += 2;
           parse_state = PEGParseState::RULE_DEFINITION;
@@ -296,8 +306,10 @@ void PEGParser::ParseRules(const char* grammar) {
             c++;
           }
           if (!grammar[c]) {
-            throw InternalException(
-              "Failed to parse grammar - did not find closing ' (pos %d)", c);
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("Failed to parse grammar - did not find closing ' (pos ",
+                      c, ")"));
           }
           PEGToken token;
           token.text = string_t(grammar + literal_start,
@@ -306,10 +318,10 @@ void PEGParser::ParseRules(const char* grammar) {
           tokens.push_back(token);
           c++;
           if (grammar[c] == 'i') {
-            throw InternalException(
-              "Failed to parse grammar - unexpected \"i\" found in grammar "
-              "near rule %s",
-              rule_name.AsView());
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("Failed to parse grammar - unexpected "
+                                    "\"i\" found in grammar near rule ",
+                                    rule_name.AsView()));
           }
         } else if (absl::ascii_isalnum(grammar[c])) {
           // alphanumeric character - this is a rule reference
@@ -353,10 +365,11 @@ void PEGParser::ParseRules(const char* grammar) {
             bracket_count++;
           } else if (grammar[c] == ')') {
             if (bracket_count == 0) {
-              throw InternalException(
-                "Failed to parse grammar - unclosed bracket at position %d in "
-                "rule %s",
-                c, rule_name.AsView());
+              THROW_SQL_ERROR(
+                ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                ERR_MSG(
+                  "Failed to parse grammar - unclosed bracket at position ", c,
+                  " in rule ", rule_name.AsView()));
             }
             bracket_count--;
           } else if (grammar[c] == '/') {
@@ -369,9 +382,10 @@ void PEGParser::ParseRules(const char* grammar) {
           tokens.push_back(token);
           c++;
         } else {
-          throw InternalException(
-            "Unrecognized rule contents in rule %s (character %s)",
-            rule_name.AsView(), std::string_view(grammar + c, 1));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unrecognized rule contents in rule ", rule_name.AsView(),
+                    " (character ", std::string_view(grammar + c, 1), ")"));
         }
         break;
       }
@@ -383,14 +397,15 @@ void PEGParser::ParseRules(const char* grammar) {
     }
   }
   if (parse_state == PEGParseState::RULE_SEPARATOR) {
-    throw InternalException(
-      "Failed to parse grammar - rule %s does not have a definition",
-      rule_name.AsView());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Failed to parse grammar - rule ",
+                            rule_name.AsView(), " does not have a definition"));
   }
   if (parse_state == PEGParseState::RULE_DEFINITION) {
     if (tokens.empty()) {
-      throw InternalException("Failed to parse grammar - rule %s is empty",
-                              rule_name.AsView());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to parse grammar - rule ",
+                              rule_name.AsView(), " is empty"));
     }
     rules.emplace_back(rule_name,
                        PEGRule(std::move(parameters), BuildExpression(tokens)));

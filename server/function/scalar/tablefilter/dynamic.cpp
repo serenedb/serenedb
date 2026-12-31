@@ -13,6 +13,8 @@
 
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
@@ -22,14 +24,6 @@
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
-
-DynamicFilterFunctionData::DynamicFilterFunctionData(
-  std::shared_ptr<DynamicFilterData> filter_data_p)
-  : filter_data(std::move(filter_data_p)) {}
-
-std::unique_ptr<FunctionData> DynamicFilterFunctionData::Copy() const {
-  return std::make_unique<DynamicFilterFunctionData>(filter_data);
-}
 
 bool DynamicFilterFunctionData::Equals(const FunctionData& other_p) const {
   auto& other = downCast<DynamicFilterFunctionData>(other_p);
@@ -72,8 +66,9 @@ static idx_t SelectDynamicFilter(const Vector& input,
       return VectorOperations::LessThanEquals(input, constant, nullptr, count,
                                               &result_sel, nullptr);
     default:
-      throw InternalException("Unknown comparison type for DynamicFilter: %s",
-                              magic_enum::enum_name(comparison_type));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown comparison type for DynamicFilter: ",
+                              magic_enum::enum_name(comparison_type)));
   }
 }
 

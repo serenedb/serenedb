@@ -8,6 +8,14 @@
         "type": "scalar_function"
     },
     {
+        "name": "__internal_error",
+        "struct": "ErrorWithCodeFun",
+        "parameters": "message,sqlstate",
+        "description": "Throws the given error message with the given SQLSTATE",
+        "example": "__internal_error('duplicate key', '22030')",
+        "type": "scalar_function"
+    },
+    {
         "name": "__internal_of_row",
         "struct": "OfRowFun",
         "parameters": "value,row",
@@ -72,7 +80,7 @@
         "type": "scalar_function",
         "extra_functions": [
             "static bool IsError(const BoundScalarFunction &function);",
-            "static void SetSubtype(class BoundFunctionExpression &error, std::string subtype);"
+            "static void SetErrcode(class BoundFunctionExpression &error, int errcode);"
         ]
     },
     {

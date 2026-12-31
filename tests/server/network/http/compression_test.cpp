@@ -157,19 +157,19 @@ class EchoHandler final : public network::HttpHandler {
 class Harness {
  public:
   Harness() : _context{.router = _router, .login = false} {
-    _router.Add(network::HttpMethod::Get, "/large",
+    _router.Add(irs::http::Method::Get, "/large",
                 std::make_unique<FixedHandler>(kLarge));
-    _router.Add(network::HttpMethod::Head, "/large",
+    _router.Add(irs::http::Method::Head, "/large",
                 std::make_unique<FixedHandler>(kLarge));
-    _router.Add(network::HttpMethod::Get, "/small",
+    _router.Add(irs::http::Method::Get, "/small",
                 std::make_unique<FixedHandler>(kSmall));
-    _router.Add(network::HttpMethod::Get, "/noise",
+    _router.Add(irs::http::Method::Get, "/noise",
                 std::make_unique<FixedHandler>(kNoise));
-    _router.Add(network::HttpMethod::Get, "/chunked",
+    _router.Add(irs::http::Method::Get, "/chunked",
                 std::make_unique<ChunkedHandler>());
-    _router.Add(network::HttpMethod::Get, "/known",
+    _router.Add(irs::http::Method::Get, "/known",
                 std::make_unique<KnownLengthHandler>());
-    _router.Add(network::HttpMethod::Post, "/echo",
+    _router.Add(irs::http::Method::Post, "/echo",
                 std::make_unique<EchoHandler>());
     _router.Build();
     _context.cancel = &_cancel;
@@ -493,7 +493,7 @@ int DecodeErrcode(std::string_view body, std::string_view field,
   try {
     DecodeAll(body, field, max_bytes);
   } catch (const irs::SqlException& error) {
-    return error.error().errcode;
+    return error.Code();
   }
   return 0;
 }

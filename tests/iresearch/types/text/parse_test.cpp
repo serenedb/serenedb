@@ -51,6 +51,7 @@ using duckdb::dtime_ns_t;
 using duckdb::dtime_t;
 using duckdb::hugeint_t;
 using duckdb::idx_t;
+using duckdb::Interval;
 using duckdb::NumericLimits;
 using duckdb::TextFailure;
 using duckdb::TextForm;
@@ -170,10 +171,12 @@ TEST(TextParseTest, DuckDBIntegers) {
   CheckFailure<TextForm::DuckDB, int32_t>("2147483648", TextFailure::RANGE);
   CheckFailure<TextForm::DuckDB, int32_t>("-2147483649", TextFailure::RANGE);
   CheckFailure<TextForm::DuckDB, int32_t>("0x80000000", TextFailure::RANGE);
-  CheckFailure<TextForm::DuckDB, int8_t>("1000.0", TextFailure::SYNTAX);
+  CheckFailure<TextForm::DuckDB, int8_t>("1000.0", TextFailure::RANGE);
   CheckNumber<TextForm::DuckDB, int8_t>("1584.92e-2", 16);
-  CheckFailure<TextForm::DuckDB, int8_t>("-128.5", TextFailure::SYNTAX);
-  CheckFailure<TextForm::DuckDB, uint32_t>("-1", TextFailure::SYNTAX);
+  CheckFailure<TextForm::DuckDB, int8_t>("-128.5", TextFailure::RANGE);
+  CheckFailure<TextForm::DuckDB, int8_t>("1e30", TextFailure::RANGE);
+  CheckFailure<TextForm::DuckDB, int8_t>("1.2.3", TextFailure::SYNTAX);
+  CheckFailure<TextForm::DuckDB, uint32_t>("-1", TextFailure::RANGE);
   CheckFailure<TextForm::DuckDB, uint32_t>("-", TextFailure::SYNTAX);
   CheckFailure<TextForm::DuckDB, uint32_t>("-0.0", TextFailure::SYNTAX);
   CheckFailure<TextForm::DuckDB, uint32_t>("4294967296", TextFailure::RANGE);
@@ -412,7 +415,7 @@ TEST(TextParseTest, DecimalsWithAndWithoutTheFastPath) {
 template<typename Form>
 TextParsed ParseDate(std::string_view text, date_t& out) {
   const ParseBuffer buffer{text};
-  return TextParse::Date<Form>(buffer.bytes, buffer.size, out);
+  return TextParse::Temporal<Form>(buffer.bytes, buffer.size, out);
 }
 
 TEST(TextParseTest, DatesInEachForm) {
@@ -450,7 +453,7 @@ TEST(TextParseTest, DatesInEachForm) {
 template<typename Form>
 TextParsed ParseTimestamp(std::string_view text, timestamp_t& out) {
   const ParseBuffer buffer{text};
-  return TextParse::Timestamp<Form>(buffer.bytes, buffer.size, out);
+  return TextParse::Temporal<Form>(buffer.bytes, buffer.size, out);
 }
 
 TEST(TextParseTest, TimestampsAndTimesInEachForm) {
@@ -487,7 +490,8 @@ TEST(TextParseTest, TimestampsAndTimesInEachForm) {
 
   const auto time = [](std::string_view text, auto form, dtime_t& value) {
     const ParseBuffer buffer{text};
-    return TextParse::Time<decltype(form)>(buffer.bytes, buffer.size, value);
+    return TextParse::Temporal<decltype(form)>(buffer.bytes, buffer.size,
+                                               value);
   };
   dtime_t clock;
   ASSERT_TRUE(time("10:11:12.5", TextForm::Postgres{}, clock).Ok());
@@ -500,6 +504,12 @@ TEST(TextParseTest, TimestampsAndTimesInEachForm) {
             time("10:61:00", TextForm::DuckDB{}, clock).failure);
   ASSERT_EQ(TextFailure::SYNTAX,
             time("garbage", TextForm::Postgres{}, clock).failure);
+  ASSERT_TRUE(time("23:59:59.999999", TextForm::DuckDBStrict{}, clock).Ok());
+  ASSERT_EQ(Time::FromTime(23, 59, 59, 999999), clock);
+  ASSERT_TRUE(time("10:11:12.1234567", TextForm::DuckDB{}, clock).Ok());
+  ASSERT_EQ(Time::FromTime(10, 11, 12, 123456), clock);
+  ASSERT_TRUE(time("24:00:00", TextForm::Postgres{}, clock).Ok());
+  ASSERT_EQ(Interval::MICROS_PER_DAY, clock.value);
 }
 
 TEST(TextParseTest, InvalidMonthsHaveADistinctFailure) {
@@ -679,22 +689,22 @@ TEST(TextParseTest, NanosecondTimesAndCoarseTimestamps) {
   const ParseBuffer time{"10:11:12.123456789+02"};
   dtime_ns_t nanos;
   ASSERT_TRUE(
-    TextParse::Time<TextForm::Postgres>(time.bytes, time.size, nanos).Ok());
+    TextParse::Temporal<TextForm::Postgres>(time.bytes, time.size, nanos).Ok());
   ASSERT_EQ((((10 * 60 + 11) * 60 + 12) * 1000000000LL + 123456789),
             nanos.value);
   ASSERT_TRUE(
-    TextParse::Time<TextForm::DuckDB>(time.bytes, time.size, nanos).Ok());
+    TextParse::Temporal<TextForm::DuckDB>(time.bytes, time.size, nanos).Ok());
   const ParseBuffer stamp{"2024-02-29 23:59:59.987654321"};
   timestamp_ns_t ns;
   ASSERT_TRUE(
-    TextParse::Timestamp<TextForm::Postgres>(stamp.bytes, stamp.size, ns).Ok());
+    TextParse::Temporal<TextForm::Postgres>(stamp.bytes, stamp.size, ns).Ok());
   ASSERT_EQ(987654321, ns.value % 1000000000LL);
   timestamp_ms_t ms;
   ASSERT_TRUE(
-    TextParse::Timestamp<TextForm::DuckDB>(stamp.bytes, stamp.size, ms).Ok());
+    TextParse::Temporal<TextForm::DuckDB>(stamp.bytes, stamp.size, ms).Ok());
   timestamp_sec_t sec;
   ASSERT_TRUE(
-    TextParse::Timestamp<TextForm::DuckDBStrict>(stamp.bytes, stamp.size, sec)
+    TextParse::Temporal<TextForm::DuckDBStrict>(stamp.bytes, stamp.size, sec)
       .Ok());
   ASSERT_EQ(sec.value, (ms.value + 500) / 1000);
 }

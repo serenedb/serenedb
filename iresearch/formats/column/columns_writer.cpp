@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
-#include <iterator>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -72,8 +72,8 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
       .elem = MetaRows(meta.children[0]),
     });
   }
-  absl::c_move(part.data, std::back_inserter(meta.data));
-  absl::c_move(part.validity, std::back_inserter(meta.validity));
+  meta.data.append_range(std::views::as_rvalue(part.data));
+  meta.validity.append_range(std::views::as_rvalue(part.validity));
   for (size_t i = 0; i != part.children.size(); ++i) {
     AppendPart(meta.children[i], part.children[i]);
   }
@@ -87,8 +87,6 @@ ColWriter::ColWriter(FileTracker& tracker, WriteTier tier)
     _file{
       [&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
     _write_ctx{irs::Runtime::Get().Buffers(), _file} {}
-
-ColWriter::~ColWriter() = default;
 
 void ColWriter::SetFieldOptions(
   const IndexFieldOptions* field_options) noexcept {
@@ -197,10 +195,6 @@ ColumnWriter& ColWriter::OpenColumnPart(field_id id, uint32_t part,
   return *writer;
 }
 
-void ColWriter::CloseColumnPart(field_id id, uint32_t part) {
-  Close(PartOf(id, part));
-}
-
 ColumnMeta ColWriter::Assemble(Column& column) {
   SDB_ASSERT(absl::c_all_of(column, [](const ColumnEntry& part) {
     return !part.writer &&
@@ -215,8 +209,6 @@ ColumnMeta ColWriter::Assemble(Column& column) {
   }
   return meta;
 }
-
-void ColWriter::Rollback() noexcept { _reader.reset(); }
 
 void ColWriter::Reorder(uint64_t rows, std::span<const uint32_t> new2old) {
   SDB_ASSERT(new2old.empty() || new2old.size() == rows);
@@ -256,12 +248,6 @@ ColWriter::StagedSize ColWriter::Staged() const noexcept {
   return size;
 }
 
-constexpr auto kNoCancel = [] { return true; };
-
-bool ColWriter::Commit(uint64_t target_row, std::span<const uint32_t> new2old) {
-  return Commit(target_row, kNoCancel, new2old);
-}
-
 uint64_t ColWriter::RowGroupRows(uint64_t row,
                                  uint64_t uniform) const noexcept {
   const auto next = absl::c_upper_bound(_row_group_starts, row);
@@ -269,11 +255,8 @@ uint64_t ColWriter::RowGroupRows(uint64_t row,
                                          : *next - row;
 }
 
-bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
-                       std::span<const uint32_t> new2old) {
-  if (_committed) {
-    return true;
-  }
+void ColWriter::Commit(uint64_t target_row, std::span<const uint32_t> new2old) {
+  SDB_ASSERT(!_committed);
   SDB_ASSERT(new2old.empty() || _deferred);
   if (!new2old.empty()) {
     Reorder(target_row, new2old);
@@ -282,15 +265,12 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
   if (_columns.empty()) {
     _reader = std::make_shared<SegmentReader>(nullptr, SegmentMeta{});
     _committed = true;
-    return true;
+    return;
   }
   for (auto& column : _columns) {
     auto& entry = column.front();
     if (!entry.writer) {
       continue;
-    }
-    if (!progress()) {
-      return false;
     }
     SDB_ASSERT(column.size() == 1);
     Close(entry);
@@ -309,7 +289,6 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
     out ? format_utils::CloseOutput(*out, _tracker, kColFile) : nullptr;
   _reader = std::make_shared<SegmentReader>(std::move(file), std::move(meta));
   _committed = true;
-  return true;
 }
 
 }  // namespace irs

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
@@ -18,7 +20,12 @@ namespace duckdb {
 class LogicalSetOperation : public LogicalOperator {
   LogicalSetOperation(TableIndex table_index, idx_t column_count,
                       LogicalOperatorType type, bool setop_all,
-                      bool allow_out_of_order);
+                      bool allow_out_of_order)
+    : LogicalOperator(type),
+      setop_all(setop_all),
+      allow_out_of_order(allow_out_of_order),
+      table_index(table_index),
+      column_count(column_count) {}
 
  public:
   LogicalPlanSQLExportResult ToSQL(
@@ -55,8 +62,13 @@ class LogicalSetOperation : public LogicalOperator {
   std::vector<TableIndex> GetTableIndex() const override;
   std::string GetName() const override;
 
+  bool AgreesOnEqualRows(ClientContext& context, const Expression& condition);
+
  protected:
   void ResolveTypes() override { types = children[0]->types; }
 };
+
+bool AgreesOnEqualValues(ClientContext& context, const Expression& expr,
+                         std::span<const LogicalType> columns);
 
 }  // namespace duckdb

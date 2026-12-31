@@ -13,26 +13,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
-
-BoundUnnestExpression::BoundUnnestExpression(LogicalType return_type)
-  : Expression(ExpressionType::BOUND_UNNEST, ExpressionClass::BOUND_UNNEST,
-               std::move(return_type)) {}
-
-bool BoundUnnestExpression::IsFoldable() const { return false; }
-
-std::string BoundUnnestExpression::ToString() const {
-  return absl::StrCat("UNNEST(", child->ToString(), ")");
-}
-
-hash_t BoundUnnestExpression::NodeHash() const {
-  hash_t result = Expression::NodeHash();
-  return CombineHash(result, duckdb::Hash("unnest"));
-}
 
 bool BoundUnnestExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {

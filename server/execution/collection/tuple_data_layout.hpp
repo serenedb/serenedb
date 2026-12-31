@@ -11,7 +11,9 @@
 
 #pragma once
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include <memory>
+#include <vector>
+
 #include "iresearch/vector/validity_mask.hpp"
 #include "server/execution/aggregate/object.hpp"
 #include "server/execution/collection/tuple_data_layout_enums.hpp"
@@ -24,7 +26,7 @@ class TupleDataLayout {
   using ValidityBytes = TemplatedValidityMask<uint8_t>;
 
   //! Creates an empty TupleDataLayout
-  TupleDataLayout();
+  TupleDataLayout() {}
   //! Create a copy of this TupleDataLayout
   TupleDataLayout Copy() const;
 
@@ -51,52 +53,46 @@ class TupleDataLayout {
   void Initialize(Aggregates aggregates_p);
 
   //! Returns the number of data columns
-  inline idx_t ColumnCount() const { return types.size(); }
+  idx_t ColumnCount() const { return types.size(); }
   //! Returns a list of the column types for this data chunk
-  inline const std::vector<LogicalType>& GetTypes() const { return types; }
+  const std::vector<LogicalType>& GetTypes() const { return types; }
   //! Returns the number of aggregates
-  inline idx_t AggregateCount() const { return aggregates.size(); }
+  idx_t AggregateCount() const { return aggregates.size(); }
   //! Returns a list of the aggregates for this data chunk
-  inline Aggregates& GetAggregates() { return aggregates; }
-  const inline Aggregates& GetAggregates() const { return aggregates; }
-  //! Returns a map from column id to the struct TupleDataLayout
-  const inline TupleDataLayout& GetStructLayout(idx_t col_idx) const {
-    D_ASSERT(struct_layouts->find(col_idx) != struct_layouts->end());
-    return struct_layouts->find(col_idx)->second;
+  Aggregates& GetAggregates() { return aggregates; }
+  const Aggregates& GetAggregates() const { return aggregates; }
+  //! Returns the TupleDataLayout of a struct column
+  const TupleDataLayout& GetStructLayout(idx_t col_idx) const {
+    D_ASSERT(col_idx < struct_layouts.size() && struct_layouts[col_idx]);
+    return *struct_layouts[col_idx];
   }
   //! Returns the total width required for each row, including padding
-  inline idx_t GetRowWidth() const { return row_width; }
-  //! Returns the offset to the start of the data
-  inline idx_t GetDataOffset() const { return flag_width; }
+  idx_t GetRowWidth() const { return row_width; }
   //! Returns the total width required for the data, including padding
-  inline idx_t GetDataWidth() const { return data_width; }
+  idx_t GetDataWidth() const { return data_width; }
   //! Returns the offset to the start of the aggregates
-  inline idx_t GetAggrOffset() const { return flag_width + data_width; }
+  idx_t GetAggrOffset() const { return flag_width + data_width; }
   //! Returns the total width required for the aggregates, including padding
-  inline idx_t GetAggrWidth() const { return aggr_width; }
+  idx_t GetAggrWidth() const { return aggr_width; }
   //! Returns the column offsets into each row
-  inline const std::vector<idx_t>& GetOffsets() const { return offsets; }
+  const std::vector<idx_t>& GetOffsets() const { return offsets; }
   //! Returns whether all columns in this layout are constant size
-  inline bool AllConstant() const { return all_constant; }
-  inline const std::vector<idx_t>& GetVariableColumns() const {
+  bool AllConstant() const { return all_constant; }
+  const std::vector<idx_t>& GetVariableColumns() const {
     return variable_columns;
   }
   //! Gets offset to where heap size is stored
-  inline idx_t GetHeapSizeOffset() const { return heap_size_offset; }
+  idx_t GetHeapSizeOffset() const { return heap_size_offset; }
   //! Returns the width of the owner-managed trailing region (0 unless requested
   //! at initialization)
-  inline idx_t GetTrailingRegionWidth() const { return trailing_region_width; }
+  idx_t GetTrailingRegionWidth() const { return trailing_region_width; }
   //! Returns the offset of the owner-managed trailing region within each row
-  inline idx_t GetTrailingRegionOffset() const {
+  idx_t GetTrailingRegionOffset() const {
     D_ASSERT(trailing_region_width > 0);
     return trailing_region_offset;
   }
   //! Returns whether any of the aggregates have a destructor
-  inline bool HasDestructor() const { return !aggr_destructor_idxs.empty(); }
-  //! Returns the indices of the aggregates that have destructors
-  inline const std::vector<idx_t>& GetAggregateDestructorIndices() const {
-    return aggr_destructor_idxs;
-  }
+  bool HasDestructor() const { return !aggr_destructor_idxs.empty(); }
   inline void ClearDestructorStates(const data_ptr_t row) const {
     for (const auto aggr_idx : aggr_destructor_idxs) {
       memset(row + offsets[ColumnCount() + aggr_idx], 0,
@@ -104,10 +100,10 @@ class TupleDataLayout {
     }
   }
   //! Returns whether none of the columns have NULLs
-  inline bool CannotHaveNull() const {
+  bool CannotHaveNull() const {
     return validity_type == TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
   }
-  inline bool CanHaveNull() const {
+  bool CanHaveNull() const {
     return validity_type != TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
   }
   //! Returns whether any of the columns are nested (they can compare equal even
@@ -120,29 +116,30 @@ class TupleDataLayout {
   //! The aggregate functions
   Aggregates aggregates;
   //! Whether all columns in this layout are constant size
-  bool all_constant;
+  bool all_constant{true};
   //! Whether none of the columns have NULLs
-  TupleDataValidityType validity_type;
-  //! Structs are a recursive TupleDataLayout
-  std::unique_ptr<irs::containers::FlatHashMap<idx_t, TupleDataLayout>>
-    struct_layouts;
+  TupleDataValidityType validity_type{
+    TupleDataValidityType::CAN_HAVE_NULL_VALUES};
+  //! Structs are a recursive TupleDataLayout, at the index of their column;
+  //! empty without structs
+  std::vector<std::unique_ptr<TupleDataLayout>> struct_layouts;
   //! The width of the validity header
-  idx_t flag_width;
+  idx_t flag_width{0};
   //! The width of the data portion
-  idx_t data_width;
+  idx_t data_width{0};
   //! The width of the aggregate state portion
-  idx_t aggr_width;
+  idx_t aggr_width{0};
   //! The width of the entire row
-  idx_t row_width;
+  idx_t row_width{0};
   //! The width and offset of the owner-managed trailing region
-  idx_t trailing_region_width;
-  idx_t trailing_region_offset;
+  idx_t trailing_region_width{0};
+  idx_t trailing_region_offset{0};
   //! The offsets to the columns and aggregate data in each row
   std::vector<idx_t> offsets;
   //! Indices of the variable columns
   std::vector<idx_t> variable_columns;
   //! Offset to the heap size of every row
-  idx_t heap_size_offset;
+  idx_t heap_size_offset{0};
   //! Indices of aggregate functions that have a destructor
   std::vector<idx_t> aggr_destructor_idxs;
 };

@@ -37,6 +37,7 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/role_capability.hpp"
@@ -106,6 +107,9 @@ void CheckColumn(const duckdb::ParsedColumn& column) {
   }
   if (column.serial) {
     ThrowNotForTables("Serial columns are");
+  }
+  if (column.identity) {
+    ThrowNotForTables("Identity columns are");
   }
   if (column.compression != duckdb::CompressionType::COMPRESSION_AUTO) {
     ThrowNotForTables("Column compression is");
@@ -235,9 +239,8 @@ const duckdb::IcebergSortOrderField* SortedBy(
     return nullptr;
   }
   const auto& fields = metadata.GetLatestSortOrder().fields;
-  const auto it = absl::c_find_if(
+  return irs::FindIf(
     fields, [&](const auto& field) { return field.source_id == column; });
-  return it == fields.end() ? nullptr : &*it;
 }
 
 std::string DescribeSort(const IcebergTableMetadata& metadata,
@@ -597,7 +600,7 @@ class Alteration final {
     const auto filled = IcebergColumnDefinition::ParseStructField(
       duckdb::IcebergTypeHelper::CreateIcebergRestType(
         column.name, type, column.required, duckdb::Value{},
-        [&]() -> duckdb::idx_t {
+        [&] -> duckdb::idx_t {
           return std::exchange(root, false) ? column.id : ids();
         },
         static_cast<duckdb::idx_t>(_metadata.iceberg_version)));

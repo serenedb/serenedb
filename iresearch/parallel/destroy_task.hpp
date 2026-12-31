@@ -18,7 +18,7 @@ namespace duckdb {
 
 template<typename ITERABLE>
 class ParallelDestroyTask : public BaseExecutorTask {
-  using ITERATOR = typename ITERABLE::iterator;
+  using ITERATOR = ITERABLE::iterator;
 
  public:
   ParallelDestroyTask(TaskExecutor& executor, ITERATOR begin_p, ITERATOR end_p)

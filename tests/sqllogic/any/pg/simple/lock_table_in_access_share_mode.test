@@ -1,0 +1,109 @@
+# A REPEATABLE READ transaction reads the locked tables as they were when it began.
+statement ok
+CREATE TABLE ltm_items (a INTEGER);
+
+statement ok
+CREATE TABLE ltm_others (a INTEGER);
+
+statement ok
+CREATE VIEW ltm_view AS SELECT a FROM ltm_items;
+
+statement ok
+CREATE SEQUENCE ltm_sequence;
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY;
+
+statement ok
+LOCK TABLE ltm_items IN ACCESS SHARE MODE;
+
+statement ok
+LOCK TABLE public.ltm_items, ONLY ltm_others IN ACCESS SHARE MODE NOWAIT;
+
+statement ok
+LOCK ltm_items *, ltm_view IN ACCESS SHARE MODE;
+
+statement ok
+LOCK TABLE pg_catalog.pg_class, pg_catalog.pg_views, information_schema.tables IN ACCESS SHARE MODE;
+
+query
+SELECT count(*) AS rows FROM ltm_items;
+----
+rows
+0
+
+statement ok
+COMMIT;
+
+statement error (25P01)
+LOCK TABLE ltm_items IN ACCESS SHARE MODE;
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+statement error
+LOCK TABLE ltm_missing IN ACCESS SHARE MODE;
+----
+db error: ERROR: relation "ltm_missing" does not exist<slt:ignore>
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+statement error
+LOCK TABLE ltm_sequence IN ACCESS SHARE MODE;
+----
+db error: ERROR: cannot lock relation "ltm_sequence"
+DETAIL: This operation is not supported for sequences.
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+CREATE ROLE ltm_reader;
+
+statement ok
+GRANT SELECT ON ltm_items TO ltm_reader;
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+statement ok
+SET LOCAL ROLE ltm_reader;
+
+statement ok
+LOCK TABLE ltm_items IN ACCESS SHARE MODE;
+
+statement error
+LOCK TABLE ltm_others IN ACCESS SHARE MODE;
+----
+<REGEX>:(?s).*(permission denied for table ltm_others|relation "ltm_others" does not exist).*
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+statement ok
+SET LOCAL ROLE ltm_reader;
+
+statement error
+LOCK TABLE pg_catalog.pg_authid IN ACCESS SHARE MODE;
+----
+db error: ERROR: permission denied for table pg_authid
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+DROP OWNED BY ltm_reader;
+
+statement ok
+DROP ROLE ltm_reader;

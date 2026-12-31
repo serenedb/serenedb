@@ -33,7 +33,9 @@ class LogicalUnnest : public LogicalOperator {
   TableIndex unnest_index;
 
  public:
-  std::vector<ColumnBinding> GetColumnBindings() override;
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GetDerivedColumnBindings();
+  }
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
   std::vector<TableIndex> GetTableIndex() const override;
@@ -41,7 +43,9 @@ class LogicalUnnest : public LogicalOperator {
 
  protected:
   void ResolveTypes() override;
-  optional_ptr<LogicalOperator> GetBindingChild() override;
+  optional_ptr<LogicalOperator> GetBindingChild() override {
+    return children[0].get();
+  }
   void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) override;
 };
 

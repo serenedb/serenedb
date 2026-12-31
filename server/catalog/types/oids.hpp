@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "server/catalog/static_strings.hpp"
 
 namespace irs::pg {
@@ -33,6 +34,7 @@ inline constexpr uint64_t kInvalidOid = 0;
 
 constexpr uint32_t WireOid(uint64_t oid) { return static_cast<uint32_t>(oid); }
 
+inline constexpr duckdb::idx_t kMinFork = 8000;
 inline constexpr duckdb::idx_t kMinSystem = 16384;
 inline constexpr duckdb::idx_t kMaxSystem = 262144;
 
@@ -51,23 +53,15 @@ inline constexpr std::array kSystemNamespaces{
 template<typename T, size_t N>
 constexpr const T* FindSystemObject(const std::array<T, N>& objects,
                                     duckdb::idx_t oid) {
-  for (const auto& object : objects) {
-    if (object.oid == oid) {
-      return &object;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(objects,
+                     [&](const auto& object) { return object.oid == oid; });
 }
 
 template<typename T, size_t N>
 constexpr const T* FindSystemObject(const std::array<T, N>& objects,
                                     std::string_view name) {
-  for (const auto& object : objects) {
-    if (object.name == name) {
-      return &object;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(objects,
+                     [&](const auto& object) { return object.name == name; });
 }
 
 }  // namespace irs::pg

@@ -11,6 +11,8 @@
 
 #include "server/planner/operator/set_operation.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/join/hash_join.hpp"
 #include "server/execution/plan/generator.hpp"
@@ -86,7 +88,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
   auto& first_types = children[0].get().GetTypes();
   for (auto& child : children) {
     if (child.get().GetTypes() != first_types) {
-      throw InvalidInputException("Type mismatch for SET OPERATION");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Type mismatch for SET OPERATION"));
     }
   }
 
@@ -101,8 +104,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT: {
       if (children.size() != 2) {
-        throw InternalException(
-          "EXCEPT / INTERSECT must have exactly two children");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("EXCEPT / INTERSECT must have exactly two children"));
       }
       auto& left = children[0];
       auto& right = children[1];
@@ -117,7 +121,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
       // ROW_NUMBER into the scans and join to get bag semantics.
       if (op.setop_all) {
         std::vector<LogicalType> window_types = types;
-        window_types.push_back(LogicalType::BIGINT);
+        window_types.emplace_back(LogicalType::BIGINT);
 
         auto select_list = CreatePartitionedRowNumExpression(context, types);
         auto& left_window =
@@ -137,7 +141,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
         conditions.push_back(CreateNotDistinctComparison(
           context, LogicalType::BIGINT, types.size()));
         // join (created below) now includes the row number result column
-        op.types.push_back(LogicalType::BIGINT);
+        op.types.emplace_back(LogicalType::BIGINT);
       }
 
       // EXCEPT is ANTI join
@@ -169,7 +173,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
       break;
     }
     default:
-      throw InternalException("Unexpected operator type for set operation");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected operator type for set operation"));
   }
 
   // if the ALL specifier is not given, we have to ensure distinct results.

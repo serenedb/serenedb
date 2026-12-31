@@ -21,12 +21,14 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <forward_list>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -39,7 +41,9 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
@@ -47,26 +51,17 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/scalar/date/civil_rows.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 
 namespace irs::civil {
 
-inline constexpr int32_t kNumberSlack = 8;
-
 inline char* WriteNumber(char* out, int64_t value, int32_t width) {
   using duckdb::NumberText;
   if (width == 2 && static_cast<uint64_t>(value) < 100) {
     return duckdb::WriteDigitPair(out, static_cast<uint32_t>(value));
-  }
-  if (width > 0 && width <= kNumberSlack &&
-      static_cast<uint64_t>(value) < NumberText::POW10[width]) {
-    const auto digits = duckdb::number_text_digits::EightDigitsText(
-                          static_cast<uint64_t>(value)) >>
-                        8 * (kNumberSlack - width);
-    std::memcpy(out, &digits, sizeof digits);
-    return out + width;
   }
   if (value < 0) {
     *out++ = '-';
@@ -75,14 +70,8 @@ inline char* WriteNumber(char* out, int64_t value, int32_t width) {
   const auto magnitude = NumberText::Magnitude(value);
   const auto digits = NumberText::Digits(magnitude);
   out = std::fill_n(out, width - static_cast<int32_t>(digits), '0');
-  return NumberText::Portable::WriteUnsignedExact(magnitude, digits, out);
+  return NumberText::WriteUnsignedExact(magnitude, digits, out);
 }
-
-struct DigitRun {
-  Word word;
-  uint8_t first;
-  uint8_t count;
-};
 
 struct PartValues {
   Word word;
@@ -91,95 +80,111 @@ struct PartValues {
   int32_t last;
 };
 
+struct NameTable {
+  std::vector<Name> names;
+  uint8_t longest = 0;
+};
+
 struct WritePlan {
-  std::vector<Segment> segments;
-  std::vector<std::vector<Name>> tables;
+  containers::SmallVector<Segment, 2> segments;
+  Segment inlined;
+  std::vector<NameTable> tables;
   std::array<Word, 4> digit_words{};
   uint8_t digit_word_count = 0;
+  bool has_names = false;
   WordSet words = 0;
   uint32_t size = 0;
   int64_t first = kFirstMicros;
   int64_t last = kLastMicros;
+
+  bool IsWide() const { return digit_word_count > 2; }
+  bool IsInlined() const { return size <= duckdb::string_t::INLINE_LENGTH; }
+  std::span<const Segment> FixedSegments() const {
+    return IsInlined() ? std::span{&inlined, 1}
+                       : std::span<const Segment>{segments};
+  }
 };
 
 int64_t MicrosWith(const PartValues& values, int32_t value);
 
+template<typename Write>
+NameTable MakeNames(const PartValues& values, Write&& write) {
+  NameTable table{.names = std::vector<Name>(values.last + 1)};
+  for (int32_t value = values.first; value <= values.last; ++value) {
+    auto& name = table.names[value];
+    auto* const text = name.text.data();
+    const auto size = write(MicrosWith(values, value), text) - text;
+    SDB_ASSERT(static_cast<size_t>(size) <= name.text.size());
+    name.size = static_cast<uint8_t>(size);
+    table.longest = std::max(table.longest, name.size);
+  }
+  return table;
+}
+
 void AddText(WritePlan& plan, std::string_view text);
 bool AddDigits(WritePlan& plan, const DigitRun& run);
+void AddNames(WritePlan& plan, const PartValues& values,
+              const NameTable& table);
 void Finish(WritePlan& plan);
-
-template<typename Write>
-void AddNames(WritePlan& plan, const PartValues& values, Write&& write) {
-  auto& table = plan.tables.emplace_back(values.last + 1);
-  size_t longest = 0;
-  for (int32_t value = values.first; value <= values.last; ++value) {
-    auto& name = table[value];
-    auto* const text = name.text.data();
-    const auto size =
-      static_cast<size_t>(write(MicrosWith(values, value), text) - text);
-    SDB_ASSERT(size <= name.text.size());
-    name.size = static_cast<uint8_t>(size);
-    longest = std::max(longest, size);
-  }
-  plan.segments.push_back({
-    .names = table.data(),
-    .word = values.word,
-    .part = values.part,
-  });
-  plan.words |= Only(values.word);
-  plan.size += static_cast<uint32_t>(longest);
-}
 
 void FormatRows(const WritePlan& plan, RowWords& words, Moments& moments,
                 size_t rows, duckdb::ArenaAllocator& heap,
                 duckdb::string_t* out);
 
-class OffsetPlans {
- public:
-  template<typename Make>
-  const WritePlan* Get(int64_t offset, Make&& make) {
-    auto it = absl::c_find_if(
-      _plans, [&](const OffsetPlan& known) { return known.offset == offset; });
-    if (it == _plans.end()) {
-      it = _plans.insert(it, {offset, make()});
-    }
-    return it->plan ? &*it->plan : nullptr;
-  }
-
- private:
-  struct OffsetPlan {
-    int64_t offset;
-    std::optional<WritePlan> plan;
+IRS_FORCE_INLINE inline std::array<simd::U8x16, 2> DigitsOf(
+  const WritePlan& plan, const RowWords& words, size_t row) {
+  const auto digits = [&](size_t vector) IRS_FORCE_INLINE {
+    return DigitsOfRow(words[plan.digit_words[2 * vector]][row],
+                       words[plan.digit_words[2 * vector + 1]][row]);
   };
+  return {digits(0), plan.IsWide() ? digits(1) : simd::U8x16{}};
+}
 
-  std::vector<OffsetPlan> _plans;
+struct OffsetPlan {
+  int64_t offset;
+  std::optional<WritePlan> plan;
 };
+
+using OffsetPlans = std::forward_list<OffsetPlan>;
 
 template<typename Format>
 class FormatCache {
  public:
-  Format& Get(std::string_view text) {
-    if (_last && text == _last->first) {
-      return _last->second;
+  Format& Get(const duckdb::string_t& text) {
+    auto& recent = _recent[absl::HashOf(text) % _recent.size()];
+    if (!recent.format || recent.text != text) [[unlikely]] {
+      Find(text.AsView(), recent);
     }
-    auto known = _formats.find(text);
-    if (known == _formats.end()) {
-      Format format{text};
-      if (_formats.size() == kMaxFormats) {
-        _last = nullptr;
-        _formats.clear();
-      }
-      known = _formats.emplace(text, std::move(format)).first;
+    return *recent.format;
+  }
+
+  void Trim() {
+    if (_formats.size() > kMaxFormats) {
+      _recent.fill({});
+      _formats.erase(_formats.begin(), _formats.end());
     }
-    _last = &*known;
-    return _last->second;
   }
 
  private:
   static constexpr size_t kMaxFormats = 256;
 
+  struct Recent {
+    duckdb::string_t text;
+    Format* format = nullptr;
+  };
+
+  IRS_NO_INLINE void Find(std::string_view text, Recent& recent) {
+    auto known = _formats.find(text);
+    if (known == _formats.end()) {
+      Format format{text};
+      known = _formats.emplace(text, std::move(format)).first;
+    }
+    recent.text = known->first;
+    recent.format = &known->second;
+  }
+
+  std::array<Recent, 64> _recent{};
   containers::NodeHashMap<std::string, Format> _formats;
-  std::pair<const std::string, Format>* _last = nullptr;
 };
 
 class WallClock {
@@ -214,30 +219,6 @@ inline constexpr RowList kAllRows = [] {
 size_t TakeIrregular(std::span<int64_t> micros, const WritePlan& plan,
                      RowList& irregular);
 
-template<typename Same, typename Write>
-void ForEachGroup(std::span<uint16_t> rows, Same&& same, Write&& write) {
-  constexpr size_t kMaxSmallGroups = 4;
-  RowList group;
-  for (size_t small = 0; small < kMaxSmallGroups && !rows.empty();) {
-    const auto first = rows.front();
-    size_t size = 0;
-    size_t rest = 0;
-    for (const auto row : rows) {
-      if (same(first, row)) {
-        group[size++] = row;
-      } else {
-        rows[rest++] = row;
-      }
-    }
-    write(std::span<const uint16_t>{group.data(), size});
-    rows = rows.first(rest);
-    small += size < kRowStep;
-  }
-  for (const auto& row : rows) {
-    write(std::span<const uint16_t>{&row, 1});
-  }
-}
-
 template<typename Write>
 void WriteTexts(std::span<const uint16_t> rows, size_t max_size,
                 duckdb::ArenaAllocator& heap, duckdb::string_t* texts,
@@ -247,7 +228,7 @@ void WriteTexts(std::span<const uint16_t> rows, size_t max_size,
   while (!rows.empty()) {
     const auto part = rows.first(std::min(rows.size(), kRowsAtOnce));
     rows = rows.subspan(part.size());
-    const auto capacity = part.size() * max_size;
+    const auto capacity = part.size() * max_size + kSegmentBytes;
     auto* const text = reinterpret_cast<char*>(heap.Allocate(capacity));
     char* end = text;
     uint32_t longest = 0;
@@ -269,154 +250,255 @@ void WriteTexts(std::span<const uint16_t> rows, size_t max_size,
   }
 }
 
-template<typename T, typename Writer>
-void FormatVector(const Writer& writer, const duckdb::Vector& value_vector,
-                  const duckdb::Vector& format_vector, size_t size,
-                  duckdb::Vector& result) {
-  constexpr size_t kMaxInfiniteSize = 9;
-  auto& heap = duckdb::StringVector::GetStringAllocator(result);
-  auto* const all_texts =
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-  auto& validity = duckdb::FlatVector::ValidityMutable(result);
-  duckdb::UnifiedVectorFormat value_rows;
-  duckdb::UnifiedVectorFormat format_rows;
-  value_vector.ToUnifiedFormat(value_rows);
-  format_vector.ToUnifiedFormat(format_rows);
-  const auto* const values =
-    duckdb::UnifiedVectorFormat::GetData<T>(value_rows);
-  const auto* const formats =
-    duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format_rows);
-  auto* const one_format =
-    format_vector.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
-        Writer::Takes(*formats)
-      ? &writer.formats.Get(formats->AsView())
-      : nullptr;
-  RowWords words;
-  Moments moments;
-  Moments group_moments;
-  auto& micros = moments.micros;
-  std::array<int64_t, kMaxRows> offsets{};
-  std::array<duckdb::string_t, kMaxRows> group_texts;
-  for (size_t begin = 0; begin < size; begin += kMaxRows) {
-    const auto count = std::min(kMaxRows, size - begin);
-    auto* const texts = all_texts + begin;
-    const auto value_of = [&](size_t row) -> const T& {
-      return values[value_rows.sel->get_index(begin + row)];
-    };
-    const auto format_of = [&](size_t row) -> const duckdb::string_t& {
-      return formats[format_rows.sel->get_index(begin + row)];
-    };
-    const auto write_infinite = [&](size_t row, char* out) {
-      const std::string_view text = Writer::Infinite(value_of(row));
-      if (text.empty()) {
-        validity.SetInvalid(begin + row);
-      }
-      return absl::c_copy(text, out);
-    };
-    for (size_t row = 0; row < count; ++row) {
-      micros[row] = Writer::MicrosOf(value_of(row));
-      if constexpr (Writer::kNanos) {
-        moments.nanos[row] = Writer::NanosOf(value_of(row));
-      }
+template<typename Writer>
+class VectorFormatter {
+  using Value = typename Writer::Value;
+  using Format = typename Writer::Format;
+
+ public:
+  VectorFormatter(const Writer& writer, const duckdb::Vector& values,
+                  const duckdb::Vector& formats, duckdb::Vector& result)
+    : _writer{writer},
+      _heap{duckdb::StringVector::GetStringAllocator(result)},
+      _texts{duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result)},
+      _validity{duckdb::FlatVector::ValidityMutable(result)} {
+    values.ToUnifiedFormat(_values);
+    formats.ToUnifiedFormat(_formats);
+    _writer.formats.Trim();
+    if (formats.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
+        TakesFormatOf(0)) {
+      _one_format = &_writer.formats.Get(FormatOf(0));
     }
-    auto rows = kAllRows;
-    size_t used = count;
-    if (!one_format || !value_rows.validity.CannotHaveNull()) {
-      used = 0;
-      for (size_t row = 0; row < count; ++row) {
-        const auto format_row = format_rows.sel->get_index(begin + row);
-        if (!value_rows.validity.RowIsValid(
-              value_rows.sel->get_index(begin + row)) ||
-            !format_rows.validity.RowIsValid(format_row) ||
-            !Writer::Takes(formats[format_row])) {
-          validity.SetInvalid(begin + row);
-        } else if (one_format || Writer::IsFinite(value_of(row))) {
-          rows[used++] = static_cast<uint16_t>(row);
-        } else {
-          std::array<char, kMaxInfiniteSize> text;
-          const auto* const end = write_infinite(row, text.data());
-          texts[row] = duckdb::string_t{
-            text.data(), static_cast<uint32_t>(end - text.data())};
-        }
-      }
-      if (used == 0) {
+  }
+
+  void Run(size_t size) {
+    for (_begin = 0; _begin < size; _begin += kMaxRows) {
+      _count = std::min(kMaxRows, size - _begin);
+      const auto rows = PickRows();
+      if (rows.empty()) {
         continue;
       }
-      const auto filler = micros[rows.front()];
-      for (size_t row = 0; used != count && row < count; ++row) {
-        micros[row] = validity.RowIsValid(begin + row) ? micros[row] : filler;
+      const bool one_offset =
+        !_writer.clock || _writer.clock->ToWalls(
+                            {_moments.micros.data(), _count}, _offsets.data());
+      if (!_one_format) {
+        WriteEach(rows);
+      } else if (one_offset || !_one_format->has_zone) {
+        WriteGroup(std::span{kAllRows}.first(_count));
+      } else {
+        WriteByOffset(rows);
       }
     }
-    const bool one_offset =
-      !writer.clock ||
-      writer.clock->ToWalls({micros.data(), count}, offsets.data());
-    const auto write_rows = [&](const auto& format,
-                                std::span<const uint16_t> picked) {
-      WriteTexts(picked, std::max(writer.MaxSize(format), kMaxInfiniteSize),
-                 heap, texts, [&](size_t row, char* out) {
-                   const auto& value = value_of(row);
-                   if (!validity.RowIsValid(begin + row)) {
-                     return out;
-                   }
-                   return Writer::IsFinite(value)
-                            ? writer.Write(format, value, offsets[row], out)
-                            : write_infinite(row, out);
-                 });
-    };
-    const auto write_group = [&](std::span<const uint16_t> group) {
-      auto& format = one_format
-                       ? *one_format
-                       : writer.formats.Get(format_of(group.front()).AsView());
-      const WritePlan* plan = nullptr;
-      if (group.size() >= kRowStep) {
-        const int64_t offset = format.has_zone ? offsets[group.front()] : 0;
-        plan =
-          format.plans.Get(offset, [&] { return writer.Plan(format, offset); });
+  }
+
+ private:
+  static constexpr size_t kMaxInfiniteSize = 9;
+
+  const Value& ValueOf(size_t row) const {
+    return duckdb::UnifiedVectorFormat::GetData<Value>(
+      _values)[_values.sel->get_index(_begin + row)];
+  }
+
+  const duckdb::string_t& FormatOf(size_t row) const {
+    return duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
+      _formats)[_formats.sel->get_index(_begin + row)];
+  }
+
+  bool TakesFormatOf(size_t row) const {
+    return _formats.validity.RowIsValid(
+             _formats.sel->get_index(_begin + row)) &&
+           Writer::Takes(FormatOf(row));
+  }
+
+  std::span<const uint16_t> PickRows() {
+    for (size_t row = 0; row < _count; ++row) {
+      _moments.micros[row] = Writer::MicrosOf(ValueOf(row));
+      if constexpr (Writer::kNanos) {
+        _moments.nanos[row] = Writer::NanosOf(ValueOf(row));
       }
-      if (!plan) {
-        write_rows(format, group);
-        return;
+    }
+    if (_one_format && _values.validity.CannotHaveNull()) {
+      return std::span{kAllRows}.first(_count);
+    }
+    size_t used = 0;
+    for (size_t row = 0; row < _count; ++row) {
+      if (_values.validity.RowIsValid(_values.sel->get_index(_begin + row)) &&
+          (_one_format || TakesFormatOf(row))) {
+        _rows[used++] = static_cast<uint16_t>(row);
+      } else {
+        _validity.SetInvalid(_begin + row);
       }
-      auto* picked = &moments;
-      auto* out = texts;
-      if (group.size() != count) {
-        picked = &group_moments;
-        for (size_t i = 0; i < group.size(); ++i) {
-          picked->micros[i] = micros[group[i]];
+    }
+    if (used != 0 && used != _count) {
+      const auto filler = _moments.micros[_rows.front()];
+      for (size_t row = 0; row < _count; ++row) {
+        auto& micros = _moments.micros[row];
+        micros = _validity.RowIsValid(_begin + row) ? micros : filler;
+      }
+    }
+    return {_rows.data(), used};
+  }
+
+  void WriteByOffset(std::span<const uint16_t> rows) {
+    RowList order;
+    absl::c_copy(rows, order.begin());
+    for (auto left = std::span{order}.first(rows.size()); !left.empty();) {
+      const auto offset = _offsets[left.front()];
+      const auto others = absl::c_partition(
+        left, [&](size_t row) { return _offsets[row] == offset; });
+      const auto taken = static_cast<size_t>(others - left.begin());
+      WriteGroup(left.first(taken));
+      left = left.subspan(taken);
+    }
+  }
+
+  void WriteGroup(std::span<const uint16_t> rows) {
+    auto* const texts = _texts + _begin;
+    const auto* const plan = PlanOf(*_one_format, _offsets[rows.front()]);
+    auto irregular = kAllRows;
+    size_t irregular_count = rows.size();
+    if (plan) {
+      auto* moments = &_moments;
+      if (rows.size() != _count) {
+        moments = &_picked;
+        for (size_t i = 0; i < rows.size(); ++i) {
+          _picked.micros[i] = _moments.micros[rows[i]];
           if constexpr (Writer::kNanos) {
-            picked->nanos[i] = moments.nanos[group[i]];
+            _picked.nanos[i] = _moments.nanos[rows[i]];
           }
         }
       }
-      if (group.size() != count || count % kRowStep != 0) {
-        out = group_texts.data();
-      }
-      RowList irregular;
-      const auto irregular_count =
-        TakeIrregular({picked->micros.data(), group.size()}, *plan, irregular);
-      if (irregular_count < group.size()) {
-        FormatRows(*plan, words, *picked, group.size(), heap, out);
-        for (size_t i = 0; out != texts && i < group.size(); ++i) {
-          texts[group[i]] = out[i];
+      irregular_count =
+        TakeIrregular({moments->micros.data(), rows.size()}, *plan, irregular);
+      if (irregular_count < rows.size()) {
+        const bool in_place = rows.size() == _count && _count % kRowStep == 0;
+        auto* const out = in_place ? texts : _spare_texts.data();
+        FormatRows(*plan, _words, *moments, rows.size(), _heap, out);
+        for (size_t i = 0; !in_place && i < rows.size(); ++i) {
+          texts[rows[i]] = out[i];
         }
       }
-      for (size_t i = 0; i < irregular_count; ++i) {
-        irregular[i] = group[irregular[i]];
-      }
-      write_rows(format, std::span{irregular}.first(irregular_count));
-    };
-    if (one_format && (one_offset || !one_format->has_zone)) {
-      write_group(std::span{kAllRows}.first(count));
-      continue;
     }
-    ForEachGroup(
-      std::span{rows}.first(used),
-      [&](size_t a, size_t b) {
-        return offsets[a] == offsets[b] &&
-               (one_format || format_of(a) == format_of(b));
-      },
-      write_group);
+    for (size_t i = 0; i < irregular_count; ++i) {
+      irregular[i] = rows[irregular[i]];
+    }
+    WriteTexts(std::span{irregular}.first(irregular_count),
+               MaxSize(*_one_format), _heap, texts, [&](size_t row, char* out) {
+                 return _validity.RowIsValid(_begin + row)
+                          ? WriteByHand(_one_format, row, out)
+                          : out;
+               });
   }
-}
+
+  void WriteEach(std::span<const uint16_t> rows) {
+    std::array<Format*, kMaxRows> formats{};
+    std::array<const WritePlan*, kMaxRows> plans{};
+    RowList fixed;
+    RowList varying;
+    size_t fixed_count = 0;
+    size_t varying_count = 0;
+    size_t bytes = kSegmentBytes;
+    size_t longest = kMaxInfiniteSize;
+    WordSet words = 0;
+    _writer.formats.Trim();
+    for (const auto row : rows) {
+      const auto* const plan = plans[row] = ChoosePlan(row, formats[row]);
+      words |= plan ? plan->words : 0;
+      if (plan && !plan->has_names) {
+        fixed[fixed_count++] = row;
+        bytes += plan->IsInlined() ? 0 : plan->size;
+        continue;
+      }
+      varying[varying_count++] = row;
+      longest = std::max(longest, plan           ? plan->size
+                                  : formats[row] ? MaxSize(*formats[row])
+                                                 : 0);
+    }
+    for (size_t row = 0; row < _count; ++row) {
+      auto& micros = _moments.micros[row];
+      micros = plans[row] ? micros : 0;
+    }
+    _words.Fill(_moments, _count, words);
+    auto* const texts = _texts + _begin;
+    auto* heap = reinterpret_cast<char*>(_heap.Allocate(bytes));
+    for (const auto row : std::span{fixed}.first(fixed_count)) {
+      const auto& plan = *plans[row];
+      heap = WriteFixedRow(DigitsOf(plan, _words, row), plan.IsWide(),
+                           plan.FixedSegments(), plan.size, heap, texts[row]);
+    }
+    _heap.ShrinkHead(kSegmentBytes);
+    WriteTexts(std::span{varying}.first(varying_count), longest, _heap, texts,
+               [&](size_t row, char* out) {
+                 const auto* const plan = plans[row];
+                 return plan ? WriteRow(DigitsOf(*plan, _words, row),
+                                        plan->IsWide(), _words, row,
+                                        plan->segments, out)
+                             : WriteByHand(formats[row], row, out);
+               });
+  }
+
+  const WritePlan* ChoosePlan(size_t row, Format*& format) {
+    const auto micros = _moments.micros[row];
+    if (!IsWithin(micros, kFirstMicros, kLastMicros) &&
+        !Writer::IsFinite(ValueOf(row))) {
+      return nullptr;
+    }
+    format = &_writer.formats.Get(FormatOf(row));
+    const auto* const plan = PlanOf(*format, _offsets[row]);
+    return plan && IsWithin(micros, plan->first, plan->last) ? plan : nullptr;
+  }
+
+  const WritePlan* PlanOf(Format& format, int64_t offset) const {
+    const int64_t zone = format.has_zone ? offset : 0;
+    for (const auto& known : format.plans) {
+      if (known.offset == zone) {
+        return known.plan ? &*known.plan : nullptr;
+      }
+    }
+    return AddPlan(format, zone);
+  }
+
+  IRS_NO_INLINE const WritePlan* AddPlan(Format& format, int64_t zone) const {
+    OffsetPlans added;
+    auto& plan = added.emplace_front(zone).plan;
+    if (!_writer.Plan(format, zone, plan.emplace())) {
+      plan.reset();
+    }
+    format.plans.splice_after(format.plans.before_begin(), added);
+    return plan ? &*plan : nullptr;
+  }
+
+  size_t MaxSize(const Format& format) const {
+    return std::max(_writer.MaxSize(format), kMaxInfiniteSize);
+  }
+
+  char* WriteByHand(const Format* format, size_t row, char* out) {
+    const auto& value = ValueOf(row);
+    if (Writer::IsFinite(value)) {
+      return _writer.Write(*format, value, _offsets[row], out);
+    }
+    const std::string_view text = Writer::Infinite(value);
+    if (text.empty()) {
+      _validity.SetInvalid(_begin + row);
+    }
+    return absl::c_copy(text, out);
+  }
+
+  const Writer& _writer;
+  duckdb::ArenaAllocator& _heap;
+  duckdb::string_t* _texts;
+  duckdb::ValidityMask& _validity;
+  duckdb::UnifiedVectorFormat _values;
+  duckdb::UnifiedVectorFormat _formats;
+  Format* _one_format = nullptr;
+  size_t _begin = 0;
+  size_t _count = 0;
+  RowWords _words;
+  Moments _moments;
+  Moments _picked;
+  RowList _rows;
+  std::array<int64_t, kMaxRows> _offsets{};
+  std::array<duckdb::string_t, kMaxRows> _spare_texts;
+};
 
 }  // namespace irs::civil

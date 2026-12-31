@@ -11,11 +11,13 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
+#include <string>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 
@@ -24,7 +26,7 @@ enum class OutputStream : uint8_t {
   STREAM_STDERR = 2,
 };
 
-typedef void (*line_printer_f)(OutputStream stream, const std::string& str);
+using line_printer_f = void (*)(OutputStream stream, const std::string& str);
 
 //! Printer is a static class that allows printing to logs or stdout/stderr
 class Printer {
@@ -33,18 +35,6 @@ class Printer {
   static void Print(OutputStream stream, const std::string& str);
   //! Print the object to stderr
   static void Print(const std::string& str);
-  //! Print the formatted object to the stream
-  template<typename... ARGS>
-  static void PrintF(OutputStream stream, const std::string& str,
-                     ARGS... params) {
-    Printer::Print(stream, StringUtil::Format(str, params...));
-  }
-  //! Print the formatted object to stderr
-  template<typename... ARGS>
-  static void PrintF(const std::string& str, ARGS... params) {
-    Printer::PrintF(OutputStream::STREAM_STDERR, str,
-                    std::forward<ARGS>(params)...);
-  }
   //! Directly prints the string to stdout without a newline
   static void RawPrint(OutputStream stream, const std::string& str);
   //! Flush an output stream
@@ -59,7 +49,9 @@ class Printer {
   static line_printer_f line_printer;
 
  private:
-  static void DefaultLinePrint(OutputStream stream, const std::string& str);
+  static void DefaultLinePrint(OutputStream stream, const std::string& str) {
+    Printer::RawPrint(stream, absl::StrCat(str, "\n"));
+  }
 };
 
 }  // namespace duckdb

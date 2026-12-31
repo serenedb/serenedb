@@ -15,7 +15,9 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -94,12 +96,11 @@ static void PrepareDependentJoins(Binder& binder,
       PrepareDependentJoins(binder, child);
     }
   }
-  for (idx_t i = 0; i < op.children.size(); i++) {
-    if (!op.children[i] ||
-        op.children[i]->type != LogicalOperatorType::LOGICAL_TRIGGER) {
+  for (auto& child : op.children) {
+    if (!child || child->type != LogicalOperatorType::LOGICAL_TRIGGER) {
       continue;
     }
-    auto& trig = downCast<LogicalTrigger>(*op.children[i]);
+    auto& trig = downCast<LogicalTrigger>(*child);
     auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
     dep_join->correlated_columns = std::move(trig.correlated_columns);
     // Trigger bodies have side effects and must fire once per row. Dedup on a
@@ -112,27 +113,16 @@ static void PrepareDependentJoins(Binder& binder,
     dep_join->deduplicate = false;
     dep_join->children.push_back(std::move(trig.children[0]));
     dep_join->children.push_back(std::move(trig.children[1]));
-    op.children[i] = std::move(dep_join);
+    child = std::move(dep_join);
   }
   if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     PlanSearchJoin(binder.context, plan);
   }
 }
 
-#ifdef D_ASSERT_IS_ENABLED
-static bool ContainsDependentJoin(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (ContainsDependentJoin(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
+#ifdef DEBUG
 
-static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
+static bool IsCanonicalComparisonJoin(const LogicalOperator& plan) {
   if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
       plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
     auto& join = downCast<LogicalComparisonJoin>(plan);
@@ -157,35 +147,21 @@ static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
       }
     }
   }
-  for (auto& child : plan.children) {
-    if (!VerifyCanonicalComparisonJoins(*child)) {
-      return false;
-    }
-  }
   return true;
 }
 
 static bool VerifyPlannedExpressions(const LogicalOperator& plan) {
-  bool valid = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](const std::unique_ptr<Expression>* expression) {
-      if ((*expression)->HasSubquery()) {
-        valid = false;
-      }
-      ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-        **expression, [&](const BoundColumnRefExpression& column_ref) {
-          valid &= column_ref.Depth() == 0;
+  return !LogicalOperatorVisitor::AnyOperator(
+    plan, [](const LogicalOperator& op) {
+      return LogicalOperatorVisitor::AnyExpression(
+        op, [](const Expression& expression) {
+          return expression.HasSubquery() ||
+                 ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+                   expression, [](const BoundColumnRefExpression& column_ref) {
+                     return column_ref.Depth() != 0;
+                   });
         });
     });
-  if (!valid) {
-    return false;
-  }
-  for (auto& child : plan.children) {
-    if (!VerifyPlannedExpressions(*child)) {
-      return false;
-    }
-  }
-  return true;
 }
 #endif
 
@@ -202,8 +178,9 @@ static void CheckParameterGaps(const SQLStatement& statement) {
   while (parameters.contains(absl::StrCat(unused))) {
     unused++;
   }
-  throw ParameterNotAllowedException(
-    "could not determine data type of parameter $%d", unused);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+    ERR_MSG("could not determine data type of parameter $", unused));
 }
 
 std::unique_ptr<LogicalOperator> Planner::Decorrelate(
@@ -213,11 +190,26 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   bound =
     FlattenDependentJoins::DecorrelateIndependent(binder, std::move(bound));
   sdb::connector::FilterPartialIndexScans(binder.context, bound);
-  D_ASSERT_V(!ContainsDependentJoin(*bound));
+  D_ASSERT_V(!LogicalOperatorVisitor::Contains(
+    *bound, LogicalOperatorType::LOGICAL_DEPENDENT_JOIN));
   D_ASSERT_V(VerifyPlannedExpressions(*bound));
-  D_ASSERT_V(VerifyCanonicalComparisonJoins(*bound));
+  D_ASSERT_V(
+    LogicalOperatorVisitor::AllOperators(*bound, IsCanonicalComparisonJoin));
   LogicalPlanVerifier::Verify(*bound);
   return bound;
+}
+
+static bool IsMissingName(const irs::SqlError& error) {
+  switch (error.Code()) {
+    case ERRCODE_UNDEFINED_COLUMN:
+    case ERRCODE_UNDEFINED_FUNCTION:
+    case ERRCODE_UNDEFINED_OBJECT:
+    case ERRCODE_UNDEFINED_SCHEMA:
+    case ERRCODE_UNDEFINED_TABLE:
+      return true;
+    default:
+      return false;
+  }
 }
 
 void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
@@ -227,6 +219,11 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   BoundParameterMap parameters{parameter_data, &parameter_type_hints};
   binder->SetParameters(parameters);
   bool resolved = true;
+  const auto leave_unresolved = [&] {
+    names = {"unknown"};
+    types = {LogicalTypeId::UNKNOWN};
+    resolved = false;
+  };
   try {
     auto timer =
       QueryProfiler::Get(context).StartTimer<MetricPlannerBindingTime>();
@@ -238,18 +235,18 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
       PlannerPassInput input{context, *binder};
       sdb::optimizer::WrapVariantOutputs(input, bound);
       plan = std::move(bound.plan);
+    } else {
+      binder->Reads().Keep(std::move(bound.plan));
     }
     names = std::move(bound.names);
     types = std::move(bound.types);
-  } catch (const std::exception& ex) {
-    const auto type = ErrorData{ex}.Type();
-    if (type != ExceptionType::PARAMETER_NOT_RESOLVED &&
-        (!parameters.assumes_result_types || Exception::IsSystemError(type))) {
+  } catch (const irs::ParameterNotResolved&) {
+    leave_unresolved();
+  } catch (const irs::SqlError& error) {
+    if (!parameters.assumes_result_types || IsMissingName(error)) {
       throw;
     }
-    names = {"unknown"};
-    types = {LogicalTypeId::UNKNOWN};
-    resolved = false;
+    leave_unresolved();
   }
   CheckParameterGaps(*statement);
   if (plan) {
@@ -278,6 +275,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   sdb::ConnectionContext::Get(context).SwapUses(prepared->uses);
   binder->SetBindingMode(BindingMode::PREPARE);
   CreatePlan(std::move(statement));
+  properties.always_require_rebind |= prepared->uses && prepared->uses->files;
   prepared->names = names;
   prepared->types = types;
   prepared->value_map = std::move(value_map);

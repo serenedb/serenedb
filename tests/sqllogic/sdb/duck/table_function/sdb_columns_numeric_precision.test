@@ -1,0 +1,19 @@
+statement ok
+CREATE TABLE numbers_of_columns(i8 TINYINT, u8 UTINYINT, i16 SMALLINT, u16 USMALLINT, i32 INTEGER, u32 UINTEGER, i64 BIGINT, u64 UBIGINT, i128 HUGEINT, u128 UHUGEINT, d DECIMAL(9, 2), t TEXT);
+
+query
+SELECT column_name, numeric_precision, numeric_precision_radix, numeric_scale FROM sdb_columns() WHERE table_name = 'numbers_of_columns' AND database_name = current_database() ORDER BY column_index;
+----
+column_name	numeric_precision	numeric_precision_radix	numeric_scale
+i8	8	2	0
+u8	8	2	0
+i16	16	2	0
+u16	16	2	0
+i32	32	2	0
+u32	32	2	0
+i64	64	2	0
+u64	64	2	0
+i128	128	2	0
+u128	128	2	0
+d	9	10	2
+t	NULL	NULL	NULL

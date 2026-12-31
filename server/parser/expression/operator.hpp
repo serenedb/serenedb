@@ -17,6 +17,8 @@
 #include <vector>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/parsed_expression.hpp"
 
@@ -32,7 +34,9 @@ class OperatorExpression : public ParsedExpression {
     ExpressionType type, std::unique_ptr<ParsedExpression> left = nullptr,
     std::unique_ptr<ParsedExpression> right = nullptr);
   OperatorExpression(ExpressionType type,
-                     std::vector<std::unique_ptr<ParsedExpression>> children);
+                     std::vector<std::unique_ptr<ParsedExpression>> children)
+    : ParsedExpression(type, ExpressionClass::OPERATOR),
+      children(std::move(children)) {}
 
   //! The placeholder for an omitted slice bound (arr[:n], arr[n:]): an empty
   //! list constructor
@@ -53,6 +57,7 @@ class OperatorExpression : public ParsedExpression {
   std::string ToString() const override;
 
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -61,7 +66,8 @@ class OperatorExpression : public ParsedExpression {
     Deserializer& deserializer);
 
  private:
-  OperatorExpression();
+  OperatorExpression()
+    : ParsedExpression(ExpressionType::INVALID, ExpressionClass::OPERATOR) {}
 
   void VerifyChildCount(const Deserializer& deserializer) const;
 
@@ -129,7 +135,8 @@ class OperatorExpression : public ParsedExpression {
         return absl::StrCat(
           "(ARRAY[", absl::StrJoin(children, ", ", ToStringFormatter()), "])");
       default:
-        throw InternalException("Unrecognized operator type");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unrecognized operator type"));
     }
   }
 

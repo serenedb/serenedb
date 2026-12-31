@@ -32,6 +32,7 @@
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/leaf/posting_leaf.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 

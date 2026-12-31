@@ -163,18 +163,14 @@ Root::ptr MakeTokenPhrasePruned(const TokenPhraseQuery& query,
       !irs::detail::BoundsOf(field) || !FreqBoundedByAnchor(query)) {
     return {};
   }
-  const auto record = query.Stats(ScoredOf(ctx));
-  if (!record.stats || !HasScoreBounds(record.scorer)) {
+  const auto args = irs::detail::ArgsOf(query, ScoredOf(ctx));
+  if (!args.stats || !HasScoreBounds(args.scorer)) {
     return {};
   }
   auto approx = query.Approx().PlanLead({});
   if (!approx) {
     return {};
   }
-  const irs::detail::ScoreArgs args{.scorer = record.scorer,
-                                    .stats = record.stats,
-                                    .fetcher = &ctx.fetcher,
-                                    .boost = query.Boost()};
   return Resolve(irs::detail::DocOf(field), [&]<typename Input> -> Root::ptr {
     return MakeShape<PrunedTokenPhrase, Input>(ctx, query, std::move(approx),
                                                args);

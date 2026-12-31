@@ -24,7 +24,8 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/formats/arrow/arrow.hpp"
@@ -57,7 +58,8 @@ inline idx_t ArrowMetadataReadLength(const char*& metadata) {
   memcpy(&value, metadata, sizeof(value));
   metadata += sizeof(value);
   if (value < 0) {
-    throw InvalidInputException("Arrow metadata has a negative length");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("Arrow metadata has a negative length"));
   }
   return static_cast<idx_t>(value);
 }

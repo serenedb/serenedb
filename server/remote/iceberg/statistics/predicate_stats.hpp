@@ -28,8 +28,12 @@ struct IcebergPredicateStats {
                                                  const Value& upper_bound,
                                                  const std::string& name,
                                                  const LogicalType& type);
-  void SetLowerBound(const Value& new_lower_bound);
-  void SetUpperBound(const Value& new_upper_bound);
+  void SetLowerBound(const Value& new_lower_bound) {
+    lower_bound = new_lower_bound;
+  }
+  void SetUpperBound(const Value& new_upper_bound) {
+    upper_bound = new_upper_bound;
+  }
   bool BoundsAreNull() const;
 
  public:

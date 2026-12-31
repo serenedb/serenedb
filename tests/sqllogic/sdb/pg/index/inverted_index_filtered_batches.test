@@ -1,0 +1,331 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY batches_words AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE batches_rows AS
+SELECT i::INTEGER AS id,
+       concat_ws(' ', repeat('base ', 1 + i % 5),
+                 CASE WHEN i % 41 = 0 THEN 'some' END,
+                 CASE WHEN i % 307 = 0 THEN 'rare' END,
+                 CASE WHEN CASE WHEN i // 2048 % 12 = 11 THEN i % 2 ELSE i % 307 END = 0 THEN 'mixed' END) AS words,
+       CASE WHEN i % 97 <> 0 THEN i % 10 END::INTEGER AS kind,
+       CASE i % 7 WHEN 3 THEN NULL WHEN 5 THEN '' ELSE 'the note of row number ' || i END AS note,
+       CASE WHEN i % 11 <> 5 THEN range(i % 4) END::INTEGER[] AS tags
+FROM range(1600000) t(i);
+
+
+statement ok
+CREATE TABLE batches (id INTEGER PRIMARY KEY, words VARCHAR, kind INTEGER, note VARCHAR, tags INTEGER[])
+  WITH (compaction_interval = 0, row_group_size = 8192);
+
+
+statement ok
+CREATE INDEX batches_idx ON batches USING inverted (id, words batches_words);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+INSERT INTO batches SELECT * FROM batches_rows WHERE id < 1200000 ORDER BY id;
+
+
+statement ok
+INSERT INTO batches SELECT * FROM batches_rows WHERE id >= 1200000 ORDER BY id;
+
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+
+# No row waits where the scan stops early: the 400th window of 2,048 rows fills each of these limits, and the search ends there.
+
+statement ok
+SET sdb_index_profile_nodes = true;
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+SELECT id FROM batches WHERE words @@ 'some' AND kind >= 4 LIMIT 11850;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=11850, rows=11850) Limit: 11850
+      TABLE_SCAN (est=64000, rows=11864) Table: batches; Projections: id
+        Index Filter Prepare: Segments: 2 of 2
+          Term {Field: words(string); Value: some; Posting Lists: 1; Estimated Matches: 29,269; Postings: 29,269}
+        Index Filter Execute: Rows: 19,981
+          docs::Posting {Plans: 1; Calls: 400; Rows: 19,981}
+        Column Filter:
+          Column {Field: kind; Check: kind >= 4}
+
+
+statement ok
+PREPARE batches_first AS SELECT id FROM batches WHERE words @@ 'some' AND kind >= 4 LIMIT $1;
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+EXECUTE batches_first(11850);
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=64000, rows=11850)
+      TABLE_SCAN (est=64000, rows=11864) Table: batches; Projections: id
+        Index Filter Prepare: Segments: 2 of 2
+          Term {Field: words(string); Value: some; Posting Lists: 1; Estimated Matches: 29,269; Postings: 29,269}
+        Index Filter Execute: Rows: 19,981
+          docs::Posting {Plans: 1; Calls: 400; Rows: 19,981}
+        Column Filter:
+          Column {Field: kind; Check: kind >= 4}
+
+
+statement ok
+DEALLOCATE batches_first;
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+SELECT id, name FROM batches JOIN (VALUES (4, 'four'), (5, 'five'), (6, 'six'), (7, 'seven'), (8, 'eight'), (9, 'nine')) kinds(kind, name) USING (kind)
+WHERE words @@ 'some' AND kind >= 4 LIMIT 11850;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=11850, rows=11850) Limit: 11850
+      HASH_JOIN (est=38400, rows=11864) Join Type: INNER; Conditions: kind = kind
+        TABLE_SCAN (est=64000, rows=11864) Table: batches; Projections: kind, id
+          Index Filter Prepare: Segments: 2 of 2
+            Term {Field: words(string); Value: some; Posting Lists: 1; Estimated Matches: 29,269; Postings: 29,269}
+          Index Filter Execute: Rows: 19,981
+            docs::Posting {Plans: 1; Calls: 400; Rows: 19,981}
+          Column Filter:
+            Column {Field: kind; Check: (kind >= 4) AND optional: kind IN PRF(kind)}
+        FILTER (est=6, rows=6) Expression: (kind >= 4)
+          COLUMN_DATA_SCAN (est=6, rows=6)
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+SELECT id FROM batches WHERE words @@ 'rare' ORDER BY id LIMIT 2665;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=2665, rows=2665) Top: 2665; Order By: id ASC
+      TABLE_SCAN (est=320000, rows=2669) Table: batches; Projections: id
+        Index Filter Prepare: Segments: 2 of 2
+          Term {Field: words(string); Value: rare; Posting Lists: 1; Estimated Matches: 3,909; Postings: 3,909}
+        Index Filter Execute: Rows: 2,669
+          docs::Posting {Plans: 1; Calls: 400; Rows: 2,669}
+        Column Filter:
+          Dynamic Column {Field: id; Check: optional: Dynamic Filter (id < ?)}
+
+
+# A filtered search returns the rows a scan of the same table returns.
+
+foreach threads 1 2
+
+statement ok
+SET threads = ${threads};
+
+foreach columns id,kind,note id,length(note),left(note,8) id,tags
+
+foreach term some rare mixed
+
+foreach condition kind>=4 note>='the' (note)ISNULL (kind>=4)AND(len(tags)>=2)
+
+query
+WITH found AS MATERIALIZED (SELECT ${columns} FROM batches WHERE words @@ '${term}' AND ${condition}),
+     kept AS MATERIALIZED (SELECT ${columns} FROM batches_rows WHERE words LIKE '%${term}%' AND ${condition})
+SELECT (SELECT count(*) > 0 FROM found) AS found,
+       (SELECT count(*) FROM (SELECT * FROM found EXCEPT ALL SELECT * FROM kept)) AS extra,
+       (SELECT count(*) FROM (SELECT * FROM kept EXCEPT ALL SELECT * FROM found)) AS missing,
+       (SELECT count(*) FROM batches WHERE words @@ '${term}' AND ${condition}) = (SELECT count(*) FROM kept) AS counted;
+----
+found	extra	missing	counted
+t	0	0	t
+
+endloop
+
+endloop
+
+endloop
+
+endloop
+
+
+# So does one that also filters by score, ranks by it or has a limit.
+
+statement ok
+CREATE TEMP TABLE batches_scores AS
+SELECT id, BM25(batches.tableoid) AS score FROM batches WHERE words @@ 'some';
+
+
+query
+SELECT count(*) AS hits, count(DISTINCT score) > 1 AS differ FROM batches_scores;
+----
+hits	differ
+39025	t
+
+
+foreach threads 1 2
+
+statement ok
+SET threads = ${threads};
+
+query
+WITH found AS MATERIALIZED (SELECT id, note, BM25(batches.tableoid) AS score FROM batches
+                            WHERE words @@ 'some' AND BM25(batches.tableoid) > 1.423 AND kind >= 4),
+     kept AS MATERIALIZED (SELECT id, note, score FROM batches_rows JOIN batches_scores USING (id) WHERE score > 1.423 AND kind >= 4)
+SELECT (SELECT count(*) FROM found) AS found,
+       (SELECT count(*) FROM (SELECT * FROM found EXCEPT ALL SELECT * FROM kept)) AS extra,
+       (SELECT count(*) FROM (SELECT * FROM kept EXCEPT ALL SELECT * FROM found)) AS missing;
+----
+found	extra	missing
+11560	0	0
+
+
+foreach k 10 1000 5000
+
+query
+WITH found AS MATERIALIZED (SELECT id, note FROM batches WHERE words @@ 'some' AND kind >= 4
+                            ORDER BY BM25(batches.tableoid) DESC, id LIMIT ${k}),
+     kept AS MATERIALIZED (SELECT id, note FROM batches_rows JOIN batches_scores USING (id) WHERE kind >= 4
+                           ORDER BY score DESC, id LIMIT ${k})
+SELECT (SELECT count(*) = ${k} FROM found) AS found,
+       (SELECT count(*) FROM (SELECT * FROM found EXCEPT ALL SELECT * FROM kept)) AS extra,
+       (SELECT count(*) FROM (SELECT * FROM kept EXCEPT ALL SELECT * FROM found)) AS missing;
+----
+found	extra	missing
+t	0	0
+
+
+query
+SELECT count(*) = ${k} AS full_limit, count(DISTINCT id) = ${k} AS different, bool_and(kind >= 4) AS kept
+FROM (SELECT id, kind FROM batches WHERE words @@ 'some' AND kind >= 4 LIMIT ${k}) t;
+----
+full_limit	different	kept
+t	t	t
+
+endloop
+
+endloop
+
+
+# Deleted rows and a column that older segments lack.
+
+statement ok
+DELETE FROM batches WHERE id % 1000 < 5 OR id BETWEEN 100000 AND 110000;
+
+
+statement ok
+DELETE FROM batches_rows WHERE id % 1000 < 5 OR id BETWEEN 100000 AND 110000;
+
+
+statement ok
+ALTER TABLE batches ADD COLUMN later VARCHAR;
+
+
+statement ok
+ALTER TABLE batches_rows ADD COLUMN later VARCHAR;
+
+
+statement ok
+INSERT INTO batches_rows
+SELECT id + 1600000, words, kind, note, tags, 'added with row number ' || id FROM batches_rows WHERE id < 100000;
+
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+statement ok
+INSERT INTO batches SELECT * FROM batches_rows WHERE id >= 1600000 ORDER BY id;
+
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+
+foreach threads 1 2
+
+statement ok
+SET threads = ${threads};
+
+foreach term some rare mixed
+
+foreach condition kind>=4 (later)ISNULL
+
+query
+WITH found AS MATERIALIZED (SELECT id, kind, note, later FROM batches WHERE words @@ '${term}' AND ${condition}),
+     kept AS MATERIALIZED (SELECT id, kind, note, later FROM batches_rows WHERE words LIKE '%${term}%' AND ${condition})
+SELECT (SELECT count(*) > 0 FROM found) AS found,
+       (SELECT count(*) FROM (SELECT * FROM found EXCEPT ALL SELECT * FROM kept)) AS extra,
+       (SELECT count(*) FROM (SELECT * FROM kept EXCEPT ALL SELECT * FROM found)) AS missing;
+----
+found	extra	missing
+t	0	0
+
+endloop
+
+endloop
+
+endloop
+
+
+# Rows stay in order, also where windows with few rows and windows with many take turns.
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+foreach threads 1 2
+
+statement ok
+SET threads = ${threads};
+
+foreach term some mixed
+
+query
+SELECT (SELECT string_agg(concat(id, coalesce(note, '-')), ',' ORDER BY place)
+        FROM (SELECT row_number() OVER () AS place, id, note FROM batches WHERE words @@ '${term}' AND kind >= 4) t) = kept AS as_stored,
+       (SELECT string_agg(concat(id, coalesce(note, '-')), ',')
+        FROM (SELECT id, note FROM batches WHERE words @@ '${term}' AND kind >= 4 ORDER BY id) t) = kept AS sorted,
+       (SELECT string_agg(concat(id, coalesce(note, '-')), ',' ORDER BY place)
+        FROM (SELECT row_number() OVER (ORDER BY id) AS place, id, note FROM batches WHERE words @@ '${term}' AND kind >= 4) t) = kept AS numbered
+FROM (SELECT string_agg(concat(id, coalesce(note, '-')), ',' ORDER BY id) AS kept
+      FROM batches_rows WHERE words LIKE '%${term}%' AND kind >= 4) t;
+----
+as_stored	sorted	numbered
+t	t	t
+
+
+statement ok
+CREATE TEMP TABLE batches_copied AS SELECT id FROM batches WHERE words @@ '${term}' AND kind >= 4;
+
+
+query
+SELECT count(*) > 1000 AS found, bool_and(id > before) AS in_order
+FROM (SELECT id, lag(id, 1, -1) OVER (ORDER BY rowid) AS before FROM batches_copied) t;
+----
+found	in_order
+t	t
+
+
+statement ok
+DROP TABLE batches_copied;
+
+endloop
+
+endloop

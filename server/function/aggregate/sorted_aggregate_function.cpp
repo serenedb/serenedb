@@ -23,7 +23,10 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -694,18 +697,23 @@ ResolvedFunction<AggregateFunction> FunctionBinder::BindSortedAggregateState(
   auto& inner_arguments = inner_function.GetArguments();
   if (argument_count != inner_arguments.size() ||
       argument_count > buffer_columns.size()) {
-    throw BinderException(
-      "Aggregate state for %s has %llu state columns, expected at least %llu",
-      inner_function.GetName(), (uint64_t)buffer_columns.size(),
-      (uint64_t)inner_arguments.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("Aggregate state for ",
+              SQLQuotedIdentifier::ToString(inner_function.GetName()), " has ",
+              buffer_columns.size(), " state columns, expected at least ",
+              inner_arguments.size()));
   }
   for (idx_t i = 0; i < argument_count; i++) {
     if (inner_arguments[i].IsComplete() &&
         buffer_columns[i].second != inner_arguments[i]) {
-      throw BinderException(
-        "Aggregate state for %s has state column %llu of type %s, expected %s",
-        inner_function.GetName(), (uint64_t)i,
-        buffer_columns[i].second.ToString(), inner_arguments[i].ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("Aggregate state for ",
+                SQLQuotedIdentifier::ToString(inner_function.GetName()),
+                " has state column ", i, " of type ",
+                buffer_columns[i].second.ToString(), ", expected ",
+                inner_arguments[i].ToString()));
     }
   }
   const auto null_handling = inner_function.GetNullHandling();
@@ -839,17 +847,9 @@ void FunctionBinder::BindSortedAggregate(ClientContext& context,
   }
 
   // Replace the aggregate with the wrapper
-  AggregateFunction ordered_aggregate(
+  aggregate.ReplaceImplementation(CreateSortedAggregateWrapper(
     aggregate.GetName(), arguments, aggregate.GetReturnType(),
-    AggregateFunction::StateSize<SortedAggregateState>,
-    AggregateFunction::StateInitialize<SortedAggregateState, ListFunction>,
-    SortedAggregateFunction::ScatterUpdate,
-    ListCombineFunction<SortedAggregateFunction>,
-    SortedAggregateFunction::Finalize, aggregate.GetNullHandling());
-  ordered_aggregate.SetInitLocalStateFinalizeCallback(
-    SortedAggregateFinalizeState::Init);
-
-  aggregate.ReplaceImplementation(ordered_aggregate);
+    aggregate.GetNullHandling()));
   expr.BindInfoMutable() = std::move(sorted_bind);
   expr.ArgOrdersMutable().clear();
 }

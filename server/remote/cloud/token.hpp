@@ -38,18 +38,9 @@ struct Token {
 
 using TokenSource = Refreshing<Token>;
 
-class StaticToken final : public TokenSource {
- public:
-  explicit StaticToken(std::string token) : _token{std::move(token)} {}
-
- protected:
-  std::optional<Token> Fetch() final { return Token{_token, 0}; }
-
- private:
-  std::string _token;
-};
-
 http::Options TokenOptions(const http::Options& base);
+
+int ErrcodeForRefusal(const http::Response& response);
 
 Token ParseToken(const http::Response& response, std::string_view source,
                  std::string_view token_field);
@@ -61,9 +52,7 @@ http::Response Post(const http::Options& options, std::string_view url,
 http::Response Get(const http::Options& options, std::string_view url,
                    std::span<const http::Header> headers);
 
-std::string FormEncode(std::string_view value);
-
-std::string SignRs256(std::string_view private_key_pem,
-                      std::string_view message);
+std::string SignedJwt(std::string_view header, std::string_view claims,
+                      std::string_view private_key_pem);
 
 }  // namespace irs::cloud

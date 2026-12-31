@@ -78,7 +78,7 @@ The next query uses the second key. Statements that are running take the new key
 
 ## Secrets for different paths {#creating-multiple-secrets-for-the-same-service-type}
 
-`SCOPE` is the beginning of the paths that a secret serves. When several secrets of a type match a path, the longest scope wins. Here, a second secret serves one folder of the bucket. `which_secret` takes a path and a secret type, and returns the secret for that path:
+`SCOPE` is the beginning of the paths that a secret serves. When several secrets of a type match a path, the longest scope wins. `which_secret` matches the secret type without regard to case and compares the path exactly as written. In this example, a second secret serves one folder of the bucket.
 
 <SqlLogicTest id="data/object-storage/credentials/scopes" />
 

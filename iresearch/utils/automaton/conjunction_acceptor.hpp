@@ -34,6 +34,7 @@
 
 #include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -275,6 +276,7 @@ class FuzzyConjunction {
 
   Parts StartParts() const noexcept;
   size_t RowSize() const noexcept;
+  bool IsFullLocked() const noexcept;
   Row* NewRowLocked() const;
   IRS_FORCE_INLINE State Link(State from, uint8_t c, bool alive,
                               auto&& intern) const;
@@ -342,7 +344,7 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
   IRS_FORCE_INLINE bool MatchesOf(bytes_view term, PayloadType& payload) const;
 
  private:
-  using AcceptorState = typename A::State;
+  using AcceptorState = A::State;
 
   struct Key {
     Parts parts;

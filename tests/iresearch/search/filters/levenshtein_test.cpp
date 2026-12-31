@@ -97,10 +97,10 @@ irs::ByEditDistance MakeFilter(const std::string_view& field,
   return q;
 }
 
-irs::Filter::ptr Lower(irs::ByEditDistance filter) {
+irs::Filter::ptr Lower(irs::ByEditDistance filter, bool scored = false) {
   irs::Filter::ptr ptr =
     std::make_unique<irs::ByEditDistance>(std::move(filter));
-  irs::Optimize(ptr);
+  irs::Optimize(ptr, {.scored = scored});
   return ptr;
 }
 
@@ -271,7 +271,8 @@ TEST(by_edit_distance_test, boost) {
       irs::ViewCast<irs::byte_type>(std::string_view("bar*"));
     q.SetBoost(boost);
 
-    irs::Filter::ptr lowered = Lower(std::move(q));
+    ASSERT_EQ(irs::kNoBoost, Lower(q)->GetBoost());
+    irs::Filter::ptr lowered = Lower(std::move(q), true);
     ASSERT_EQ(boost, lowered->GetBoost());
 
     // a segment without the field matches nothing, and nothing carries no
@@ -1369,6 +1370,38 @@ TEST_P(ByEditDistanceTestCase, top_terms_are_the_ranked_oracle) {
       }
     }
   }
+}
+
+TEST_P(ByEditDistanceTestCase, a_filter_without_automaton_walks_no_terms) {
+  const std::string terms[]{"cat", "cats", "dog"};
+  {
+    TermsGenerator gen{terms};
+    add_segment(gen);
+  }
+  const auto rdr = open_reader();
+  const auto* field = rdr[0].Field(kTitleId);
+  ASSERT_NE(nullptr, field);
+
+  const auto capped = [] {
+    auto filter = std::make_unique<irs::LevenshteinAutomatonFilter>();
+    filter->mutable_options()->max_terms = 1;
+    return filter;
+  };
+  EXPECT_EQ(nullptr, capped()->CompileTermPredicateOver(*field));
+
+  irs::BooleanFilter both;
+  both.Add(capped(), irs::Occur::Must);
+  both.Add(MakeLevenshtein("title", "cat", 1, 1), irs::Occur::Must);
+  EXPECT_EQ(nullptr, both.CompileTermIterator(*field));
+
+  irs::BooleanFilter usable;
+  usable.Add(MakeLevenshtein("title", "cat", 1, 2), irs::Occur::Must);
+  usable.Add(MakeLevenshtein("title", "cats", 1, 1), irs::Occur::Must);
+  const auto cursor = usable.CompileTermIterator(*field);
+  ASSERT_NE(nullptr, cursor);
+  ASSERT_TRUE(cursor->next());
+  EXPECT_EQ("cats", irs::ViewCast<char>(cursor->value()));
+  EXPECT_FALSE(cursor->next());
 }
 
 TEST_P(ByEditDistanceTestCase, max_merge_is_kept_whole_in_a_sum_parent) {

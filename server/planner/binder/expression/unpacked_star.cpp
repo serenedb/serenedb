@@ -11,8 +11,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iterator>
+#include <ranges>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression/operator.hpp"
@@ -70,7 +72,7 @@ static void ReplaceInFunction(std::unique_ptr<ParsedExpression>& expr,
     }
     expression_list_t columns;
     AddChild(argument.GetExpressionMutable(), columns, star_list, star, regex);
-    absl::c_move(columns, std::back_inserter(arguments));
+    arguments.append_range(std::views::as_rvalue(columns));
   }
   function_expr.GetArgumentsMutable() = std::move(arguments);
 
@@ -81,8 +83,10 @@ static void ReplaceInFunction(std::unique_ptr<ParsedExpression>& expr,
       AddChild(order.expression, new_orders, star_list, star, regex);
     }
     if (new_orders.size() != function_expr.OrderBy()->orders.size()) {
-      throw NotImplementedException(
-        "*COLUMNS(...) is not supported in the order expression");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("*COLUMNS(...) is not supported in the order expression"),
+        CURSOR_POS(function_expr));
     }
     for (idx_t i = 0; i < new_orders.size(); i++) {
       auto& new_order = new_orders[i];
@@ -111,9 +115,12 @@ static void ReplaceInOperator(std::unique_ptr<ParsedExpression>& expr,
     }
   }
   if (!allowed) {
-    throw BinderException(
-      "*COLUMNS() can not be used together with the '%s' operator",
-      magic_enum::enum_name(operator_expr.GetExpressionType()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("*COLUMNS() can not be used together with the '",
+              magic_enum::enum_name(operator_expr.GetExpressionType()),
+              "' operator"),
+      CURSOR_POS(operator_expr));
   }
 
   // Replace children
@@ -137,7 +144,9 @@ void Binder::ReplaceUnpackedStarExpression(
     }
     case ExpressionClass::OPERATOR: {
       if (StarExpression::IsColumnsUnpacked(*expr)) {
-        throw BinderException("*COLUMNS() can not be used in this place");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("*COLUMNS() can not be used in this place"),
+                        CURSOR_POS(*expr));
       }
       ReplaceInOperator(expr, star_list, star, regex);
       break;

@@ -18,6 +18,9 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/task_scheduler_type.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 
@@ -41,8 +44,9 @@ class BaseExecutorTask {
   //! captures the error and cancels the other tasks. Run-to-completion tasks
   //! override this.
   virtual void ExecuteTask() {
-    throw InternalException(
-      "BaseExecutorTask::ExecuteTask was not implemented");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("BaseExecutorTask::ExecuteTask was not implemented"));
   }
   //! Perform one unit of work, returning TASK_NOT_FINISHED while more remains
   //! and TASK_FINISHED when done. Incremental tasks override this instead of
@@ -85,7 +89,9 @@ class TaskExecutor {
   ~TaskExecutor();
 
   //! Push an error into the TaskExecutor
-  void PushError(ErrorData error);
+  void PushError(irs::pg::SqlErrorData error) {
+    error_manager.PushError(std::move(error));
+  }
   //! Whether or not any task has encountered an error
   bool HasError() { return error_manager.HasError(); }
   //! Throw an error that was encountered during execution (if HasError() is
@@ -93,7 +99,7 @@ class TaskExecutor {
   void ThrowError() { error_manager.ThrowException(); }
   //! Get the first error that was encountered during execution (if HasError()
   //! is true)
-  ErrorData GetError();
+  irs::pg::SqlErrorData GetError() { return error_manager.GetError(); }
   //! Whether the executor has been cancelled
   bool IsCancelled() const { return cancelled; }
 
@@ -134,7 +140,7 @@ class TaskExecutor {
   bool WorkOnTasks(InterruptListeners* interrupts);
   //! Work on tasks until all tasks are finished. Cancels nothing and does not
   //! throw: an error stays recorded.
-  void Join();
+  void Join() { DrainTasks(); }
   //! Cancel tasks that have not started yet and work on tasks until all tasks
   //! are finished. Does not throw.
   void CancelAndDrain() {
@@ -156,7 +162,7 @@ class TaskExecutor {
   //! error is still there.
   class JoinGuard {
    public:
-    explicit JoinGuard(TaskExecutor& executor);
+    explicit JoinGuard(TaskExecutor& executor) : executor(executor) {}
     ~JoinGuard();
 
    private:

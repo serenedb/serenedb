@@ -19,11 +19,10 @@
 //
 //===----------------------------------------------------------------------===/
 
-#include <absl/strings/str_cat.h>
-
 #include "iresearch/io/cache/caching_file_system.hpp"
 #include "iresearch/io/cache/file_buffer_handle_group.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "parquet_types.h"
 #include "server/formats/parquet/resizable_buffer.hpp"
 
@@ -59,8 +58,9 @@ struct ReadHead {
 
   void CheckBounds(CachingFileHandle& file_handle) const {
     if (GetEnd() > file_handle.GetFileSize()) {
-      throw std::runtime_error(
-        "Prefetch registered requested for bytes outside file");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Prefetch registered requested for bytes outside file"));
     }
   }
 
@@ -129,8 +129,9 @@ struct ReadHead {
     }
     while (offset >= pin_start + pins[pin].Size()) {
       if (pin + 1 == pins.size()) {
-        throw InternalException(
-          "ReadHead: offset %llu is outside the %llu bytes read", offset, size);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("ReadHead: offset ", offset, " is outside the ",
+                                size, " bytes read"));
       }
       pin_start += pins[pin].Size();
       pin++;
@@ -217,21 +218,19 @@ struct ReadAheadBuffer {
     }
 
     if (read_head.GetEnd() > file_handle.GetFileSize()) {
-      throw std::runtime_error(absl::StrCat(
-        "Prefetch registered for bytes outside file: ", file_handle.GetPath(),
-        ", attempted range: [", pos, ", ", read_head.GetEnd(),
-        "), file size: ", file_handle.GetFileSize()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Prefetch registered for bytes outside file: ",
+                              file_handle.GetPath(), ", attempted range: [",
+                              pos, ", ", read_head.GetEnd(),
+                              "), file size: ", file_handle.GetFileSize()));
     }
   }
 
   // Returns the relevant read head
   ReadHead* GetReadHead(idx_t pos) {
-    for (auto& read_head : read_heads) {
-      if (pos >= read_head->location && pos < read_head->GetEnd()) {
-        return read_head.get();
-      }
-    }
-    return nullptr;
+    return irs::FindIf(read_heads, [&](const auto& read_head) {
+      return pos >= read_head->location && pos < read_head->GetEnd();
+    });
   }
 
   // Prefetch all read heads
@@ -254,7 +253,6 @@ class ThriftFileTransport {
                         ReadHeadComparator::DEFAULT_ACCEPTED_COLUMN_GAP)
     : context(context_p),
       file_handle(file_handle_p),
-      location(0),
       size(file_handle.GetFileSize()),
       ra_buffer(ReadAheadBuffer(file_handle, accepted_column_gap)),
       prefetch_mode(prefetch_mode_p) {}
@@ -299,7 +297,7 @@ class ThriftFileTransport {
 
   uint32_t read(uint8_t* buf, uint32_t len) {
     auto prefetch_buffer = ra_buffer.GetReadHead(location);
-    if (prefetch_buffer != nullptr &&
+    if (prefetch_buffer &&
         location - prefetch_buffer->location + len <= prefetch_buffer->size) {
       D_ASSERT(location - prefetch_buffer->location + len <=
                prefetch_buffer->size);
@@ -379,15 +377,13 @@ class ThriftFileTransport {
     return ra_buffer.read_heads;
   }
 
-  CachingFileHandle& GetCachingFileHandle() const { return file_handle; }
-
   idx_t GetSize() const { return size; }
 
  private:
   QueryContext context;
 
   CachingFileHandle& file_handle;
-  idx_t location;
+  idx_t location{0};
   idx_t size;
 
   // Multi-buffer prefetch
@@ -406,7 +402,7 @@ bool TryReadThrift(const_data_ptr_t data, idx_t size, bool more,
   ThriftCompactReader reader(data, size);
   try {
     ThriftRead(reader, arena, object);
-  } catch (IOException&) {
+  } catch (const irs::BadCopyFileFormat&) {
     if (!more || !reader.RanOut()) {
       throw;
     }

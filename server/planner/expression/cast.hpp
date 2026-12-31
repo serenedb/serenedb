@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <type_traits>
+
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/fidelity.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/function.hpp"
 
@@ -40,15 +43,47 @@ struct BoundCastExpression {
     BoundCastInfo bound_cast, bool try_cast = false);
 
   //! The expression that is being cast
-  static const Expression& Child(const BoundFunctionExpression& cast_expr);
+  static const Expression& Child(const BoundFunctionExpression& cast_expr) {
+    return *cast_expr.GetChildren()[0];
+  }
   static std::unique_ptr<Expression>& ChildMutable(
-    BoundFunctionExpression& cast_expr);
+    BoundFunctionExpression& cast_expr) {
+    return cast_expr.GetChildrenMutable()[0];
+  }
+  //! The expression below the casts at the top that `look_through` accepts,
+  //! which gets a cast and its child
+  template<typename E, typename F>
+  static E& BelowCasts(E& expr, F&& look_through) {
+    auto* current = &expr;
+    while (IsCast(*current)) {
+      auto& cast = downCast<BoundFunctionExpression>(*current);
+      auto& child = [&] -> E& {
+        if constexpr (std::is_const_v<E>) {
+          return Child(cast);
+        } else {
+          return *ChildMutable(cast);
+        }
+      }();
+      if (!look_through(cast, child)) {
+        break;
+      }
+      current = &child;
+    }
+    return *current;
+  }
+  static const Expression& BelowCasts(const Expression& expr) {
+    return BelowCasts(expr, [](const auto&, const auto&) { return true; });
+  }
   //! The type the expression is cast to (equal to the return type of the
   //! expression)
   static const LogicalType& TargetType(
-    const BoundFunctionExpression& cast_expr);
+    const BoundFunctionExpression& cast_expr) {
+    return cast_expr.GetReturnType();
+  }
   //! The type of the cast source (equal to the return type of the child)
-  static LogicalType SourceType(const BoundFunctionExpression& cast_expr);
+  static LogicalType SourceType(const BoundFunctionExpression& cast_expr) {
+    return Child(cast_expr).GetReturnType();
+  }
   //! Whether or not this is a try_cast (cast failures become NULL instead of
   //! throwing an error)
   static bool IsTryCast(const BoundFunctionExpression& cast_expr);
@@ -76,6 +111,12 @@ struct BoundCastExpression {
   static std::unique_ptr<Expression> AddCastToType(
     Binder& binder, std::unique_ptr<Expression> expr,
     const LogicalType& target_type, bool try_cast = false);
+  static std::unique_ptr<Expression> AddCastToType(
+    ClientContext& context, optional_ptr<Binder> binder,
+    std::unique_ptr<Expression> expr, const LogicalType& target_type);
+  static bool IsParallelUnsafe(ClientContext& context,
+                               optional_ptr<Binder> binder,
+                               const LogicalType& target_type);
 
   //! If the expression returns an array, cast it to return a list with the same
   //! child type. Otherwise do nothing.
@@ -91,6 +132,13 @@ struct BoundCastExpression {
   //! e.g. -1 -> TRUE -> 1. This is necessary to prevent some optimizer bugs.
   static bool CastIsInvertible(const LogicalType& source_type,
                                const LogicalType& target_type);
+  //! Whether the cast keeps different values different: it is invertible, and
+  //! no value becomes NULL because a try_cast failed
+  static bool KeepsValuesDistinct(const BoundFunctionExpression& cast_expr,
+                                  const Expression& child);
+  //! Whether the cast makes a FLOAT a DOUBLE
+  static bool WidensFloat(const BoundFunctionExpression& cast_expr,
+                          const Expression& child);
 
   //! Returns true if a cast from source_type to target_type can throw a runtime
   //! error

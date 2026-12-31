@@ -8,17 +8,15 @@ statement ok
 CREATE TABLE no_quote(a VARCHAR, b VARCHAR);
 
 # empty quote
-# serened's COPY refuses an empty quote or escape, as PostgreSQL's does, and names the quote first
-statement error
+statement count 3
 COPY no_quote FROM '${TEST_RESOURCES}/duckdb/data/csv/no_quote.csv' ( QUOTE '', ESCAPE '', DELIM '|');
-----
-db error: ERROR: COPY quote must be a single one-byte character
 
-
-# the COPY above loaded nothing
 query rowsort
 SELECT * FROM no_quote;
 ----
+"hello	world
+'I am'	"here"
+h'ow do you	do"
 
 # empty quote in read_csv function
 query rowsort
@@ -27,3 +25,28 @@ SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/no_quote.csv', auto_de
 "hello	world
 'I am'	"here"
 h'ow do you	do"
+
+# the fixes name what the user has set, also an empty quote and the skipped lines
+statement error
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/no_quote.csv', quote='', header=false, skip=1, columns={'a':'VARCHAR','b':'VARCHAR','c':'VARCHAR'});
+----
+db error: ERROR: Error when sniffing file "<slt:ignore>/no_quote.csv".
+It was not possible to automatically detect the CSV parsing dialect
+The search space used was:
+Delimiter Candidates: ',', '|', ';', '	'
+Quote/Escape Candidates: ['(no quote)','(no escape)']
+Comment Candidates: '\0', '#'
+Encoding: utf-8
+Possible fixes:
+* Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.
+* Columns are set as: "columns = { 'a' : 'VARCHAR', 'b' : 'VARCHAR', 'c' : 'VARCHAR'}", and they contain: 3 columns. It does not match the number of columns found by the sniffer: 2. Verify the columns parameter is correctly set.
+* Make sure you are using the correct file encoding. If not, set it (e.g., encoding = 'utf-16').
+* Set delimiter (e.g., delim=',')
+* Quote is set to '(empty)'. Consider unsetting it.
+* Set escape (e.g., escape='"')
+* Set comment (e.g., comment='#')
+* Skip is set to '1'. Consider unsetting it.
+* Enable ignore errors (ignore_errors=true) to ignore potential errors
+* Enable null padding (null_padding=true) to pad missing columns with NULL values
+* Check you are using the correct file compression, otherwise set it (e.g., compression = 'zstd')
+* Be sure that the maximum line size is set to an appropriate value, otherwise set it (e.g., max_line_size=10000000)

@@ -20,11 +20,14 @@
 
 #include "iresearch/io/cache/shared_object_cache.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/io/buffer/pool_reservation.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 
 namespace duckdb {
@@ -42,8 +45,7 @@ struct SharedObjectCache::Slot {
 
 struct SharedObjectCache::Registry {
   absl::Mutex lock;
-  irs::containers::NodeHashMap<object_cache::Key, Slot, object_cache::KeyHash,
-                               object_cache::KeyEqual>
+  irs::containers::NodeHashMap<object_cache::Key, Slot, object_cache::KeyHash>
     slots;
 };
 
@@ -70,8 +72,6 @@ struct SharedObjectCache::Deleter {
 SharedObjectCache::SharedObjectCache()
   : registry(std::make_shared<Registry>()) {}
 
-SharedObjectCache::~SharedObjectCache() = default;
-
 //! Wait until the key is either live (return it) or unclaimed (mark it
 //! building, return nullptr). A waiter's slot pointer stays valid across Await:
 //! the map is node-based, and a slot with building == true or waiters > 0 is
@@ -79,8 +79,7 @@ SharedObjectCache::~SharedObjectCache() = default;
 std::shared_ptr<ObjectCacheEntry> SharedObjectCache::ClaimSlot(
   object_cache::KeyView lookup) {
   const absl::MutexLock guard(&registry->lock);
-  auto* slot =
-    &registry->slots.try_emplace(object_cache::Key{lookup}).first->second;
+  auto* slot = &registry->slots.try_emplace(lookup).first->second;
   while (true) {
     if (auto live = slot->value.lock()) {
       return live;
@@ -90,15 +89,14 @@ std::shared_ptr<ObjectCacheEntry> SharedObjectCache::ClaimSlot(
       return nullptr;
     }
     slot->waiters++;
-    registry->lock.Await(
-      absl::Condition(+[](Slot* waited) { return !waited->building; }, slot));
+    TaskScheduler::Await(registry->lock, [&] { return !slot->building; });
     slot->waiters--;
   }
 }
 
 std::shared_ptr<ObjectCacheEntry> SharedObjectCache::GetOrBuildInternal(
   object_cache::KeyView lookup,
-  const std::function<std::unique_ptr<ObjectCacheEntry>()>& build) {
+  absl::FunctionRef<std::unique_ptr<ObjectCacheEntry>()> build) {
   if (auto live = GetInternal(lookup)) {
     return live;
   }
@@ -109,9 +107,10 @@ std::shared_ptr<ObjectCacheEntry> SharedObjectCache::GetOrBuildInternal(
   try {
     auto built = build();
     if (!built) {
-      throw InternalException(
-        "SharedObjectCache: build returned no entry for key \"%s\"",
-        lookup.second);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("SharedObjectCache: build returned no entry for key \"",
+                lookup.second, "\""));
     }
     const idx_t size = built->GetEstimatedCacheMemory();
     Deleter deleter{registry,

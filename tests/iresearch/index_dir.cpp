@@ -42,8 +42,8 @@ StorageKind KindOf(std::string_view root) {
   if (root.starts_with(duckdb::MemoryFileSystem::PREFIX)) {
     return StorageKind::Memory;
   }
-  return duckdb::RuntimeFileSystem::IsRemote(root) ? StorageKind::Remote
-                                                   : StorageKind::Local;
+  return duckdb::FileSystem::IsRemoteFile(root) ? StorageKind::Remote
+                                                : StorageKind::Local;
 }
 
 }  // namespace
@@ -260,12 +260,14 @@ void IndexDir::Rename(std::string_view src, std::string_view dst) const {
 }
 
 void IndexDir::Sync(std::span<const std::string_view> names) const {
-  std::vector<std::string> paths;
-  paths.reserve(names.size());
-  for (const auto name : names) {
-    paths.push_back(Fs().JoinPath(Root(), name));
+  if (Kind() != StorageKind::Local) {
+    return;
   }
-  Fs().SyncFiles(paths);
+  for (const auto name : names) {
+    Fs()
+      .OpenFile(Fs().JoinPath(Root(), name), duckdb::FileFlags::FILE_FLAGS_READ)
+      ->Sync();
+  }
 }
 
 void IndexDir::Compact(std::string_view name) const {

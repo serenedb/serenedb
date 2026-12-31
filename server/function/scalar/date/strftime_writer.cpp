@@ -21,10 +21,12 @@
 #include "server/function/scalar/date/strftime_writer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -38,9 +40,13 @@
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
+#include "iresearch/utils/icu/datetime/timezone.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/state.hpp"
@@ -227,19 +233,19 @@ std::optional<civil::DigitRun> DigitsOf(StrTimeSpecifier specifier) {
   using enum civil::Word;
   switch (specifier) {
     case YEAR_DECIMAL:
-      return civil::DigitRun{kDate, 0, 4};
+      return civil::kFullYear;
     case YEAR_WITHOUT_CENTURY_PADDED:
-      return civil::DigitRun{kDate, 2, 2};
+      return civil::kShortYear;
     case MONTH_DECIMAL_PADDED:
-      return civil::DigitRun{kDate, 4, 2};
+      return civil::kMonth;
     case DAY_OF_MONTH_PADDED:
-      return civil::DigitRun{kDate, 6, 2};
+      return civil::kDayOfMonth;
     case HOUR_24_PADDED:
-      return civil::DigitRun{kClock, 0, 2};
+      return civil::kHour;
     case MINUTE_PADDED:
-      return civil::DigitRun{kClock, 2, 2};
+      return civil::kMinute;
     case SECOND_PADDED:
-      return civil::DigitRun{kClock, 4, 2};
+      return civil::kSecond;
     case HOUR_12_PADDED:
       return civil::DigitRun{kClock, 6, 2};
     case MILLISECOND_PADDED:
@@ -251,6 +257,10 @@ std::optional<civil::DigitRun> DigitsOf(StrTimeSpecifier specifier) {
       return civil::DigitRun{kDay, 1, 3};
     case WEEKDAY_ISO:
       return civil::DigitRun{kDay, 5, 1};
+    case WEEK_NUMBER_PADDED_SUN_FIRST:
+      return civil::DigitRun{kYearDay, 4, 2};
+    case WEEK_NUMBER_PADDED_MON_FIRST:
+      return civil::DigitRun{kYearDay, 6, 2};
     case YEAR_ISO:
       return civil::DigitRun{kWeek, 0, 4};
     case WEEK_NUMBER_ISO:
@@ -284,9 +294,29 @@ std::optional<civil::PartValues> ValuesOf(StrTimeSpecifier specifier) {
       return civil::PartValues{kClock, 1, 0, 59};
     case SECOND_DECIMAL:
       return civil::PartValues{kClock, 2, 0, 59};
+    case DAY_OF_YEAR_DECIMAL:
+      return civil::PartValues{kYearDay, 0, 1, 366};
     default:
       return std::nullopt;
   }
+}
+
+const civil::NameTable& NamesOf(StrTimeSpecifier specifier) {
+  static const auto kTables = [] {
+    std::array<civil::NameTable, magic_enum::enum_count<StrTimeSpecifier>()>
+      tables;
+    for (size_t i = 0; i < tables.size(); ++i) {
+      const auto named = magic_enum::enum_value<StrTimeSpecifier>(i);
+      if (const auto values = ValuesOf(named)) {
+        tables[i] = civil::MakeNames(*values, [&](int64_t micros, char* out) {
+          return WriteSpecifier(
+            named, ToLocalTime(timestamp_t{micros}, 0, {}, nullptr), out);
+        });
+      }
+    }
+    return tables;
+  }();
+  return kTables[*magic_enum::enum_index(specifier)];
 }
 
 bool AddSpecifier(civil::WritePlan& plan, StrTimeSpecifier specifier,
@@ -305,10 +335,7 @@ bool AddSpecifier(civil::WritePlan& plan, StrTimeSpecifier specifier,
     return true;
   }
   if (const auto values = ValuesOf(specifier)) {
-    AddNames(plan, *values, [&](int64_t micros, char* out) {
-      return WriteSpecifier(
-        specifier, ToLocalTime(timestamp_t{micros}, 0, {}, nullptr), out);
-    });
+    AddNames(plan, *values, NamesOf(specifier));
     return true;
   }
   if (specifier == StrTimeSpecifier::UTC_OFFSET) {
@@ -317,42 +344,42 @@ bool AddSpecifier(civil::WritePlan& plan, StrTimeSpecifier specifier,
             {text.data(), WriteSpecifier(specifier, constants, text.data())});
     return true;
   }
-  if (specifier == StrTimeSpecifier::TZ_NAME) {
-    AddText(plan, constants.zone);
-    return true;
-  }
-  return false;
+  SDB_ASSERT(specifier == StrTimeSpecifier::TZ_NAME);
+  AddText(plan, constants.zone);
+  return true;
 }
 
 struct StrftimeFormat : StrTimeFormat {
-  explicit StrftimeFormat(std::string_view text, int cursor_position = -1) {
-    const auto error = ParseFormatSpecifier(std::string{text}, *this);
+  explicit StrftimeFormat(std::string_view text, QueryLocation location = {}) {
+    const auto error = ParseFormatSpecifier(text, *this);
     if (!error.empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
         ERR_MSG("Failed to parse format specifier ", text, ": ", error),
-        CURSOR_POS(cursor_position));
+        CURSOR_POS(location));
     }
-    has_zone = HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET);
+  }
+
+  void AddFormatSpecifier(StrTimeSpecifier specifier) final {
+    StrTimeFormat::AddFormatSpecifier(specifier);
+    has_zone |= specifier == StrTimeSpecifier::UTC_OFFSET;
   }
 
   civil::OffsetPlans plans;
-  bool has_zone;
+  bool has_zone = false;
 };
 
-std::optional<civil::WritePlan> PlanWrite(const StrftimeFormat& format,
-                                          const LocalTime& constants,
-                                          bool nanos) {
-  civil::WritePlan plan;
+bool PlanWrite(const StrftimeFormat& format, const LocalTime& constants,
+               bool nanos, civil::WritePlan& plan) {
   for (size_t i = 0; i < format.specifiers.size(); ++i) {
     AddText(plan, format.literals[i]);
     if (!AddSpecifier(plan, format.specifiers[i], constants, nanos)) {
-      return std::nullopt;
+      return false;
     }
   }
   AddText(plan, format.literals.back());
   Finish(plan);
-  return plan;
+  return true;
 }
 
 char* WriteLiteral(const std::string& literal, char* out) {
@@ -372,11 +399,16 @@ char* WriteFormat(const StrftimeFormat& format, const LocalTime& local,
   return WriteLiteral(format.literals.back(), out);
 }
 
+std::string ZoneName(const std::string& setting) {
+  const auto offset = TimeZone::FixedOffset(setting);
+  return offset ? absl::StrCat("GMT", Time::UTCOffsetText(*offset)) : setting;
+}
+
 struct StrftimeState final : FunctionLocalState {
   StrftimeState() = default;
 
   explicit StrftimeState(const ICUDateFunc::BindData& info)
-    : zone{info.tz_setting} {
+    : zone{ZoneName(info.tz_setting)} {
     if (info.IsGregorian()) {
       clock.emplace(info);
     } else {
@@ -394,6 +426,9 @@ struct StrftimeState final : FunctionLocalState {
 
 template<typename T>
 struct StrftimeWriter {
+  using Value = T;
+  using Format = StrftimeFormat;
+
   static constexpr bool kNanos = kUnitsPerMicro<T> != 1;
 
   static bool Takes(const string_t&) { return true; }
@@ -430,13 +465,11 @@ struct StrftimeWriter {
            format.specifiers.size() * (kMaxSpecifierSize + zone.size()) + 1;
   }
 
-  std::optional<civil::WritePlan> Plan(const StrftimeFormat& format,
-                                       int64_t offset) const {
-    if (calendar) {
-      return std::nullopt;
-    }
-    return PlanWrite(format, ToLocalTime(timestamp_t{0}, offset, zone, nullptr),
-                     kNanos);
+  bool Plan(const StrftimeFormat& format, int64_t offset,
+            civil::WritePlan& plan) const {
+    return !calendar &&
+           PlanWrite(format, ToLocalTime(timestamp_t{0}, offset, zone, nullptr),
+                     kNanos, plan);
   }
 
   char* Write(const StrftimeFormat& format, const T& value, int64_t offset,
@@ -454,14 +487,15 @@ template<typename T, bool kFormatFirst>
 void Strftime(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& local =
     downCast<StrftimeState>(*ExecuteFunctionState::GetFunctionState(state));
-  civil::FormatVector<T>(
-    StrftimeWriter<T>{
-      .formats = local.formats,
-      .clock = local.clock ? &*local.clock : nullptr,
-      .zone = local.zone,
-      .calendar = local.calendar.get(),
-    },
-    args.data[kFormatFirst], args.data[!kFormatFirst], args.size(), result);
+  const StrftimeWriter<T> writer{
+    .formats = local.formats,
+    .clock = local.clock ? &*local.clock : nullptr,
+    .zone = local.zone,
+    .calendar = local.calendar.get(),
+  };
+  civil::VectorFormatter{writer, args.data[kFormatFirst],
+                         args.data[!kFormatFirst], result}
+    .Run(args.size());
 }
 
 template<bool kFormatFirst>
@@ -471,7 +505,7 @@ std::unique_ptr<FunctionData> CheckFormat(BindScalarFunctionInput& input) {
   if (!format.IsNull()) {
     const StrftimeFormat checked{
       StringValue::Get(format),
-      input.GetArguments()[kFormat]->GetQueryLocation().CursorPosition()};
+      input.GetArguments()[kFormat]->GetQueryLocation()};
   }
   return nullptr;
 }

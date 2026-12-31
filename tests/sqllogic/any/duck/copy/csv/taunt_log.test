@@ -1,0 +1,31 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode(E'Pudge||hook|#clipped\nRiki||"smoke#cloud"\nInvoker||orb#mute\n'))
+TO '${__TEST_DIR__}/partial.csv' (FORMAT BLOB);
+
+query
+SELECT hero, taunt
+FROM read_csv('${__TEST_DIR__}/partial.csv', columns = {'hero': 'VARCHAR', 'taunt': 'VARCHAR'},
+              auto_detect = false, header = false, delim = '||', comment = '#', quote = '"')
+ORDER BY hero;
+----
+hero	taunt
+Invoker	orb
+Pudge	hook|#clipped
+Riki	smoke#cloud
+
+statement ok
+COPY (SELECT encode(E'Riki,afk\nPudge,gg\n   #pudge\nInvoker,"oops"bad\n  #smoke\nRubick,"hook"bad\n'))
+TO '${__TEST_DIR__}/bad_quotes.csv' (FORMAT BLOB);
+
+query
+SELECT hero, taunt
+FROM read_csv('${__TEST_DIR__}/bad_quotes.csv', columns = {'hero': 'VARCHAR', 'taunt': 'VARCHAR'},
+              auto_detect = false, header = false, delim = ',', comment = '#',
+              quote = '"', strict_mode = true, ignore_errors = true)
+ORDER BY hero;
+----
+hero	taunt
+Pudge	gg
+Riki	afk

@@ -14,7 +14,7 @@
 #include <absl/container/btree_map.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/formats/markdown/document.hpp"
 #include "server/formats/markdown/types.hpp"
@@ -27,8 +27,41 @@ namespace {
 
 [[noreturn]] void ThrowMarkdownError(const char* action,
                                      const std::exception& e) {
-  throw InvalidInputException("Error %s: %s", action,
-                              ErrorData(e).RawMessage());
+  irs::pg::ThrowWithContext(absl::StrCat("Error ", action), e);
+}
+
+template<auto CONVERT>
+void ConvertMarkdown(DataChunk& args, Vector& result, const char* action) {
+  UnaryExecutor::Execute<string_t, string_t>(
+    args.data[0], result, args.size(), [&](const string_t& markdown) {
+      if (markdown.GetSize() == 0) {
+        return string_t();
+      }
+      try {
+        return StringVector::AddString(result, CONVERT(markdown.AsView()));
+      } catch (const std::exception& e) {
+        ThrowMarkdownError(action, e);
+      }
+    });
+}
+
+template<typename WRITE>
+void ForEachMarkdown(DataChunk& args, Vector& result, const char* action,
+                     WRITE&& write) {
+  const auto markdowns = args.data[0].Values<string_t>();
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  for (idx_t row = 0; row < args.size(); row++) {
+    const auto markdown = markdowns[row];
+    if (!markdown.IsValid()) {
+      FlatVector::SetNull(result, row, true);
+      continue;
+    }
+    try {
+      write(row, markdown.GetValue().AsView());
+    } catch (const std::exception& e) {
+      ThrowMarkdownError(action, e);
+    }
+  }
 }
 
 }  // namespace
@@ -81,60 +114,20 @@ void MarkdownFunctions::RegisterConversionFunctions(BuiltinFunctions& loader) {
   // md_to_html function
   ScalarFunction md_to_html_fun(
     "md_to_html", {markdown_type}, LogicalType::VARCHAR,
-    [](DataChunk& args, ExpressionState& state, Vector& result) {
-      UnaryExecutor::Execute<string_t, string_t>(
-        args.data[0], result, args.size(), [&](string_t md_str) -> string_t {
-          if (md_str.GetSize() == 0) {
-            return string_t();
-          }
-
-          try {
-            const std::string html_str = markdown_utils::MarkdownToHTML(
-              std::string_view(md_str.GetData(), md_str.GetSize()));
-            return StringVector::AddString(result, html_str.c_str(),
-                                           html_str.length());
-          } catch (const std::exception& e) {
-            ThrowMarkdownError("converting Markdown to HTML", e);
-          }
-        });
+    [](DataChunk& args, ExpressionState&, Vector& result) {
+      ConvertMarkdown<[](std::string_view markdown) {
+        return markdown_utils::MarkdownToHTML(markdown);
+      }>(args, result, "converting Markdown to HTML");
     });
 
   // md_to_text function (for FTS)
   ScalarFunction md_to_text_fun(
     "md_to_text", {markdown_type}, LogicalType::VARCHAR,
-    [](DataChunk& args, ExpressionState& state, Vector& result) {
-      UnaryExecutor::Execute<string_t, string_t>(
-        args.data[0], result, args.size(), [&](string_t md_str) -> string_t {
-          if (md_str.GetSize() == 0) {
-            return string_t();
-          }
-
-          try {
-            const std::string text_str = markdown_utils::MarkdownToText(
-              std::string_view(md_str.GetData(), md_str.GetSize()));
-            return StringVector::AddString(result, text_str.c_str(),
-                                           text_str.length());
-          } catch (const std::exception& e) {
-            ThrowMarkdownError("converting Markdown to text", e);
-          }
-        });
+    [](DataChunk& args, ExpressionState&, Vector& result) {
+      ConvertMarkdown<markdown_utils::MarkdownToText>(
+        args, result, "converting Markdown to text");
     });
 
-  // Both convert through a third-party renderer and rethrow its failures as
-  // InvalidInputException. v2.0 requires a scalar function that can throw at
-  // execution time to declare it, or the throw becomes an InternalException
-  // complaining the function is not marked fallible.
-  //
-  // Called directly, NOT through a compat shim: SetFallible() is identical on
-  // v1.5 (function.hpp:211) and on main, so a probe would take the same branch
-  // on both -- feature detection that detects nothing.
-  //
-  // It is NOT inert on v1.5 either. `errors` feeds BoundFunctionExpression::
-  // CanThrow(), which gates conjunct reordering (expression_heuristics,
-  // adaptive_filter), filter pushdown (pushdown_get/_projection/_outer_join)
-  // and dictionary-expression caching (execute_function.cpp). Declaring it
-  // makes the shipped planner strictly more conservative around these two
-  // functions -- safe in direction, but a real change.
   md_to_html_fun.SetFallible();
   md_to_text_fun.SetFallible();
 
@@ -159,24 +152,8 @@ void MarkdownFunctions::RegisterMarkdownTypeFunctions(
   // value_to_md function (convert any value to Markdown)
   ScalarFunction value_to_md_fun(
     "value_to_md", {LogicalType::ANY}, markdown_type,
-    [](DataChunk& args, ExpressionState& state, Vector& result) {
-      const auto count = args.size();
-      Vector text(LogicalType::VARCHAR, count);
-      VectorOperations::DefaultCast(args.data[0], text, count);
-      UnifiedVectorFormat texts;
-      text.ToUnifiedFormat(texts);
-      const auto data = UnifiedVectorFormat::GetData<string_t>(texts);
-      result.SetVectorType(VectorType::FLAT_VECTOR);
-      StringVector::AddHeapReference(result, text);
-      auto result_data = FlatVector::GetDataMutable<string_t>(result);
-      for (idx_t row = 0; row < count; row++) {
-        const auto idx = texts.sel->get_index(row);
-        if (!texts.validity.RowIsValid(idx)) {
-          FlatVector::SetNull(result, row, true);
-          continue;
-        }
-        result_data[row] = data[idx];
-      }
+    [](DataChunk& args, ExpressionState&, Vector& result) {
+      VectorOperations::DefaultCast(args.data[0], result, args.size());
     });
 
   loader.AddFunction(std::move(value_to_md_fun))
@@ -189,93 +166,58 @@ void MarkdownFunctions::RegisterMarkdownTypeFunctions(
 
 namespace {
 
-void ExecuteStats(DataChunk& args, Vector& result, bool has_exact_arg) {
-  const auto count = args.size();
-  UnifiedVectorFormat markdowns;
-  UnifiedVectorFormat exacts;
-  args.data[0].ToUnifiedFormat(markdowns);
-  if (has_exact_arg) {
-    args.data[1].ToUnifiedFormat(exacts);
+void StatsFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  std::optional<VectorIterator<bool>> exacts;
+  if (args.ColumnCount() == 2) {
+    exacts = args.data[1].Values<bool>();
   }
-  result.SetVectorType(VectorType::FLAT_VECTOR);
-  for (idx_t row = 0; row < count; row++) {
-    try {
-      const auto idx = markdowns.sel->get_index(row);
-      if (!markdowns.validity.RowIsValid(idx)) {
-        FlatVector::SetNull(result, row, true);
-        continue;
-      }
-
-      bool exact = false;
-      if (has_exact_arg) {
-        const auto exact_idx = exacts.sel->get_index(row);
-        if (!exacts.validity.RowIsValid(exact_idx)) {
-          FlatVector::SetNull(result, row, true);
-          continue;
-        }
-        exact = UnifiedVectorFormat::GetData<bool>(exacts)[exact_idx];
-      }
-
-      const auto md_str =
-        UnifiedVectorFormat::GetData<string_t>(markdowns)[idx].AsView();
-      markdown_writer::WriteStats(
-        result, row, markdown_utils::CalculateStats(md_str, exact));
-    } catch (const std::exception& e) {
-      ThrowMarkdownError("computing Markdown stats", e);
-    }
-  }
+  ForEachMarkdown(args, result, "computing Markdown stats",
+                  [&](idx_t row, std::string_view markdown) {
+                    bool exact = false;
+                    if (exacts) {
+                      const auto entry = (*exacts)[row];
+                      if (!entry.IsValid()) {
+                        FlatVector::SetNull(result, row, true);
+                        return;
+                      }
+                      exact = entry.GetValue();
+                    }
+                    markdown_writer::WriteStats(
+                      result, row,
+                      markdown_utils::CalculateStats(markdown, exact));
+                  });
 }
 
 void ExtractSectionFunction(DataChunk& args, ExpressionState&, Vector& result) {
-  const auto count = args.size();
-  const bool has_include = args.ColumnCount() == 3;
-  UnifiedVectorFormat markdowns;
-  UnifiedVectorFormat section_ids;
-  UnifiedVectorFormat include_subsections;
-  args.data[0].ToUnifiedFormat(markdowns);
-  args.data[1].ToUnifiedFormat(section_ids);
-  if (has_include) {
-    args.data[2].ToUnifiedFormat(include_subsections);
+  const auto sections = args.data[1].Values<string_t>();
+  std::optional<VectorIterator<bool>> includes;
+  if (args.ColumnCount() == 3) {
+    includes = args.data[2].Values<bool>();
   }
-  result.SetVectorType(VectorType::FLAT_VECTOR);
-
-  for (idx_t row = 0; row < count; row++) {
-    const auto markdown_idx = markdowns.sel->get_index(row);
-    const auto section_idx = section_ids.sel->get_index(row);
-    if (!markdowns.validity.RowIsValid(markdown_idx) ||
-        !section_ids.validity.RowIsValid(section_idx)) {
-      markdown_writer::WriteNull(result, row);
-      continue;
-    }
-
-    const auto markdown_str =
-      UnifiedVectorFormat::GetData<string_t>(markdowns)[markdown_idx].AsView();
-    const auto section_id_str =
-      UnifiedVectorFormat::GetData<string_t>(section_ids)[section_idx].AsView();
-    bool include = false;
-    if (has_include) {
-      const auto include_idx = include_subsections.sel->get_index(row);
-      if (!include_subsections.validity.RowIsValid(include_idx)) {
-        markdown_writer::WriteNull(result, row);
-        continue;
+  ForEachMarkdown(
+    args, result, "extracting a Markdown section",
+    [&](idx_t row, std::string_view markdown) {
+      const auto section = sections[row];
+      bool include = false;
+      bool valid = section.IsValid();
+      if (includes) {
+        const auto entry = (*includes)[row];
+        valid = valid && entry.IsValid();
+        include = valid && entry.GetValue();
       }
-      include =
-        UnifiedVectorFormat::GetData<bool>(include_subsections)[include_idx];
-    }
-
-    if (markdown_str.empty() || section_id_str.empty()) {
-      markdown_writer::WriteString(result, row, std::string_view());
-      continue;
-    }
-
-    try {
+      if (!valid) {
+        markdown_writer::WriteNull(result, row);
+        return;
+      }
+      const auto section_id = section.GetValue().AsView();
+      if (markdown.empty() || section_id.empty()) {
+        markdown_writer::WriteString(result, row, std::string_view());
+        return;
+      }
       markdown_writer::WriteString(
         result, row,
-        markdown_utils::ExtractSection(markdown_str, section_id_str, include));
-    } catch (const std::exception& e) {
-      ThrowMarkdownError("extracting a Markdown section", e);
-    }
-  }
+        markdown_utils::ExtractSection(markdown, section_id, include));
+    });
 }
 
 }  // namespace
@@ -286,17 +228,11 @@ void MarkdownFunctions::RegisterStatsFunctions(BuiltinFunctions& loader) {
   // md_stats function - returns a struct with document statistics
   auto stats_struct_type = markdown_writer::StatsType();
 
-  ScalarFunction md_stats_fun(
-    "md_stats", {markdown_type}, stats_struct_type,
-    [](DataChunk& args, ExpressionState& state, Vector& result) {
-      ExecuteStats(args, result, false);
-    });
-
-  ScalarFunction md_stats_exact_fun(
-    "md_stats", {markdown_type, LogicalType::BOOLEAN}, stats_struct_type,
-    [](DataChunk& args, ExpressionState& state, Vector& result) {
-      ExecuteStats(args, result, true);
-    });
+  ScalarFunction md_stats_fun("md_stats", {markdown_type}, stats_struct_type,
+                              StatsFunction);
+  ScalarFunction md_stats_exact_fun("md_stats",
+                                    {markdown_type, LogicalType::BOOLEAN},
+                                    stats_struct_type, StatsFunction);
 
   md_stats_fun.SetFallible();
   md_stats_exact_fun.SetFallible();
@@ -383,34 +319,14 @@ void MarkdownFunctions::RegisterMetadataFunctions(BuiltinFunctions& loader) {
   auto map_type = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
   ScalarFunction md_extract_metadata_fun(
     "md_extract_metadata", {markdown_type}, map_type,
-    [](DataChunk& args, ExpressionState& state, Vector& result) {
-      const auto count = args.size();
-      UnifiedVectorFormat markdowns;
-      args.data[0].ToUnifiedFormat(markdowns);
-      result.SetVectorType(VectorType::FLAT_VECTOR);
-      const absl::btree_map<std::string, std::string> no_fields;
-
-      for (idx_t row = 0; row < count; row++) {
-        const auto idx = markdowns.sel->get_index(row);
-        if (!markdowns.validity.RowIsValid(idx)) {
-          FlatVector::SetNull(result, row, true);
-          continue;
-        }
-
-        const auto md_str =
-          UnifiedVectorFormat::GetData<string_t>(markdowns)[idx].AsView();
-        if (md_str.empty()) {
-          markdown_writer::WriteStringMap(result, row, no_fields);
-          continue;
-        }
-
-        try {
+    [](DataChunk& args, ExpressionState&, Vector& result) {
+      ForEachMarkdown(
+        args, result, "extracting Markdown metadata",
+        [&](idx_t row, std::string_view markdown) {
           markdown_writer::WriteStringMap(
-            result, row, markdown_utils::ExtractMetadata(md_str).custom_fields);
-        } catch (const std::exception& e) {
-          ThrowMarkdownError("extracting Markdown metadata", e);
-        }
-      }
+            result, row,
+            markdown_utils::ExtractMetadata(markdown).custom_fields);
+        });
     });
 
   md_extract_metadata_fun.SetFallible();
@@ -428,28 +344,13 @@ void MarkdownFunctions::RegisterMetadataFunctions(BuiltinFunctions& loader) {
   // itself carrying a YAML parser.
   ScalarFunction md_extract_frontmatter_fun(
     "md_extract_frontmatter", {markdown_type}, LogicalType::VARCHAR,
-    [](DataChunk& args, ExpressionState& state, Vector& result) {
-      const auto count = args.size();
-      UnifiedVectorFormat markdowns;
-      args.data[0].ToUnifiedFormat(markdowns);
-      result.SetVectorType(VectorType::FLAT_VECTOR);
-
-      for (idx_t row = 0; row < count; row++) {
-        const auto idx = markdowns.sel->get_index(row);
-        if (!markdowns.validity.RowIsValid(idx)) {
-          markdown_writer::WriteNull(result, row);
-          continue;
-        }
-
-        try {
-          markdown_writer::WriteOptionalString(
-            result, row,
-            markdown_utils::ExtractRawFrontmatter(
-              UnifiedVectorFormat::GetData<string_t>(markdowns)[idx].AsView()));
-        } catch (const std::exception& e) {
-          ThrowMarkdownError("extracting Markdown frontmatter", e);
-        }
-      }
+    [](DataChunk& args, ExpressionState&, Vector& result) {
+      ForEachMarkdown(args, result, "extracting Markdown frontmatter",
+                      [&](idx_t row, std::string_view markdown) {
+                        markdown_writer::WriteOptionalString(
+                          result, row,
+                          markdown_utils::ExtractRawFrontmatter(markdown));
+                      });
     });
 
   md_extract_frontmatter_fun.SetFallible();

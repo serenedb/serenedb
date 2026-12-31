@@ -41,7 +41,6 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -676,7 +675,7 @@ std::string CopyTextField(std::string_view text, char delim) {
 std::string CsvField(std::string_view text,
                      const irs::pg::SerializationContext& ctx, bool force) {
   const auto quote = ctx.csv_quote;
-  const char specials[] = {ctx.copy_delim, quote, '\n', '\r'};
+  const char specials[] = {ctx.copy_delim[0], quote, '\n', '\r'};
   const bool quoted =
     quote != '\0' &&
     (force || text == ctx.copy_null ||
@@ -710,7 +709,7 @@ std::string TextField(VarFormat format, std::optional<std::string_view> text,
       return out;
     }
     case VarFormat::CopyText:
-      return text ? CopyTextField(*text, ctx.copy_delim) : ctx.copy_null;
+      return text ? CopyTextField(*text, ctx.copy_delim[0]) : ctx.copy_null;
     case VarFormat::CopyCsv:
     case VarFormat::CopyCsvQuoted:
       return text ? CsvField(*text, ctx, format == VarFormat::CopyCsvQuoted)
@@ -754,7 +753,7 @@ std::string Reference(irs::pg::SerializationContext& ctx,
     }
     for (size_t column = 0; column < types.size(); ++column) {
       if (column > 0 && shape.delimited) {
-        writer.Write({&ctx.copy_delim, 1});
+        writer.Write(ctx.copy_delim);
       }
       if (binary[column]) {
         binary[column](ctx, decoded[column], row);
@@ -814,13 +813,14 @@ std::vector<Mode> Modes() {
   };
   const auto text = [](char delim, std::string null) {
     return [delim, null](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyText(ctx, delim, null);
+      irs::pg::SetCopyText(ctx, std::string(1, delim), null);
     };
   };
   const auto csv = [](char delim, char quote, char escape, std::string null,
                       std::string new_line) {
     return [=](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyCsv(ctx, delim, quote, escape, null, new_line, false);
+      irs::pg::SetCopyCsv(ctx, std::string(1, delim), quote, escape, null,
+                          new_line, false);
     };
   };
   return {
@@ -836,7 +836,7 @@ std::vector<Mode> Modes() {
     {"copy text in a time zone",
      [=](irs::pg::SerializationContext& ctx) {
        berlin(ctx);
-       irs::pg::SetCopyText(ctx, ' ', "\\N");
+       irs::pg::SetCopyText(ctx, " ", "\\N");
      },
      all(VarFormat::CopyText),
      {.delimited = true, .after = "\n"},
@@ -1044,7 +1044,7 @@ TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
   const Mode mode{
     "csv single column",
     [](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyCsv(ctx, ',', '"', '"', "", "\n", true);
+      irs::pg::SetCopyCsv(ctx, ",", '"', '"', "", "\n", true);
     },
     [](size_t) { return VarFormat::CopyCsv; },
     {.delimited = true, .after = "\n"},

@@ -19,6 +19,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -26,6 +27,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -225,49 +227,19 @@ static LogicalType GetJSONType(const CastFunctionSet& casts,
     case LogicalTypeId::VARIANT:
       return LogicalType::JSON();
     case LogicalTypeId::LIST:
-      return LogicalType::LIST(
-        GetJSONType(casts, ListType::GetChildType(type), use));
     case LogicalTypeId::ARRAY:
-      return LogicalType::ARRAY(
-        GetJSONType(casts, ArrayType::GetChildType(type), use),
-        ArrayType::GetSize(type));
-    // Struct and MAP are treated as JSON values
-    case LogicalTypeId::STRUCT: {
-      child_list_t<LogicalType> child_types;
-      child_types.reserve(StructType::GetChildTypes(type).size());
-      for (const auto& child_type : StructType::GetChildTypes(type)) {
-        child_types.emplace_back(child_type.first,
-                                 GetJSONType(casts, child_type.second, use));
-      }
-      return LogicalType::STRUCT(child_types);
-    }
+    case LogicalTypeId::STRUCT:
     // A TUPLE is an unnamed struct: it is serialized as a JSON array (matching
     // how Python serializes tuples)
-    case LogicalTypeId::TUPLE: {
-      std::vector<LogicalType> child_types;
-      irs::containers::ReserveMore(child_types,
-                                   StructType::GetChildTypes(type).size());
-      for (const auto& child_type : StructType::GetChildTypes(type)) {
-        child_types.push_back(GetJSONType(casts, child_type.second, use));
-      }
-      return LogicalType::TUPLE(std::move(child_types));
-    }
+    case LogicalTypeId::TUPLE:
+    case LogicalTypeId::UNION:
+      return TypeVisitor::ReplaceChildren(type, [&](const LogicalType& child) {
+        return GetJSONType(casts, child, use);
+      });
     case LogicalTypeId::MAP: {
       return LogicalType::MAP(
         MapType::KeyType(type),
         GetJSONType(casts, MapType::ValueType(type), use));
-    }
-    case LogicalTypeId::UNION: {
-      child_list_t<LogicalType> member_types;
-      member_types.reserve(UnionType::GetMemberCount(type));
-      for (idx_t member_idx = 0; member_idx < UnionType::GetMemberCount(type);
-           member_idx++) {
-        auto& member_name = UnionType::GetMemberName(type, member_idx);
-        auto& member_type = UnionType::GetMemberType(type, member_idx);
-        member_types.emplace_back(member_name,
-                                  GetJSONType(casts, member_type, use));
-      }
-      return LogicalType::UNION(member_types);
     }
     // All other types (e.g. date) are cast to VARCHAR
     default:
@@ -286,15 +258,16 @@ static std::unique_ptr<FunctionData> JSONCreateBindParams(
   for (idx_t i = 0; i < arguments.size(); i++) {
     auto& type = arguments[i]->GetReturnType();
     if (arguments[i]->HasParameter()) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     } else if (object && i % 2 == 0) {
       if (type != LogicalType::VARCHAR) {
-        throw BinderException(
-          "json_object() keys must be VARCHAR, add an explicit cast to "
-          "argument %s",
-          arguments[i]->GetName());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("json_object() keys must be VARCHAR, add an explicit cast to "
+                  "argument ",
+                  SQLQuotedIdentifier::ToString(arguments[i]->GetName())));
       }
-      bound_arguments.push_back(LogicalType::VARCHAR);
+      bound_arguments.emplace_back(LogicalType::VARCHAR);
     } else {
       // Value, cast to types that we can put in JSON
       bound_arguments.push_back(GetJSONType(casts, type, JSONFor::SQL));
@@ -307,7 +280,9 @@ static std::unique_ptr<FunctionData> JSONObjectBind(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   if (arguments.size() % 2 != 0) {
-    throw BinderException("json_object() requires an even number of arguments");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("json_object() requires an even number of arguments"));
   }
   return JSONCreateBindParams(input, true);
 }
@@ -321,7 +296,8 @@ static std::unique_ptr<FunctionData> ToJSONBind(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   if (arguments.size() != 1) {
-    throw BinderException("to_json() takes exactly one argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("to_json() takes exactly one argument"));
   }
   return JSONCreateBindParams(input, false);
 }
@@ -330,16 +306,18 @@ static std::unique_ptr<FunctionData> ArrayToJSONBind(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   if (arguments.size() != 1) {
-    throw BinderException("array_to_json() takes exactly one argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("array_to_json() takes exactly one argument"));
   }
   auto arg_id = arguments[0]->GetReturnType().id();
   if (arguments[0]->HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (arg_id != LogicalTypeId::LIST && arg_id != LogicalTypeId::ARRAY &&
       arg_id != LogicalTypeId::SQLNULL) {
-    throw BinderException(
-      "array_to_json() argument type must be LIST or ARRAY");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("array_to_json() argument type must be LIST or ARRAY"));
   }
   return JSONCreateBindParams(input, false);
 }
@@ -348,11 +326,12 @@ static std::unique_ptr<FunctionData> RowToJSONBind(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   if (arguments.size() != 1) {
-    throw BinderException("row_to_json() takes exactly one argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("row_to_json() takes exactly one argument"));
   }
   auto arg_id = arguments[0]->GetReturnType().id();
   if (arguments[0]->HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (arg_id == LogicalTypeId::TUPLE) {
     auto& children = StructType::GetChildTypes(arguments[0]->GetReturnType());
@@ -367,7 +346,8 @@ static std::unique_ptr<FunctionData> RowToJSONBind(
       LogicalType::STRUCT(std::move(fields)));
   } else if (arg_id != LogicalTypeId::STRUCT &&
              arg_id != LogicalTypeId::SQLNULL) {
-    throw BinderException("row_to_json() argument type must be STRUCT");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("row_to_json() argument type must be STRUCT"));
   }
   return JSONCreateBindParams(input, false);
 }
@@ -657,7 +637,7 @@ static JSONTexts EncodeTimes(JSONEncodeContext& ctx, Vector& value_v,
 
 static bool EncodesAsValueText(const JSONEncodeContext& ctx,
                                const LogicalType& type) {
-  if (type.id() == LogicalTypeId::DATE || IsCopyTimestampType(type.id())) {
+  if (type.id() == LogicalTypeId::DATE || type.IsTimestamp()) {
     return !TimeFormatterOf(ctx, type);
   }
   switch (type.id()) {
@@ -1096,7 +1076,8 @@ static JSONTexts EncodeValues(JSONEncodeContext& ctx, Vector& value_v,
     case LogicalTypeId::LAMBDA:
       break;
   }
-  throw InternalException("Unsupported type arrived at JSON create function");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Unsupported type arrived at JSON create function"));
 }
 
 static string_t TextString(const JSONTexts& texts, idx_t row) {
@@ -1131,7 +1112,8 @@ static void ObjectFunction(DataChunk& args, ExpressionState& state,
     if (count != 0 &&
         key_vector.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       if (ConstantVector::IsNull(key_vector)) {
-        throw InvalidInputException("JSON key cannot be NULL");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                        ERR_MSG("JSON key cannot be NULL"));
       }
       const auto& key = ConstantVector::GetData<string_t>(key_vector)[0];
       constant_keys[p] =
@@ -1151,7 +1133,8 @@ static void ObjectFunction(DataChunk& args, ExpressionState& state,
       }
       const auto key_idx = keys[p].sel->get_index(i);
       if (!keys[p].validity.RowIsValid(key_idx)) {
-        throw InvalidInputException("JSON key cannot be NULL");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                        ERR_MSG("JSON key cannot be NULL"));
       }
       const auto key_size =
         UnifiedVectorFormat::GetData<string_t>(keys[p])[key_idx].GetSize();
@@ -1382,13 +1365,12 @@ static optional_idx FindGeoJSONColumn(
   if (found) {
     return found.position;
   }
-  throw BinderException(
-    "COPY ... TO ... (FORMAT GEOJSON) option %s refers to column \"%s\", which "
-    "is not being "
-    "written. Available columns: %s",
-    option_name, name,
-    absl::StrJoin(std::views::keys(child_types), ", ",
-                  IdentifierNameFormatter()));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                  ERR_MSG("COPY ... TO ... (FORMAT GEOJSON) option ",
+                          option_name, " refers to column \"", name,
+                          "\", which is not being written. Available columns: ",
+                          absl::StrJoin(std::views::keys(child_types), ", ",
+                                        IdentifierNameFormatter())));
 }
 
 std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
@@ -1407,12 +1389,13 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
         FindGeoJSONColumn(child_types, *geometry_column, "GEOMETRY_COLUMN");
       if (child_types[geometry_index.GetIndex()].second.id() !=
           LogicalTypeId::GEOMETRY) {
-        throw BinderException(
-          "COPY ... TO ... (FORMAT GEOJSON) option GEOMETRY_COLUMN refers to "
-          "column "
-          "\"%s\", which has type %s instead of GEOMETRY",
-          *geometry_column,
-          child_types[geometry_index.GetIndex()].second.ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("COPY ... TO ... (FORMAT GEOJSON) option GEOMETRY_COLUMN "
+                  "refers to column \"",
+                  *geometry_column, "\", which has type ",
+                  child_types[geometry_index.GetIndex()].second.ToString(),
+                  " instead of GEOMETRY"));
       }
     }
   } else {
@@ -1423,12 +1406,12 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
       }
     }
     if (!geometry_index.IsValid()) {
-      throw BinderException(
-        "COPY ... TO ... (FORMAT GEOJSON) requires a GEOMETRY column, but none "
-        "of the columns "
-        "being written has type GEOMETRY."
-        "\n Use GEOMETRY_COLUMN NULL to write features without a geometry "
-        "instead.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("COPY ... TO ... (FORMAT GEOJSON) requires a GEOMETRY column, "
+                "but none of the columns being written has type GEOMETRY.\n "
+                "Use GEOMETRY_COLUMN NULL to write features without a geometry "
+                "instead."));
     }
   }
 
@@ -1445,10 +1428,10 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
   }
   if (geometry_index.IsValid() && id_index.IsValid() &&
       geometry_index.GetIndex() == id_index.GetIndex()) {
-    throw BinderException(
-      "COPY ... TO ... (FORMAT GEOJSON) cannot write the same column as both "
-      "the geometry "
-      "and the Feature id");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("COPY ... TO ... (FORMAT GEOJSON) cannot write the same column "
+              "as both the geometry and the Feature id"));
   }
 
   // Everything that is not the geometry or the id becomes a property
@@ -1647,7 +1630,7 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions& loader) {
       // We skip this one here as it's handled in json_functions.cpp
       continue;
     }
-    const auto source_type = [&]() -> LogicalType {
+    const auto source_type = [&] -> LogicalType {
       switch (type.id()) {
         case LogicalTypeId::STRUCT:
           return LogicalType::STRUCT({{"any", LogicalType::ANY}});

@@ -38,6 +38,7 @@ target_sources(
         index_scan/profile.cpp
         index_scan/pushdown.cpp
         index_scan/score_explanation.cpp
+        index_scan/small_batches.cpp
         index_scan/source/external_lookup.cpp
         index_scan/source/factory.cpp
         index_scan/source/native.cpp
@@ -289,7 +290,6 @@ sdb_unity_sources(
     execution_scan
     scan/column_data_scan.cpp
     scan/dummy_scan.cpp
-    scan/empty_result.cpp
     scan/expression_scan.cpp
     scan/positional_scan.cpp
     scan/row_group_reorderer.cpp

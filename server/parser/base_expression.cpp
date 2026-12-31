@@ -142,6 +142,9 @@ static int FigureColnameInternal(const BaseExpression& expr,
             name = BaseExpression::ANONYMOUS_COLUMN_NAME;
           }
           return 2;
+        case SubqueryType::ARRAY:
+          name = "array";
+          return 2;
         // As with other operator-like nodes, these have no names
         default:
           return 0;
@@ -231,7 +234,5 @@ bool BaseExpression::Equals(const BaseExpression& other) const {
   }
   return true;
 }
-
-void BaseExpression::Verify() const {}
 
 }  // namespace duckdb

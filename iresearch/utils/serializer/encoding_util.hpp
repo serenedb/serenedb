@@ -14,7 +14,8 @@
 #include <bit>
 #include <type_traits>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
@@ -28,17 +29,17 @@ struct EncodingUtil {
 
   template<typename T>
   static constexpr idx_t LEB128Size(T value) {
-    static_assert(std::is_unsigned<T>::value, "Must be unsigned");
-    return (static_cast<idx_t>(std::bit_width(static_cast<T>(value | 1u))) +
-            6) /
-           7;
+    static_assert(std::is_unsigned_v<T>, "Must be unsigned");
+    // 1 + log2 / 7 without a division
+    const idx_t log2 = std::bit_width(static_cast<T>(value | 1u)) - 1;
+    return (73 + 9 * log2) >> 6;
   }
 
   // Encode unsigned integer, returns the number of bytes written
   template<typename T>
   static idx_t EncodeUnsignedLEB128(data_ptr_t target, T value) {
-    static_assert(std::is_integral<T>::value, "Must be integral");
-    static_assert(std::is_unsigned<T>::value, "Must be unsigned");
+    static_assert(std::is_integral_v<T>, "Must be integral");
+    static_assert(std::is_unsigned_v<T>, "Must be unsigned");
     static_assert(sizeof(T) <= sizeof(uint64_t), "Must be uint64_t or smaller");
 
     idx_t offset = 0;
@@ -53,8 +54,8 @@ struct EncodingUtil {
   template<typename T>
   static idx_t TryDecodeUnsignedLEB128(const_data_ptr_t source, idx_t available,
                                        T& result) {
-    static_assert(std::is_integral<T>::value, "Must be integral");
-    static_assert(std::is_unsigned<T>::value, "Must be unsigned");
+    static_assert(std::is_integral_v<T>, "Must be integral");
+    static_assert(std::is_unsigned_v<T>, "Must be unsigned");
     static_assert(sizeof(T) <= sizeof(uint64_t), "Must be uint64_t or smaller");
 
     result = 0;
@@ -76,22 +77,24 @@ struct EncodingUtil {
     const auto size =
       TryDecodeUnsignedLEB128(source, MaxLEB128Size<T>(), result);
     if (size == 0) {
-      throw IOException("Failed to decode LEB128 integer: data may be corrupt");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATA_CORRUPTED),
+        ERR_MSG("Failed to decode LEB128 integer: data may be corrupt"));
     }
     return size;
   }
 
   template<typename T>
-  static typename std::make_signed<T>::type ZigZagDecode(T value) {
-    static_assert(std::is_unsigned<T>::value, "Must be unsigned");
-    return static_cast<typename std::make_signed<T>::type>((value >> 1) ^
-                                                           (~(value & 1) + 1));
+  static std::make_signed_t<T> ZigZagDecode(T value) {
+    static_assert(std::is_unsigned_v<T>, "Must be unsigned");
+    return static_cast<std::make_signed_t<T>>((value >> 1) ^
+                                              (~(value & 1) + 1));
   }
 
   template<typename T>
-  static typename std::make_unsigned<T>::type ZigZagEncode(T value) {
-    static_assert(std::is_signed<T>::value, "Must be signed");
-    using unsigned_type = typename std::make_unsigned<T>::type;
+  static std::make_unsigned_t<T> ZigZagEncode(T value) {
+    static_assert(std::is_signed_v<T>, "Must be signed");
+    using unsigned_type = std::make_unsigned_t<T>;
     return (static_cast<unsigned_type>(value) << 1) ^
            static_cast<unsigned_type>(value >> (sizeof(T) * 8 - 1));
   }
@@ -99,8 +102,8 @@ struct EncodingUtil {
   // Encode signed integer, returns the number of bytes written
   template<typename T>
   static idx_t EncodeSignedLEB128(data_ptr_t target, T value) {
-    static_assert(std::is_integral<T>::value, "Must be integral");
-    static_assert(std::is_signed<T>::value, "Must be signed");
+    static_assert(std::is_integral_v<T>, "Must be integral");
+    static_assert(std::is_signed_v<T>, "Must be signed");
     static_assert(sizeof(T) <= sizeof(int64_t), "Must be int64_t or smaller");
 
     idx_t offset = 0;
@@ -125,12 +128,12 @@ struct EncodingUtil {
   template<typename T>
   static idx_t DecodeSignedLEB128(const_data_ptr_t source, T& result) {
     constexpr idx_t max_shift = sizeof(T) * 8;
-    static_assert(std::is_integral<T>::value, "Must be integral");
-    static_assert(std::is_signed<T>::value, "Must be signed");
+    static_assert(std::is_integral_v<T>, "Must be integral");
+    static_assert(std::is_signed_v<T>, "Must be signed");
     static_assert(sizeof(T) <= sizeof(int64_t), "Must be int64_t or smaller");
 
     // This is used to avoid undefined behavior when shifting into the sign bit
-    using unsigned_type = typename std::make_unsigned<T>::type;
+    using unsigned_type = std::make_unsigned_t<T>;
 
     result = 0;
     idx_t shift = 0;
@@ -140,8 +143,9 @@ struct EncodingUtil {
     do {
       byte = source[offset++];
       if (shift >= max_shift) {
-        throw IOException(
-          "Failed to decode LEB128 integer: data may be corrupt");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATA_CORRUPTED),
+          ERR_MSG("Failed to decode LEB128 integer: data may be corrupt"));
       }
       result |= static_cast<unsigned_type>(byte & 0x7F) << shift;
       shift += 7;
@@ -155,27 +159,21 @@ struct EncodingUtil {
   }
 
   template<typename T>
-  static typename std::enable_if<std::is_signed<T>::value, idx_t>::type
-  DecodeLEB128(const_data_ptr_t source, T& result) {
-    return DecodeSignedLEB128(source, result);
+  static idx_t DecodeLEB128(const_data_ptr_t source, T& result) {
+    if constexpr (std::is_signed_v<T>) {
+      return DecodeSignedLEB128(source, result);
+    } else {
+      return DecodeUnsignedLEB128(source, result);
+    }
   }
 
   template<typename T>
-  static typename std::enable_if<std::is_unsigned<T>::value, idx_t>::type
-  DecodeLEB128(const_data_ptr_t source, T& result) {
-    return DecodeUnsignedLEB128(source, result);
-  }
-
-  template<typename T>
-  static typename std::enable_if<std::is_signed<T>::value, idx_t>::type
-  EncodeLEB128(data_ptr_t target, T value) {
-    return EncodeSignedLEB128(target, value);
-  }
-
-  template<typename T>
-  static typename std::enable_if<std::is_unsigned<T>::value, idx_t>::type
-  EncodeLEB128(data_ptr_t target, T value) {
-    return EncodeUnsignedLEB128(target, value);
+  static idx_t EncodeLEB128(data_ptr_t target, T value) {
+    if constexpr (std::is_signed_v<T>) {
+      return EncodeSignedLEB128(target, value);
+    } else {
+      return EncodeUnsignedLEB128(target, value);
+    }
   }
 };
 

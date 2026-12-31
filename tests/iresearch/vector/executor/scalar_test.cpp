@@ -31,7 +31,9 @@
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -54,7 +56,6 @@ using duckdb::FlatVector;
 using duckdb::FunctionErrors;
 using duckdb::GreaterThanEquals;
 using duckdb::idx_t;
-using duckdb::InternalException;
 using duckdb::LessThan;
 using duckdb::LogicalType;
 using duckdb::NotEquals;
@@ -169,7 +170,7 @@ struct RuntimeNullBinaryWrapper {
     return left + right;
   }
 
-  static bool AddsNulls() { return true; }
+  static constexpr bool ADDS_NULLS = true;
 };
 
 struct TernaryAdd {
@@ -493,7 +494,8 @@ TEST(scalar_executor_test,
     dictionary, throwing_result, [&](int64_t input) {
       ++throwing_invocations;
       if (input < 0) {
-        throw duckdb::InvalidInputException("unreferenced dictionary value");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("unreferenced dictionary value"));
       }
       return input;
     })));
@@ -614,7 +616,7 @@ TEST(scalar_executor_test, selection_preserves_row_mappings_and_nulls) {
   // SereneDB throws on missing selection outputs in every build.
   ASSERT_THROW((BinaryExecutor::Select<int64_t, int64_t, LessThan>(
                  left, right, nullptr, kCount, nullptr, nullptr)),
-               InternalException);
+               irs::InternalError);
 
   auto middle = MakeConstantVector(kCount, 5);
   auto right_constant = MakeConstantVector(kCount, 0);
@@ -774,20 +776,20 @@ TEST(scalar_executor_test, inconsistent_vector_sizes_throw) {
   Vector result{LogicalType::BIGINT, 4};
   ASSERT_THROW((BinaryExecutor::Execute<int64_t, int64_t, int64_t>(
                  short_vector, long_vector, result, kAdd)),
-               InternalException);
+               irs::InternalError);
 
   auto third = MakeFlatVector(3);
   ASSERT_THROW((TernaryExecutor::Execute<int64_t, int64_t, int64_t, int64_t>(
                  short_vector, long_vector, third, result,
                  [](int64_t a, int64_t b, int64_t c) { return a + b + c; })),
-               InternalException);
+               irs::InternalError);
 
   const std::array<VariadicExecutor::VectorRef, 4> inputs{short_vector, third,
                                                           long_vector, third};
   ASSERT_THROW(
     (VariadicExecutor::Execute<int64_t, int64_t, int64_t, int64_t, int64_t>(
       inputs, result, kAddFour)),
-    InternalException);
+    irs::InternalError);
 }
 
 }  // namespace

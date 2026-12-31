@@ -1,0 +1,97 @@
+# a range over arrays and composite values as a condition, written with BETWEEN or as two comparisons
+statement ok
+CREATE TYPE between_pair AS (x INT, y TEXT);
+
+statement ok
+CREATE TABLE between_nested (id INT PRIMARY KEY, a INT[], t TEXT[], p between_pair);
+
+statement ok
+INSERT INTO between_nested VALUES
+	(1, '{1}', '{a}', ROW(1, 'a')),
+	(2, '{2,3}', '{b,c}', ROW(2, 'b')),
+	(3, NULL, NULL, NULL),
+	(4, '{1,NULL}', '{a,NULL}', ROW(1, NULL)),
+	(5, '{}', '{}', ROW(0, 'z'));
+
+query
+SELECT id FROM between_nested WHERE a BETWEEN '{1}' AND '{2}' ORDER BY id;
+----
+id
+1
+4
+
+
+query
+SELECT id FROM between_nested WHERE a >= '{1}' AND a <= '{2}' ORDER BY id;
+----
+id
+1
+4
+
+
+query
+SELECT id FROM between_nested WHERE a > '{1}' AND a < '{2,3}' ORDER BY id;
+----
+id
+4
+
+
+query
+SELECT id FROM between_nested WHERE t BETWEEN '{a}'::text[] AND '{b}'::text[] ORDER BY id;
+----
+id
+1
+4
+
+
+query
+SELECT id FROM between_nested WHERE p BETWEEN ROW(1, 'a')::between_pair AND ROW(2, 'a')::between_pair ORDER BY id;
+----
+id
+1
+4
+
+
+query
+SELECT id FROM between_nested WHERE a NOT BETWEEN '{1}' AND '{2}' ORDER BY id;
+----
+id
+2
+5
+
+
+query
+SELECT lo.id AS lo, m.id AS m, hi.id AS hi FROM between_nested lo, between_nested m, between_nested hi
+WHERE lo.id = 5 AND hi.id = 4 AND m.a BETWEEN lo.a AND hi.a ORDER BY m;
+----
+lo	m	hi
+5	1	4
+5	4	4
+5	5	4
+
+
+query
+SELECT id FROM (SELECT * FROM between_nested ORDER BY id LIMIT 4) s WHERE id < 4 AND a BETWEEN '{0}' AND '{9}' ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+CREATE INDEX ON between_nested (a);
+
+query
+SELECT id FROM between_nested WHERE a BETWEEN '{1}' AND '{2}' ORDER BY id;
+----
+id
+1
+4
+
+
+query
+DELETE FROM between_nested WHERE a BETWEEN '{1}' AND '{2}' RETURNING id;
+----
+id
+1
+4

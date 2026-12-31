@@ -14,8 +14,11 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/comparison.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate/minmax_n_helpers.hpp"
@@ -54,42 +57,13 @@ AggregateFunction GetPlainMinMax(const LogicalType& type) {
 }
 
 template<typename OP>
-static AggregateFunction GetUnaryAggregate(const LogicalType& type) {
+AggregateFunction GetUnaryAggregate(const LogicalType& type) {
   if (type.id() == LogicalTypeId::TIME_TZ) {
     return GetPlainMinMax<dtime_tz_t, OP>(type);
   }
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      return GetPlainMinMax<int8_t, OP>(type);
-    case PhysicalType::INT8:
-      return GetPlainMinMax<int8_t, OP>(type);
-    case PhysicalType::INT16:
-      return GetPlainMinMax<int16_t, OP>(type);
-    case PhysicalType::INT32:
-      return GetPlainMinMax<int32_t, OP>(type);
-    case PhysicalType::INT64:
-      return GetPlainMinMax<int64_t, OP>(type);
-    case PhysicalType::UINT8:
-      return GetPlainMinMax<uint8_t, OP>(type);
-    case PhysicalType::UINT16:
-      return GetPlainMinMax<uint16_t, OP>(type);
-    case PhysicalType::UINT32:
-      return GetPlainMinMax<uint32_t, OP>(type);
-    case PhysicalType::UINT64:
-      return GetPlainMinMax<uint64_t, OP>(type);
-    case PhysicalType::INT128:
-      return GetPlainMinMax<hugeint_t, OP>(type);
-    case PhysicalType::UINT128:
-      return GetPlainMinMax<uhugeint_t, OP>(type);
-    case PhysicalType::FLOAT:
-      return GetPlainMinMax<float, OP>(type);
-    case PhysicalType::DOUBLE:
-      return GetPlainMinMax<double, OP>(type);
-    case PhysicalType::INTERVAL:
-      return GetPlainMinMax<interval_t, OP>(type);
-    default:
-      throw InternalException("Unimplemented type for min/max aggregate");
-  }
+  return irs::Resolve<FixedWidthTypes::BoolAsByte>(
+    type.InternalType(),
+    [&]<typename T> { return GetPlainMinMax<T, OP>(type); });
 }
 
 struct MinMaxBase {
@@ -183,31 +157,17 @@ using MinOperation = NumericMinMaxBase<Min>;
 using MaxOperation = NumericMinMaxBase<Max>;
 
 //! Shared state layout for both MinMaxStringState and MinMaxSortKeyState.
-//! Stores a string_t value (regular string or sort key blob) with power-of-two
-//! allocation reuse.
+//! Stores a string_t value (regular string or sort key blob).
 struct BaseMinMaxStringState {
   string_t value;
   bool is_set;
-  //! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit
-  //! in a uint32_t
-  idx_t alloc_size;
+  sel_t best_rank;
+  ArenaString buffer;
 
-  void Assign(string_t input, AggregateInputData& input_data) {
-    if (input.IsInlined() || input_data.borrow_strings) {
-      value = input;
-      alloc_size = 0;
-    } else {
-      auto len = input.GetSize();
-      char* ptr;
-      if (alloc_size >= len) {
-        ptr = value.GetDataWriteable();
-      } else {
-        alloc_size = std::bit_ceil(len);
-        ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
-      }
-      memcpy(ptr, input.GetData(), len);
-      value = string_t(ptr, UnsafeNumericCast<uint32_t>(len));
-    }
+  void Assign(const string_t& input, AggregateInputData& input_data) {
+    value = input_data.borrow_strings
+              ? input
+              : buffer.Keep(input_data.allocator, input);
   }
 };
 
@@ -262,11 +222,35 @@ struct StringMinMaxBase : public MinMaxBase {
 
 template<typename COMPARE>
 struct StringMinMaxOperation : public StringMinMaxBase {
+  static sel_t Rank(sel_t entry) {
+    return std::is_same_v<COMPARE, LessThan> ? 0 - entry : entry;
+  }
+
   template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input,
-                      AggregateInputData& input_data) {
+  IRS_FORCE_INLINE static void Execute(STATE& state, INPUT_TYPE input,
+                                       AggregateInputData& input_data) {
     if (COMPARE::template Operation<INPUT_TYPE>(input, state.value)) {
       Assign(state, input, input_data);
+    }
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* texts,
+                          AggregateUnaryInput& input, const sel_t* rows,
+                          const SelectionVector& entries,
+                          const ValidityMask& validity, idx_t begin,
+                          idx_t end) {
+    const INPUT_TYPE* best = nullptr;
+    for (auto i = begin; i < end; ++i) {
+      const auto entry = entries.get_index(rows ? rows[i] : i);
+      if (validity.RowIsValid(entry) &&
+          (!best ||
+           COMPARE::template Operation<INPUT_TYPE>(texts[entry], *best))) {
+        best = &texts[entry];
+      }
+    }
+    if (best) {
+      OP::template Operation<INPUT_TYPE, STATE, OP>(state, *best, input);
     }
   }
 };
@@ -348,7 +332,7 @@ struct MinMaxSortKeyState : BaseMinMaxStringState {
 };
 
 template<typename OP>
-static AggregateFunction GetMinMaxFunction(const LogicalType& type) {
+AggregateFunction GetMinMaxFunction(const LogicalType& type) {
   using STATE = MinMaxSortKeyState<OP::ORDER_TYPE>;
   auto result = AggregateFunction(
     {type}, LogicalType::BLOB, AggregateFunction::StateSize<STATE>,
@@ -362,12 +346,16 @@ static AggregateFunction GetMinMaxFunction(const LogicalType& type) {
 }
 
 template<typename OP, typename OP_STRING, typename OP_VECTOR>
-static AggregateFunction GetMinMaxOperator(const LogicalType& type) {
+AggregateFunction GetMinMaxOperator(const LogicalType& type) {
   auto internal_type = type.InternalType();
   switch (internal_type) {
-    case PhysicalType::VARCHAR:
-      return AggregateFunction::UnaryAggregate<MinMaxStringState, string_t,
-                                               string_t, OP_STRING>(type, type);
+    case PhysicalType::VARCHAR: {
+      auto function =
+        AggregateFunction::UnaryAggregate<MinMaxStringState, string_t, string_t,
+                                          OP_STRING>(type, type);
+      function.SetGathersRows(false);
+      return function;
+    }
     case PhysicalType::LIST:
     case PhysicalType::STRUCT:
     case PhysicalType::ARRAY:
@@ -414,7 +402,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput& input) {
   }
 
   if (input_type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   auto name = function.GetName();
 
@@ -442,7 +430,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput& input) {
 //! BindMinMax replaces a collated min/max with arg_min/arg_max over the
 //! collation key, so the bound call has one more argument than the definition
 //! and must be rendered under the replacement's own name
-static std::unique_ptr<FunctionExpression> MinMaxUnbind(
+std::unique_ptr<FunctionExpression> MinMaxUnbind(
   AggregateFunctionUnbindInput& input) {
   auto& function = input.expression.Function();
   const auto arguments = function.GetLogicalArguments().size();
@@ -512,7 +500,7 @@ struct MinMaxNRows {
   }
 
   ArenaAllocator& allocator;
-  typename STATE::VAL_TYPE::EXTRA_STATE extra_state =
+  STATE::VAL_TYPE::EXTRA_STATE extra_state =
     STATE::VAL_TYPE::CreateExtraState();
   UnifiedVectorFormat values;
   UnifiedVectorFormat counts;
@@ -527,62 +515,17 @@ void SpecializeMinMaxNFunction(BoundAggregateFunction& function) {
 template<typename COMPARATOR>
 void SpecializeMinMaxNFunction(PhysicalType arg_type,
                                BoundAggregateFunction& function) {
-  switch (arg_type) {
-    case PhysicalType::VARCHAR:
-      SpecializeMinMaxNFunction<MinMaxStringValue, COMPARATOR>(function);
-      break;
-    case PhysicalType::BOOL:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<bool>, COMPARATOR>(function);
-      break;
-    case PhysicalType::INT8:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<int8_t>, COMPARATOR>(function);
-      break;
-    case PhysicalType::INT16:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<int16_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT32:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<int32_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT64:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<int64_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::INT128:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<hugeint_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT8:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<uint8_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT16:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<uint16_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT32:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<uint32_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT64:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<uint64_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::UINT128:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<uhugeint_t>, COMPARATOR>(
-        function);
-      break;
-    case PhysicalType::FLOAT:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<float>, COMPARATOR>(function);
-      break;
-    case PhysicalType::DOUBLE:
-      SpecializeMinMaxNFunction<MinMaxFixedValue<double>, COMPARATOR>(function);
-      break;
-    default:
+  irs::ResolveOr<NumericTypes::With<bool, string_t>>(
+    arg_type,
+    [&]<typename T> {
+      SpecializeMinMaxNFunction<
+        std::conditional_t<std::is_same_v<T, string_t>, MinMaxStringValue,
+                           MinMaxFixedValue<T>>,
+        COMPARATOR>(function);
+    },
+    [&] {
       SpecializeMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(function);
-      break;
-  }
+    });
 }
 
 template<typename COMPARATOR>
@@ -592,7 +535,7 @@ std::unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput& input) {
   auto& arguments = input.GetArguments();
   for (const auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   FunctionBinder::DropDomain(context, arguments[0]);

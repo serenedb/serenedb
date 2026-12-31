@@ -47,7 +47,7 @@ db error: ERROR: Enum value: unrecognized value "{}" for enum "LiteralKind"
 Candidates: "BIT"
 
 
-statement error Error parsing json: parser: syntax error at or near "AND"
+statement error Error parsing json: 42601: syntax error at or near "AND"
 SELECT json_deserialize_sql(json_serialize_sql('SELECT AND LAUNCH ROCKETS WHERE 1 = 1'));
 
 statement ok
@@ -109,8 +109,11 @@ statement error Error parsing json: no statements
 SELECT json_deserialize_sql('{"statements":[]}');
 
 # serened's json_serialize_sql writes no legacy format: a replace of "INTEGER" renames the literal's kind, an unknown kind fails to read, and "value" is never there
-statement ok
+statement error
 SELECT json_deserialize_sql(replace(replace(json_serialize_sql('SELECT 1')::VARCHAR, '"INTEGER"', '"BOOLEAN"'), '"value":1}', '"value":"x"}'));
+----
+db error: ERROR: '1' can't be a literal of kind BOOLEAN
+
 
 # as above
 statement error

@@ -1,0 +1,39 @@
+include schema.inc
+
+statement error
+SELECT * FROM otel_source_logs(NULL);
+----
+db error: ERROR: schema name cannot be NULL
+
+
+statement ok
+CREATE SCHEMA dire;
+
+statement ok
+CREATE TABLE dire.otel_traces AS SELECT * EXCLUDE (event_names) FROM otel_traces;
+
+statement error
+SELECT * FROM otel_source_traces('dire');
+----
+db error: ERROR: invalid OpenTelemetry schema: column "event_names" of "dire.otel_traces" is missing
+
+
+statement ok
+ALTER TABLE dire.otel_traces ADD COLUMN event_names INTEGER[];
+
+statement error
+SELECT * FROM otel_source_traces('dire');
+----
+db error: ERROR: invalid OpenTelemetry schema: column "event_names" of "dire.otel_traces" is INTEGER[], expected VARCHAR[]
+
+
+statement ok
+ALTER TABLE dire.otel_traces ALTER COLUMN event_names TYPE VARCHAR[];
+
+query
+SELECT column_name, column_type
+FROM (DESCRIBE SELECT * FROM otel_source_traces('dire'))
+WHERE column_name = 'event_names';
+----
+column_name	column_type
+event_names	VARCHAR[]

@@ -16,7 +16,9 @@
 #include <cstring>
 #include <type_traits>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -28,7 +30,7 @@ class BinaryWriter {
 
   template<typename T>
   void Write(const T& value) {
-    static_assert(std::is_trivially_copyable<T>::value,
+    static_assert(std::is_trivially_copyable_v<T>,
                   "Type must be trivially copyable");
     CheckSize(sizeof(T));
     memcpy(ptr, &value, sizeof(T));
@@ -51,7 +53,7 @@ class BinaryWriter {
   }
 
   void Copy(const char* buffer, const size_t size) {
-    if (buffer == nullptr) {
+    if (!buffer) {
       D_ASSERT(size == 0);
       return;
     }
@@ -71,7 +73,8 @@ class BinaryWriter {
  private:
   void CheckSize(const size_t size) const {
     if (ptr + size > end) {
-      throw InternalException("Buffer overflow");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Buffer overflow"));
     }
   }
 

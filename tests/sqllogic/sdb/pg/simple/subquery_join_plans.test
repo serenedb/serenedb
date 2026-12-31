@@ -326,8 +326,8 @@ CTE (est=10000000) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mo
         HASH_GROUP_BY (est=10000000) Groups: #0; Aggregates: combine_aggr(#1, #2)
           PROJECTION (est=10) Projections: #1, #2, #0
             HASH_JOIN (est=10) Join Type: INNER; Conditions: #0 = #0
-              HASH_GROUP_BY (est=10) Groups: #0; Aggregates: count_star()
-                HASH_GROUP_BY (est=1000) Groups: #0
+              PERFECT_HASH_GROUP_BY (est=10) Groups: #0; Aggregates: count_star()
+                PERFECT_HASH_GROUP_BY (est=1000) Groups: #0
                   PROJECTION (est=2000) Projections: #[15.2]
                     CTE_SCAN (est=2000) CTE Index: 20
               PERFECT_HASH_GROUP_BY (est=10) Groups: #0; Aggregates: max(#1) EXPORT_STATE
@@ -891,9 +891,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE f.id > 100 AND EXIS
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   HASH_JOIN (est=80) Join Type: RIGHT_SEMI; Conditions: ref = ref
-    PROJECTION (est=168679) Projections: ref
-      HASH_GROUP_BY (est=168679) Groups: #0, #1
-        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id; Column Filter: (id <= 13993)
+    IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id; Column Filter: (id <= 13993)
     IRESEARCH_SCAN (est=400) Table: sj_few; Projections: ref
       Index Filter:
         Granular Range {Field: id(numeric); Range: >100}

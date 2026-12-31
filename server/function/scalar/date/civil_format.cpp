@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
 #include <numeric>
 
 #include "iresearch/types/date.hpp"
@@ -34,15 +35,35 @@
 namespace irs::civil {
 namespace {
 
-Segment& OpenSegment(WritePlan& plan) {
-  if (plan.segments.empty() || plan.segments.back().names ||
-      plan.segments.back().size == kSegmentBytes) {
-    plan.segments.emplace_back();
-  }
-  return plan.segments.back();
+uint8_t* BytesOf(simd::U8x16& vector) {
+  return reinterpret_cast<uint8_t*>(&vector);
 }
 
-void MakeInlined(Segment& segment, uint32_t size) {
+template<typename Fill>
+void Extend(WritePlan& plan, size_t size, Fill&& fill) {
+  plan.size += static_cast<uint32_t>(size);
+  for (size_t done = 0; done < size;) {
+    if (plan.segments.empty() || plan.segments.back().names ||
+        plan.segments.back().size == kSegmentBytes) {
+      plan.segments.emplace_back();
+    }
+    auto& segment = plan.segments.back();
+    const auto part = std::min(size - done, kSegmentBytes - segment.size);
+    fill(segment, done, part);
+    segment.size += static_cast<uint8_t>(part);
+    done += part;
+  }
+}
+
+void UseDigits(WritePlan& plan, Word word) {
+  if (plan.digit_word_count == 0) {
+    plan.digit_words.fill(word);
+  }
+  plan.digit_words[plan.digit_word_count++] = word;
+  plan.words |= Only(word);
+}
+
+Segment MakeInlined(Segment segment, uint32_t size) {
   const auto prepend = [](simd::U8x16& bytes, uint32_t header) {
     bytes = std::bit_cast<simd::U8x16>(
       std::bit_cast<unsigned __int128>(bytes) << 32 | header);
@@ -51,6 +72,7 @@ void MakeInlined(Segment& segment, uint32_t size) {
   for (auto& digits : segment.digits) {
     prepend(digits, 0x0101'0101U * kNoDigit);
   }
+  return segment;
 }
 
 }  // namespace
@@ -65,6 +87,10 @@ int64_t MicrosWith(const PartValues& values, int32_t value) {
     return (kDayBeforeMonday + value) * kMicrosPerDay;
   }
   constexpr int32_t kYear = 2000;
+  if (values.word == Word::kYearDay) {
+    return (duckdb::Date::FromDate(kYear, 1, 1).days + value - 1) *
+           kMicrosPerDay;
+  }
   const auto date = duckdb::Date::FromDate(
     values.part == 1 ? kYear + value : kYear, values.part == 2 ? value : 1,
     values.part == 3 ? value : 1);
@@ -72,68 +98,76 @@ int64_t MicrosWith(const PartValues& values, int32_t value) {
 }
 
 void AddText(WritePlan& plan, std::string_view text) {
-  for (const char c : text) {
-    auto& segment = OpenSegment(plan);
-    segment.text[segment.size++] = static_cast<uint8_t>(c);
-    ++plan.size;
-  }
+  Extend(plan, text.size(), [&](Segment& segment, size_t begin, size_t size) {
+    std::memcpy(BytesOf(segment.text) + segment.size, text.data() + begin,
+                size);
+  });
 }
 
 bool AddDigits(WritePlan& plan, const DigitRun& run) {
-  const auto words = std::span{plan.digit_words}.first(plan.digit_word_count);
-  const auto index =
-    static_cast<size_t>(absl::c_find(words, run.word) - words.begin());
-  if (index == words.size()) {
-    if (index == plan.digit_words.size()) {
-      return false;
+  size_t index = 0;
+  while (index < plan.digit_word_count && plan.digit_words[index] != run.word) {
+    ++index;
+  }
+  if (index == plan.digit_words.size()) {
+    return false;
+  }
+  if (index == plan.digit_word_count) {
+    UseDigits(plan, run.word);
+  }
+  const auto first = index % 2 * kDigitsPerWord + run.first;
+  Extend(plan, run.count, [&](Segment& segment, size_t begin, size_t size) {
+    auto* const digits = BytesOf(segment.digits[index / 2]) + segment.size;
+    auto* const text = BytesOf(segment.text) + segment.size;
+    for (size_t i = 0; i < size; ++i) {
+      digits[i] = static_cast<uint8_t>(first + begin + i);
+      text[i] = '0';
     }
-    plan.digit_words[plan.digit_word_count++] = run.word;
-    plan.words |= Only(run.word);
-  }
-  for (uint8_t i = 0; i < run.count; ++i) {
-    auto& segment = OpenSegment(plan);
-    segment.digits[index / 2][segment.size] =
-      static_cast<uint8_t>(index % 2 * kDigitsPerWord + run.first + i);
-    segment.text[segment.size++] = '0';
-    ++plan.size;
-  }
+  });
   return true;
+}
+
+void AddNames(WritePlan& plan, const PartValues& values,
+              const NameTable& table) {
+  constexpr int32_t kLastOfByte = 0xFF;
+  plan.segments.push_back({
+    .names = table.names.data(),
+    .word = values.word,
+    .shift = static_cast<uint8_t>(8 * values.part),
+    .mask = static_cast<uint16_t>(values.last > kLastOfByte ? 0xFFFF : 0xFF),
+  });
+  plan.has_names = true;
+  plan.words |= Only(values.word);
+  plan.size += table.longest;
 }
 
 void Finish(WritePlan& plan) {
   if (plan.segments.empty()) {
     plan.segments.emplace_back();
   }
-  if (plan.words == 0) {
-    plan.words = Only(Word::kClock);
-  }
   if (plan.digit_word_count == 0) {
-    plan.digit_words[plan.digit_word_count++] =
-      static_cast<Word>(std::countr_zero(plan.words));
+    UseDigits(plan, plan.words == 0
+                      ? Word::kClock
+                      : static_cast<Word>(std::countr_zero(plan.words)));
   }
-  absl::c_fill(std::span{plan.digit_words}.subspan(plan.digit_word_count),
-               plan.digit_words.front());
-  if (plan.tables.empty() && plan.size <= duckdb::string_t::INLINE_LENGTH) {
-    MakeInlined(plan.segments.front(), plan.size);
+  if (!plan.has_names && plan.IsInlined()) {
+    plan.inlined = MakeInlined(plan.segments.front(), plan.size);
   }
 }
 
 void FormatRows(const WritePlan& plan, RowWords& words, Moments& moments,
                 size_t rows, duckdb::ArenaAllocator& heap,
                 duckdb::string_t* out) {
-  const auto rounded = duckdb::AlignValue<size_t, kRowStep>(rows);
-  std::fill_n(moments.micros.begin() + rows, rounded - rows,
-              moments.micros.front());
-  std::fill_n(moments.nanos.begin() + rows, rounded - rows, 0);
-  words.Fill(moments, rounded, plan.words);
+  words.Fill(moments, rows, plan.words);
   WordColumns digits;
   absl::c_transform(plan.digit_words, digits.begin(),
                     [&](Word word) { return words[word]; });
-  const bool wide = plan.digit_word_count > 2;
-  const bool inlined = plan.size <= duckdb::string_t::INLINE_LENGTH;
-  if (plan.tables.empty()) {
+  const bool wide = plan.IsWide();
+  const bool inlined = plan.IsInlined();
+  if (!plan.has_names) {
+    const auto rounded = duckdb::AlignValue<size_t, kRowStep>(rows);
     const size_t bytes = inlined ? 0 : rounded * plan.size + kSegmentBytes;
-    WriteFixedRows(digits, wide, rounded, plan.segments, plan.size,
+    WriteFixedRows(digits, wide, rounded, plan.FixedSegments(), plan.size,
                    reinterpret_cast<char*>(heap.Allocate(bytes)), out);
     heap.ShrinkHead(inlined ? 0 : bytes - rows * plan.size);
     return;

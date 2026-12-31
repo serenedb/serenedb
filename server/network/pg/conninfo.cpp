@@ -37,7 +37,6 @@
 #include <array>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
 
@@ -45,6 +44,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/math/shuffle.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 
 namespace irs::pg {
 namespace {
@@ -212,7 +212,7 @@ void ParseUriParameters(std::string_view params, Values& values) {
     }
     const auto raw_keyword = parameter.substr(0, separator);
     const auto raw_value = parameter.substr(separator + 1);
-    if (raw_value.find('=') != std::string_view::npos) {
+    if (raw_value.contains('=')) {
       InvalidConnInfo(absl::StrCat(
         "extra key/value separator \"=\" in URI query parameter: \"",
         raw_keyword, "\""));
@@ -343,13 +343,14 @@ Values ParseValues(std::string_view conninfo) {
 
 bool ParseServiceFile(const std::string& path, std::string_view service,
                       Values& values) {
-  std::ifstream file{path};
-  if (!file) {
+  const auto content = ReadFile(path);
+  if (!content) {
     InvalidConnInfo(absl::StrCat("service file \"", path, "\" not found"));
   }
   bool found = false;
-  std::string line;
-  for (int number = 1; std::getline(file, line); ++number) {
+  int number = 0;
+  for (const std::string_view line : absl::StrSplit(*content, '\n')) {
+    ++number;
     const auto text = absl::StripAsciiWhitespace(line);
     if (text.empty() || text.front() == '#') {
       continue;
@@ -753,7 +754,7 @@ std::optional<std::string_view> MatchPassField(std::string_view& line,
 
 std::string HomeFile(std::string_view name) {
   const char* home = std::getenv("HOME");
-  if (home == nullptr || *home == '\0') {
+  if (!home || *home == '\0') {
     return {};
   }
   return absl::StrCat(home, "/", name);
@@ -768,7 +769,7 @@ bool NamesServerFiles(std::string_view conninfo) {
   Values values;
   try {
     values = ParseValues(conninfo);
-  } catch (const SqlException&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
   if (const auto& root = values[KeywordIndex("sslrootcert")];
@@ -1066,10 +1067,9 @@ std::string PasswordFromFile(const ConnInfo& conninfo, const ConnHost& host) {
              "(0600) or less");
     return {};
   }
-  std::ifstream file{conninfo.passfile};
-  std::string line;
-  while (std::getline(file, line)) {
-    std::string_view rest = absl::StripTrailingAsciiWhitespace(line);
+  const auto content = ReadFile(conninfo.passfile).value_or("");
+  for (const std::string_view line : absl::StrSplit(content, '\n')) {
+    auto rest = absl::StripTrailingAsciiWhitespace(line);
     if (rest.empty() || rest.front() == '#') {
       continue;
     }

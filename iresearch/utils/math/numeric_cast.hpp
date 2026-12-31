@@ -11,18 +11,24 @@
 
 #pragma once
 
+#include <absl/strings/str_format.h>
+
 #include <cmath>
+#include <limits>
 #include <type_traits>
+#include <utility>
 
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/limits.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
 template<typename T>
 T RoundToNearestEven(T value) {
-  static_assert(std::is_floating_point<T>::value,
+  static_assert(std::is_floating_point_v<T>,
                 "RoundToNearestEven requires a floating point type");
   if (!std::isfinite(value)) {
     return value;
@@ -41,23 +47,8 @@ T RoundToNearestEven(T value) {
 }
 
 template<typename T>
-struct MakeSigned {
-  using type = typename std::make_signed<T>::type;
-};
-
-template<>
-struct MakeSigned<hugeint_t> {
-  using type = hugeint_t;
-};
-
-template<>
-struct MakeSigned<uhugeint_t> {
-  using type = hugeint_t;
-};
-
-template<typename T>
 struct MakeUnsigned {
-  using type = typename std::make_unsigned<T>::type;
+  using type = std::make_unsigned_t<T>;
 };
 
 template<>
@@ -76,123 +67,62 @@ constexpr bool SAME_INTEGER_TYPE =
   !std::is_same_v<TA, bool>;
 
 template<typename TO, typename FROM>
-static void ThrowNumericCastError(FROM in, TO minval, TO maxval) {
-  throw InternalException(
-    "Information loss on integer cast: value %d outside of target range [%d, "
-    "%d]",
-    in, minval, maxval);
+[[noreturn]] IRS_NO_INLINE void ThrowNumericCastError(FROM value) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Information loss on integer cast: value ", +value,
+            " outside of target range [", +NumericLimits<TO>::Minimum(), ", ",
+            +NumericLimits<TO>::Maximum(), "]"));
 }
 
-template<typename TO, typename FROM, bool are_same_type>
-struct NumericCastImpl;
-
+//! Between two integers, or two values of the same type; checks the range
 template<typename TO, typename FROM>
-struct NumericCastImpl<TO, FROM, true> {
-  static TO Convert(FROM val) { return static_cast<TO>(val); }
-};
-
-template<typename TO, typename FROM>
-struct NumericCastImpl<TO, FROM, false> {
-  static TO Convert(FROM val) {
-    // some dance around signed-unsigned integer comparison below
-    auto minval = NumericLimits<TO>::Minimum();
-    auto maxval = NumericLimits<TO>::Maximum();
-    auto unsigned_in = static_cast<typename MakeUnsigned<FROM>::type>(val);
-    auto unsigned_min = static_cast<typename MakeUnsigned<TO>::type>(minval);
-    auto unsigned_max = static_cast<typename MakeUnsigned<TO>::type>(maxval);
-    auto signed_in = static_cast<typename MakeSigned<FROM>::type>(val);
-    auto signed_min = static_cast<typename MakeSigned<TO>::type>(minval);
-    auto signed_max = static_cast<typename MakeSigned<TO>::type>(maxval);
-
-    if (!NumericLimits<FROM>::IsSigned() && !NumericLimits<TO>::IsSigned() &&
-        (unsigned_in < unsigned_min || unsigned_in > unsigned_max)) {
-      ThrowNumericCastError(val, static_cast<TO>(unsigned_min),
-                            static_cast<TO>(unsigned_max));
+TO NumericCast(FROM value) {
+  if constexpr (!std::is_same_v<TO, FROM>) {
+    static_assert(std::is_integral_v<TO> &&
+                  (std::is_integral_v<FROM> || std::is_enum_v<FROM>));
+    using Limits = std::numeric_limits<TO>;
+    if (std::cmp_less(+value, +Limits::min()) ||
+        std::cmp_greater(+value, +Limits::max())) [[unlikely]] {
+      ThrowNumericCastError<TO>(value);
     }
-
-    if (NumericLimits<FROM>::IsSigned() && NumericLimits<TO>::IsSigned() &&
-        (signed_in < signed_min || signed_in > signed_max)) {
-      ThrowNumericCastError(val, static_cast<TO>(signed_min),
-                            static_cast<TO>(signed_max));
-    }
-
-    if (NumericLimits<FROM>::IsSigned() != NumericLimits<TO>::IsSigned() &&
-        (signed_in < signed_min || unsigned_in > unsigned_max)) {
-      ThrowNumericCastError(val, static_cast<TO>(signed_min),
-                            static_cast<TO>(unsigned_max));
-    }
-
-    return static_cast<TO>(val);
   }
-};
-
-// NumericCast
-// When: between same types, or when both types are integral
-// Checks: perform checked casts on range
-template<
-  typename TO, typename FROM,
-  typename = typename std::enable_if<(NumericLimits<TO>::IsIntegral() &&
-                                      NumericLimits<FROM>::IsIntegral()) ||
-                                     std::is_same<TO, FROM>::value>::type>
-TO NumericCast(FROM val) {
-  return NumericCastImpl<TO, FROM, std::is_same<TO, FROM>::value>::Convert(val);
+  return static_cast<TO>(value);
 }
 
-// UnsafeNumericCast
-// When: between same types, or when both types are integral
-// Checks: perform checked casts on range (in DEBUG) otherwise no checks
-template<
-  typename TO, typename FROM,
-  typename = typename std::enable_if<(NumericLimits<TO>::IsIntegral() &&
-                                      NumericLimits<FROM>::IsIntegral()) ||
-                                     std::is_same<TO, FROM>::value>::type>
-TO UnsafeNumericCast(FROM in) {
-#if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
-  return NumericCast<TO, FROM>(in);
-#endif
-  return static_cast<TO>(in);
-}
-
-// LossyNumericCast
-// When: between double/float to other convertible types
-// Checks: no checks performed (at the moment, to be improved adding range
-// checks)
+//! Like NumericCast, but only debug builds check the range
 template<typename TO, typename FROM>
-TO LossyNumericCast(FROM val) {
-  return static_cast<TO>(val);
+TO UnsafeNumericCast(FROM value) {
+#ifdef DEBUG
+  return NumericCast<TO>(value);
+#else
+  static_assert(std::is_same_v<TO, FROM> ||
+                (std::is_integral_v<TO> &&
+                 (std::is_integral_v<FROM> || std::is_enum_v<FROM>)));
+  return static_cast<TO>(value);
+#endif
 }
 
-// ExactNumericCast
-// When: between double/float to other convertible types
-// Checks: perform checks that casts are invertible (in DEBUG) otherwise no
-// checks
+//! From or to a floating point number, without a check
+template<typename TO, typename FROM>
+TO LossyNumericCast(FROM value) {
+  return static_cast<TO>(value);
+}
 
-template<typename TO>
-TO ExactNumericCast(double val) {
-  auto res = LossyNumericCast<TO>(val);
-#if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
-  if (val != double(res)) {
-    throw InternalException(
-      "Information loss on double cast: value %lf outside of target range "
-      "[%lf, %lf]",
-      val, double(res), double(res));
+//! From a floating point number, debug builds check that nothing is lost
+template<typename TO, typename FROM>
+TO ExactNumericCast(FROM value) {
+  static_assert(std::is_floating_point_v<FROM>);
+  const auto result = static_cast<TO>(value);
+#ifdef DEBUG
+  if (value != static_cast<FROM>(result)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Information loss on the cast of ", static_cast<double>(value),
+              " to ", static_cast<double>(result)));
   }
 #endif
-  return res;
-}
-
-template<typename TO>
-TO ExactNumericCast(float val) {
-  auto res = LossyNumericCast<TO>(val);
-#if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
-  if (val != float(res)) {
-    throw InternalException(
-      "Information loss on float cast: value %f outside of target range [%f, "
-      "%f]",
-      val, float(res), float(res));
-  }
-#endif
-  return res;
+  return result;
 }
 
 }  // namespace duckdb

@@ -1,0 +1,50 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY pord_words AS split_text_csv(' ') WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE all_chat (id INT PRIMARY KEY, message TEXT) WITH (optimize_top_k = 'bm25(1.2, 0.75)');
+
+statement count 4096
+INSERT INTO all_chat
+SELECT i, CASE
+    WHEN i = 322 THEN 'pudge hook pudge hook banned'
+    WHEN i = 420 THEN 'pudge hook pudge hook'
+    WHEN i IN (1337, 1999) THEN 'pudge hook mid'
+    WHEN i % 2 = 0 THEN 'pudge'
+    ELSE 'hook'
+END
+FROM generate_series(1, 4096) AS replay(i);
+
+statement ok
+CREATE INDEX chat_rank ON all_chat USING inverted (message pord_words);
+
+query
+SELECT id, points > 0 AS scored
+FROM (
+    SELECT id, bm25(chat_rank.tableoid) AS points
+    FROM chat_rank
+    WHERE message @@ (ts_phrase('pudge') || ts_phrase('hook'))
+    ORDER BY bm25(chat_rank.tableoid) DESC LIMIT 2
+) AS highlights
+ORDER BY id;
+----
+id	scored
+322	t
+420	t
+
+statement count 1
+DELETE FROM all_chat WHERE id = 420;
+
+query
+SELECT id, points > 0 AS scored
+FROM (
+    SELECT id, bm25(chat_rank.tableoid) AS points
+    FROM chat_rank
+    WHERE message @@ ts_compound(NULL, ts_phrase('banned'), [ts_phrase('pudge'), ts_phrase('hook')], 1)
+    ORDER BY bm25(chat_rank.tableoid) DESC LIMIT 2
+) AS highlights
+ORDER BY id;
+----
+id	scored
+1337	t
+1999	t

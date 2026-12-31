@@ -50,3 +50,27 @@ RESET TimeZone;
 
 statement ok
 DROP TABLE gbt_berlin;
+
+# A local timestamp that is read in the zone has the same groups.
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+statement ok
+CREATE TABLE gbt_local AS SELECT g::TIMESTAMP AS ts FROM generate_series('1893-03-31 22:30:00+00'::TIMESTAMPTZ, '1893-03-31 23:30:00+00', INTERVAL '10 minutes') g;
+
+query
+SELECT date_trunc('hour', ts::TIMESTAMPTZ)::TIME AS h, count(*) AS n FROM gbt_local GROUP BY 1 ORDER BY 1;
+----
+h	n
+23:00:00	4
+23:53:28	3
+
+query
+SELECT date_trunc('hour', ts)::TIME AS h, count(*) AS n FROM gbt_local GROUP BY 1 ORDER BY 1;
+----
+h	n
+00:00:00	3
+23:00:00	4
+
+statement ok
+RESET TimeZone;

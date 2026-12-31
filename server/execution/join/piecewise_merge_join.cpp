@@ -18,6 +18,8 @@
 #include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/ordered_words.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
@@ -81,7 +83,8 @@ PhysicalPiecewiseMergeJoin::PhysicalPiecewiseMergeJoin(
 
       default:
         // COMPARE EQUAL not supported with merge join
-        throw NotImplementedException("Unimplemented join type for merge join");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unimplemented join type for merge join"));
     }
   }
 }
@@ -126,7 +129,7 @@ class MergeJoinGlobalState : public GlobalSinkState {
     ResetState(client);
   }
 
-  inline idx_t Count() const { return table->count; }
+  idx_t Count() const { return table->count; }
 
   void Sink(ExecutionContext& context, DataChunk& input,
             MergeJoinLocalState& lstate);
@@ -513,7 +516,8 @@ void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(
       PhysicalJoin::ConstructAntiJoinResult(input, chunk, found_match);
       break;
     default:
-      throw NotImplementedException("Unimplemented join type for merge join");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented join type for merge join"));
   }
 }
 
@@ -658,8 +662,9 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ExecuteInternal(
     case JoinType::OUTER:
       return ResolveComplexJoin(context, input, chunk, state);
     default:
-      throw NotImplementedException(
-        "Unimplemented type for piecewise merge loop join!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented type for piecewise merge loop join!"));
   }
 }
 
@@ -702,11 +707,7 @@ PhysicalPiecewiseMergeJoin::GetGlobalSourceState(ClientContext& context) const {
 ProgressData PhysicalPiecewiseMergeJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   auto& state = downCast<PiecewiseJoinGlobalScanState>(gstate);
-  const auto total = state.table.Count();
-  if (total == 0) {
-    return ProgressData{1.0, 1.0, false};
-  }
-  return ProgressData{double(state.rows_scanned.load()), double(total), false};
+  return ProgressData::Of(state.rows_scanned.load(), state.table.Count());
 }
 
 std::unique_ptr<LocalSourceState>

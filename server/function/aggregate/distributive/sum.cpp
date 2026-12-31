@@ -11,7 +11,7 @@
 
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/decimal.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -78,8 +78,8 @@ struct ClusteredAddOp {
 
   template<typename STATE, typename INPUT_TYPE>
   static void ExecuteRun(STATE& local, const INPUT_TYPE* input, idx_t count) {
-    if constexpr (std::is_same<ADD_OP, RegularAdd>::value &&
-                  std::is_integral<INPUT_TYPE>::value &&
+    if constexpr (std::is_same_v<ADD_OP, RegularAdd> &&
+                  std::is_integral_v<INPUT_TYPE> &&
                   sizeof(INPUT_TYPE) <= sizeof(int16_t)) {
       constexpr idx_t BLOCK = 32768;
       for (idx_t start = 0; start < count; start += BLOCK) {
@@ -90,8 +90,8 @@ struct ClusteredAddOp {
         }
         ADD_OP::template AddNumber<STATE, int32_t>(local, partial);
       }
-    } else if constexpr (std::is_same<ADD_OP, AddToHugeint>::value &&
-                         std::is_integral<INPUT_TYPE>::value) {
+    } else if constexpr (std::is_same_v<ADD_OP, AddToHugeint> &&
+                         std::is_integral_v<INPUT_TYPE>) {
       HugeintHalves halves;
       for (idx_t i = 0; i < count; i++) {
         halves.Add(static_cast<int64_t>(input[i]));
@@ -110,7 +110,7 @@ struct ClusteredAddOp {
 template<typename BASE, typename LOCAL_OP>
 struct ClusteredSumOperation : public ClusteredSumStateCopy<BASE> {
   static constexpr bool ClusteredI64HugeintSum =
-    std::is_same<LOCAL_OP, ClusteredAddOp<AddToHugeint>>::value;
+    std::is_same_v<LOCAL_OP, ClusteredAddOp<AddToHugeint>>;
 
   template<typename INPUT_TYPE, typename STATE>
   static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
@@ -359,12 +359,6 @@ auto BindLogicalSum(ClientContext& context,
     GetBuiltinAggregateFunction(context, "sum", types), arguments);
 }
 
-void SumNoOverflowSerialize(Serializer& serializer,
-                            const optional_ptr<FunctionData> bind_data,
-                            const BoundAggregateFunction& function) {
-  return;
-}
-
 std::unique_ptr<FunctionData> SumNoOverflowDeserialize(
   Deserializer& deserializer, BoundAggregateFunction& function) {
   auto& context = deserializer.Get<ClientContext&>();
@@ -389,36 +383,18 @@ std::unique_ptr<FunctionData> SumNoOverflowBind(
   BindAggregateFunctionInput& input);
 
 AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::INT32: {
-      auto function =
-        AggregateFunction::UnaryAggregate<SumState<int64_t>, int32_t, hugeint_t,
-                                          IntegerSumOperation>(
-          LogicalType::INTEGER, LogicalType::HUGEINT);
-      function.GetSignature().GetParameter(0).SetName("arg");
-      function.SetName("sum_no_overflow");
-      function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      function.SetBindCallback(SumNoOverflowBind);
-      function.SetSerializeCallback(SumNoOverflowSerialize);
-      function.SetDeserializeCallback(SumNoOverflowDeserialize);
-      return function;
-    }
-    case PhysicalType::INT64: {
-      auto function =
-        AggregateFunction::UnaryAggregate<SumState<int64_t>, int64_t, hugeint_t,
-                                          IntegerSumOperation>(
-          LogicalType::BIGINT, LogicalType::HUGEINT);
-      function.GetSignature().GetParameter(0).SetName("arg");
-      function.SetName("sum_no_overflow");
-      function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      function.SetBindCallback(SumNoOverflowBind);
-      function.SetSerializeCallback(SumNoOverflowSerialize);
-      function.SetDeserializeCallback(SumNoOverflowDeserialize);
-      return function;
-    }
-    default:
-      throw BinderException("Unsupported internal type for sum_no_overflow");
-  }
+  return irs::Resolve<PhysicalTypeAxis<int32_t, int64_t>>(type, []<typename T> {
+    auto function =
+      AggregateFunction::UnaryAggregate<SumState<int64_t>, T, hugeint_t,
+                                        IntegerSumOperation>(
+        PrimitiveToLogicalType<T>(), LogicalType::HUGEINT);
+    function.GetSignature().GetParameter(0).SetName("arg");
+    function.SetName("sum_no_overflow");
+    function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+    function.SetBindCallback(SumNoOverflowBind);
+    function.SetDeserializeCallback(SumNoOverflowDeserialize);
+    return function;
+  });
 }
 
 AggregateFunction GetSumAggregateNoOverflowDecimal() {
@@ -426,7 +402,6 @@ AggregateFunction GetSumAggregateNoOverflowDecimal() {
     {}, LogicalTypeId::DECIMAL, nullptr, nullptr, nullptr, nullptr, nullptr,
     FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, SumNoOverflowBind);
   aggr.GetSignature().AddParameter("arg", LogicalTypeId::DECIMAL);
-  aggr.SetSerializeCallback(SumNoOverflowSerialize);
   aggr.SetDeserializeCallback(SumNoOverflowDeserialize);
   return aggr;
 }
@@ -460,30 +435,10 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(
   auto internal_type = numeric_stats.GetType().InternalType();
   hugeint_t max_negative = 0;
   hugeint_t max_positive = 0;
-  switch (internal_type) {
-    case PhysicalType::BOOL:
-      max_negative = NumericStats::GetMinUnsafe<bool>(numeric_stats) ? 1 : 0;
-      max_positive = NumericStats::GetMaxUnsafe<bool>(numeric_stats) ? 1 : 0;
-      break;
-    case PhysicalType::INT16:
-      max_negative = NumericStats::GetMinUnsafe<int16_t>(numeric_stats);
-      max_positive = NumericStats::GetMaxUnsafe<int16_t>(numeric_stats);
-      break;
-    case PhysicalType::INT32:
-      max_negative = NumericStats::GetMinUnsafe<int32_t>(numeric_stats);
-      max_positive = NumericStats::GetMaxUnsafe<int32_t>(numeric_stats);
-      break;
-    case PhysicalType::INT64:
-      max_negative = NumericStats::GetMinUnsafe<int64_t>(numeric_stats);
-      max_positive = NumericStats::GetMaxUnsafe<int64_t>(numeric_stats);
-      break;
-    case PhysicalType::INT128:
-      max_negative = NumericStats::GetMinUnsafe<hugeint_t>(numeric_stats);
-      max_positive = NumericStats::GetMaxUnsafe<hugeint_t>(numeric_stats);
-      break;
-    default:
-      throw InternalException("Unsupported type for propagate sum stats");
-  }
+  irs::Resolve<DecimalTypes::With<bool>>(internal_type, [&]<typename T> {
+    max_negative = NumericStats::GetMinUnsafe<T>(numeric_stats);
+    max_positive = NumericStats::GetMaxUnsafe<T>(numeric_stats);
+  });
 
   const auto max_card = Hugeint::Convert(input.node_stats->max_cardinality);
   hugeint_t wide_negative = 0;
@@ -524,64 +479,23 @@ std::unique_ptr<BaseStatistics> CountIfPropagateStats(
 }
 
 AggregateFunction GetSumAggregate(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::BOOL: {
-      auto function =
-        AggregateFunction::UnaryAggregate<SumState<int64_t>, bool, hugeint_t,
-                                          IntegerSumOperation>(
-          LogicalType::BOOLEAN, LogicalType::HUGEINT);
-      function.GetSignature().GetParameter(0).SetName("arg");
-      function.SetStatisticsCallback(SumPropagateStats);
-      function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      return function;
+  return irs::Resolve<DecimalTypes::With<bool>>(type, []<typename T> {
+    constexpr bool IS_NARROW = sizeof(T) <= sizeof(int16_t);
+    using STATE = SumState<std::conditional_t<IS_NARROW, int64_t, hugeint_t>>;
+    using OP = std::conditional_t<
+      IS_NARROW, IntegerSumOperation,
+      std::conditional_t<std::is_same_v<T, hugeint_t>, HugeintSumOperation,
+                         SumToHugeintOperation>>;
+    auto function = AggregateFunction::UnaryAggregate<STATE, T, hugeint_t, OP>(
+      PrimitiveToLogicalType<T>(), LogicalType::HUGEINT);
+    if constexpr (!IS_NARROW) {
+      function.template SetPlainStateValue<STATE>();
     }
-    case PhysicalType::INT16: {
-      auto function =
-        AggregateFunction::UnaryAggregate<SumState<int64_t>, int16_t, hugeint_t,
-                                          IntegerSumOperation>(
-          LogicalType::SMALLINT, LogicalType::HUGEINT);
-      function.GetSignature().GetParameter(0).SetName("arg");
-      function.SetStatisticsCallback(SumPropagateStats);
-      function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      return function;
-    }
-
-    case PhysicalType::INT32: {
-      auto function =
-        AggregateFunction::UnaryAggregate<SumState<hugeint_t>, int32_t,
-                                          hugeint_t, SumToHugeintOperation>(
-          LogicalType::INTEGER, LogicalType::HUGEINT);
-      function.SetPlainStateValue<SumState<hugeint_t>>();
-      function.GetSignature().GetParameter(0).SetName("arg");
-      function.SetStatisticsCallback(SumPropagateStats);
-      function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      return function;
-    }
-    case PhysicalType::INT64: {
-      auto function =
-        AggregateFunction::UnaryAggregate<SumState<hugeint_t>, int64_t,
-                                          hugeint_t, SumToHugeintOperation>(
-          LogicalType::BIGINT, LogicalType::HUGEINT);
-      function.SetPlainStateValue<SumState<hugeint_t>>();
-      function.GetSignature().GetParameter(0).SetName("arg");
-      function.SetStatisticsCallback(SumPropagateStats);
-      function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      return function;
-    }
-    case PhysicalType::INT128: {
-      auto function =
-        AggregateFunction::UnaryAggregate<SumState<hugeint_t>, hugeint_t,
-                                          hugeint_t, HugeintSumOperation>(
-          LogicalType::HUGEINT, LogicalType::HUGEINT);
-      function.SetPlainStateValue<SumState<hugeint_t>>();
-      function.GetSignature().GetParameter(0).SetName("arg");
-      function.SetStatisticsCallback(SumPropagateStats);
-      function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-      return function;
-    }
-    default:
-      throw InternalException("Unimplemented sum aggregate");
-  }
+    function.GetSignature().GetParameter(0).SetName("arg");
+    function.SetStatisticsCallback(SumPropagateStats);
+    function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+    return function;
+  });
 }
 
 std::unique_ptr<FunctionData> BindDecimalSum(

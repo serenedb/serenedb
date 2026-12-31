@@ -9,8 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <bit>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <numeric>
 #include <type_traits>
@@ -22,9 +24,11 @@
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/operator/greatest_common_divisor.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -44,6 +48,8 @@ static std::unique_ptr<FunctionData> BindIEEEFloatingUnary(
   if (Settings::Get<IeeeFloatingPointOpsSetting>(input.GetClientContext())) {
     bound_function.SetFunctionCallback(
       ScalarFunction::UnaryFunction<double, double, IEEE_OP>);
+    // a NaN outside of the domain is greater than every value inside
+    bound_function.DropArgProperties();
   } else {
     bound_function.SetFunctionCallback(
       ScalarFunction::UnaryFunction<double, double, ERROR_OP>);
@@ -82,24 +88,53 @@ static ScalarFunction NameXPrecisionArguments(ScalarFunction fun,
   return fun;
 }
 
-template<typename TR, typename OP>
-static scalar_function_t GetScalarIntegerUnaryFunctionFixedReturn(
-  const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-      return &ScalarFunction::UnaryFunction<int8_t, TR, OP>;
-    case LogicalTypeId::SMALLINT:
-      return &ScalarFunction::UnaryFunction<int16_t, TR, OP>;
-    case LogicalTypeId::INTEGER:
-      return &ScalarFunction::UnaryFunction<int32_t, TR, OP>;
-    case LogicalTypeId::BIGINT:
-      return &ScalarFunction::UnaryFunction<int64_t, TR, OP>;
-    case LogicalTypeId::HUGEINT:
-      return &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
-    default:
-      throw NotImplementedException(
-        "Unimplemented type for GetScalarIntegerUnaryFunctionFixedReturn");
+template<typename T, typename OP>
+static ScalarFunction NameXYFunction() {
+  const auto type = PrimitiveToLogicalType<T>();
+  ScalarFunction function({}, type,
+                          ScalarFunction::BinaryFunction<T, T, T, OP>);
+  function.GetSignature().AddParameter("x", type).AddParameter("y", type);
+  return function;
+}
+
+template<typename OP, typename... TYPES>
+static void AddPredicates(ScalarFunctionSet& functions) {
+  (functions.AddFunction(NameXArgument(
+     ScalarFunction({}, LogicalType::BOOLEAN,
+                    ScalarFunction::UnaryFunction<TYPES, bool, OP>),
+     PrimitiveToLogicalType<TYPES>())),
+   ...);
+}
+
+template<auto F>
+struct MathOperator {
+  template<typename TA, typename TR>
+  static TR Operation(TA input) {
+    return F(input);
   }
+};
+
+template<typename OP>
+static ScalarFunction MathFunction() {
+  return NameXArgument(
+    ScalarFunction({}, LogicalType::DOUBLE,
+                   ScalarFunction::UnaryFunction<double, double, OP>),
+    LogicalType::DOUBLE);
+}
+
+template<typename ERROR_OP, typename IEEE_OP>
+static ScalarFunction CheckedMathFunction() {
+  auto function =
+    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, nullptr,
+                                 BindIEEEFloatingUnary<ERROR_OP, IEEE_OP>),
+                  LogicalType::DOUBLE);
+  function.SetFallible();
+  return function;
+}
+
+static ScalarFunction NonDecreasing(ScalarFunction function) {
+  function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
+  return function;
 }
 
 //===--------------------------------------------------------------------===//
@@ -110,39 +145,18 @@ namespace {
 
 struct NextAfterOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA base, TB exponent) {
-    throw NotImplementedException("Unimplemented type for NextAfter Function");
-  }
-
-  template<typename TA, typename TB, typename TR>
-  static inline double Operation(double input, double approximate_to) {
-    return nextafter(input, approximate_to);
-  }
-  template<typename TA, typename TB, typename TR>
-  static inline float Operation(float input, float approximate_to) {
-    return nextafterf(input, approximate_to);
+  static TR Operation(TA base, TB approximate_to) {
+    return std::nextafter(base, approximate_to);
   }
 };
 
 }  // namespace
 
 ScalarFunctionSet NextAfterFun::GetFunctions() {
-  ScalarFunctionSet next_after_fun;
-  ScalarFunction double_fun(
-    {}, LogicalType::DOUBLE,
-    ScalarFunction::BinaryFunction<double, double, double, NextAfterOperator>);
-  double_fun.GetSignature()
-    .AddParameter("x", LogicalType::DOUBLE)
-    .AddParameter("y", LogicalType::DOUBLE);
-  next_after_fun.AddFunction(double_fun);
-  ScalarFunction float_fun(
-    {}, LogicalType::FLOAT,
-    ScalarFunction::BinaryFunction<float, float, float, NextAfterOperator>);
-  float_fun.GetSignature()
-    .AddParameter("x", LogicalType::FLOAT)
-    .AddParameter("y", LogicalType::FLOAT);
-  next_after_fun.AddFunction(float_fun);
-  return next_after_fun;
+  ScalarFunctionSet functions;
+  functions.AddFunction(NameXYFunction<double, NextAfterOperator>());
+  functions.AddFunction(NameXYFunction<float, NextAfterOperator>());
+  return functions;
 }
 
 //===--------------------------------------------------------------------===//
@@ -193,24 +207,9 @@ static std::unique_ptr<BaseStatistics> PropagateAbsStats(
 static std::unique_ptr<BaseStatistics> PropagateAbsStats(
   ClientContext& context, FunctionStatisticsInput& input) {
   D_ASSERT(input.child_stats.size() == 1);
-  switch (input.expr.GetReturnType().InternalType()) {
-    case PhysicalType::INT8:
-      return PropagateAbsStats<int8_t>(input);
-    case PhysicalType::INT16:
-      return PropagateAbsStats<int16_t>(input);
-    case PhysicalType::INT32:
-      return PropagateAbsStats<int32_t>(input);
-    case PhysicalType::INT64:
-      return PropagateAbsStats<int64_t>(input);
-    case PhysicalType::INT128:
-      return PropagateAbsStats<hugeint_t>(input);
-    case PhysicalType::FLOAT:
-      return PropagateAbsStats<float>(input);
-    case PhysicalType::DOUBLE:
-      return PropagateAbsStats<double>(input);
-    default:
-      throw InternalException("abs statistics for an unsupported type");
-  }
+  return irs::Resolve<DecimalTypes::With<int8_t, float, double>>(
+    input.expr.GetReturnType().InternalType(),
+    [&]<typename T> { return PropagateAbsStats<T>(input); });
 }
 
 template<typename OP>
@@ -219,24 +218,8 @@ static std::unique_ptr<FunctionData> DecimalUnaryOpBind(
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   auto decimal_type = arguments[0]->GetReturnType();
-  switch (decimal_type.InternalType()) {
-    case PhysicalType::INT16:
-      bound_function.SetFunctionCallback(
-        ScalarFunction::GetScalarUnaryFunction<OP>(LogicalTypeId::SMALLINT));
-      break;
-    case PhysicalType::INT32:
-      bound_function.SetFunctionCallback(
-        ScalarFunction::GetScalarUnaryFunction<OP>(LogicalTypeId::INTEGER));
-      break;
-    case PhysicalType::INT64:
-      bound_function.SetFunctionCallback(
-        ScalarFunction::GetScalarUnaryFunction<OP>(LogicalTypeId::BIGINT));
-      break;
-    default:
-      bound_function.SetFunctionCallback(
-        ScalarFunction::GetScalarUnaryFunction<OP>(LogicalTypeId::HUGEINT));
-      break;
-  }
+  bound_function.SetFunctionCallback(
+    ScalarFunction::GetScalarUnaryFunction<OP>(decimal_type));
   bound_function.GetArguments()[0] = decimal_type;
   bound_function.SetReturnType(decimal_type);
   return nullptr;
@@ -304,35 +287,22 @@ namespace {
 
 struct BitCntOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    using TU = typename std::make_unsigned<TA>::type;
-    TR count = 0;
-    for (auto value = TU(input); value; ++count) {
-      value &= (value - 1);
-    }
-    return count;
+  static TR Operation(TA input) {
+    return static_cast<TR>(std::popcount(std::make_unsigned_t<TA>(input)));
   }
 };
 
 struct HugeIntBitCntOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    using TU = typename std::make_unsigned<int64_t>::type;
-    TR count = 0;
-
-    for (auto value = TU(input.upper); value; ++count) {
-      value &= (value - 1);
-    }
-    for (auto value = TU(input.lower); value; ++count) {
-      value &= (value - 1);
-    }
-    return count;
+  static TR Operation(TA input) {
+    return static_cast<TR>(std::popcount(static_cast<uint64_t>(input.upper)) +
+                           std::popcount(input.lower));
   }
 };
 
 struct BitStringBitCntOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
+  static TR Operation(TA input) {
     TR count = Bit::BitCount(input);
     return UnsafeNumericCast<TR>(count);
   }
@@ -382,37 +352,9 @@ namespace {
 struct SignOperator {
   template<typename TA, typename TR>
   static TR Operation(TA input) {
-    if (input == TA(0)) {
-      return 0;
-    } else if (input > TA(0)) {
-      return 1;
-    } else {
-      return -1;
-    }
+    return static_cast<TR>((input > TA(0)) - (input < TA(0)));
   }
 };
-
-template<>
-int8_t SignOperator::Operation(float input) {
-  if (input == 0 || Value::IsNan(input)) {
-    return 0;
-  } else if (input > 0) {
-    return 1;
-  } else {
-    return -1;
-  }
-}
-
-template<>
-int8_t SignOperator::Operation(double input) {
-  if (input == 0 || Value::IsNan(input)) {
-    return 0;
-  } else if (input > 0) {
-    return 1;
-  } else {
-    return -1;
-  }
-}
 
 // Returns whether we could safely produce output bounds.
 template<typename T>
@@ -420,7 +362,7 @@ bool SignStatsBounds(const BaseStatistics& input_stats, int8_t& min_sign,
                      int8_t& max_sign) {
   auto min = NumericStats::GetMin<T>(input_stats);
   auto max = NumericStats::GetMax<T>(input_stats);
-  if constexpr (std::is_floating_point<T>::value) {
+  if constexpr (std::is_floating_point_v<T>) {
     if (Value::IsNan(min) || Value::IsNan(max)) {
       return false;
     }
@@ -432,7 +374,6 @@ bool SignStatsBounds(const BaseStatistics& input_stats, int8_t& min_sign,
 
 std::unique_ptr<BaseStatistics> PropagateSignStats(
   ClientContext& context, FunctionStatisticsInput& input) {
-  (void)context;
   auto& child_stats = input.child_stats;
   D_ASSERT(child_stats.size() == 1);
   auto& input_stats = child_stats[0];
@@ -447,47 +388,11 @@ std::unique_ptr<BaseStatistics> PropagateSignStats(
 
   int8_t min_sign = 0;
   int8_t max_sign = 0;
-  bool success = false;
-  switch (input.expr.GetChildren()[0]->GetReturnType().InternalType()) {
-    case PhysicalType::INT8:
-      success = SignStatsBounds<int8_t>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::INT16:
-      success = SignStatsBounds<int16_t>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::INT32:
-      success = SignStatsBounds<int32_t>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::INT64:
-      success = SignStatsBounds<int64_t>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::INT128:
-      success = SignStatsBounds<hugeint_t>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::UINT8:
-      success = SignStatsBounds<uint8_t>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::UINT16:
-      success = SignStatsBounds<uint16_t>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::UINT32:
-      success = SignStatsBounds<uint32_t>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::UINT64:
-      success = SignStatsBounds<uint64_t>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::UINT128:
-      success = SignStatsBounds<uhugeint_t>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::FLOAT:
-      success = SignStatsBounds<float>(input_stats, min_sign, max_sign);
-      break;
-    case PhysicalType::DOUBLE:
-      success = SignStatsBounds<double>(input_stats, min_sign, max_sign);
-      break;
-    default:
-      return nullptr;
-  }
+  const bool success = irs::Resolve<NumericTypes>(
+    input.expr.GetChildren()[0]->GetReturnType().InternalType(),
+    [&]<typename T> {
+      return SignStatsBounds<T>(input_stats, min_sign, max_sign);
+    });
   if (!success) {
     return nullptr;
   }
@@ -517,181 +422,146 @@ ScalarFunctionSet SignFun::GetFunctions() {
 }
 
 //===--------------------------------------------------------------------===//
-// ceil
+// ceil, floor, trunc, round, round_even
 //===--------------------------------------------------------------------===//
 namespace {
 
 struct CeilOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
-    return std::ceil(left);
+  static TR Operation(TA input) {
+    return std::ceil(input);
+  }
+
+  template<typename T>
+  static T Unscale(T input, T power_of_ten, T) {
+    return UnsafeNumericCast<T>(input <= 0 ? input / power_of_ten
+                                           : (input - 1) / power_of_ten + 1);
   }
 };
-
-}  // namespace
-
-template<typename T, typename POWERS_OF_TEN, typename OP>
-static void GenericRoundFunctionDecimal(DataChunk& input,
-                                        ExpressionState& state,
-                                        Vector& result) {
-  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-  OP::template Operation<T, POWERS_OF_TEN>(
-    input, DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType()),
-    result);
-}
-
-template<typename OP>
-static std::unique_ptr<FunctionData> BindGenericRoundFunctionDecimal(
-  BindScalarFunctionInput& input) {
-  auto& bound_function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  // ceil essentially removes the scale
-  auto& decimal_type = arguments[0]->GetReturnType();
-  auto scale = DecimalType::GetScale(decimal_type);
-  auto width = DecimalType::GetWidth(decimal_type);
-  if (scale == 0) {
-    bound_function.SetFunctionCallback(ScalarFunction::NopFunction);
-  } else {
-    switch (decimal_type.InternalType()) {
-      case PhysicalType::INT16:
-        bound_function.SetFunctionCallback(
-          GenericRoundFunctionDecimal<int16_t, NumericHelper, OP>);
-        break;
-      case PhysicalType::INT32:
-        bound_function.SetFunctionCallback(
-          GenericRoundFunctionDecimal<int32_t, NumericHelper, OP>);
-        break;
-      case PhysicalType::INT64:
-        bound_function.SetFunctionCallback(
-          GenericRoundFunctionDecimal<int64_t, NumericHelper, OP>);
-        break;
-      default:
-        bound_function.SetFunctionCallback(
-          GenericRoundFunctionDecimal<hugeint_t, Hugeint, OP>);
-        break;
-    }
-  }
-  bound_function.GetArguments()[0] = decimal_type;
-  bound_function.SetReturnType(LogicalType::DECIMAL(width, 0));
-  return nullptr;
-}
-
-namespace {
-
-struct CeilDecimalOperator {
-  template<typename T, typename POWERS_OF_TEN_CLASS>
-  static void Operation(DataChunk& input, uint8_t scale, Vector& result) {
-    T power_of_ten =
-      UnsafeNumericCast<T>(POWERS_OF_TEN_CLASS::POWERS_OF_TEN[scale]);
-    UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
-      if (input <= 0) {
-        // below 0 we floor the number (e.g. -10.5 -> -10)
-        return UnsafeNumericCast<T>(input / power_of_ten);
-      } else {
-        // above 0 we ceil the number
-        return UnsafeNumericCast<T>(((input - 1) / power_of_ten) + 1);
-      }
-    });
-  }
-};
-
-}  // namespace
-
-ScalarFunctionSet CeilFun::GetFunctions() {
-  ScalarFunctionSet ceil;
-  for (auto& type : LogicalType::Numeric()) {
-    scalar_function_t func = nullptr;
-    bind_scalar_function_t bind_func = nullptr;
-    if (type.IsIntegral()) {
-      // no ceil for integral numbers
-      continue;
-    }
-    switch (type.id()) {
-      case LogicalTypeId::FLOAT:
-        func = ScalarFunction::UnaryFunction<float, float, CeilOperator>;
-        break;
-      case LogicalTypeId::DOUBLE:
-        func = ScalarFunction::UnaryFunction<double, double, CeilOperator>;
-        break;
-      case LogicalTypeId::DECIMAL:
-        bind_func = BindGenericRoundFunctionDecimal<CeilDecimalOperator>;
-        break;
-      default:
-        throw InternalException(
-          "Unimplemented numeric type for function \"ceil\"");
-    }
-    ceil.AddFunction(
-      NameXArgument(ScalarFunction({}, type, func, bind_func), type));
-  }
-  ceil.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return ceil;
-}
-
-//===--------------------------------------------------------------------===//
-// floor
-//===--------------------------------------------------------------------===//
-namespace {
 
 struct FloorOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
-    return std::floor(left);
+  static TR Operation(TA input) {
+    return std::floor(input);
+  }
+
+  template<typename T>
+  static T Unscale(T input, T power_of_ten, T) {
+    return UnsafeNumericCast<T>(input < 0 ? (input + 1) / power_of_ten - 1
+                                          : input / power_of_ten);
   }
 };
 
-struct FloorDecimalOperator {
-  template<typename T, typename POWERS_OF_TEN_CLASS>
-  static void Operation(DataChunk& input, uint8_t scale, Vector& result) {
-    T power_of_ten =
-      UnsafeNumericCast<T>(POWERS_OF_TEN_CLASS::POWERS_OF_TEN[scale]);
-    UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
-      if (input < 0) {
-        // below 0 we ceil the number (e.g. -10.5 -> -11)
-        return UnsafeNumericCast<T>(((input + 1) / power_of_ten) - 1);
-      } else {
-        // above 0 we floor the number
-        return UnsafeNumericCast<T>(input / power_of_ten);
-      }
-    });
+struct TruncOperator {
+  template<typename TA, typename TR>
+  static TR Operation(TA input) {
+    return std::trunc(input);
+  }
+
+  template<typename T>
+  static T Unscale(T input, T power_of_ten, T) {
+    return UnsafeNumericCast<T>(input / power_of_ten);
   }
 };
 
-}  // namespace
-
-ScalarFunctionSet FloorFun::GetFunctions() {
-  ScalarFunctionSet floor;
-  for (auto& type : LogicalType::Numeric()) {
-    scalar_function_t func = nullptr;
-    bind_scalar_function_t bind_func = nullptr;
-    if (type.IsIntegral()) {
-      // no floor for integral numbers
-      continue;
-    }
-    switch (type.id()) {
-      case LogicalTypeId::FLOAT:
-        func = ScalarFunction::UnaryFunction<float, float, FloorOperator>;
-        break;
-      case LogicalTypeId::DOUBLE:
-        func = ScalarFunction::UnaryFunction<double, double, FloorOperator>;
-        break;
-      case LogicalTypeId::DECIMAL:
-        bind_func = BindGenericRoundFunctionDecimal<FloorDecimalOperator>;
-        break;
-      default:
-        throw InternalException(
-          "Unimplemented numeric type for function \"floor\"");
-    }
-    floor.AddFunction(
-      NameXArgument(ScalarFunction({}, type, func, bind_func), type));
+struct RoundOperator {
+  template<typename TA, typename TR>
+  static TR Operation(TA input) {
+    return std::round(input);
   }
-  floor.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return floor;
+
+  template<typename T>
+  static T Unscale(T input, T power_of_ten, T half) {
+    return UnsafeNumericCast<T>((input < 0 ? input - half : input + half) /
+                                power_of_ten);
+  }
+};
+
+template<typename T, typename OP>
+void UnscaleDecimal(DataChunk& input, ExpressionState& state, Vector& result) {
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto scale =
+    DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
+  const auto power_of_ten = kPowersOfTen<T>[scale];
+  const auto half = kHalfPowersOfTen<T>[scale];
+  UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T value) {
+    return OP::Unscale(value, power_of_ten, half);
+  });
 }
 
-//===--------------------------------------------------------------------===//
-// trunc
-//===--------------------------------------------------------------------===//
-namespace {
+template<typename OP>
+std::unique_ptr<FunctionData> BindUnscaleDecimal(
+  BindScalarFunctionInput& input) {
+  auto& bound_function = input.GetBoundFunction();
+  auto& decimal_type = input.GetArguments()[0]->GetReturnType();
+  if (DecimalType::GetScale(decimal_type) == 0) {
+    bound_function.SetFunctionCallback(ScalarFunction::NopFunction);
+  } else {
+    irs::Resolve<DecimalTypes>(decimal_type.InternalType(), [&]<typename T> {
+      bound_function.SetFunctionCallback(UnscaleDecimal<T, OP>);
+    });
+  }
+  bound_function.GetArguments()[0] = decimal_type;
+  bound_function.SetReturnType(
+    LogicalType::DECIMAL(DecimalType::GetWidth(decimal_type), 0));
+  return nullptr;
+}
+
+template<typename OP>
+ScalarFunction WholeNumberFunction(const LogicalType& type) {
+  scalar_function_t callback = nullptr;
+  bind_scalar_function_t bind = nullptr;
+  if (type.id() == LogicalTypeId::DECIMAL) {
+    bind = BindUnscaleDecimal<OP>;
+  } else if (type.IsIntegral()) {
+    callback = ScalarFunction::NopFunction;
+  } else {
+    callback = irs::Resolve<PhysicalTypeAxis<float, double>>(
+      type.InternalType(), [&]<typename T> {
+        return scalar_function_t{ScalarFunction::UnaryFunction<T, T, OP>};
+      });
+  }
+  return NameXArgument(ScalarFunction({}, type, callback, bind), type);
+}
+
+template<typename OP>
+ScalarFunctionSet WholeNumberFunctions() {
+  ScalarFunctionSet functions;
+  for (const LogicalType type :
+       {LogicalType::FLOAT, LogicalType::DOUBLE, LogicalTypeId::DECIMAL}) {
+    functions.AddFunction(WholeNumberFunction<OP>(type));
+  }
+  functions.SetUnaryArgProperties(ArgProperties().NonDecreasing());
+  return functions;
+}
+
+struct RoundTowardZero {
+  static constexpr bool CAN_CARRY = false;
+
+  static double Nearest(double value) { return std::trunc(value); }
+};
+
+struct RoundHalfAwayFromZero {
+  static constexpr const char* Name = "ROUND";
+  static constexpr bool CAN_CARRY = true;
+
+  static double Nearest(double value) { return std::round(value); }
+  template<typename T>
+  static bool RoundsAway(T) {
+    return true;
+  }
+};
+
+struct RoundHalfToEven {
+  static constexpr const char* Name = "ROUND_EVEN";
+  static constexpr bool CAN_CARRY = true;
+
+  static double Nearest(double value) { return RoundToNearestEven(value); }
+  template<typename T>
+  static bool RoundsAway(T quotient) {
+    return (quotient & T{1}) != 0;
+  }
+};
 
 struct RoundPrecisionFunctionData : public FunctionData {
   RoundPrecisionFunctionData(int32_t target_scale, uint8_t source_width,
@@ -717,13 +587,86 @@ struct RoundPrecisionFunctionData : public FunctionData {
   }
 };
 
-template<typename T, typename POWERS_OF_TEN, typename OP>
-void GenericRoundPrecisionDecimal(DataChunk& input, ExpressionState& state,
-                                  Vector& result) {
-  OP::template Operation<T, POWERS_OF_TEN>(input, state, result);
+template<typename T, typename ROUND_POLICY>
+inline T RoundDivide(T input, T power_of_ten, T half) {
+  if constexpr (!ROUND_POLICY::CAN_CARRY) {
+    return UnsafeNumericCast<T>(input / power_of_ten);
+  } else {
+    // power_of_ten is ten raised to the digits being dropped and is at least
+    // ten because the binder replaces round with ScalarFunction::NopFunction if
+    // the round would not drop digits
+    D_ASSERT(power_of_ten >= 10);
+    T quotient;
+    T remainder;
+    if constexpr (std::is_same_v<T, hugeint_t>) {
+      // hugeint division and modulo both run a full DivMod and discard half of
+      // the result
+      quotient = hugeint_t::DivMod(input, power_of_ten, remainder);
+    } else {
+      quotient = UnsafeNumericCast<T>(input / power_of_ten);
+      remainder = UnsafeNumericCast<T>(input % power_of_ten);
+    }
+    if (remainder < 0) {
+      remainder = UnsafeNumericCast<T>(-remainder);
+    }
+    if (remainder > half ||
+        (remainder == half && ROUND_POLICY::RoundsAway(quotient))) {
+      quotient = UnsafeNumericCast<T>(input < 0 ? quotient - 1 : quotient + 1);
+    }
+    return quotient;
+  }
 }
 
-template<typename NEGOP, typename POSOP, bool CAN_CARRY = false>
+template<typename T, typename ROUND_POLICY>
+void RoundDecimalToNegativePrecision(DataChunk& input, ExpressionState& state,
+                                     Vector& result) {
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
+  auto source_scale =
+    DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
+  if (info.target_scale < -int32_t(info.source_width - source_scale)) {
+    UnaryExecutor::Execute<T, T>(input.data[0], result, [](T) { return T{0}; });
+    return;
+  }
+  const auto dropped_digits = -info.target_scale + source_scale;
+  const auto divide_power_of_ten = kPowersOfTen<T>[dropped_digits];
+  const auto half = kHalfPowersOfTen<T>[dropped_digits];
+  const auto multiply_power_of_ten = kPowersOfTen<T>[-info.target_scale];
+  [[maybe_unused]] const bool check_overflow = info.check_overflow;
+
+  UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
+    auto rounded = UnsafeNumericCast<T>(
+      RoundDivide<T, ROUND_POLICY>(input, divide_power_of_ten, half) *
+      multiply_power_of_ten);
+    if constexpr (ROUND_POLICY::CAN_CARRY && std::is_same_v<T, hugeint_t>) {
+      if (check_overflow &&
+          (rounded <= -kPowersOfTen<hugeint_t>[Decimal::MAX_WIDTH_DECIMAL] ||
+           rounded >= kPowersOfTen<hugeint_t>[Decimal::MAX_WIDTH_DECIMAL])) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_MSG("Overflow in ", ROUND_POLICY::Name, " of DECIMAL(38)"));
+      }
+    }
+    return rounded;
+  });
+}
+
+template<typename T, typename ROUND_POLICY>
+void RoundDecimalToPositivePrecision(DataChunk& input, ExpressionState& state,
+                                     Vector& result) {
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
+  auto source_scale =
+    DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
+  const auto dropped_digits = source_scale - info.target_scale;
+  const auto power_of_ten = kPowersOfTen<T>[dropped_digits];
+  const auto half = kHalfPowersOfTen<T>[dropped_digits];
+  UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
+    return RoundDivide<T, ROUND_POLICY>(input, power_of_ten, half);
+  });
+}
+
+template<typename ROUND_POLICY>
 std::unique_ptr<FunctionData> BindDecimalRoundPrecision(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
@@ -744,7 +687,8 @@ std::unique_ptr<FunctionData> BindDecimalRoundPrecision(
   bool check_overflow = false;
   if (round_value < 0) {
     target_scale = 0;
-    if (CAN_CARRY && scale == 0 && round_value >= -int32_t(width)) {
+    if (ROUND_POLICY::CAN_CARRY && scale == 0 &&
+        round_value >= -int32_t(width)) {
       if (result_width < Decimal::MAX_WIDTH_DECIMAL) {
         result_width++;
       } else {
@@ -752,69 +696,43 @@ std::unique_ptr<FunctionData> BindDecimalRoundPrecision(
       }
     }
     auto result_type = LogicalType::DECIMAL(result_width, target_scale);
-    switch (result_type.InternalType()) {
-      case PhysicalType::INT16:
-        bound_function.SetFunctionCallback(
-          GenericRoundPrecisionDecimal<int16_t, NumericHelper, NEGOP>);
-        break;
-      case PhysicalType::INT32:
-        bound_function.SetFunctionCallback(
-          GenericRoundPrecisionDecimal<int32_t, NumericHelper, NEGOP>);
-        break;
-      case PhysicalType::INT64:
-        bound_function.SetFunctionCallback(
-          GenericRoundPrecisionDecimal<int64_t, NumericHelper, NEGOP>);
-        break;
-      default:
-        bound_function.SetFunctionCallback(
-          GenericRoundPrecisionDecimal<hugeint_t, Hugeint, NEGOP>);
-        break;
-    }
+    irs::Resolve<DecimalTypes>(result_type.InternalType(), [&]<typename T> {
+      bound_function.SetFunctionCallback(
+        RoundDecimalToNegativePrecision<T, ROUND_POLICY>);
+    });
     if (result_type.InternalType() != decimal_type.InternalType()) {
       argument_type = LogicalType::DECIMAL(result_width, scale);
     }
   } else {
     if (round_value >= (int32_t)scale) {
-      // if round_value is bigger than or equal to scale we do nothing
       bound_function.SetFunctionCallback(ScalarFunction::NopFunction);
       target_scale = scale;
+      const auto digits = width - scale;
+      if (round_value <= Decimal::MAX_WIDTH_INT64 &&
+          digits + round_value <= Decimal::MAX_WIDTH_DECIMAL) {
+        target_scale = UnsafeNumericCast<uint8_t>(round_value);
+        result_width = UnsafeNumericCast<uint8_t>(digits + round_value);
+        argument_type = LogicalType::DECIMAL(result_width, target_scale);
+      }
     } else {
       target_scale = NumericCast<uint8_t>(round_value);
-      switch (decimal_type.InternalType()) {
-        case PhysicalType::INT16:
-          bound_function.SetFunctionCallback(
-            GenericRoundPrecisionDecimal<int16_t, NumericHelper, POSOP>);
-          break;
-        case PhysicalType::INT32:
-          bound_function.SetFunctionCallback(
-            GenericRoundPrecisionDecimal<int32_t, NumericHelper, POSOP>);
-          break;
-        case PhysicalType::INT64:
-          bound_function.SetFunctionCallback(
-            GenericRoundPrecisionDecimal<int64_t, NumericHelper, POSOP>);
-          break;
-        default:
-          bound_function.SetFunctionCallback(
-            GenericRoundPrecisionDecimal<hugeint_t, Hugeint, POSOP>);
-          break;
-      }
+      irs::Resolve<DecimalTypes>(decimal_type.InternalType(), [&]<typename T> {
+        bound_function.SetFunctionCallback(
+          RoundDecimalToPositivePrecision<T, ROUND_POLICY>);
+      });
     }
   }
-  bound_function.GetArguments()[0] = argument_type;
+  bound_function.GetArguments()[0] = std::move(argument_type);
   bound_function.SetReturnType(
     LogicalType::DECIMAL(result_width, target_scale));
   return std::make_unique<RoundPrecisionFunctionData>(round_value, width,
                                                       check_overflow);
 }
 
-struct RoundTowardZero {
-  static double Nearest(double value) { return std::trunc(value); }
-};
-
 template<typename ROUND_POLICY>
 struct RoundOperatorPrecision {
   template<typename TA>
-  static inline double Modifier(int32_t precision) {
+  static double Modifier(int32_t precision) {
     return precision < 0 ? std::pow(10, -TA(precision))
                          : std::pow(10, TA(precision));
   }
@@ -838,7 +756,7 @@ struct RoundOperatorPrecision {
   }
 
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA input, TB precision) {
+  static TR Operation(TA input, TB precision) {
     return Round<TA>(input, precision, Modifier<TA>(precision));
   }
 };
@@ -861,275 +779,16 @@ void RoundPrecisionFunction(DataChunk& input, ExpressionState& state,
   });
 }
 
-struct TruncOperator {
-  // Integer truncation is a NOP
-  template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
-    return std::trunc(left);
-  }
-};
-
-struct TruncDecimalOperator {
-  template<typename T, typename POWERS_OF_TEN_CLASS>
-  static void Operation(DataChunk& input, uint8_t scale, Vector& result) {
-    T power_of_ten =
-      UnsafeNumericCast<T>(POWERS_OF_TEN_CLASS::POWERS_OF_TEN[scale]);
-    UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
-      // Always floor
-      return UnsafeNumericCast<T>((input / power_of_ten));
-    });
-  }
-};
-
-struct TruncDecimalNegativePrecisionOperator {
-  template<typename T, typename POWERS_OF_TEN_CLASS>
-  static void Operation(DataChunk& input, ExpressionState& state,
-                        Vector& result) {
-    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-    auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
-    auto source_scale =
-      DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
-    auto width =
-      DecimalType::GetWidth(func_expr.GetChildren()[0]->GetReturnType());
-    if (info.target_scale <= -int32_t(width - source_scale)) {
-      UnaryExecutor::Execute<T, T>(input.data[0], result,
-                                   [](T) { return T{0}; });
-      return;
-    }
-    T divide_power_of_ten = UnsafeNumericCast<T>(
-      POWERS_OF_TEN_CLASS::POWERS_OF_TEN[-info.target_scale + source_scale]);
-    T multiply_power_of_ten = UnsafeNumericCast<T>(
-      POWERS_OF_TEN_CLASS::POWERS_OF_TEN[-info.target_scale]);
-
-    UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
-      return UnsafeNumericCast<T>(input / divide_power_of_ten *
-                                  multiply_power_of_ten);
-    });
-  }
-};
-
-struct TruncDecimalPositivePrecisionOperator {
-  template<typename T, typename POWERS_OF_TEN_CLASS>
-  static void Operation(DataChunk& input, ExpressionState& state,
-                        Vector& result) {
-    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-    auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
-    auto source_scale =
-      DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
-    T power_of_ten = UnsafeNumericCast<T>(
-      POWERS_OF_TEN_CLASS::POWERS_OF_TEN[source_scale - info.target_scale]);
-    UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
-      return UnsafeNumericCast<T>(input / power_of_ten);
-    });
-  }
-};
-
-template<typename T>
-T PowerOfTen(int32_t exponent) {
-  if constexpr (sizeof(T) <= sizeof(uint64_t)) {
-    return static_cast<T>(NumberText::POW10[exponent]);
-  } else {
-    return DecimalCastTraits<T>::POWERS_OF_TEN_CLASS::POWERS_OF_TEN[exponent];
-  }
-}
-
 struct TruncIntegerOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA input, TB precision) {
     if (precision >= 0) {
       return input;
     }
-    if (precision <= -static_cast<TB>(NumericLimits<TA>::Digits())) {
+    if (precision <= -std::ssize(kPowersOfTen<TA>)) {
       return 0;
     }
-    return static_cast<TR>(input - input % PowerOfTen<TA>(-precision));
-  }
-};
-
-}  // namespace
-
-ScalarFunctionSet TruncFun::GetFunctions() {
-  ScalarFunctionSet trunc;
-  for (auto& type : LogicalType::Numeric()) {
-    scalar_function_t trunc_func = nullptr;
-    scalar_function_t trunc_prec_func = nullptr;
-    bind_scalar_function_t bind_func = nullptr;
-    bind_scalar_function_t bind_prec_func = nullptr;
-    // Truncation of integers gets generated by some tools (e.g.,
-    // Tableau/JDBC:Postgres)
-    switch (type.id()) {
-      case LogicalTypeId::FLOAT:
-        trunc_func = ScalarFunction::UnaryFunction<float, float, TruncOperator>;
-        trunc_prec_func = RoundPrecisionFunction<float, RoundTowardZero>;
-        break;
-      case LogicalTypeId::DOUBLE:
-        trunc_func =
-          ScalarFunction::UnaryFunction<double, double, TruncOperator>;
-        trunc_prec_func = RoundPrecisionFunction<double, RoundTowardZero>;
-        break;
-      case LogicalTypeId::DECIMAL:
-        bind_func = BindGenericRoundFunctionDecimal<TruncDecimalOperator>;
-        bind_prec_func =
-          BindDecimalRoundPrecision<TruncDecimalNegativePrecisionOperator,
-                                    TruncDecimalPositivePrecisionOperator>;
-        break;
-      case LogicalTypeId::TINYINT:
-        trunc_func = ScalarFunction::NopFunction;
-        trunc_prec_func =
-          ScalarFunction::BinaryFunction<int8_t, int32_t, int8_t,
-                                         TruncIntegerOperator>;
-        break;
-      case LogicalTypeId::SMALLINT:
-        trunc_func = ScalarFunction::NopFunction;
-        trunc_prec_func =
-          ScalarFunction::BinaryFunction<int16_t, int32_t, int16_t,
-                                         TruncIntegerOperator>;
-        break;
-      case LogicalTypeId::INTEGER:
-        trunc_func = ScalarFunction::NopFunction;
-        trunc_prec_func =
-          ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t,
-                                         TruncIntegerOperator>;
-        break;
-      case LogicalTypeId::BIGINT:
-        trunc_func = ScalarFunction::NopFunction;
-        trunc_prec_func =
-          ScalarFunction::BinaryFunction<int64_t, int32_t, int64_t,
-                                         TruncIntegerOperator>;
-        break;
-      case LogicalTypeId::HUGEINT:
-        trunc_func = ScalarFunction::NopFunction;
-        trunc_prec_func =
-          ScalarFunction::BinaryFunction<hugeint_t, int32_t, hugeint_t,
-                                         TruncIntegerOperator>;
-        break;
-      case LogicalTypeId::UTINYINT:
-        trunc_func = ScalarFunction::NopFunction;
-        trunc_prec_func =
-          ScalarFunction::BinaryFunction<uint8_t, int32_t, uint8_t,
-                                         TruncIntegerOperator>;
-        break;
-      case LogicalTypeId::USMALLINT:
-        trunc_func = ScalarFunction::NopFunction;
-        trunc_prec_func =
-          ScalarFunction::BinaryFunction<uint16_t, int32_t, uint16_t,
-                                         TruncIntegerOperator>;
-        break;
-      case LogicalTypeId::UINTEGER:
-        trunc_func = ScalarFunction::NopFunction;
-        trunc_prec_func =
-          ScalarFunction::BinaryFunction<uint32_t, int32_t, uint32_t,
-                                         TruncIntegerOperator>;
-        break;
-      case LogicalTypeId::UBIGINT:
-        trunc_func = ScalarFunction::NopFunction;
-        trunc_prec_func =
-          ScalarFunction::BinaryFunction<uint64_t, int32_t, uint64_t,
-                                         TruncIntegerOperator>;
-        break;
-      case LogicalTypeId::UHUGEINT:
-        trunc_func = ScalarFunction::NopFunction;
-        trunc_prec_func =
-          ScalarFunction::BinaryFunction<uhugeint_t, int32_t, uhugeint_t,
-                                         TruncIntegerOperator>;
-        break;
-      default:
-        throw InternalException(
-          "Unimplemented numeric type for function \"trunc\"");
-    }
-    trunc.AddFunction(
-      NameXArgument(ScalarFunction({}, type, trunc_func, bind_func), type));
-    trunc.AddFunction(NameXPrecisionArguments(
-      ScalarFunction({}, type, trunc_prec_func, bind_prec_func), type));
-  }
-  trunc.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return trunc;
-}
-
-//===--------------------------------------------------------------------===//
-// round
-//===--------------------------------------------------------------------===//
-namespace {
-
-template<typename T, typename ROUND_POLICY>
-inline T RoundDivide(T input, T power_of_ten) {
-  // power_of_ten is ten raised to the digits being dropped and is at least ten
-  // because the binder replaces round with ScalarFunction::NopFunction if the
-  // round would not drop digits
-  D_ASSERT(power_of_ten >= 10);
-  T quotient;
-  T remainder;
-  if constexpr (std::is_same<T, hugeint_t>::value) {
-    // hugeint division and modulo both run a full DivMod and discard half of
-    // the result
-    quotient = Hugeint::DivMod(input, power_of_ten, remainder);
-  } else {
-    quotient = UnsafeNumericCast<T>(input / power_of_ten);
-    remainder = UnsafeNumericCast<T>(input % power_of_ten);
-  }
-  if (remainder < 0) {
-    remainder = UnsafeNumericCast<T>(-remainder);
-  }
-  T half = UnsafeNumericCast<T>(power_of_ten / 2);
-  if (remainder > half ||
-      (remainder == half && ROUND_POLICY::RoundsAway(quotient))) {
-    quotient = UnsafeNumericCast<T>(input < 0 ? quotient - 1 : quotient + 1);
-  }
-  return quotient;
-}
-
-struct RoundHalfAwayFromZero {
-  static constexpr const char* Name = "ROUND";
-
-  static double Nearest(double value) { return std::round(value); }
-  template<typename T>
-  static bool RoundsAway(T) {
-    return true;
-  }
-};
-
-struct RoundHalfToEven {
-  static constexpr const char* Name = "ROUND_EVEN";
-
-  static double Nearest(double value) { return RoundToNearestEven(value); }
-  template<typename T>
-  static bool RoundsAway(T quotient) {
-    return quotient % 2 != 0;
-  }
-};
-
-struct RoundOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    double rounded_value = round(input);
-    if (std::isinf(rounded_value) || std::isnan(rounded_value)) {
-      return input;
-    }
-    return LossyNumericCast<TR>(rounded_value);
-  }
-};
-
-struct RoundDecimalOperator {
-  template<typename T, typename POWERS_OF_TEN_CLASS>
-  static void Operation(DataChunk& input, uint8_t scale, Vector& result) {
-    T power_of_ten =
-      UnsafeNumericCast<T>(POWERS_OF_TEN_CLASS::POWERS_OF_TEN[scale]);
-    T addition = power_of_ten / 2;
-    // regular round rounds towards the nearest number
-    // in case of a tie we round away from zero
-    // i.e. -10.5 -> -11, 10.5 -> 11
-    // we implement this by adding (positive) or subtracting (negative) 0.5
-    // and then flooring the number
-    // e.g. 10.5 + 0.5 = 11, floor(11) = 11
-    //      10.4 + 0.5 = 10.9, floor(10.9) = 10
-    UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
-      if (input < 0) {
-        input -= addition;
-      } else {
-        input += addition;
-      }
-      return UnsafeNumericCast<T>(input / power_of_ten);
-    });
+    return static_cast<TR>(input - input % kPowersOfTen<TA>[-precision]);
   }
 };
 
@@ -1137,249 +796,104 @@ template<typename ROUND_POLICY>
 struct RoundIntegerOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA input, TB precision) {
+    using Wide =
+      std::conditional_t<(sizeof(TA) < sizeof(int64_t)), int64_t, hugeint_t>;
     if (precision >= 0) {
-      // Rounding integers to higher precision is a NOP
       return input;
     }
-    if (precision <= -Hugeint::CACHED_POWERS_OF_TEN) {
+    if (precision <= -std::ssize(kPowersOfTen<Wide>)) {
       return 0;
     }
-    const auto power_of_ten = Hugeint::POWERS_OF_TEN[-precision];
-    const auto half = power_of_ten / 2;
-    hugeint_t wide_input = 0;
-    if constexpr (std::is_same<TA, hugeint_t>::value) {
-      wide_input = input;
-    } else {
-      wide_input = Hugeint::Convert(input);
-    }
-    auto rounded = wide_input / power_of_ten;
-    const auto remainder = wide_input % power_of_ten;
-    if (remainder > half ||
-        (remainder == half && ROUND_POLICY::RoundsAway(rounded))) {
-      rounded = Hugeint::Add(rounded, 1);
-    } else if (remainder < -half ||
-               (remainder == -half && ROUND_POLICY::RoundsAway(rounded))) {
-      rounded = Hugeint::Subtract(rounded, 1);
-    }
-    if (rounded == 0) {
-      return 0;
-    }
-    hugeint_t rounded_value = 0;
-    if (!Hugeint::TryMultiply(rounded, power_of_ten, rounded_value)) {
-      throw OutOfRangeException("Overflow in %s of integer",
-                                ROUND_POLICY::Name);
-    }
+    const auto power_of_ten = kPowersOfTen<Wide>[-precision];
+    Wide rounded;
     TR result;
-    if (!TryCast::Operation(rounded_value, result)) {
-      throw OutOfRangeException("Overflow in %s of integer",
-                                ROUND_POLICY::Name);
+    if (!TryMultiplyOperator::Operation(
+          RoundDivide<Wide, ROUND_POLICY>(Wide(input), power_of_ten,
+                                          kHalfPowersOfTen<Wide>[-precision]),
+          power_of_ten, rounded) ||
+        !TryCast::Operation(rounded, result)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Overflow in ", ROUND_POLICY::Name, " of integer"));
     }
     return result;
   }
 };
 
-}  // namespace
+template<typename ROUND_POLICY>
+using RoundedTypes =
+  std::conditional_t<ROUND_POLICY::CAN_CARRY,
+                     DecimalTypes::With<int8_t, float, double>, NumericTypes>;
 
 template<typename ROUND_POLICY>
-struct DecimalRoundNegativePrecisionOperator {
-  template<typename T, typename POWERS_OF_TEN_CLASS>
-  static void Operation(DataChunk& input, ExpressionState& state,
-                        Vector& result) {
-    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-    auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
-    auto source_scale =
-      DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
-    if (info.target_scale < -int32_t(info.source_width - source_scale)) {
-      UnaryExecutor::Execute<T, T>(input.data[0], result,
-                                   [](T) { return T{0}; });
-      return;
-    }
-    T divide_power_of_ten = UnsafeNumericCast<T>(
-      POWERS_OF_TEN_CLASS::POWERS_OF_TEN[-info.target_scale + source_scale]);
-    T multiply_power_of_ten = UnsafeNumericCast<T>(
-      POWERS_OF_TEN_CLASS::POWERS_OF_TEN[-info.target_scale]);
-    const bool check_overflow = info.check_overflow;
-
-    UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
-      auto rounded = UnsafeNumericCast<T>(
-        RoundDivide<T, ROUND_POLICY>(input, divide_power_of_ten) *
-        multiply_power_of_ten);
-      if (check_overflow) {
-        if constexpr (std::is_same_v<T, hugeint_t>) {
-          if (rounded <= -Hugeint::POWERS_OF_TEN[Decimal::MAX_WIDTH_DECIMAL] ||
-              rounded >= Hugeint::POWERS_OF_TEN[Decimal::MAX_WIDTH_DECIMAL]) {
-            throw OutOfRangeException("Overflow in %s of DECIMAL(38)",
-                                      ROUND_POLICY::Name);
-          }
+ScalarFunction PrecisionFunction(const LogicalType& type) {
+  scalar_function_t callback = nullptr;
+  bind_scalar_function_t bind = nullptr;
+  if (type.id() == LogicalTypeId::DECIMAL) {
+    bind = BindDecimalRoundPrecision<ROUND_POLICY>;
+  } else {
+    callback = irs::Resolve<RoundedTypes<ROUND_POLICY>>(
+      type.InternalType(), [&]<typename T> -> scalar_function_t {
+        if constexpr (std::is_floating_point_v<T>) {
+          return RoundPrecisionFunction<T, ROUND_POLICY>;
+        } else {
+          using OP = std::conditional_t<ROUND_POLICY::CAN_CARRY,
+                                        RoundIntegerOperator<ROUND_POLICY>,
+                                        TruncIntegerOperator>;
+          return ScalarFunction::BinaryFunction<T, int32_t, T, OP>;
         }
-      }
-      return rounded;
-    });
+      });
   }
-};
-
-template<typename ROUND_POLICY>
-struct DecimalRoundPositivePrecisionOperator {
-  template<typename T, typename POWERS_OF_TEN_CLASS>
-  static void Operation(DataChunk& input, ExpressionState& state,
-                        Vector& result) {
-    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-    auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
-    auto source_scale =
-      DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
-    T power_of_ten = UnsafeNumericCast<T>(
-      POWERS_OF_TEN_CLASS::POWERS_OF_TEN[source_scale - info.target_scale]);
-    UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
-      return RoundDivide<T, ROUND_POLICY>(input, power_of_ten);
-    });
+  auto function =
+    NameXPrecisionArguments(ScalarFunction({}, type, callback, bind), type);
+  if (ROUND_POLICY::CAN_CARRY && !type.IsFloating()) {
+    function.SetFallible();
   }
-};
-
-ScalarFunctionSet RoundFun::GetFunctions() {
-  ScalarFunctionSet round;
-  for (auto& type : LogicalType::Numeric()) {
-    scalar_function_t round_prec_func = nullptr;
-    scalar_function_t round_func = nullptr;
-    bind_scalar_function_t bind_func = nullptr;
-    bind_scalar_function_t bind_prec_func = nullptr;
-    switch (type.id()) {
-      case LogicalTypeId::FLOAT:
-        round_func = ScalarFunction::UnaryFunction<float, float, RoundOperator>;
-        round_prec_func = RoundPrecisionFunction<float, RoundHalfAwayFromZero>;
-        break;
-      case LogicalTypeId::DOUBLE:
-        round_func =
-          ScalarFunction::UnaryFunction<double, double, RoundOperator>;
-        round_prec_func = RoundPrecisionFunction<double, RoundHalfAwayFromZero>;
-        break;
-      case LogicalTypeId::DECIMAL:
-        bind_func = BindGenericRoundFunctionDecimal<RoundDecimalOperator>;
-        bind_prec_func = BindDecimalRoundPrecision<
-          DecimalRoundNegativePrecisionOperator<RoundHalfAwayFromZero>,
-          DecimalRoundPositivePrecisionOperator<RoundHalfAwayFromZero>, true>;
-        break;
-      case LogicalTypeId::TINYINT:
-        round_func = ScalarFunction::NopFunction;
-        round_prec_func = ScalarFunction::BinaryFunction<
-          int8_t, int32_t, int8_t, RoundIntegerOperator<RoundHalfAwayFromZero>>;
-        break;
-      case LogicalTypeId::SMALLINT:
-        round_func = ScalarFunction::NopFunction;
-        round_prec_func = ScalarFunction::BinaryFunction<
-          int16_t, int32_t, int16_t,
-          RoundIntegerOperator<RoundHalfAwayFromZero>>;
-        break;
-      case LogicalTypeId::INTEGER:
-        round_func = ScalarFunction::NopFunction;
-        round_prec_func = ScalarFunction::BinaryFunction<
-          int32_t, int32_t, int32_t,
-          RoundIntegerOperator<RoundHalfAwayFromZero>>;
-        break;
-      case LogicalTypeId::BIGINT:
-        round_func = ScalarFunction::NopFunction;
-        round_prec_func = ScalarFunction::BinaryFunction<
-          int64_t, int32_t, int64_t,
-          RoundIntegerOperator<RoundHalfAwayFromZero>>;
-        break;
-      case LogicalTypeId::HUGEINT:
-        round_func = ScalarFunction::NopFunction;
-        round_prec_func = ScalarFunction::BinaryFunction<
-          hugeint_t, int32_t, hugeint_t,
-          RoundIntegerOperator<RoundHalfAwayFromZero>>;
-        break;
-      default:
-        if (type.IsIntegral()) {
-          // no round for integral numbers
-          continue;
-        }
-        throw InternalException(
-          "Unimplemented numeric type for function \"round\"");
-    }
-    auto round_function =
-      NameXArgument(ScalarFunction({}, type, round_func, bind_func), type);
-    auto round_prec_function = NameXPrecisionArguments(
-      ScalarFunction({}, type, round_prec_func, bind_prec_func), type);
-    if (type.id() == LogicalTypeId::DECIMAL) {
-      // rounding a DECIMAL can overflow
-      round_function.SetFallible();
-      round_prec_function.SetFallible();
-    } else if (type.IsIntegral()) {
-      // rounding an integer to a negative precision can overflow
-      round_prec_function.SetFallible();
-    }
-    round.AddFunction(std::move(round_function));
-    round.AddFunction(std::move(round_prec_function));
-  }
-  round.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return round;
+  return function;
 }
 
-//===--------------------------------------------------------------------===//
-// round_even
-//===--------------------------------------------------------------------===//
-ScalarFunctionSet RoundEvenFun::GetFunctions() {
-  ScalarFunctionSet round_even;
-  for (auto& type : LogicalType::Numeric()) {
-    scalar_function_t round_prec_func = nullptr;
-    bind_scalar_function_t bind_prec_func = nullptr;
-    switch (type.id()) {
-      case LogicalTypeId::FLOAT:
-        round_prec_func = RoundPrecisionFunction<float, RoundHalfToEven>;
-        break;
-      case LogicalTypeId::DOUBLE:
-        round_prec_func = RoundPrecisionFunction<double, RoundHalfToEven>;
-        break;
-      case LogicalTypeId::DECIMAL:
-        bind_prec_func = BindDecimalRoundPrecision<
-          DecimalRoundNegativePrecisionOperator<RoundHalfToEven>,
-          DecimalRoundPositivePrecisionOperator<RoundHalfToEven>, true>;
-        break;
-      case LogicalTypeId::TINYINT:
-        round_prec_func =
-          ScalarFunction::BinaryFunction<int8_t, int32_t, int8_t,
-                                         RoundIntegerOperator<RoundHalfToEven>>;
-        break;
-      case LogicalTypeId::SMALLINT:
-        round_prec_func =
-          ScalarFunction::BinaryFunction<int16_t, int32_t, int16_t,
-                                         RoundIntegerOperator<RoundHalfToEven>>;
-        break;
-      case LogicalTypeId::INTEGER:
-        round_prec_func =
-          ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t,
-                                         RoundIntegerOperator<RoundHalfToEven>>;
-        break;
-      case LogicalTypeId::BIGINT:
-        round_prec_func =
-          ScalarFunction::BinaryFunction<int64_t, int32_t, int64_t,
-                                         RoundIntegerOperator<RoundHalfToEven>>;
-        break;
-      case LogicalTypeId::HUGEINT:
-        round_prec_func =
-          ScalarFunction::BinaryFunction<hugeint_t, int32_t, hugeint_t,
-                                         RoundIntegerOperator<RoundHalfToEven>>;
-        break;
-      default:
-        if (type.IsIntegral()) {
-          // no round for integral numbers
-          continue;
-        }
-        throw InternalException(
-          "Unimplemented numeric type for function \"round_even\"");
+template<typename ROUND_POLICY, typename OP = void>
+ScalarFunctionSet RoundingFunctions() {
+  ScalarFunctionSet functions;
+  for (const auto& type : LogicalType::Numeric()) {
+    const bool is_decimal = type.id() == LogicalTypeId::DECIMAL;
+    if (!is_decimal &&
+        !RoundedTypes<ROUND_POLICY>::Contains(type.InternalType())) {
+      continue;
     }
-    auto round_even_function = NameXPrecisionArguments(
-      ScalarFunction({}, type, round_prec_func, bind_prec_func), type);
-    if (type.id() == LogicalTypeId::DECIMAL) {
-      // rounding a DECIMAL can overflow
-      round_even_function.SetFallible();
-    } else if (type.IsIntegral()) {
-      // rounding an integer to a negative precision can overflow
-      round_even_function.SetFallible();
+    if constexpr (!std::is_void_v<OP>) {
+      auto function = WholeNumberFunction<OP>(type);
+      if (ROUND_POLICY::CAN_CARRY && is_decimal) {
+        function.SetFallible();
+      }
+      functions.AddFunction(std::move(function));
     }
-    round_even.AddFunction(std::move(round_even_function));
+    functions.AddFunction(PrecisionFunction<ROUND_POLICY>(type));
   }
-  round_even.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return round_even;
+  functions.SetUnaryArgProperties(ArgProperties().NonDecreasing());
+  return functions;
+}
+
+}  // namespace
+
+ScalarFunctionSet CeilFun::GetFunctions() {
+  return WholeNumberFunctions<CeilOperator>();
+}
+
+ScalarFunctionSet FloorFun::GetFunctions() {
+  return WholeNumberFunctions<FloorOperator>();
+}
+
+ScalarFunctionSet TruncFun::GetFunctions() {
+  return RoundingFunctions<RoundTowardZero, TruncOperator>();
+}
+
+ScalarFunctionSet RoundFun::GetFunctions() {
+  return RoundingFunctions<RoundHalfAwayFromZero, RoundOperator>();
+}
+
+ScalarFunctionSet RoundEvenFun::GetFunctions() {
+  return RoundingFunctions<RoundHalfToEven>();
 }
 
 //===--------------------------------------------------------------------===//
@@ -1396,30 +910,23 @@ struct ExpOperator {
     }
     if (std::isfinite(left)) {
       if (result == 0) {
-        throw OutOfRangeException("value out of range: underflow");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("value out of range: underflow"));
       }
-      throw OutOfRangeException("value out of range: overflow");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("value out of range: overflow"));
     }
     return result;
   }
 };
 
-struct IEEEExpOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
-    return std::exp(left);
-  }
-};
+using IEEEExpOperator =
+  MathOperator<[](double input) { return std::exp(input); }>;
 
 }  // namespace
 
 ScalarFunction ExpFun::GetFunction() {
-  auto func = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<ExpOperator, IEEEExpOperator>),
-    LogicalType::DOUBLE);
-  func.SetFallible();
-  return func;
+  return CheckedMathFunction<ExpOperator, IEEEExpOperator>();
 }
 
 //===--------------------------------------------------------------------===//
@@ -1447,10 +954,12 @@ struct PowOperator {
     if (std::isfinite(base) && std::isfinite(exponent)) {
       if (result == 0.0) {
         if (base != 0.0) {
-          throw OutOfRangeException("value out of range: underflow");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                          ERR_MSG("value out of range: underflow"));
         }
       } else {
-        throw OutOfRangeException("value out of range: overflow");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("value out of range: overflow"));
       }
     }
     return result;
@@ -1459,7 +968,7 @@ struct PowOperator {
 
 struct IEEEPowOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA base, TB exponent) {
+  static TR Operation(TA base, TB exponent) {
     return std::pow(base, exponent);
   }
 };
@@ -1552,52 +1061,8 @@ struct SqrtOperator {
   }
 };
 
-struct IEEESqrtOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return std::sqrt(input);
-  }
-};
-
-}  // namespace
-
-ScalarFunction SqrtFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<SqrtOperator, IEEESqrtOperator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return function;
-}
-
-//===--------------------------------------------------------------------===//
-// cbrt
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct CbRtOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
-    return std::cbrt(left);
-  }
-};
-
-}  // namespace
-
-ScalarFunction CbrtFun::GetFunction() {
-  auto func = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE,
-                   ScalarFunction::UnaryFunction<double, double, CbRtOperator>),
-    LogicalType::DOUBLE);
-  func.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return func;
-}
-
-//===--------------------------------------------------------------------===//
-// ln
-//===--------------------------------------------------------------------===//
-namespace {
+using IEEESqrtOperator =
+  MathOperator<[](double input) { return std::sqrt(input); }>;
 
 template<typename OP>
 struct PositiveInputWrapper {
@@ -1612,48 +1077,74 @@ struct PositiveInputWrapper {
   }
 };
 
-struct IEEELnOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return std::log(input);
-  }
-};
-using LnOperator = PositiveInputWrapper<IEEELnOperator>;
-
-}  // namespace
-ScalarFunction LnFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<LnOperator, IEEELnOperator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return function;
+double RoughCubeRoot(double x) {
+  constexpr uint32_t kTwoThirdsOfTheBias = 715094000;
+  const auto high = static_cast<uint32_t>(std::bit_cast<uint64_t>(x) >> 32);
+  return std::bit_cast<double>(
+    static_cast<uint64_t>(high / 3 + kTwoThirdsOfTheBias) << 32);
 }
 
-//===--------------------------------------------------------------------===//
-// log
-//===--------------------------------------------------------------------===//
-namespace {
+double InverseCubeRootNearOne(double x) {
+  return 1.872832129662107 +
+         x * (-1.8726451049980797 +
+              x * (1.6031669229310235 +
+                   x * (-0.7463968388343367 + x * 0.14304288164928303)));
+}
 
-struct IEEELog10Operator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return std::log10(input);
-  }
-};
-using Log10Operator = PositiveInputWrapper<IEEELog10Operator>;
+double CubeRootOfPositive(double x) {
+  const double inverse = 1 / x;
+  double y = RoughCubeRoot(x);
+  y *= InverseCubeRootNearOne(y * y * y * inverse);
+  const double square = y * y;
+  const double cube = square * y;
+  const double excess =
+    (cube - x) + std::fma(square, y, -cube) + std::fma(y, y, -square) * y;
+  const double error = excess * inverse;
+  return y + y * error * (error * (2.0 / 9) - 1.0 / 3);
+}
+
+double CubeRoot(double x) {
+  constexpr double kSmall = 0x1p-700;
+  constexpr double kLarge = 0x1p700;
+  const double size = std::fabs(x);
+  const double up = size < kSmall ? 0x1p300 : size > kLarge ? 0x1p-300 : 1;
+  const double down = size < kSmall ? 0x1p-100 : size > kLarge ? 0x1p100 : 1;
+  const double root = CubeRootOfPositive(size * up) * down;
+  return size > 0 && size <= std::numeric_limits<double>::max()
+           ? std::copysign(root, x)
+           : x;
+}
+
+using CbrtOperator = MathOperator<CubeRoot>;
+using LnOperator = MathOperator<[](double input) { return std::log(input); }>;
+using Log2Operator =
+  MathOperator<[](double input) { return std::log2(input); }>;
+using Log10Operator =
+  MathOperator<[](double input) { return std::log10(input); }>;
 
 }  // namespace
 
+ScalarFunction SqrtFun::GetFunction() {
+  return NonDecreasing(CheckedMathFunction<SqrtOperator, IEEESqrtOperator>());
+}
+
+ScalarFunction CbrtFun::GetFunction() {
+  return NonDecreasing(MathFunction<CbrtOperator>());
+}
+
+ScalarFunction LnFun::GetFunction() {
+  return NonDecreasing(
+    CheckedMathFunction<PositiveInputWrapper<LnOperator>, LnOperator>());
+}
+
+ScalarFunction Log2Fun::GetFunction() {
+  return NonDecreasing(
+    CheckedMathFunction<PositiveInputWrapper<Log2Operator>, Log2Operator>());
+}
+
 ScalarFunction Log10Fun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<Log10Operator, IEEELog10Operator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return function;
+  return NonDecreasing(
+    CheckedMathFunction<PositiveInputWrapper<Log10Operator>, Log10Operator>());
 }
 
 //===--------------------------------------------------------------------===//
@@ -1706,15 +1197,9 @@ struct LogBaseOperator {
 
 ScalarFunctionSet LogFun::GetFunctions() {
   ScalarFunctionSet funcs;
-  auto log10 = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<Log10Operator, IEEELog10Operator>),
-    LogicalType::DOUBLE);
-  // single-argument log is base-10: non-decreasing. the two-arg log(base, x) is
-  // only monotone in x for a fixed base, and decreasing for base < 1, so it is
-  // left unannotated.
-  log10.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  funcs.AddFunction(std::move(log10));
+  funcs.AddFunction(Log10Fun::GetFunction());
+  // the two-arg log(base, x) is only monotone in x for a fixed base, and
+  // decreasing for base < 1, so it is left unannotated.
   ScalarFunction log_base(
     {}, LogicalType::DOUBLE, nullptr,
     BindIEEEFloatingBinary<LogBaseOperator, IEEELogBaseOperator>);
@@ -1724,31 +1209,6 @@ ScalarFunctionSet LogFun::GetFunctions() {
   funcs.AddFunction(log_base);
   funcs.SetFallible();
   return funcs;
-}
-
-//===--------------------------------------------------------------------===//
-// log2
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct IEEELog2Operator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return std::log2(input);
-  }
-};
-using Log2Operator = PositiveInputWrapper<IEEELog2Operator>;
-
-}  // namespace
-
-ScalarFunction Log2Fun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<Log2Operator, IEEELog2Operator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return function;
 }
 
 //===--------------------------------------------------------------------===//
@@ -1765,52 +1225,16 @@ ScalarFunction PiFun::GetFunction() {
   return ScalarFunction({}, LogicalType::DOUBLE, PiFunction);
 }
 
-//===--------------------------------------------------------------------===//
-// degrees
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct DegreesOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
-    return left * (180 / std::numbers::pi);
-  }
-};
-
-}  // namespace
-
 ScalarFunction DegreesFun::GetFunction() {
-  auto func = NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::DOUBLE,
-      ScalarFunction::UnaryFunction<double, double, DegreesOperator>),
-    LogicalType::DOUBLE);
-  func.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return func;
+  return NonDecreasing(MathFunction<MathOperator<[](double input) {
+    return input * (180 / std::numbers::pi);
+  }>>());
 }
 
-//===--------------------------------------------------------------------===//
-// radians
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct RadiansOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
-    return left * (std::numbers::pi / 180);
-  }
-};
-
-}  // namespace
-
 ScalarFunction RadiansFun::GetFunction() {
-  auto func = NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::DOUBLE,
-      ScalarFunction::UnaryFunction<double, double, RadiansOperator>),
-    LogicalType::DOUBLE);
-  func.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return func;
+  return NonDecreasing(MathFunction<MathOperator<[](double input) {
+    return input * (std::numbers::pi / 180);
+  }>>());
 }
 
 //===--------------------------------------------------------------------===//
@@ -1820,12 +1244,12 @@ namespace {
 
 struct IsNanOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
+  static TR Operation(TA input) {
     return Value::IsNan(input);
   }
 };
 
-static std::unique_ptr<BaseStatistics> PropagateIsNanStats(
+std::unique_ptr<BaseStatistics> PropagateIsNanStats(
   ClientContext&, FunctionStatisticsInput& input) {
   D_ASSERT(input.child_stats.size() == 1);
   auto& child_stats = input.child_stats[0];
@@ -1835,17 +1259,11 @@ static std::unique_ptr<BaseStatistics> PropagateIsNanStats(
 
   // NaN sorts above every other floating-point value, so a non-NaN maximum
   // proves there is no NaN.
-  const auto max_is_nan = [&]() -> bool {
-    switch (input.expr.GetChildren()[0]->GetReturnType().id()) {
-      case LogicalTypeId::FLOAT:
-        return Value::IsNan(NumericStats::GetMax<float>(child_stats));
-      case LogicalTypeId::DOUBLE:
-        return Value::IsNan(NumericStats::GetMax<double>(child_stats));
-      default:
-        throw InternalException(
-          "Unsupported type for isnan statistics propagation");
-    }
-  }();
+  const bool max_is_nan = irs::Resolve<PhysicalTypeAxis<float, double>>(
+    input.expr.GetChildren()[0]->GetReturnType().InternalType(),
+    [&]<typename T> {
+      return Value::IsNan(NumericStats::GetMax<T>(child_stats));
+    });
   if (max_is_nan) {
     return nullptr;
   }
@@ -1864,155 +1282,68 @@ static std::unique_ptr<BaseStatistics> PropagateIsNanStats(
 }  // namespace
 
 ScalarFunctionSet IsNanFun::GetFunctions() {
-  ScalarFunctionSet funcs;
-  auto float_function = NameXArgument(
-    ScalarFunction({}, LogicalType::BOOLEAN,
-                   ScalarFunction::UnaryFunction<float, bool, IsNanOperator>),
-    LogicalType::FLOAT);
-  float_function.SetStatisticsCallback(PropagateIsNanStats);
-  funcs.AddFunction(float_function);
-  auto double_function = NameXArgument(
-    ScalarFunction({}, LogicalType::BOOLEAN,
-                   ScalarFunction::UnaryFunction<double, bool, IsNanOperator>),
-    LogicalType::DOUBLE);
-  double_function.SetStatisticsCallback(PropagateIsNanStats);
-  funcs.AddFunction(double_function);
-  return funcs;
+  ScalarFunctionSet functions;
+  AddPredicates<IsNanOperator, float, double>(functions);
+  functions.ApplyToFunctions([](ScalarFunction& function) {
+    function.SetStatisticsCallback(PropagateIsNanStats);
+  });
+  return functions;
 }
 
 //===--------------------------------------------------------------------===//
-// signbit
+// signbit, isinf, isfinite
 //===--------------------------------------------------------------------===//
 namespace {
 
 struct SignBitOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
+  static TR Operation(TA input) {
     return std::signbit(input);
   }
 };
 
-}  // namespace
-
-ScalarFunctionSet SignBitFun::GetFunctions() {
-  ScalarFunctionSet funcs;
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction({}, LogicalType::BOOLEAN,
-                   ScalarFunction::UnaryFunction<float, bool, SignBitOperator>),
-    LogicalType::FLOAT));
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<double, bool, SignBitOperator>),
-    LogicalType::DOUBLE));
-  return funcs;
-}
-
-//===--------------------------------------------------------------------===//
-// isinf
-//===--------------------------------------------------------------------===//
-namespace {
-
 struct IsInfiniteOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return !Value::IsNan(input) && !Value::IsFinite(input);
+  static TR Operation(TA input) {
+    if constexpr (std::is_floating_point_v<TA>) {
+      return std::isinf(input);
+    } else {
+      return !Value::IsFinite(input);
+    }
   }
 };
 
-template<>
-bool IsInfiniteOperator::Operation(date_t input) {
-  return !Value::IsFinite(input);
-}
-
-template<>
-bool IsInfiniteOperator::Operation(timestamp_t input) {
-  return !Value::IsFinite(input);
-}
-
-}  // namespace
-
-ScalarFunctionSet IsInfiniteFun::GetFunctions() {
-  ScalarFunctionSet funcs("isinf");
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<float, bool, IsInfiniteOperator>),
-    LogicalType::FLOAT));
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<double, bool, IsInfiniteOperator>),
-    LogicalType::DOUBLE));
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<date_t, bool, IsInfiniteOperator>),
-    LogicalType::DATE));
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<timestamp_t, bool, IsInfiniteOperator>),
-    LogicalType::TIMESTAMP));
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<timestamp_t, bool, IsInfiniteOperator>),
-    LogicalType::TIMESTAMP_TZ));
-  return funcs;
-}
-
-//===--------------------------------------------------------------------===//
-// isfinite
-//===--------------------------------------------------------------------===//
-namespace {
-
 struct IsFiniteOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
+  static TR Operation(TA input) {
     return Value::IsFinite(input);
   }
 };
 
 }  // namespace
 
+ScalarFunctionSet SignBitFun::GetFunctions() {
+  ScalarFunctionSet functions;
+  AddPredicates<SignBitOperator, float, double>(functions);
+  return functions;
+}
+
+ScalarFunctionSet IsInfiniteFun::GetFunctions() {
+  ScalarFunctionSet functions("isinf");
+  AddPredicates<IsInfiniteOperator, float, double, date_t, timestamp_t,
+                timestamp_tz_t>(functions);
+  return functions;
+}
+
 ScalarFunctionSet IsFiniteFun::GetFunctions() {
-  ScalarFunctionSet funcs;
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<float, bool, IsFiniteOperator>),
-    LogicalType::FLOAT));
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<double, bool, IsFiniteOperator>),
-    LogicalType::DOUBLE));
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<date_t, bool, IsFiniteOperator>),
-    LogicalType::DATE));
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<timestamp_t, bool, IsFiniteOperator>),
-    LogicalType::TIMESTAMP));
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<timestamp_t, bool, IsFiniteOperator>),
-    LogicalType::TIMESTAMP_TZ));
-  funcs.AddFunction(NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::BOOLEAN,
-      ScalarFunction::UnaryFunction<interval_t, bool, IsFiniteOperator>),
-    LogicalType::INTERVAL));
-  return funcs;
+  ScalarFunctionSet functions;
+  AddPredicates<IsFiniteOperator, float, double, date_t, timestamp_t,
+                timestamp_tz_t, interval_t>(functions);
+  return functions;
 }
 
 //===--------------------------------------------------------------------===//
-// sin
+// trigonometric functions, gamma
 //===--------------------------------------------------------------------===//
 namespace {
 
@@ -2024,133 +1355,165 @@ struct NoInfiniteDoubleWrapper {
       if (std::isnan(input)) {
         return input;
       }
-      throw OutOfRangeException("input is out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("input is out of range"));
     }
     return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
   }
 };
 
-struct SinOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return std::sin(input);
+template<typename OP, double MINIMUM,
+         double MAXIMUM = std::numeric_limits<double>::infinity()>
+struct DomainWrapper {
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static RESULT_TYPE Operation(INPUT_TYPE input) {
+    if (input < MINIMUM || input > MAXIMUM) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("input is out of range"));
+    }
+    return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
   }
 };
+
+IRS_NO_INLINE double CheckedGamma(double input) {
+  const double result = std::tgamma(input);
+  if (result != 0 && std::isfinite(result)) {
+    return result;
+  }
+  if (result == 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value out of range: underflow"));
+  }
+  if (!std::isnan(input) && input != std::numeric_limits<double>::infinity()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value out of range: overflow"));
+  }
+  return result;
+}
+
+struct GammaOperator {
+  template<typename TA, typename TR>
+  static inline TR Operation(TA input) {
+    if (input > 1e-300 && input < 171) [[likely]] {
+      return std::tgamma(input);
+    }
+    return CheckedGamma(input);
+  }
+};
+
+IRS_NO_INLINE double CheckedLogGamma(double input) {
+  const double result = std::lgamma(input);
+  if (std::isinf(result) && std::isfinite(input)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value out of range: overflow"));
+  }
+  return result;
+}
+
+struct LogGammaOperator {
+  template<typename TA, typename TR>
+  static inline TR Operation(TA input) {
+    if (input > 0 && input < 1e300) [[likely]] {
+      return std::lgamma(input);
+    }
+    return CheckedLogGamma(input);
+  }
+};
+
+using SinOperator = MathOperator<[](double input) { return std::sin(input); }>;
+using CosOperator = MathOperator<[](double input) { return std::cos(input); }>;
+using TanOperator = MathOperator<[](double input) { return std::tan(input); }>;
+using CotOperator =
+  MathOperator<[](double input) { return 1.0 / std::tan(input); }>;
+using AsinOperator =
+  MathOperator<[](double input) { return std::asin(input); }>;
+using AcosOperator =
+  MathOperator<[](double input) { return std::acos(input); }>;
+using AtanOperator =
+  MathOperator<[](double input) { return std::atan(input); }>;
+using SinhOperator =
+  MathOperator<[](double input) { return std::sinh(input); }>;
+using CoshOperator =
+  MathOperator<[](double input) { return std::cosh(input); }>;
+using TanhOperator =
+  MathOperator<[](double input) { return std::tanh(input); }>;
+using AsinhOperator =
+  MathOperator<[](double input) { return std::asinh(input); }>;
+using AcoshOperator =
+  MathOperator<[](double input) { return std::acosh(input); }>;
+using AtanhOperator =
+  MathOperator<[](double input) { return std::atanh(input); }>;
+using IEEEGammaOperator =
+  MathOperator<[](double input) { return std::tgamma(input); }>;
+using IEEELogGammaOperator =
+  MathOperator<[](double input) { return std::lgamma(input); }>;
 
 }  // namespace
 
 ScalarFunction SinFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::DOUBLE, nullptr,
-      BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<SinOperator>, SinOperator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
+  return CheckedMathFunction<NoInfiniteDoubleWrapper<SinOperator>,
+                             SinOperator>();
 }
-
-//===--------------------------------------------------------------------===//
-// cos
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct CosOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::cos(input);
-  }
-};
-
-}  // namespace
 
 ScalarFunction CosFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::DOUBLE, nullptr,
-      BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<CosOperator>, CosOperator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
+  return CheckedMathFunction<NoInfiniteDoubleWrapper<CosOperator>,
+                             CosOperator>();
 }
-
-//===--------------------------------------------------------------------===//
-// tan
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct TanOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::tan(input);
-  }
-};
-
-}  // namespace
 
 ScalarFunction TanFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::DOUBLE, nullptr,
-      BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<TanOperator>, TanOperator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
+  return CheckedMathFunction<NoInfiniteDoubleWrapper<TanOperator>,
+                             TanOperator>();
 }
 
-//===--------------------------------------------------------------------===//
-// asin
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct ASinOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    if (input < -1 || input > 1) {
-      throw OutOfRangeException("input is out of range");
-    }
-    return (double)std::asin(input);
-  }
-};
-
-struct IEEEASinOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::asin(input);
-  }
-};
-
-}  // namespace
+ScalarFunction CotFun::GetFunction() {
+  return CheckedMathFunction<NoInfiniteDoubleWrapper<CotOperator>,
+                             CotOperator>();
+}
 
 ScalarFunction AsinFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<ASinOperator, IEEEASinOperator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
+  return CheckedMathFunction<DomainWrapper<AsinOperator, -1.0, 1.0>,
+                             AsinOperator>();
 }
 
-//===--------------------------------------------------------------------===//
-// atan
-//===--------------------------------------------------------------------===//
-namespace {
+ScalarFunction AcosFun::GetFunction() {
+  return CheckedMathFunction<DomainWrapper<AcosOperator, -1.0, 1.0>,
+                             AcosOperator>();
+}
 
-struct ATanOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::atan(input);
-  }
-};
+ScalarFunction AcoshFun::GetFunction() {
+  return CheckedMathFunction<DomainWrapper<AcoshOperator, 1.0>,
+                             AcoshOperator>();
+}
 
-}  // namespace
+ScalarFunction AtanhFun::GetFunction() {
+  return CheckedMathFunction<DomainWrapper<AtanhOperator, -1.0, 1.0>,
+                             AtanhOperator>();
+}
 
 ScalarFunction AtanFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE,
-                   ScalarFunction::UnaryFunction<double, double, ATanOperator>),
-    LogicalType::DOUBLE);
-  function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return function;
+  return NonDecreasing(MathFunction<AtanOperator>());
+}
+
+ScalarFunction SinhFun::GetFunction() {
+  return NonDecreasing(MathFunction<SinhOperator>());
+}
+
+ScalarFunction TanhFun::GetFunction() {
+  return NonDecreasing(MathFunction<TanhOperator>());
+}
+
+ScalarFunction AsinhFun::GetFunction() {
+  return NonDecreasing(MathFunction<AsinhOperator>());
+}
+
+ScalarFunction CoshFun::GetFunction() { return MathFunction<CoshOperator>(); }
+
+ScalarFunction GammaFun::GetFunction() {
+  return CheckedMathFunction<GammaOperator, IEEEGammaOperator>();
+}
+
+ScalarFunction LogGammaFun::GetFunction() {
+  return CheckedMathFunction<LogGammaOperator, IEEELogGammaOperator>();
 }
 
 //===--------------------------------------------------------------------===//
@@ -2160,7 +1523,7 @@ namespace {
 
 struct ATan2 {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     return (double)std::atan2(left, right);
   }
 };
@@ -2178,314 +1541,6 @@ ScalarFunction Atan2Fun::GetFunction() {
 }
 
 //===--------------------------------------------------------------------===//
-// acos
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct ACos {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    if (input < -1 || input > 1) {
-      throw OutOfRangeException("input is out of range");
-    }
-    return (double)std::acos(input);
-  }
-};
-
-struct IEEEACos {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::acos(input);
-  }
-};
-
-}  // namespace
-
-ScalarFunction AcosFun::GetFunction() {
-  auto function =
-    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                                 BindIEEEFloatingUnary<ACos, IEEEACos>),
-                  LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
-}
-
-//===--------------------------------------------------------------------===//
-// cosh
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct CoshOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::cosh(input);
-  }
-};
-
-}  // namespace
-
-ScalarFunction CoshFun::GetFunction() {
-  return NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE,
-                   ScalarFunction::UnaryFunction<double, double, CoshOperator>),
-    LogicalType::DOUBLE);
-}
-
-//===--------------------------------------------------------------------===//
-// acosh
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct AcoshOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    if (input < 1) {
-      throw OutOfRangeException("input is out of range");
-    }
-    return (double)std::acosh(input);
-  }
-};
-
-struct IEEEAcoshOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::acosh(input);
-  }
-};
-
-}  // namespace
-
-ScalarFunction AcoshFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<AcoshOperator, IEEEAcoshOperator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
-}
-
-//===--------------------------------------------------------------------===//
-// sinh
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct SinhOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::sinh(input);
-  }
-};
-
-}  // namespace
-
-ScalarFunction SinhFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE,
-                   ScalarFunction::UnaryFunction<double, double, SinhOperator>),
-    LogicalType::DOUBLE);
-  function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return function;
-}
-
-//===--------------------------------------------------------------------===//
-// asinh
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct AsinhOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::asinh(input);
-  }
-};
-
-}  // namespace
-
-ScalarFunction AsinhFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::DOUBLE,
-      ScalarFunction::UnaryFunction<double, double, AsinhOperator>),
-    LogicalType::DOUBLE);
-  function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return function;
-}
-
-//===--------------------------------------------------------------------===//
-// tanh
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct TanhOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::tanh(input);
-  }
-};
-
-}  // namespace
-
-ScalarFunction TanhFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE,
-                   ScalarFunction::UnaryFunction<double, double, TanhOperator>),
-    LogicalType::DOUBLE);
-  function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return function;
-}
-
-//===--------------------------------------------------------------------===//
-// atanh
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct AtanhOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    if (input < -1 || input > 1) {
-      throw OutOfRangeException("input is out of range");
-    }
-    if (input == 1) {
-      return INFINITY;
-    }
-    if (input == -1) {
-      return -INFINITY;
-    }
-    return (double)std::atanh(input);
-  }
-};
-
-struct IEEEAtanhOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return (double)std::atanh(input);
-  }
-};
-
-}  // namespace
-
-ScalarFunction AtanhFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<AtanhOperator, IEEEAtanhOperator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
-}
-
-//===--------------------------------------------------------------------===//
-// cot
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct CotOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return 1.0 / (double)std::tan(input);
-  }
-};
-
-}  // namespace
-ScalarFunction CotFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::DOUBLE, nullptr,
-      BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<CotOperator>, CotOperator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
-}
-
-//===--------------------------------------------------------------------===//
-// gamma
-//===--------------------------------------------------------------------===//
-namespace {
-
-IRS_NO_INLINE double CheckedGamma(double input) {
-  const double result = std::tgamma(input);
-  if (result != 0 && std::isfinite(result)) {
-    return result;
-  }
-  if (result == 0) {
-    throw OutOfRangeException("value out of range: underflow");
-  }
-  if (!std::isnan(input) && input != std::numeric_limits<double>::infinity()) {
-    throw OutOfRangeException("value out of range: overflow");
-  }
-  return result;
-}
-
-struct GammaOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    if (input > 1e-300 && input < 171) [[likely]] {
-      return std::tgamma(input);
-    }
-    return CheckedGamma(input);
-  }
-};
-
-struct IEEEGammaOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return std::tgamma(input);
-  }
-};
-
-}  // namespace
-
-ScalarFunction GammaFun::GetFunction() {
-  auto func = NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-                   BindIEEEFloatingUnary<GammaOperator, IEEEGammaOperator>),
-    LogicalType::DOUBLE);
-  func.SetFallible();
-  return func;
-}
-
-//===--------------------------------------------------------------------===//
-// gamma
-//===--------------------------------------------------------------------===//
-namespace {
-
-IRS_NO_INLINE double CheckedLogGamma(double input) {
-  const double result = std::lgamma(input);
-  if (std::isinf(result) && std::isfinite(input)) {
-    throw OutOfRangeException("value out of range: overflow");
-  }
-  return result;
-}
-
-struct LogGammaOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    if (input > 0 && input < 1e300) [[likely]] {
-      return std::lgamma(input);
-    }
-    return CheckedLogGamma(input);
-  }
-};
-
-struct IEEELogGammaOperator {
-  template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
-    return std::lgamma(input);
-  }
-};
-
-}  // namespace
-
-ScalarFunction LogGammaFun::GetFunction() {
-  auto function = NameXArgument(
-    ScalarFunction(
-      {}, LogicalType::DOUBLE, nullptr,
-      BindIEEEFloatingUnary<LogGammaOperator, IEEELogGammaOperator>),
-    LogicalType::DOUBLE);
-  function.SetFallible();
-  return function;
-}
-
-//===--------------------------------------------------------------------===//
 // factorial(), !
 //===--------------------------------------------------------------------===//
 namespace {
@@ -2494,12 +1549,14 @@ struct FactorialOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA left) {
     if (left < 0) {
-      throw OutOfRangeException("factorial of a negative number is undefined");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("factorial of a negative number is undefined"));
     }
     TR ret = 1;
     for (TA i = 2; i <= left; i++) {
       if (!TryMultiplyOperator::Operation(ret, TR(i), ret)) {
-        throw OutOfRangeException("Value out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("Value out of range"));
       }
     }
     return ret;
@@ -2545,12 +1602,7 @@ struct EvenOperator {
 
 }  // namespace
 
-ScalarFunction EvenFun::GetFunction() {
-  return NameXArgument(
-    ScalarFunction({}, LogicalType::DOUBLE,
-                   ScalarFunction::UnaryFunction<double, double, EvenOperator>),
-    LogicalType::DOUBLE);
-}
+ScalarFunction EvenFun::GetFunction() { return MathFunction<EvenOperator>(); }
 
 //===--------------------------------------------------------------------===//
 // gcd
@@ -2580,7 +1632,7 @@ TA GreatestCommonDivisor(TA left, TA right) {
 
 struct GreatestCommonDivisorOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     return GreatestCommonDivisor(left, right);
   }
 };
@@ -2588,34 +1640,15 @@ struct GreatestCommonDivisorOperator {
 }  // namespace
 
 ScalarFunctionSet GreatestCommonDivisorFun::GetFunctions() {
-  ScalarFunctionSet funcs;
-  ScalarFunction integer_fun(
-    {}, LogicalType::INTEGER,
-    ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t,
-                                   GreatestCommonDivisorOperator>);
-  integer_fun.GetSignature()
-    .AddParameter("x", LogicalType::INTEGER)
-    .AddParameter("y", LogicalType::INTEGER);
-  funcs.AddFunction(integer_fun);
-  ScalarFunction bigint_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t,
-                                   GreatestCommonDivisorOperator>);
-  bigint_fun.GetSignature()
-    .AddParameter("x", LogicalType::BIGINT)
-    .AddParameter("y", LogicalType::BIGINT);
-  funcs.AddFunction(bigint_fun);
-  ScalarFunction hugeint_fun(
-    {}, LogicalType::HUGEINT,
-    ScalarFunction::BinaryFunction<hugeint_t, hugeint_t, hugeint_t,
-                                   GreatestCommonDivisorOperator>);
-  hugeint_fun.GetSignature()
-    .AddParameter("x", LogicalType::HUGEINT)
-    .AddParameter("y", LogicalType::HUGEINT);
-  funcs.AddFunction(hugeint_fun);
-  // negating the minimum value overflows, so the failure must be reportable
-  funcs.SetFallible();
-  return funcs;
+  ScalarFunctionSet functions;
+  functions.AddFunction(
+    NameXYFunction<int32_t, GreatestCommonDivisorOperator>());
+  functions.AddFunction(
+    NameXYFunction<int64_t, GreatestCommonDivisorOperator>());
+  functions.AddFunction(
+    NameXYFunction<hugeint_t, GreatestCommonDivisorOperator>());
+  functions.SetFallible();
+  return functions;
 }
 
 //===--------------------------------------------------------------------===//
@@ -2633,7 +1666,8 @@ struct LeastCommonMultipleOperator {
       TR result;
       if (!TryMultiplyOperator::Operation<TA, TB, TR>(
             left, right / GreatestCommonDivisor(left, right), result)) {
-        throw OutOfRangeException("lcm value is out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("lcm value is out of range"));
       }
       return TryAbsOperator::Operation<TR, TR>(result);
     } else {
@@ -2650,34 +1684,13 @@ struct LeastCommonMultipleOperator {
 }  // namespace
 
 ScalarFunctionSet LeastCommonMultipleFun::GetFunctions() {
-  ScalarFunctionSet funcs;
-
-  ScalarFunction integer_fun(
-    {}, LogicalType::INTEGER,
-    ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t,
-                                   LeastCommonMultipleOperator>);
-  integer_fun.GetSignature()
-    .AddParameter("x", LogicalType::INTEGER)
-    .AddParameter("y", LogicalType::INTEGER);
-  funcs.AddFunction(integer_fun);
-  ScalarFunction bigint_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t,
-                                   LeastCommonMultipleOperator>);
-  bigint_fun.GetSignature()
-    .AddParameter("x", LogicalType::BIGINT)
-    .AddParameter("y", LogicalType::BIGINT);
-  funcs.AddFunction(bigint_fun);
-  ScalarFunction hugeint_fun(
-    {}, LogicalType::HUGEINT,
-    ScalarFunction::BinaryFunction<hugeint_t, hugeint_t, hugeint_t,
-                                   LeastCommonMultipleOperator>);
-  hugeint_fun.GetSignature()
-    .AddParameter("x", LogicalType::HUGEINT)
-    .AddParameter("y", LogicalType::HUGEINT);
-  funcs.AddFunction(hugeint_fun);
-  funcs.SetFallible();
-  return funcs;
+  ScalarFunctionSet functions;
+  functions.AddFunction(NameXYFunction<int32_t, LeastCommonMultipleOperator>());
+  functions.AddFunction(NameXYFunction<int64_t, LeastCommonMultipleOperator>());
+  functions.AddFunction(
+    NameXYFunction<hugeint_t, LeastCommonMultipleOperator>());
+  functions.SetFallible();
+  return functions;
 }
 
 //===--------------------------------------------------------------------===//
@@ -2689,7 +1702,8 @@ struct BinomOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA left, TB right) {
     if (left < 0 || right < 0) {
-      throw OutOfRangeException("binom with negative input is undefined");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("binom with negative input is undefined"));
     }
     if (left < right) {
       return 0;
@@ -2713,7 +1727,8 @@ struct BinomOperator {
       D_ASSERT(denominator == 1);
 
       if (!TryMultiplyOperator::Operation(ret, numerator, ret)) {
-        throw OutOfRangeException("Value out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("Value out of range"));
       }
     }
     return ret;

@@ -14,28 +14,22 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/speculate.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
 
 namespace duckdb {
 
-ExecuteFunctionState::ExecuteFunctionState(const Expression& expr,
-                                           ExpressionExecutorState& root)
-  : ExpressionState(expr, root) {}
-
-ExecuteFunctionState::~ExecuteFunctionState() = default;
-
 void ExecuteFunctionState::ResolveDictionaryInput() {
   dictionary_input_resolved = true;
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
       expr.GetReturnType().InternalType() == PhysicalType::STRUCT) {
     return;  // FIXME: get this working for STRUCT
-  }
-  if (expr.IsVolatile()) {
-    return;
   }
 
   // Set input_col_idx accordingly, marking the expression as eligible for
@@ -55,6 +49,9 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
       break;  // FIXME
     }
     input_col_idx = child_idx;
+  }
+  if (input_col_idx.IsValid() && expr.IsVolatile()) {
+    input_col_idx.SetInvalid();
   }
 }
 
@@ -152,7 +149,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
 
     // Loop over the dictionary, executing at most STANDARD_VECTOR_SIZE at a
     // time
-    try {
+    const bool executed = Speculate([&] {
       for (idx_t offset = 0; offset < input_dictionary_size;
            offset += STANDARD_VECTOR_SIZE) {
         const auto count =
@@ -171,10 +168,8 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
         VectorOperations::Copy(output_intermediate, new_dictionary->data, count,
                                0, offset);
       }
-    } catch (std::exception& ex) {
-      if (Exception::IsSystemError(ErrorData(ex).Type())) {
-        throw;
-      }
+    });
+    if (!executed) {
       failed_input_dictionary_id = input_dictionary_id;
       return false;
     }
@@ -232,27 +227,20 @@ static void VerifyNullHandling(const BoundFunctionExpression& expr,
   idx_t count = args.size();
   ValidityMask combined_mask(count);
   for (const auto& arg : args.data) {
-    auto entries = arg.Validity();
-    if (!entries.CanHaveNull()) {
-      continue;
-    }
-    for (idx_t i = 0; i < count; i++) {
-      if (!entries.IsValid(i)) {
-        combined_mask.SetInvalid(i);
-      }
-    }
+    combined_mask.Combine(arg, count);
   }
 
   // Default is that if any of the arguments are NULL, the result is also NULL
   auto result_validity = result.Validity();
   for (idx_t i = 0; i < count; i++) {
     if (!combined_mask.RowIsValid(i) && result_validity.IsValid(i)) {
-      throw InternalException(
-        "VerifyNullHandling failed for scalar function %s: row %d has a NULL "
-        "argument but the result is "
-        "not NULL - functions with default NULL handling should return NULL "
-        "for any NULL input",
-        expr.Function().GetName(), i);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "VerifyNullHandling failed for scalar function ",
+          SQLQuotedIdentifier::ToString(expr.Function().GetName()), ": row ", i,
+          " has a NULL argument but the result is not NULL - functions with "
+          "default NULL handling should return NULL for any NULL input"));
     }
   }
 }
@@ -360,8 +348,11 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
     } else if (all_constant && expr.Function().HasSelectCallback()) {
       ExecuteConstantSelectFunction(expr, arguments, *state, result);
     } else {
-      throw InternalException("Scalar function %s has no execution callback",
-                              expr.Function().GetName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Scalar function ",
+                SQLQuotedIdentifier::ToString(expr.Function().GetName()),
+                " has no execution callback"));
     }
   }
   if (all_constant) {

@@ -89,7 +89,7 @@ void AvroWriteHeader(std::span<const AvroMetadataEntry> metadata,
 
 class AvroDecompressor {
  public:
-  explicit AvroDecompressor(Allocator& allocator);
+  explicit AvroDecompressor(Allocator& allocator_p) : allocator(allocator_p) {}
 
   idx_t Decompress(BlockCodec codec, const char* data, idx_t size,
                    AllocatedData& out);

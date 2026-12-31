@@ -52,9 +52,8 @@ class BoundFunctionExpression : public Expression {
     scope = std::move(scope_p);
   }
 
-  using Expression::IsVolatile;
+  bool IsNodeVolatile() const override;
   bool IsConsistent() const override;
-  bool IsFoldable() const override;
   bool CanThrow() const override;
   //! Whether the function itself can throw, apart from its arguments
   bool NodeCanThrow() const;
@@ -63,6 +62,7 @@ class BoundFunctionExpression : public Expression {
   std::string ToString() const override;
   bool PropagatesNullValues() const override;
   bool Equals(const BaseExpression& other) const override;
+  void HashNode(absl::Hasher& hasher) const override;
 
   std::unique_ptr<Expression> Copy() const override;
   std::unique_ptr<Expression> CopyWithChildren(
@@ -71,10 +71,6 @@ class BoundFunctionExpression : public Expression {
 
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
-
- protected:
-  bool IsNodeVolatile() const override;
-  hash_t NodeHash() const override;
 
  private:
   static ExpressionType GetFunctionExpressionType(

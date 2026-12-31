@@ -94,11 +94,9 @@ static void AddPassThroughColumns(
       if (colref.Depth() != 0) {
         return;
       }
-      auto entry = pass_through_indexes.find(colref.Binding());
-      if (entry == pass_through_indexes.end()) {
-        const auto projection_index = ProjectionIndex(lower_expressions.size());
-        entry = pass_through_indexes.emplace(colref.Binding(), projection_index)
-                  .first;
+      const auto [entry, is_new] = pass_through_indexes.try_emplace(
+        colref.Binding(), lower_expressions.size());
+      if (is_new) {
         lower_expressions.push_back(colref_expr->Copy());
       }
       colref.BindingMutable() = ColumnBinding(lower_table_index, entry->second);
@@ -158,11 +156,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(
 
   auto lower_projection = std::make_unique<LogicalProjection>(
     lower_table_index, std::move(lower_expressions));
-  if (op->children[0]->has_estimated_cardinality) {
-    lower_projection->SetEstimatedCardinality(
-      op->children[0]->estimated_cardinality);
-  }
-  lower_projection->children.push_back(std::move(op->children[0]));
+  lower_projection->PutOnTopOf(std::move(op->children[0]));
   op->children[0] =
     AddLogicalFilter(std::move(lower_projection), std::move(split_expressions));
   return op;

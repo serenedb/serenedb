@@ -20,10 +20,7 @@
 
 namespace duckdb {
 
-class LogicalOperator;
-class PhysicalOperator;
 class Pipeline;
-struct PipelineRenderNode;
 
 struct TextTreeRendererConfig {
   idx_t maximum_render_width = 240;
@@ -42,42 +39,6 @@ struct TextTreeRendererConfig {
   //! When set, operator names are rendered raw/upper-case (e.g. HASH_JOIN)
   //! instead of title-cased (Hash Join)
   bool upper_case_operators = true;
-  //! When set, all non-deterministic profiling values (per-operator timing and
-  //! timing details, and the Summary's total time / data read / data written)
-  //! are rendered as zero. Used so EXPLAIN ANALYZE output is byte-stable in
-  //! tests.
-  bool deterministic = false;
-
-#ifndef DUCKDB_ASCII_TREE_RENDERER
-  const char* LTCORNER = "\342\224\214";  // NOLINT "┌";
-  const char* RTCORNER = "\342\224\220";  // NOLINT "┐";
-  const char* LDCORNER = "\342\224\224";  // NOLINT "└";
-  const char* RDCORNER = "\342\224\230";  // NOLINT "┘";
-
-  const char* MIDDLE = "\342\224\274";   // NOLINT "┼";
-  const char* TMIDDLE = "\342\224\254";  // NOLINT "┬";
-  const char* LMIDDLE = "\342\224\234";  // NOLINT "├";
-  const char* RMIDDLE = "\342\224\244";  // NOLINT "┤";
-  const char* DMIDDLE = "\342\224\264";  // NOLINT "┴";
-
-  const char* VERTICAL = "\342\224\202";    // NOLINT "│";
-  const char* HORIZONTAL = "\342\224\200";  // NOLINT "─";
-#else
-  // ASCII version
-  const char* LTCORNER = "<";
-  const char* RTCORNER = ">";
-  const char* LDCORNER = "<";
-  const char* RDCORNER = ">";
-
-  const char* MIDDLE = "+";
-  const char* TMIDDLE = "+";
-  const char* LMIDDLE = "+";
-  const char* RMIDDLE = "+";
-  const char* DMIDDLE = "+";
-
-  const char* VERTICAL = "|";
-  const char* HORIZONTAL = "-";
-#endif
 };
 
 class TextTreeRenderer : public TreeRenderer {

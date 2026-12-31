@@ -19,7 +19,6 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/arena_vector.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/utils/containers/perfect_map_set.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -30,7 +29,7 @@ struct TupleDataSegment;
 
 struct TupleDataChunkPart {
  public:
-  explicit TupleDataChunkPart(absl::Mutex& lock);
+  explicit TupleDataChunkPart(absl::Mutex& lock_p) : lock(lock_p) {}
 
   //! Disable copy constructors
   TupleDataChunkPart(const TupleDataChunkPart& other) = delete;
@@ -66,7 +65,7 @@ struct TupleDataChunkPart {
 
 class ContinuousIdSet {
  public:
-  ContinuousIdSet() : min_id(INVALID_INDEX), max_id(INVALID_INDEX) {}
+  ContinuousIdSet() {}
 
  public:
   void Insert(const uint32_t& block_id) {
@@ -105,13 +104,13 @@ class ContinuousIdSet {
 
  private:
   static constexpr uint32_t INVALID_INDEX = static_cast<uint32_t>(-1);
-  uint32_t min_id;
-  uint32_t max_id;
+  uint32_t min_id{INVALID_INDEX};
+  uint32_t max_id{INVALID_INDEX};
 };
 
 struct TupleDataChunk {
  public:
-  explicit TupleDataChunk(absl::Mutex& lock_p);
+  explicit TupleDataChunk(absl::Mutex& lock_p) : lock(lock_p) {}
 
   //! Disable copy constructors
   TupleDataChunk(const TupleDataChunk& other) = delete;
@@ -136,7 +135,7 @@ struct TupleDataChunk {
   //! The heap block ids referenced by the chunk
   ContinuousIdSet heap_block_ids;
   //! Tuple count for this chunk
-  idx_t count;
+  idx_t count{0};
   //! Lock for recomputing heap pointers
   std::reference_wrapper<absl::Mutex> lock;
 };
@@ -152,9 +151,9 @@ struct TupleDataSegment {
 
  public:
   //! The number of chunks in this segment
-  idx_t ChunkCount() const;
+  idx_t ChunkCount() const { return chunks.size(); }
   //! The size (in bytes) of this segment
-  idx_t SizeInBytes() const;
+  idx_t SizeInBytes() const { return data_size; }
   //! Unpins all held pins
   void Unpin();
   //! Reset this segment for reuse, clearing chunk metadata while keeping the
@@ -175,9 +174,9 @@ struct TupleDataSegment {
   //! The chunk parts of this segment
   std::vector<arena_ptr<TupleDataChunkPart>> chunk_parts;
   //! The tuple count of this segment
-  idx_t count;
+  idx_t count{0};
   //! The data size of this segment
-  idx_t data_size;
+  idx_t data_size{0};
 
   //! Lock for modifying pinned_handles
   absl::Mutex pinned_handles_lock;

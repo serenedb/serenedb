@@ -102,11 +102,7 @@ ann::Root::ptr HnswQuery::PlanAnn(const ann::Context& ctx) const {
   if (hits.empty()) {
     return ann::MakeEmpty();
   }
-  const auto record = Stats(ann::ScoredOf(ctx));
-  const detail::ScoreArgs args{.scorer = record.scorer,
-                               .stats = record.stats,
-                               .fetcher = &ctx.fetcher,
-                               .boost = Boost()};
+  const auto args = detail::ArgsOf(*this, ann::ScoredOf(ctx));
   return std::make_unique<ann::HnswHits>(std::move(hits), std::move(spreads),
                                          Segment(), ctx.fetcher, narrow, args);
 }

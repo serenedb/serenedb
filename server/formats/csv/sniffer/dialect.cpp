@@ -9,12 +9,15 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <memory>
 
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "server/formats/csv/reader/options.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 
@@ -24,16 +27,16 @@ namespace {
 constexpr idx_t NEW_LINE_PIECE = 1 << 16;
 constexpr idx_t NEW_LINE_FIRST_PIECE = 1 << 10;
 
-std::vector<ErrorData> ForEachCandidate(
-  ClientContext& context, idx_t count, const std::function<void(idx_t)>& work) {
-  std::vector<ErrorData> errors(count);
+std::vector<std::exception_ptr> ForEachCandidate(
+  ClientContext& context, idx_t count, absl::FunctionRef<void(idx_t)> work) {
+  std::vector<std::exception_ptr> errors(count);
   std::atomic<idx_t> next{0};
   const auto run = [&] {
     for (idx_t index = next++; index < count; index = next++) {
       try {
         work(index);
-      } catch (std::exception& ex) {
-        errors[index] = ErrorData(ex);
+      } catch (...) {
+        errors[index] = std::current_exception();
       }
     }
   };
@@ -51,7 +54,7 @@ std::vector<ErrorData> ForEachCandidate(
   return errors;
 }
 
-std::vector<ErrorData> CountCandidates(
+std::vector<std::exception_ptr> CountCandidates(
   ClientContext& context,
   std::span<const std::unique_ptr<CsvColumnCounter>> counters,
   std::span<const idx_t> indices, CsvCandidateBytes& bytes) {
@@ -69,7 +72,7 @@ std::vector<ErrorData> CountCandidates(
       leaders.push_back(task);
     }
   }
-  std::vector<ErrorData> errors(indices.size());
+  std::vector<std::exception_ptr> errors(indices.size());
   auto leader_errors = ForEachCandidate(
     context, leaders.size(),
     [&](idx_t index) { counters[indices[leaders[index]]]->ParseChunk(); });
@@ -84,7 +87,7 @@ std::vector<ErrorData> CountCandidates(
     }
     auto& leader = *counters[indices[leader_task]];
     auto& member = *counters[indices[task]];
-    if (!errors[leader_task].HasError() && !leader.error_handler->AnyErrors() &&
+    if (!errors[leader_task] && !leader.error_handler->AnyErrors() &&
         bytes.Covers(leader.CountedTo()) &&
         bytes.Counting(member.Dialect()) == bytes.Counting(leader.Dialect())) {
       member.CountLike(leader);
@@ -102,12 +105,12 @@ std::vector<ErrorData> CountCandidates(
   return errors;
 }
 
-void Rejoin(CsvColumnCounter& candidate, const ErrorData& error,
+void Rejoin(CsvColumnCounter& candidate, const std::exception_ptr& error,
             const std::shared_ptr<CSVErrorHandler>& shared) {
   shared->Absorb(*candidate.error_handler);
   candidate.error_handler = shared;
-  if (error.HasError()) {
-    error.Throw();
+  if (error) {
+    std::rethrow_exception(error);
   }
 }
 
@@ -129,7 +132,7 @@ std::string DialectCandidates::Print() {
   return absl::StrCat(
     "Delimiter Candidates: ",
     absl::StrJoin(delim_candidates, ", ",
-                  [](std::string* out, const std::string& delimiter) {
+                  [](std::string* out, std::string_view delimiter) {
                     absl::StrAppend(out, "'", delimiter, "'");
                   }),
     "\nQuote/Escape Candidates: ",
@@ -148,8 +151,10 @@ std::string DialectCandidates::Print() {
     "\nComment Candidates: ",
     absl::StrJoin(comment_candidates, ", ",
                   [](std::string* out, const char& comment) {
-                    absl::StrAppend(out, "'", std::string_view(&comment, 1),
-                                    "'");
+                    absl::StrAppend(
+                      out, "'",
+                      comment == '\0' ? "\\0" : std::string_view(&comment, 1),
+                      "'");
                   }),
     "\n");
 }
@@ -178,8 +183,8 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
 
   if (options.quote.IsSetByUser() && options.escape.IsSetByUser()) {
     // User set quote and escape, that's our only candidate then
-    quote_escape_candidates.push_back(
-      {options.quote.GetValue(), options.escape.GetValue()});
+    quote_escape_candidates.emplace_back(options.quote.GetValue(),
+                                         options.escape.GetValue());
   } else if (options.quote.IsSetByUser()) {
     // Only quote is set, look for escape matches.
     for (auto& candidate : default_quote_escape) {
@@ -189,12 +194,12 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
     }
     if (quote_escape_candidates.empty()) {
       // This is an uncommon quote
-      quote_escape_candidates.push_back(
-        {options.quote.GetValue(), options.quote.GetValue()});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\0'});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\\'});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\"'});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\''});
+      quote_escape_candidates.emplace_back(options.quote.GetValue(),
+                                           options.quote.GetValue());
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\0');
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\\');
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\"');
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\'');
     }
   } else if (options.escape.IsSetByUser()) {
     // Only Escape is set, look for quote matches
@@ -205,10 +210,10 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
     }
     if (quote_escape_candidates.empty()) {
       // This is an uncommon escape
-      quote_escape_candidates.push_back(
-        {options.escape.GetValue(), options.escape.GetValue()});
-      quote_escape_candidates.push_back({'\"', options.escape.GetValue()});
-      quote_escape_candidates.push_back({'\'', options.escape.GetValue()});
+      quote_escape_candidates.emplace_back(options.escape.GetValue(),
+                                           options.escape.GetValue());
+      quote_escape_candidates.emplace_back('\"', options.escape.GetValue());
+      quote_escape_candidates.emplace_back('\'', options.escape.GetValue());
     }
   } else {
     // Nothing is set
@@ -232,6 +237,11 @@ void CSVSniffer::GenerateStateMachineSearchSpace(
   for (const auto& comment : dialect_candidates.comment_candidates) {
     for (const auto quote_escape_candidate :
          dialect_candidates.quote_escape_candidates) {
+      if (options.postgres_quoting && quote_escape_candidate.quote != '\0' &&
+          quote_escape_candidate.escape == '\0' &&
+          !options.Given(CopyOptionId::ESCAPE)) {
+        continue;
+      }
       for (const auto& delimiter : dialect_candidates.delim_candidates) {
         D_ASSERT(buffer_manager);
         CSVStateMachineOptions state_machine_options(
@@ -332,9 +342,15 @@ void CSVSniffer::AnalyzeDialectCandidate(
   }
   all_fail_max_line_size = false;
   idx_t consistent_rows = 0;
-  idx_t num_cols = sniffed_column_counts.result_position == 0
-                     ? 1
-                     : sniffed_column_counts[0].number_of_columns;
+  idx_t first_row = 0;
+  while (set_columns.IsSet() &&
+         first_row < sniffed_column_counts.result_position &&
+         sniffed_column_counts[first_row].is_comment) {
+    first_row++;
+  }
+  const bool no_rows = first_row == sniffed_column_counts.result_position;
+  idx_t num_cols =
+    no_rows ? 1 : sniffed_column_counts[first_row].number_of_columns;
   const bool ignore_errors = options.ignore_errors.GetValue();
   // If we are ignoring errors and not null_padding, we pick the most frequent
   // number of columns as the right one
@@ -347,12 +363,10 @@ void CSVSniffer::AnalyzeDialectCandidate(
   idx_t ignored_rows = 0;
   const bool allow_padding = options.null_padding;
   bool first_valid = false;
-  if (sniffed_column_counts.result_position > stats.rows_read) {
-    stats.rows_read = sniffed_column_counts.result_position;
-  }
+  stats.rows_read =
+    std::max(stats.rows_read, sniffed_column_counts.result_position);
   const bool first_last_value_empty =
-    sniffed_column_counts.result_position == 0 ||
-    sniffed_column_counts[0].last_value_always_empty;
+    no_rows || sniffed_column_counts[first_row].last_value_always_empty;
   if (set_columns.IsCandidateUnacceptable(num_cols, options.null_padding,
                                           ignore_errors,
                                           first_last_value_empty)) {
@@ -363,7 +377,8 @@ void CSVSniffer::AnalyzeDialectCandidate(
   }
   idx_t header_idx = 0;
   for (idx_t row = 0; row < sniffed_column_counts.result_position; row++) {
-    if (set_columns.IsCandidateUnacceptable(
+    if (!sniffed_column_counts[row].is_comment &&
+        set_columns.IsCandidateUnacceptable(
           sniffed_column_counts[row].number_of_columns, options.null_padding,
           ignore_errors, sniffed_column_counts[row].last_value_always_empty)) {
       max_columns_found_error =
@@ -646,6 +661,9 @@ void CSVSniffer::AnalyzeDialectCandidate(
 bool CSVSniffer::RefineCandidateNextChunk(CsvColumnCounter& candidate) const {
   auto& sniffed_column_counts = candidate.GetResult();
   for (idx_t i = 0; i < sniffed_column_counts.result_position; i++) {
+    if (sniffed_column_counts[i].is_comment) {
+      continue;
+    }
     if (set_columns.IsSet()) {
       return !set_columns.IsCandidateUnacceptable(
         sniffed_column_counts[i].number_of_columns, options.null_padding,
@@ -653,8 +671,7 @@ bool CSVSniffer::RefineCandidateNextChunk(CsvColumnCounter& candidate) const {
         sniffed_column_counts[i].last_value_always_empty);
     }
     if (max_columns_found != sniffed_column_counts[i].number_of_columns &&
-        (!options.null_padding && !options.ignore_errors.GetValue() &&
-         !sniffed_column_counts[i].is_comment)) {
+        !options.null_padding && !options.ignore_errors.GetValue()) {
       return false;
     }
   }
@@ -691,8 +708,8 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes& bytes) {
       CountCandidates(buffer_manager->context, candidates, refined, bytes);
     std::vector<uint8_t> passed(refined.size());
     for (idx_t task = 0; task < refined.size(); task++) {
-      passed[task] = !errors[task].HasError() &&
-                     RefineCandidateNextChunk(*candidates[refined[task]]);
+      passed[task] =
+        !errors[task] && RefineCandidateNextChunk(*candidates[refined[task]]);
     }
     idx_t task = 0;
     for (idx_t index = 0; index < candidates.size(); index++) {
@@ -725,9 +742,9 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes& bytes) {
     std::move(candidates);
   if (!successful_candidates.empty()) {
     bool ever_quoted = false;
-    for (idx_t i = 0; i < successful_candidates.size(); i++) {
+    for (auto& successful_candidate : successful_candidates) {
       std::unique_ptr<CsvColumnCounter> cc_best_candidate =
-        std::move(successful_candidates[i]);
+        std::move(successful_candidate);
       if (cc_best_candidate->ever_quoted) {
         if (cc_best_candidate->ever_escaped) {
           // It can't be better than this
@@ -747,12 +764,10 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes& bytes) {
   }
   if (candidates.size() > 1) {
     successful_candidates = std::move(candidates);
-    for (idx_t i = 0; i < successful_candidates.size(); i++) {
-      if (successful_candidates[i]
-            ->state_machine->state_machine_options.quote ==
-          successful_candidates[i]
-            ->state_machine->state_machine_options.escape) {
-        candidates.push_back(std::move(std::move(successful_candidates[i])));
+    for (auto& successful_candidate : successful_candidates) {
+      if (successful_candidate->state_machine->state_machine_options.quote ==
+          successful_candidate->state_machine->state_machine_options.escape) {
+        candidates.push_back(std::move(std::move(successful_candidate)));
         return;
       }
     }
@@ -768,8 +783,7 @@ NewLineIdentifier CSVSniffer::DetectNewLineDelimiter(
                dialect.delimiter.GetValue(), dialect.quote.GetValue(),
                dialect.escape.GetValue(), dialect.comment.GetValue(),
                NewLineIdentifier::CARRY_ON, false));
-  RowLineBreakSearch search(RowDialect::DuckDB(CsvGrammar::For(state_machine)),
-                            true);
+  RowLineBreakSearch search(RowDialect::For(state_machine), true);
   const bool sniffing = buffer_manager.sniffing;
   buffer_manager.sniffing = true;
   auto buffer = buffer_manager.GetBuffer(0);
@@ -805,10 +819,7 @@ void CSVSniffer::DetectDialect() {
   GenerateStateMachineSearchSpace(csv_state_machines, dialect_candidates);
   // Step 2: Analyze all candidates on the first chunk
   CsvCandidateBytes bytes(*buffer_manager, csv_state_machines);
-  std::vector<idx_t> all(csv_state_machines.size());
-  for (idx_t index = 0; index < all.size(); index++) {
-    all[index] = index;
-  }
+  auto all = irs::Indexes<idx_t>(csv_state_machines.size());
   const auto errors =
     CountCandidates(buffer_manager->context, csv_state_machines, all, bytes);
   for (idx_t index = 0; index < csv_state_machines.size(); index++) {

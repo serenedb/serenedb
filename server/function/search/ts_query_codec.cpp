@@ -37,7 +37,6 @@
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -111,22 +110,8 @@ bool IsTSQueryFamilyTypeName(std::string_view name) {
 }
 
 bool IsNumericTypeId(duckdb::LogicalTypeId id) {
-  switch (id) {
-    case duckdb::LogicalTypeId::TINYINT:
-    case duckdb::LogicalTypeId::SMALLINT:
-    case duckdb::LogicalTypeId::INTEGER:
-    case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::UTINYINT:
-    case duckdb::LogicalTypeId::USMALLINT:
-    case duckdb::LogicalTypeId::UINTEGER:
-    case duckdb::LogicalTypeId::UBIGINT:
-    case duckdb::LogicalTypeId::FLOAT:
-    case duckdb::LogicalTypeId::DOUBLE:
-    case duckdb::LogicalTypeId::DECIMAL:
-      return true;
-    default:
-      return false;
-  }
+  return duckdb::LogicalType::IsNumeric(id) &&
+         !duckdb::LogicalType::Is128Bit(id);
 }
 
 bool IsWhitelistedTypeName(std::string_view name) {
@@ -191,6 +176,24 @@ bool WhitelistWalk(const duckdb::ParsedExpression& expr, size_t depth,
   }
 }
 
+bool MakesTSQuery(const duckdb::ParsedExpression& expr) {
+  switch (expr.GetExpressionClass()) {
+    case duckdb::ExpressionClass::FUNCTION:
+      return ClassifyTSQueryFunction(
+               irs::utils::downCast<duckdb::FunctionExpression>(expr)
+                 .FunctionName()
+                 .GetIdentifierName()) != TSQueryOp::Unknown;
+    case duckdb::ExpressionClass::CAST:
+      return IsTSQueryFamilyTypeName(
+        irs::utils::downCast<duckdb::CastExpression>(expr)
+          .TargetType()
+          .GetTypeName()
+          .GetIdentifierName());
+    default:
+      return false;
+  }
+}
+
 std::unique_ptr<duckdb::ParsedExpression> ParseWhitelisted(
   std::string_view text) {
   if (text.size() > kMaxTSQueryStructuredTextSize ||
@@ -202,17 +205,12 @@ std::unique_ptr<duckdb::ParsedExpression> ParseWhitelisted(
     if (exprs.size() != 1 || !exprs[0]) {
       return nullptr;
     }
-    const auto root_class = exprs[0]->GetExpressionClass();
-    if (root_class != duckdb::ExpressionClass::FUNCTION &&
-        root_class != duckdb::ExpressionClass::CAST) {
-      return nullptr;
-    }
     size_t nodes = 0;
-    if (!WhitelistWalk(*exprs[0], 0, nodes)) {
+    if (!MakesTSQuery(*exprs[0]) || !WhitelistWalk(*exprs[0], 0, nodes)) {
       return nullptr;
     }
     return std::move(exprs[0]);
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     return nullptr;
   }
 }
@@ -280,7 +278,7 @@ std::optional<std::string> RenderPlainValue(const duckdb::Value& value) {
     }
     out += *rendered;
   }
-  out += "]";
+  out += ']';
   return out;
 }
 
@@ -364,7 +362,7 @@ void WriteScoreSQL(TSQueryTextWrite write, std::string_view scorer) {
   write(")");
 }
 
-std::string BoostOperand(std::string rendered) {
+std::string AsTypedOperand(std::string rendered) {
   if (rendered.size() >= 2 && rendered.front() == '\'' &&
       rendered.back() == '\'') {
     rendered += "::tsquery";
@@ -373,7 +371,7 @@ std::string BoostOperand(std::string rendered) {
 }
 
 std::string RenderBoosted(std::string operand, double factor) {
-  auto out = absl::StrCat("(", BoostOperand(std::move(operand)), " ^ ");
+  auto out = absl::StrCat("(", AsTypedOperand(std::move(operand)), " ^ ");
   WriteDoubleSQL(AppendTo(out), factor);
   out += ')';
   return out;
@@ -495,7 +493,7 @@ std::string RenderTSQueryValueConstant(const duckdb::Value& value) {
 std::optional<std::string> RenderConstant(const duckdb::Value& value) {
   const auto& type = value.type();
   if (irs::pg::IsTsquery(type)) {
-    return RenderTSQueryValueConstant(value);
+    return AsTypedOperand(RenderTSQueryValueConstant(value));
   }
   if (value.IsNull()) {
     return "NULL";
@@ -838,9 +836,11 @@ std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
     auto binder = duckdb::Binder::CreateBinder(context);
     duckdb::ConstantBinder constant_binder{*binder, context, "TSQUERY"};
     bound = constant_binder.Bind(parsed);
-  } catch (const irs::SqlException&) {
-    throw;
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError& error) {
+    if (error.Code() != ERRCODE_UNDEFINED_FUNCTION &&
+        error.Code() != ERRCODE_AMBIGUOUS_FUNCTION) {
+      throw;
+    }
     return nullptr;
   }
   if (!bound || !irs::pg::IsTsquery(bound->GetReturnType())) {

@@ -28,7 +28,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/lookup.hpp"
@@ -75,11 +75,9 @@ void TryToList(ClientContext& context, absl::FunctionRef<std::string()> what,
                absl::FunctionRef<void()> list) {
   try {
     list();
-  } catch (const InterruptException&) {
-    throw;
-  } catch (const std::exception& e) {
-    context.WarnUser(absl::StrCat("catalog listing skipped ", what(), ": ",
-                                  ErrorData{e}.Message()));
+  } catch (const irs::SqlError& error) {
+    context.WarnUser(
+      absl::StrCat("catalog listing skipped ", what(), ": ", error.Message()));
   }
 }
 
@@ -185,11 +183,6 @@ std::optional<std::string> CreateRemoteText(
 }
 
 }  // namespace
-
-std::unique_ptr<FunctionData> CatalogListingBindData::Bind(
-  ClientContext&, TableFunctionBindInput&) {
-  return std::make_unique<CatalogListingBindData>();
-}
 
 std::unique_ptr<FunctionData> CatalogListingBindData::Copy() const {
   auto copy = std::make_unique<CatalogListingBindData>();

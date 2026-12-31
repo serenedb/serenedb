@@ -13,6 +13,9 @@
 
 #include <absl/base/internal/endian.h>
 
+#include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
 #include "server/formats/arrow/scan.hpp"
 
@@ -34,7 +37,14 @@ struct ArrowIntervalConverter {
     ArrowInterval result;
     result.months = input.months;
     result.days = input.days;
-    result.nanoseconds = input.micros * Interval::NANOS_PER_MICRO;
+    if (!TryMultiplyOperator::Operation(input.micros, Interval::NANOS_PER_MICRO,
+                                        result.nanoseconds)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Could not convert INTERVAL to Arrow: ", input.micros,
+                " microseconds exceeds the range of the Arrow interval's "
+                "nanosecond field"));
+    }
     return result;
   }
 };
@@ -61,10 +71,9 @@ struct ArrowUUIDBlobConverter {
 template<typename TGT, typename SRC = TGT, typename OP = ArrowScalarConverter>
 struct ArrowScalarBaseData {
   static void Append(ArrowAppendData& append_data, const Vector& input,
-                     idx_t from, idx_t to, idx_t input_size) {
+                     idx_t from, idx_t to) {
     D_ASSERT(to >= from);
     idx_t size = to - from;
-    D_ASSERT(size <= input_size);
     UnifiedVectorFormat format;
     input.ToUnifiedFormat(format);
 
@@ -74,26 +83,18 @@ struct ArrowScalarBaseData {
     // append the main data
     auto& main_buffer = append_data.GetMainBuffer();
     main_buffer.resize(main_buffer.size() + sizeof(TGT) * size);
-    auto data = UnifiedVectorFormat::GetData<SRC>(format);
-    auto result_data = main_buffer.GetData<TGT>();
-
-    if (!format.validity.CanHaveNull()) {
-      for (idx_t i = from; i < to; i++) {
-        auto source_idx = format.sel->get_index(i);
-        result_data[append_data.row_count + i - from] =
-          OP::template Operation<TGT, SRC>(data[source_idx]);
-      }
+    const auto* data = UnifiedVectorFormat::GetData<SRC>(format);
+    auto* target = main_buffer.GetData<TGT>() + append_data.row_count;
+    if (format.validity.CannotHaveNull()) {
+      ForEachValue(format, from, size, [&](idx_t row, idx_t index) {
+        target[row] = OP::template Operation<TGT, SRC>(data[index]);
+      });
     } else {
-      for (idx_t i = from; i < to; i++) {
-        auto source_idx = format.sel->get_index(i);
-        auto result_idx = append_data.row_count + i - from;
-        if (!format.validity.RowIsValid(source_idx)) {
-          result_data[result_idx] = TGT();
-          continue;
-        }
-        result_data[result_idx] =
-          OP::template Operation<TGT, SRC>(data[source_idx]);
-      }
+      ForEachValue(format, from, size, [&](idx_t row, idx_t index) {
+        target[row] = format.validity.RowIsValid(index)
+                        ? OP::template Operation<TGT, SRC>(data[index])
+                        : TGT();
+      });
     }
     append_data.row_count += size;
   }

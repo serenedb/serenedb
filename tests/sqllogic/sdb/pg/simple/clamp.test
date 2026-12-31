@@ -13,7 +13,9 @@ bigint	255	2026-02-01
 
 
 query
-SELECT clamp(x, lo, hi) AS c FROM (VALUES (5, 1, 3), (0, 1, 3), (2, NULL, 3), (4, 5, 9)) t(x, lo, hi);
+SELECT clamp(x, lo, hi) AS c
+FROM (VALUES (1, 5, 1, 3), (2, 0, 1, 3), (3, 2, NULL, 3), (4, 4, 5, 9)) t(id, x, lo, hi)
+ORDER BY id;
 ----
 c
 3
@@ -54,3 +56,63 @@ clamp
 
 statement ok
 DEALLOCATE clamp_all;
+
+control substitution on
+
+foreach type TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT REAL DOUBLE
+
+query
+SELECT id, clamp(x::${type}, 2::${type}, 8::${type})::INTEGER AS bounded
+FROM (VALUES (1, NULL), (2, 0), (3, 2), (4, 5), (5, 8), (6, 9)) t(id, x)
+ORDER BY id;
+----
+id	bounded
+1	NULL
+2	2
+3	2
+4	5
+5	8
+6	8
+
+endloop
+
+query
+SELECT count(bounded) AS present, sum(bounded) AS total
+FROM (
+  SELECT clamp(CASE WHEN i % 2048 = 0 THEN NULL ELSE i::INTEGER END, 1, 4) AS bounded
+  FROM range(4097) t(i)
+) t;
+----
+present	total
+4094	16370
+
+query
+SELECT id, clamp(x, lo, hi) AS bounded
+FROM (VALUES (1, NULL, [2], [4]), (2, [1], [2], [4]), (3, [3, 0], [2], [4]),
+             (4, [4, 0], [2], [4]), (5, [3], NULL, [4]), (6, [3], [2], NULL)) t(id, x, lo, hi)
+ORDER BY id;
+----
+id	bounded
+1	NULL
+2	{2}
+3	{3,0}
+4	{4}
+5	NULL
+6	NULL
+
+statement error
+SELECT clamp(i::INTEGER, 9, 2) FROM range(4) t(i);
+----
+db error: ERROR: clamp minimum cannot be greater than maximum
+
+
+statement error
+SELECT clamp([1, 2], [3], [2, 9]);
+----
+db error: ERROR: clamp minimum cannot be greater than maximum
+
+
+statement error
+SELECT clamp(1::INTEGER, DATE '2024-01-01', DATE '2024-01-02');
+----
+db error: ERROR: clamp types INTEGER and DATE cannot be matched

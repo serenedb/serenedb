@@ -11,16 +11,18 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/io/files/file_system.hpp"
 #include "server/execution/operator.hpp"
 #include "server/formats/copy/overwrite_mode.hpp"
+#include "server/formats/copy/temp_file.hpp"
 #include "server/formats/multi_file/filename_pattern.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/parser/info/copy.hpp"
 
 namespace duckdb {
 
-struct GlobalFileState;
 struct FileStateHandle;
 struct BoundOrderByNode;
 
@@ -52,31 +54,29 @@ class PhysicalCopyToFile : public PhysicalOperator {
  public:
   static std::string GetTrimmedPath(ClientContext& context,
                                     const std::string& file_path);
-  static void MoveTmpFile(ClientContext& context,
-                          const std::string& tmp_file_path);
-  static std::string GetNonTmpFile(ClientContext& context,
-                                   const std::string& tmp_file_path);
   static void ReturnStatistics(DataChunk& chunk,
                                CopyToFileInfo& written_file_info);
 
-  bool Rotate() const;
+  bool Rotate() const {
+    return file_size_bytes.IsValid() || batches_per_file.IsValid();
+  }
+  bool EndsBatch(const CopyFunctionBatchAnalyzer& batch) const;
   bool DirectSink() const;
 
   void PrepareAndFlushBatch(
     ClientContext& context, GlobalSinkState& gstate_p,
     FileStateHandle& file_state,
-    const std::function<void(FileStateHandle&)>& create_file_state_fun,
+    absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun,
     std::unique_ptr<ColumnDataCollection> batch) const;
   std::pair<const CopyFunctionBatchAnalyzer, std::unique_ptr<PreparedBatchData>>
-  PrepareBatch(
-    ClientContext& context, GlobalSinkState& gstate_p,
-    FileStateHandle& file_state,
-    const std::function<void(FileStateHandle&)>& create_file_state_fun,
-    std::unique_ptr<ColumnDataCollection> batch) const;
+  PrepareBatch(ClientContext& context, GlobalSinkState& gstate_p,
+               FileStateHandle& file_state,
+               absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun,
+               std::unique_ptr<ColumnDataCollection> batch) const;
   void FlushBatch(
     ClientContext& context, GlobalSinkState& gstate_p,
     FileStateHandle& file_state,
-    const std::function<void(FileStateHandle&)>& create_file_state_fun,
+    absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun,
     const CopyFunctionBatchAnalyzer& batch_analyzer,
     std::unique_ptr<PreparedBatchData> prepared_batch) const;
 
@@ -143,11 +143,11 @@ class PhysicalCopyToFile : public PhysicalOperator {
   optional_idx file_size_bytes;
 
   //! Whether we can write in parallel
-  bool parallel;
+  bool parallel{false};
   //! Whether each threads creates their own output file
   bool per_thread_output;
   //! Whether to write to a temp file before writing to the file at "file_path"
-  bool use_tmp_file;
+  CopyTempFile temp_file;
   //! What to do when the "file_path" conflicts with an existing file
   CopyOverwriteMode overwrite_mode;
   //! What to return, e.g., number of written rows

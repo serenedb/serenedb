@@ -13,6 +13,8 @@
 
 #include <type_traits>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
@@ -20,7 +22,7 @@ namespace duckdb {
 template<typename T>
 class ArenaLinkedList {
  public:
-  static_assert(std::is_trivially_destructible<T>::value,
+  static_assert(std::is_trivially_destructible_v<T>,
                 "T must be trivially destructible");
 
  public:
@@ -60,7 +62,8 @@ class ArenaLinkedList {
       }
       i++;
     }
-    throw InternalException("index out of bounds in ArenaLinkedList");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("index out of bounds in ArenaLinkedList"));
   }
 
   //! FIXME: eventually remove this.
@@ -72,7 +75,8 @@ class ArenaLinkedList {
       }
       i++;
     }
-    throw InternalException("index out of bounds in ArenaLinkedList");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("index out of bounds in ArenaLinkedList"));
   }
 
   struct Iterator;
@@ -129,22 +133,22 @@ struct ArenaLinkedList<T>::ConstIterator {
 };
 
 template<typename T>
-typename ArenaLinkedList<T>::Iterator ArenaLinkedList<T>::begin() {
+ArenaLinkedList<T>::Iterator ArenaLinkedList<T>::begin() {
   return Iterator(head);
 }
 
 template<typename T>
-typename ArenaLinkedList<T>::Iterator ArenaLinkedList<T>::end() {
+ArenaLinkedList<T>::Iterator ArenaLinkedList<T>::end() {
   return Iterator(nullptr);
 }
 
 template<typename T>
-typename ArenaLinkedList<T>::ConstIterator ArenaLinkedList<T>::begin() const {
+ArenaLinkedList<T>::ConstIterator ArenaLinkedList<T>::begin() const {
   return ConstIterator(head);
 }
 
 template<typename T>
-typename ArenaLinkedList<T>::ConstIterator ArenaLinkedList<T>::end() const {
+ArenaLinkedList<T>::ConstIterator ArenaLinkedList<T>::end() const {
   return ConstIterator(nullptr);
 }
 

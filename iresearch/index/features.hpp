@@ -23,6 +23,7 @@
 #pragma once
 
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 

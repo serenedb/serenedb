@@ -11,13 +11,10 @@
 
 #include "server/parser/common_table_expression_info.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "server/parser/statement/select.hpp"
 
 namespace duckdb {
-
-CommonTableExpressionInfo::~CommonTableExpressionInfo() = default;
 
 std::unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy()
   const {
@@ -32,6 +29,7 @@ std::unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy()
   result->materialized = materialized;
   result->is_trigger_generated = is_trigger_generated;
   result->is_at_top_of_body = is_at_top_of_body;
+  result->is_recursive = is_recursive;
   result->rows_of = rows_of;
   result->trigger = trigger;
   return result;

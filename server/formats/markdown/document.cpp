@@ -853,15 +853,13 @@ static std::string SectionSlug(std::string_view heading_text) {
 std::string GenerateSectionId(std::string_view heading_text,
                               SectionIdCounts& id_counts) {
   auto id = SectionSlug(heading_text);
-  const auto it = id_counts.find(id);
-  if (it != id_counts.end()) {
+  if (const auto [it, is_new] = id_counts.try_emplace(id); !is_new) {
     const auto slug = absl::StrCat(id, "-");
     auto& suffix = it->second;
     do {
       id = absl::StrCat(slug, ++suffix);
-    } while (id_counts.count(id));
+    } while (!id_counts.try_emplace(id).second);
   }
-  id_counts.emplace(id, 0);
   return id;
 }
 

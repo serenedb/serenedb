@@ -13,9 +13,12 @@
 
 #include "server/function/spatial/mvt.hpp"
 
-#include <numbers>
+#include <absl/functional/overload.h>
 
-#include "iresearch/types/hash.hpp"
+#include <numbers>
+#include <variant>
+
+#include "iresearch/types/float_bits.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -152,73 +155,8 @@ struct ST_TileEnvelope {
 //======================================================================================================================
 // ST_AsMVT
 //======================================================================================================================
-enum class MVTValueType : uint32_t {
-  STRING = 1,
-  FLOAT = 2,
-  DOUBLE = 3,
-  INT = 4,
-  BOOL = 7,
-};
-
-struct MVTValue {
-  MVTValueType type;
-  uint32_t size;
-  union {
-    const char* string_value;
-    float float_value;
-    double double_value;
-    int64_t int_value;
-    bool bool_value;
-  };
-};
-
-struct MVTValueEq {
-  bool operator()(const MVTValue& a, const MVTValue& b) const {
-    if (a.type != b.type) {
-      return false;
-    }
-    switch (a.type) {
-      case MVTValueType::STRING:
-        return (a.size == b.size) &&
-               (strncmp(a.string_value, b.string_value, a.size) == 0);
-      case MVTValueType::FLOAT:
-        return a.float_value == b.float_value;
-      case MVTValueType::DOUBLE:
-        return a.double_value == b.double_value;
-      case MVTValueType::INT:
-        return a.int_value == b.int_value;
-      case MVTValueType::BOOL:
-        return a.bool_value == b.bool_value;
-    }
-    return false;  // Should not reach here
-  }
-};
-
-struct MVTValueHash {
-  size_t operator()(const MVTValue& val) const {
-    // Use duckdb::Hash
-    size_t h1 = duckdb::Hash(static_cast<uint32_t>(val.type));
-    size_t h2 = 0;
-    switch (val.type) {
-      case MVTValueType::STRING:
-        h2 = duckdb::Hash(val.string_value, val.size);
-        break;
-      case MVTValueType::FLOAT:
-        h2 = duckdb::Hash(val.float_value);
-        break;
-      case MVTValueType::DOUBLE:
-        h2 = duckdb::Hash(val.double_value);
-        break;
-      case MVTValueType::INT:
-        h2 = duckdb::Hash(val.int_value);
-        break;
-      case MVTValueType::BOOL:
-        h2 = duckdb::Hash(val.bool_value);
-        break;
-    }
-    return h1 ^ (h2 << 1);  // Combine the two hashes
-  }
-};
+using MVTValue =
+  std::variant<string_t, FloatBits<float>, FloatBits<double>, int64_t, bool>;
 
 class MVTValueSet {
  public:
@@ -238,8 +176,7 @@ class MVTValueSet {
   const std::vector<MVTValue>& GetOrderedValues() const { return vec; }
 
  private:
-  irs::containers::FlatHashMap<MVTValue, uint32_t, MVTValueHash, MVTValueEq>
-    map;
+  irs::containers::FlatHashMap<MVTValue, uint32_t> map;
   std::vector<MVTValue> vec;
 };
 
@@ -360,26 +297,19 @@ struct MVTLayer {
     for (const auto& val : tag_dict.GetOrderedValues()) {
       ProtobufWriter<std::vector<char>> val_writer{layer_writer,
                                                    4};  // values = 4
-      switch (val.type) {
-        case MVTValueType::STRING:
-          val_writer.AddString(1, std::string_view(val.string_value, val.size));
-          break;
-        case MVTValueType::FLOAT:
-          val_writer.AddFloat(2, val.float_value);
-          break;
-        case MVTValueType::DOUBLE:
-          val_writer.AddDouble(3, val.double_value);
-          break;
-        case MVTValueType::INT:
-          val_writer.AddInt64(4, val.int_value);
-          break;
-        case MVTValueType::BOOL:
-          val_writer.AddBool(7, val.bool_value);
-          break;
-        default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                          ERR_MSG("ST_AsMVT: Unsupported MVT value type"));
-      }
+      std::visit(absl::Overload(
+                   [&](const string_t& value) {
+                     val_writer.AddString(1, value.AsView());
+                   },
+                   [&](FloatBits<float> value) {
+                     val_writer.AddFloat(2, static_cast<float>(value));
+                   },
+                   [&](FloatBits<double> value) {
+                     val_writer.AddDouble(3, static_cast<double>(value));
+                   },
+                   [&](int64_t value) { val_writer.AddInt64(4, value); },
+                   [&](bool value) { val_writer.AddBool(7, value); }),
+                 val);
     }
 
     // Extent = 5
@@ -706,57 +636,8 @@ class MVTFeatureBuilder {
     }
   }
 
-  void AddProperty(idx_t key, const string_t& value,
-                   ArenaAllocator& allocator) {
-    // We need to copy the string into the arena, as the input string might be
-    // temporary
-
-    MVTValue v;
-    v.type = MVTValueType::STRING;
-    v.size = static_cast<uint32_t>(value.GetSize());
-
-    if (value.GetSize() != 0) {
-      const auto str_mem = allocator.Allocate(value.GetSize());
-      memcpy(str_mem, value.GetData(), value.GetSize());
-      v.string_value = const_char_ptr_cast(str_mem);
-    }
-
-    tags.emplace_back(static_cast<uint32_t>(key), v);
-  }
-
-  void AddProperty(uint32_t key, float value) {
-    MVTValue v;
-    v.type = MVTValueType::FLOAT;
-    v.float_value = value;
-
-    tags.emplace_back(key, v);
-  }
-
-  void AddProperty(uint32_t key, double value) {
-    MVTValue v;
-    v.type = MVTValueType::DOUBLE;
-    v.double_value = value;
-    tags.emplace_back(key, v);
-  }
-
-  void AddProperty(uint32_t key, bool value) {
-    MVTValue v;
-    v.type = MVTValueType::BOOL;
-    v.bool_value = value;
-
-    tags.emplace_back(key, v);
-  }
-
-  void AddProperty(uint32_t key, int64_t value) {
-    MVTValue v;
-    v.type = MVTValueType::INT;
-    v.int_value = value;
-
-    tags.emplace_back(key, v);
-  }
-
-  void AddProperty(uint32_t key, int32_t value) {
-    AddProperty(key, static_cast<int64_t>(value));
+  void AddProperty(idx_t key, const MVTValue& value) {
+    tags.emplace_back(static_cast<uint32_t>(key), value);
   }
 
   bool IsEmpty() const { return geometry.empty(); }
@@ -1144,16 +1025,19 @@ struct ST_AsMVT {
           case LogicalTypeId::VARCHAR: {
             auto& prop_val =
               UnifiedVectorFormat::GetData<string_t>(prop_format)[prop_row_idx];
-            feature.AddProperty(prop_vec_idx, prop_val, aggr.allocator);
+            // We need to copy the string into the arena, as the input string
+            // might be temporary
+            feature.AddProperty(prop_vec_idx,
+                                aggr.allocator.CopyString(prop_val));
           } break;
           case LogicalTypeId::FLOAT: {
-            auto& prop_val =
-              UnifiedVectorFormat::GetData<float>(prop_format)[prop_row_idx];
+            auto& prop_val = UnifiedVectorFormat::GetData<FloatBits<float>>(
+              prop_format)[prop_row_idx];
             feature.AddProperty(prop_vec_idx, prop_val);
           } break;
           case LogicalTypeId::DOUBLE: {
-            auto& prop_val =
-              UnifiedVectorFormat::GetData<double>(prop_format)[prop_row_idx];
+            auto& prop_val = UnifiedVectorFormat::GetData<FloatBits<double>>(
+              prop_format)[prop_row_idx];
             feature.AddProperty(prop_vec_idx, prop_val);
           } break;
           case LogicalTypeId::INTEGER: {

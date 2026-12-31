@@ -52,27 +52,25 @@ class WalkDocs {
   explicit WalkDocs(Args&&... args) : _leaf{std::forward<Args>(args)...} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    auto doc = SeekFrom(_leaf, _doc, min);
-    while (doc < max) {
-      const uint32_t offset = doc - min;
-      SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
-      doc = _leaf.Next();
-    }
-    return _doc = doc;
+    return Apply<false>(min, max, mask);
   }
 
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
+    return Apply<true>(min, max, mask);
+  }
+
+ private:
+  template<bool kAndNot>
+  IRS_FORCE_INLINE doc_id_t Apply(doc_id_t min, doc_id_t max,
+                                  uint64_t* IRS_RESTRICT mask) {
     auto doc = SeekFrom(_leaf, _doc, min);
     while (doc < max) {
-      const uint32_t offset = doc - min;
-      UnsetBit(mask[offset / detail::kWindowBits],
-               offset % detail::kWindowBits);
+      detail::ApplyBit<kAndNot>(mask, doc - min);
       doc = _leaf.Next();
     }
     return _doc = doc;
   }
 
- private:
   Leaf _leaf;
   doc_id_t _doc = doc_limits::kInvalid;
 };

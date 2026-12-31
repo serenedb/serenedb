@@ -32,6 +32,7 @@
 #include "iresearch/index/docs_mask/base.hpp"
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/docs_mask/kernels.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -171,7 +172,7 @@ class ArrayChunk {
         }
         bits |= uint64_t{1} << (next % 64);
       }
-      docs_mask::Apply<kAndNot>(dst[word], bits);
+      detail::ApplyWord<kAndNot>(dst[word], bits);
     }
     _pos = i;
   }
@@ -267,7 +268,7 @@ class RunChunk {
     for (; pos < size && base + runs[pos].value < hi; ++pos) {
       const auto first = std::max(base + runs[pos].value, lo) - min;
       const auto last = std::min(base + End(runs[pos]), hi) - min;
-      ApplyRange<kAndNot>(dst, first, last);
+      detail::ApplyRange<kAndNot>(dst, first, last);
     }
     if (pos != 0 && base + End(runs[pos - 1]) > hi) {
       --pos;

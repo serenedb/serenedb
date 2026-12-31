@@ -57,6 +57,12 @@ enum class NumberKind : uint8_t {
   Elsewhere,
 };
 
+enum class DictionaryUse : uint8_t {
+  Sorted,
+  Frequent,
+  Clamped,
+};
+
 enum class DecimalForm : uint8_t {
   Powers,
   Divisor,

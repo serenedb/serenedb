@@ -322,6 +322,10 @@ class PhysicalOperator {
 
   virtual bool ResultDependsOnOrder() const { return SinkOrderDependent(); }
 
+  //! Whether the sink gives the same result, in no particular order of its own,
+  //! whatever order its rows come in
+  virtual bool TakesAnyOrder() const { return false; }
+
   bool SinksInOrder() const {
     return RequiredPartitionInfo().RequiresBatchIndex() ||
            (SinkOrderDependent() && !ParallelSink());

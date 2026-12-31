@@ -35,6 +35,7 @@ struct IndexLevel {
   size_t offset = 0;
   size_t size = 0;
   uint64_t base = 0;
+  bool clamped = false;
 };
 
 struct SharedIndex {

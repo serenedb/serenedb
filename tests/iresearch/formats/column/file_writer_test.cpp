@@ -43,6 +43,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -53,6 +54,7 @@
 namespace {
 
 constexpr std::string_view kFile = "blocks";
+const std::string kSlack(irs::encoding::kReadSlack, '\0');
 
 irs::ColFileWriter::Opener Creates(tests::IndexDir& dir) {
   return [&dir] { return dir.Create(kFile); };
@@ -65,9 +67,8 @@ irs::ColFileWriter::Opener Given(irs::ColFileWriter::Output out) {
 std::string ReadAll(const tests::IndexDir& dir) {
   const auto bytes = dir.ReadWhole(kFile);
   std::string file{irs::ViewCast<char>(irs::bytes_view{bytes})};
-  const std::string slack(irs::encoding::kReadSlack, '\0');
-  EXPECT_TRUE(file.ends_with(slack));
-  file.resize(file.size() - slack.size());
+  EXPECT_TRUE(file.ends_with(kSlack));
+  file.resize(file.size() - kSlack.size());
   return file;
 }
 
@@ -828,10 +829,10 @@ TEST(ColFileWriterWriterTest, LargeAppendsOfSeveralPartsReachTheFileAsTheyAre) {
                            2 * kChunk - big.size()),
               absl::StrCat("append ", 3 * kChunk, " ", kChunk),
               absl::StrCat("append ", 4 * kChunk, " ", 2 * kChunk),
-              absl::StrCat("commit ", 6 * kChunk, " 2048"),
+              absl::StrCat("commit ", 6 * kChunk, " ", 2048 + kSlack.size()),
             }),
             calls);
-  EXPECT_TRUE(written == head + big + small + last);
+  EXPECT_TRUE(written == head + big + small + last + kSlack);
 }
 
 TEST(ColFileWriterWriterTest, PartsOffTheChunkGridReachTheFileAsTheyAre) {
@@ -855,10 +856,11 @@ TEST(ColFileWriterWriterTest, PartsOffTheChunkGridReachTheFileAsTheyAre) {
               absl::StrCat("append ", kChunk, " ", kChunk + 64),
               absl::StrCat("append ", 2 * kChunk + 64, " ", kBlock),
               absl::StrCat("append ", 4 * kChunk + 64, " ", kBlock - 64),
-              absl::StrCat("commit ", 6 * kChunk, " 64"),
+              absl::StrCat("commit ", 6 * kChunk, " ", 64 + kSlack.size()),
             }),
             calls);
-  EXPECT_TRUE(written == head + std::string(54, '\0') + first + second + third);
+  EXPECT_TRUE(written ==
+              head + std::string(54, '\0') + first + second + third + kSlack);
 }
 
 TEST(ColFileWriterWriterTest,

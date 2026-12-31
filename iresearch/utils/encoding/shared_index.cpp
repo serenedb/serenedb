@@ -154,7 +154,10 @@ std::vector<uint32_t> EntryNumbers(PartCursor in, size_t rows,
       numbers->Read(block, read);
       auto* const to = entries.data() + block * kBlockRows;
       for (size_t i = 0; i != RowsOf(block, rows); ++i) {
-        to[i] = static_cast<uint32_t>(read[i] - static_cast<C>(level.base));
+        const auto entry =
+          static_cast<C>(read[i] - static_cast<C>(level.base));
+        to[i] = static_cast<uint32_t>(
+          level.clamped ? std::min<uint64_t>(entry, level.size - 1) : entry);
       }
     }
   });

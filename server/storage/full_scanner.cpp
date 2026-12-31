@@ -109,6 +109,29 @@ FullScanner::FullScanner(
   _filters.FinishBind();
 }
 
+void FullScanner::AllowAnyOrder() noexcept {
+  const auto filters = _filters.Cols();
+  const auto* const only = !_bound.empty() ? _bound.front().reader
+                           : !filters.empty() ? filters.front().reader
+                                              : nullptr;
+  if (!_multi.empty() || !_filters.TestsColumnsOnly() ||
+      absl::c_any_of(_bound,
+                     [&](const Binding& bound) {
+                       return bound.extract || bound.reader != only;
+                     }) ||
+      absl::c_any_of(filters, [&](const irs::ColFilterChain::Col& filter) {
+        return filter.nested || filter.reader != only;
+      })) {
+    return;
+  }
+  for (auto& bound : _bound) {
+    bound.state->st.any_order = true;
+  }
+  for (auto& filter : filters) {
+    filter.scan.st.any_order = true;
+  }
+}
+
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
                                   duckdb::DataChunk& output,
                                   const duckdb::SelectionVector* live,

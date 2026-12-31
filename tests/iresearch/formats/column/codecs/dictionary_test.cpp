@@ -28,10 +28,13 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -189,6 +192,138 @@ TEST_F(DictionaryTest, EntriesAreInOrderAndHoldANullOnlyIfTheRowsDo) {
           ASSERT_EQ(sorted[k], data.GetValue(k + 1).ToString()) << k;
         }
       }
+    }
+  }
+}
+
+TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
+  using Text = std::optional<std::string>;
+  constexpr uint32_t kRowGroup = 5 * STANDARD_VECTOR_SIZE;
+  constexpr uint64_t kRows = 2 * kRowGroup + 3 * STANDARD_VECTOR_SIZE + 700;
+  const std::vector<std::pair<std::string_view, Value>> shapes{
+    {"few values and nulls", kStatus},
+    {"few values",
+     [](uint64_t g) -> Text { return absl::StrCat("state ", g * 7 % 11); }},
+    {"many values and nulls",
+     [](uint64_t g) -> Text {
+       return g % 5 == 1 ? Text{} : absl::StrCat("key ", g * 7919 % 5003);
+     }},
+    {"nulls and then values",
+     [](uint64_t g) -> Text {
+       return g % kRowGroup < 3000 ? Text{} : absl::StrCat("late ", g % 700);
+     }},
+    {"empty or not",
+     [](uint64_t g) -> Text {
+       return g % 3 == 0 ? std::string{} : absl::StrCat("phrase ", g % 1900);
+     }},
+  };
+  const auto text_of = [](const duckdb::Vector& vector, duckdb::idx_t at) {
+    const auto got = vector.GetValue(at);
+    return got.IsNull() ? Text{} : Text{duckdb::StringValue::Get(got)};
+  };
+  struct Tested {
+    std::string_view name;
+    tests::ColumnFilter filter;
+    std::function<bool(const Text&)> keeps;
+  };
+  using duckdb::ExpressionType;
+  std::vector<Tested> filters;
+  filters.push_back({"every row", {}, [](const Text&) { return true; }});
+  filters.push_back({"not empty",
+                     tests::Compared(ExpressionType::COMPARE_NOTEQUAL,
+                                     duckdb::Value{""}),
+                     [](const Text& text) { return text && !text->empty(); }});
+  filters.push_back({"one value",
+                     tests::Compared(ExpressionType::COMPARE_EQUAL,
+                                     duckdb::Value{"state 3"}),
+                     [](const Text& text) { return text == "state 3"; }});
+  filters.push_back({"a range",
+                     tests::Compared(ExpressionType::COMPARE_GREATERTHAN,
+                                     duckdb::Value{"key 3"}),
+                     [](const Text& text) { return text && *text > "key 3"; }});
+  filters.push_back({"nulls", tests::NullChecked(true),
+                     [](const Text& text) { return !text; }});
+  filters.push_back({"values", tests::NullChecked(false),
+                     [](const Text& text) { return text.has_value(); }});
+  for (const auto& [name, value] : shapes) {
+    for (const auto compression : tests::kCompressions) {
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      Write(dir, kRows, kRowGroup, value, compression);
+      const Opened opened{dir};
+      const auto& column = opened.column;
+      for (const auto& [tested, filter, keeps] : filters) {
+        std::map<Text, size_t> expected;
+        for (uint64_t row = 0; row != kRows; ++row) {
+          if (const auto text = value(row); keeps(text)) {
+            ++expected[text];
+          }
+        }
+        for (const duckdb::idx_t window : {STANDARD_VECTOR_SIZE, 1000}) {
+          SCOPED_TRACE(absl::StrCat(name, ", ",
+                                    magic_enum::enum_name(compression), ", ",
+                                    tested, ", ", window, " rows at once"));
+          std::map<Text, size_t> found;
+          std::vector<std::vector<Text>> groups(3);
+          auto state = column.InitScan(
+            std::make_shared<irs::ReadContext>(opened.reader));
+          state.st.any_order = true;
+          for (uint64_t pos = 0; pos < kRows; pos += window) {
+            const auto take = std::min<duckdb::idx_t>(kRows - pos, window);
+            duckdb::Vector out{column.Type(), STANDARD_VECTOR_SIZE};
+            duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+            auto count = take;
+            if (filter.executor) {
+              const auto filter_state = filter.State();
+              count = column.GatherFilter(state, pos, take, sel, take,
+                                          *filter_state,
+                                          irs::NullCheckKind::None, out);
+            } else {
+              ASSERT_EQ(take, column.Scan(state, out, take));
+            }
+            for (duckdb::idx_t i = 0; i != count; ++i) {
+              const auto at = count == take ? i : sel.get_index(i);
+              auto text = text_of(out, at);
+              ++found[text];
+              auto& group = groups[(pos + at) / kRowGroup];
+              if (group.empty() || group.back() != text) {
+                group.push_back(std::move(text));
+              }
+            }
+          }
+          ASSERT_EQ(expected, found);
+          for (auto& group : groups) {
+            const auto runs = group.size();
+            absl::c_sort(group);
+            group.erase(std::unique(group.begin(), group.end()), group.end());
+            ASSERT_EQ(group.size(), runs);
+          }
+        }
+      }
+      std::map<Text, size_t> expected;
+      for (uint64_t row = 0; row != kRows; ++row) {
+        ++expected[value(row)];
+      }
+      std::map<Text, size_t> found;
+      for (const duckdb::idx_t part : {0, 1, 2}) {
+        auto state =
+          column.InitScan(std::make_shared<irs::ReadContext>(opened.reader));
+        state.st.any_order = true;
+        for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+          const auto take =
+            std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
+          duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+          duckdb::idx_t count = 0;
+          for (duckdb::idx_t i = part; i < take; i += 3) {
+            sel.set_index(count++, i);
+          }
+          duckdb::Vector out{column.Type(), STANDARD_VECTOR_SIZE};
+          column.GatherDense(state, pos, sel, count, take, out);
+          for (duckdb::idx_t i = 0; i != count; ++i) {
+            ++found[text_of(out, i)];
+          }
+        }
+      }
+      ASSERT_EQ(expected, found) << name;
     }
   }
 }

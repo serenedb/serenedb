@@ -1292,7 +1292,7 @@ struct NumberWriter::State {
         PutVar(out, level.offset);
         continue;
       }
-      PutHead(out, NumberKind::Dictionary, level.word, 1);
+      PutHead(out, NumberKind::Dictionary, level.word, level.clamped ? 2 : 1);
       PutVar(out, level.size);
       PutHead(out, NumberKind::Elsewhere);
       PutVar(out, level.offset);

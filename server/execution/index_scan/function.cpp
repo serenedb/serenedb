@@ -352,6 +352,8 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   state->shape = DecideShape(*state, ss);
   state->in_order = EmitsUnits(state->shape) && input.partition_info &&
                     input.partition_info->RequiresOrder();
+  state->any_order = input.partition_info && input.partition_info->any_order &&
+                     !state->OutputsPlaces() && !ss.scan_order;
 
   if (state->shape == ScanShape::TsDict) {
     const auto& out = state->output_projection_ids;

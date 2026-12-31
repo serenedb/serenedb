@@ -530,6 +530,14 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     return numbering_output_idx != duckdb::DConstants::INVALID_INDEX;
   }
 
+  bool OutputsPlaces() const noexcept {
+    return NumbersRows() ||
+           doc_address_output_idx != duckdb::DConstants::INVALID_INDEX ||
+           row_id_output_idx != duckdb::DConstants::INVALID_INDEX ||
+           row_number_output_idx != duckdb::DConstants::INVALID_INDEX ||
+           generated_pk_output_idx != duckdb::DConstants::INVALID_INDEX;
+  }
+
   std::vector<irs::ColumnstoreProjection> cs_projections;
   std::vector<duckdb::idx_t> lookup_projected_columns;
   bool needs_lookup = false;
@@ -600,6 +608,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ScanUnits units;
   bool ordered = false;
   bool in_order = false;
+  bool any_order = false;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;

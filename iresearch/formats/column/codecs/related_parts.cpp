@@ -291,36 +291,25 @@ class Relations {
         best = std::move(index);
       }
     }
-    const auto numbers = encoding::OpenNumbers<U>(in, _rows);
+    encoding::OpenNumbers<U>(in, _rows);
     column.end = in.Position();
     auto& dense = column.over[1];
-    auto least = column.part->least;
-    auto most = column.part->most;
-    if (dense.size != 0 || least >= most || most - least >= _rows / 2) {
-      return;
+    const auto& part = *column.part;
+    if (dense.size == 0 && part.least < part.most &&
+        part.most - part.least < _rows / 2) {
+      dense.size = part.most - part.least + 1;
+      dense.end = column.end;
+      dense.levels.push_back({
+        .kind = encoding::NumberKind::Dictionary,
+        .word = static_cast<uint8_t>(std::countr_zero(sizeof(U))),
+        .offset = column.begin,
+        .size = dense.size,
+        .base = part.least,
+      });
     }
-    if (column.nulls == NullsIn::Values) {
-      U values[kBlockRows];
-      for (size_t block = 0; block != BlocksOf(_rows); ++block) {
-        numbers->Read(block, values);
-        for (size_t i = 0; i != RowsOf(block, _rows); ++i) {
-          least = std::min<uint64_t>(least, values[i]);
-          most = std::max<uint64_t>(most, values[i]);
-        }
-      }
-      if (most - least >= _rows / 2) {
-        return;
-      }
+    for (auto& level : dense.levels) {
+      level.clamped = column.nulls == NullsIn::Values;
     }
-    dense.size = most - least + 1;
-    dense.end = column.end;
-    dense.levels.push_back({
-      .kind = encoding::NumberKind::Dictionary,
-      .word = static_cast<uint8_t>(std::countr_zero(sizeof(U))),
-      .offset = column.begin,
-      .size = dense.size,
-      .base = least,
-    });
   }
 
   void Sample(Column& column) {

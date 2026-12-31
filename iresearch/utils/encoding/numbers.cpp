@@ -665,10 +665,12 @@ class NumberTable {
 template<typename U, typename C>
 class DictionaryNumbers final : public Numbers<U> {
  public:
-  DictionaryNumbers(PartCursor& in, size_t size, bool sorted, U bias)
-    : Numbers<U>{size}, _sorted{sorted} {
+  DictionaryNumbers(PartCursor& in, size_t size, DictionaryUse use, U bias)
+    : Numbers<U>{size}, _use{use} {
     const size_t entries = in.ReadVarint();
-    CheckPart(entries <= size);
+    CheckPart(entries != 0 && entries <= size && use <= DictionaryUse::Clamped);
+    _last = static_cast<C>(
+      std::min<uint64_t>(entries - 1, std::numeric_limits<C>::max()));
     _codes = OpenNumbers<C>(in, size);
     _table.Open(in, entries, bias);
   }
@@ -677,20 +679,22 @@ class DictionaryNumbers final : public Numbers<U> {
     const size_t rows = RowsOf(block, this->Size());
     const U* entries = _table.Entries();
     alignas(64) C codes[kBlockRows];
-    _codes->Read(block, codes);
+    ReadCodes(block, codes);
     for (size_t i = 0; i != rows; ++i) {
       out[i] = entries[codes[i]];
     }
   }
 
-  U At(size_t index) final { return _table.At(_codes->At(index)); }
+  U At(size_t index) final {
+    return _table.At(std::min(_codes->At(index), _last));
+  }
 
   size_t AloneRows() const noexcept final { return _codes->AloneRows(); }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
     ValueRange<C> codes;
-    if (!_codes->Bounds(block, codes) ||
-        (!_sorted && codes.least != codes.most)) {
+    if (_use == DictionaryUse::Clamped || !_codes->Bounds(block, codes) ||
+        (_use != DictionaryUse::Sorted && codes.least != codes.most)) {
       return false;
     }
     const size_t last = std::min<size_t>(codes.most, _table.Size() - 1);
@@ -715,9 +719,10 @@ class DictionaryNumbers final : public Numbers<U> {
     const auto by_code = [&](const C* codes, size_t count, uint64_t* kept) {
       _kept.Mask(codes, count, kept);
     };
-    if (!_codes->Filter(block, by_code, mask)) {
+    if (_use == DictionaryUse::Clamped ||
+        !_codes->Filter(block, by_code, mask)) {
       alignas(64) C codes[kBlockRows];
-      _codes->Read(block, codes);
+      ReadCodes(block, codes);
       _kept.Mask(codes, RowsOf(block, this->Size()), mask);
     }
     return true;
@@ -726,7 +731,8 @@ class DictionaryNumbers final : public Numbers<U> {
   void Nulls(size_t block, uint64_t* mask) final { _codes->Nulls(block, mask); }
 
   void Describe(std::string& out) const final {
-    absl::StrAppend(&out, _sorted ? "dict" : "often", _table.Size(), "(");
+    absl::StrAppend(&out, _use == DictionaryUse::Sorted ? "dict" : "often",
+                    _table.Size(), "(");
     _codes->Describe(out);
     out += ", ";
     _table.Stored().Describe(out);
@@ -734,10 +740,20 @@ class DictionaryNumbers final : public Numbers<U> {
   }
 
  private:
+  void ReadCodes(size_t block, C* codes) {
+    _codes->Read(block, codes);
+    if (_use == DictionaryUse::Clamped) {
+      for (size_t i = 0; i != RowsOf(block, this->Size()); ++i) {
+        codes[i] = std::min(codes[i], _last);
+      }
+    }
+  }
+
   NumberTable<U> _table;
   KeptEntries _kept;
   NumbersPtr<C> _codes;
-  bool _sorted;
+  C _last = 0;
+  DictionaryUse _use;
 };
 
 template<typename U, typename H, typename L>
@@ -1359,8 +1375,8 @@ NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
       return std::make_unique<RunNumbers<U>>(in, size, other != 0, bias);
     case NumberKind::Dictionary:
       return WithWord<uint64_t>(word, [&]<typename C> -> NumbersPtr<U> {
-        return std::make_unique<DictionaryNumbers<U, C>>(in, size, other == 0,
-                                                         bias);
+        return std::make_unique<DictionaryNumbers<U, C>>(
+          in, size, static_cast<DictionaryUse>(other), bias);
       });
     case NumberKind::Cut:
       return WithWord<U>(word, [&]<typename H> {

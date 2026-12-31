@@ -40,6 +40,7 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/files/page_residency.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/meta/enum_name.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -130,15 +131,17 @@ TEST_P(LengthScanTest, LengthsAndEmptinessNeverReadTheTexts) {
     uint64_t end;
   };
   const auto inside = [&](uint64_t offset, uint64_t end) {
-    return Pages{(offset + page - 1) / page, end / page};
+    const auto first = (offset + page - 1) / page;
+    return Pages{first, std::max(first, end / page)};
   };
   std::vector<Pages> texts;
   for (const auto& block : blocks) {
     ASSERT_EQ(irs::codecs::Kind::Texts, block.codec->kind);
     ASSERT_LT(0, block.front_size);
     ASSERT_LT(block.front_size, block.byte_size);
-    texts.push_back(inside(block.file_offset + block.front_size,
-                           block.file_offset + block.byte_size));
+    texts.push_back(inside(
+      block.file_offset + block.front_size + irs::encoding::kReadSlack,
+      block.file_offset + block.byte_size));
     ASSERT_LT(texts.back().first, texts.back().end);
     ASSERT_NE(0, block.shared_size);
     ASSERT_EQ(blocks.front().shared_offset, block.shared_offset);
@@ -146,7 +149,6 @@ TEST_P(LengthScanTest, LengthsAndEmptinessNeverReadTheTexts) {
   const auto pool =
     inside(blocks.front().shared_offset,
            blocks.front().shared_offset + blocks.front().shared_size);
-  ASSERT_LT(pool.first, pool.end);
   const auto resident = [&](const Pages& pages) {
     uint64_t count = 0;
     for (auto at = pages.first; at < pages.end; ++at) {

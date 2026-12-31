@@ -59,7 +59,7 @@ The choice for a list, map, struct, tuple, union, `JSON` or `VARIANT` column app
 
 `RESET (compression)` returns a table to the value of `default_table_compression`, and `SET COMPRESSION DEFAULT` returns a column to the choice of its table.
 
-A change applies to the rows written afterwards. The rows a table already has stay as they are until a compaction merges their segment with another one, which stores them anew. [Background compaction](../search/visibility-and-maintenance.md#background-compaction) does that as it goes, and [`VACUUM (COMPACT_TABLE)`](../reference/sql/statements/vacuum.md) for all segments of a table at once. A table whose rows are all in one segment has nothing to merge: to store it anew, copy it with `CREATE TABLE ... WITH (compression = 'compact') AS SELECT ...`.
+A change applies to the rows written afterwards. The rows a table already has stay as they are until a compaction stores their segment anew. [Background compaction](../search/visibility-and-maintenance.md#background-compaction) does that as it goes, for the segments it merges, and [`VACUUM (COMPACT_TABLE)`](../reference/sql/statements/vacuum.md) for all segments of a table at once, even if there is only one.
 
 ### For the columns of an index
 

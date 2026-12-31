@@ -155,6 +155,45 @@ SELECT count(*) AS rows, sum(i) = 119999 * 60000::BIGINT AS every_row, count(*) 
 rows	every_row	wrong
 120000	t	0
 
+# One segment is enough: it is stored anew when the choice has changed, and left alone when it hasn't
+statement ok
+ALTER TABLE changing ALTER COLUMN b SET COMPRESSION default;
+
+foreach compact f t
+
+statement ok
+VACUUM (COMPACT_TABLE) changing;
+
+query
+SELECT count(*) AS parts, bool_or(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000) AS compact
+FROM pragma_storage_info('changing', include_segment_info = true) WHERE column_name = 'b';
+----
+parts	compact
+1	${compact}
+
+statement ok
+CREATE OR REPLACE TABLE stored AS SELECT DISTINCT ctid::TEXT AS first FROM changing WHERE i = 0;
+
+statement ok
+VACUUM (COMPACT_TABLE) changing;
+
+query
+SELECT count(*) AS rows, sum(i) = 119999 * 60000::BIGINT AS every_row, count(*) FILTER (WHERE a <> hash(i::BIGINT) % 500 OR b <> a * 7919 % 100000) AS wrong FROM changing;
+----
+rows	every_row	wrong
+120000	t	0
+
+query
+SELECT count(*) AS kept FROM stored, changing WHERE i = 0 AND ctid::TEXT = first;
+----
+kept
+1
+
+statement ok
+ALTER TABLE changing SET (compression = 'compact');
+
+endloop
+
 # Background compaction carries a new choice to the parts it merges
 statement ok
 CREATE TABLE background (i INT, a BIGINT, b BIGINT) WITH (compaction_interval = 0);

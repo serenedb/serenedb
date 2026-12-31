@@ -4477,7 +4477,7 @@ TEST_F(ColumnReaderTest, FooterRowCountsBeyondPlainBlocks) {
        {uint64_t{STANDARD_VECTOR_SIZE} + 1, (uint64_t{1} << 61) + 512}) {
     FetchWithCorruptedFooter(
       duckdb::LogicalType::BIGINT, irs::Compression::None, Kind::Plain,
-      "Corrupted column segment: its layout doesn't end where its bytes do",
+      "Corrupted column segment: a value runs past the end of its bytes",
       STANDARD_VECTOR_SIZE,
       [&](irs::ColumnMeta& meta) { meta.data.front().tuple_count = count; });
   }
@@ -5889,7 +5889,8 @@ TEST_F(ColumnReaderTest, EmbeddingsBesideNullRowsLieInTheFileAsTheyAre) {
   ASSERT_NE(col->Child(), nullptr);
   for (const auto& block : col->Child()->DataBlocks()) {
     EXPECT_EQ(Kind::Plain, block.codec->kind);
-    EXPECT_EQ(block.tuple_count * sizeof(float), block.byte_size);
+    EXPECT_LT(block.tuple_count * sizeof(float), block.byte_size);
+    EXPECT_GT(block.tuple_count * (sizeof(float) + 1), block.byte_size);
   }
   const auto values = ScanValues(*col, r.Ctx());
   ASSERT_EQ(kRows, values.size());

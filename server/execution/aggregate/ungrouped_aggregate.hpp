@@ -78,6 +78,8 @@ class PhysicalUngroupedAggregate : public PhysicalOperator {
     return AggregateObject::AnyDependsOnOrder(aggregates);
   }
 
+  bool TakesAnyOrder() const override { return !SinkOrderDependent(); }
+
  private:
   //! Finalize the distinct aggregates
   SinkFinalizeType FinalizeDistinct(Pipeline& pipeline, Event& event,

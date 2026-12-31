@@ -67,6 +67,10 @@ class FullScanner {
   // segment out of row order).
   uint64_t ScannedEnd() const noexcept { return _scanned_end; }
 
+  // The caller reads every row of what it scans and doesn't care for their
+  // order. With a single column the rows of a block then come as is cheapest.
+  void AllowAnyOrder() noexcept;
+
   double ReadShare() const noexcept { return irs::LargestReadShare(_bound); }
 
   // Zonemap skip for the bulk loop: no row before the returned end can pass

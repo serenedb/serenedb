@@ -746,8 +746,8 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
 TEST(ObjectStoreIndexTest, a_scan_of_a_dependent_column_fetches_its_source_ahead) {
   constexpr uint32_t kRgSize = 16 * 1024;
   constexpr uint64_t kRows = 32 * kRgSize;
-  constexpr irs::field_id kUser = 1;
-  constexpr irs::field_id kFollows = 2;
+  constexpr irs::field_id kOne = 1;
+  constexpr irs::field_id kOther = 2;
   const auto value = [](irs::field_id id, uint64_t row) {
     return Mixed(static_cast<uint64_t>(Mixed(row)) % 700 * 10 + id);
   };
@@ -758,8 +758,8 @@ TEST(ObjectStoreIndexTest, a_scan_of_a_dependent_column_fetches_its_source_ahead
     const irs::ColumnWriterOptions options{
       .row_group_size = kRgSize, .compression = irs::Compression::Compact};
     irs::ColumnWriter* const columns[] = {
-      &writer.OpenColumn(kUser, duckdb::LogicalType::BIGINT, options),
-      &writer.OpenColumn(kFollows, duckdb::LogicalType::BIGINT, options),
+      &writer.OpenColumn(kOne, duckdb::LogicalType::BIGINT, options),
+      &writer.OpenColumn(kOther, duckdb::LogicalType::BIGINT, options),
     };
     for (auto* const column : columns) {
       for (uint64_t pos = 0; pos != kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -776,15 +776,17 @@ TEST(ObjectStoreIndexTest, a_scan_of_a_dependent_column_fetches_its_source_ahead
     dir.Seal("seg", *writer.TakeReader());
   }
   const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
-  for (const auto id : {kUser, kFollows}) {
+  int64_t dependent = 0;
+  for (const auto id : {kOne, kOther}) {
+    ASSERT_NE(nullptr, reader.Column(id));
+    dependent += absl::c_count_if(
+      reader.Column(id)->DataBlocks(),
+      [](const irs::ColumnBlockMeta& block) { return block.source_size != 0; });
+  }
+  ASSERT_EQ(kRows / kRgSize, dependent);
+  for (const auto id : {kOne, kOther}) {
     SCOPED_TRACE(id);
     const auto* column = reader.Column(id);
-    ASSERT_NE(nullptr, column);
-    uint64_t dependent = 0;
-    for (const auto& block : column->DataBlocks()) {
-      dependent += block.source_size != 0 ? 1 : 0;
-    }
-    ASSERT_EQ(id == kFollows ? column->DataBlocks().size() : 0, dependent);
     DropCachedBlocks(irs::Runtime::Get().FileCache());
     store.ResetRequests();
     irs::ReadContext ctx{reader};

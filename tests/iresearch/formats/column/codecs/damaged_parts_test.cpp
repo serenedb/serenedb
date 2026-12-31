@@ -92,12 +92,13 @@ class DamagedPartsTest : public TestBase {
   static bool Refused(const tests::IndexDir& dir, const Choose& part,
                       const Damage& damage, irs::field_id field, Read&& read) {
     const auto damaged = irs::FileName(kDamaged, irs::kColFile);
-    if (!dir.Has(damaged)) {
-      const auto bytes = dir.ReadWhole(irs::FileName(kSeg, irs::kColFile));
-      auto out = dir.Create(damaged);
-      out->WriteData(bytes.data(), bytes.size());
-      out->Close();
+    if (dir.Has(damaged)) {
+      dir.Remove(damaged);
     }
+    const auto bytes = dir.ReadWhole(irs::FileName(kSeg, irs::kColFile));
+    auto out = dir.Create(damaged);
+    out->WriteData(bytes.data(), bytes.size());
+    out->Close();
     auto meta = dir.ReadMeta(kSeg);
     damage.make(part(meta));
     dir.Seal(kDamaged, meta);

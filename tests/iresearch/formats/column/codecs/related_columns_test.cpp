@@ -784,6 +784,42 @@ std::vector<Shape> RandomShapes() {
        const auto m = Mix(k);
        return Number(m % 600 * 100 + (m / 600 % 10 == 0 ? m / 6000 % 100 : 7));
      }},
+    {"skewed amounts", LogicalType::INTEGER,
+     [](uint64_t k) {
+       const auto m = Mix(k);
+       const auto whole =
+         m % 600 * (m >> 20 & 255) / 256 * (m >> 28 & 255) / 256;
+       return Value::INTEGER(static_cast<int32_t>(
+         whole * 16 + (Mix(k + 1) % 10 >= 3 ? 15 : 11)));
+     }},
+    {"days", LogicalType::DATE,
+     [](uint64_t k) {
+       return Value::DATE(
+         duckdb::date_t{static_cast<int32_t>(9000 + Mix(k) % 1500)});
+     }},
+    {"decimals", LogicalType::DECIMAL(9, 2),
+     [](uint64_t k) {
+       return Value::DECIMAL(static_cast<int32_t>(Mix(k) % 100000), 9, 2);
+     }},
+    {"zeros of both signs", LogicalType::DOUBLE,
+     [](uint64_t k) {
+       return Value::DOUBLE(k % 5 == 0   ? -0.0
+                            : k % 5 == 1 ? 0.0
+                                         : static_cast<double>(Mix(k) % 50));
+     }},
+    {"ids", LogicalType::VARCHAR,
+     [](uint64_t k) {
+       return Value{absl::StrCat(Hex(Mix(k), 8), "-", Hex(Mix(k + 1), 12))};
+     }},
+    {"sentences", LogicalType::VARCHAR,
+     [](uint64_t k) {
+       return Value{absl::StrCat("the text number ", Mix(k) % 100000, " of ",
+                                 Mix(k + 1) % 50, " others")};
+     }},
+    {"empty or not", LogicalType::VARCHAR,
+     [](uint64_t k) {
+       return Value{k % 3 == 0 ? "" : absl::StrCat("x", Mix(k) % 100)};
+     }},
   };
 }
 
@@ -805,8 +841,9 @@ Table RandomTable(uint64_t seed) {
     const auto distinct = kDistinct[gen() % std::size(kDistinct)];
     constexpr uint64_t kRuns[] = {1, 1, 1, 4, 40, 1500};
     const auto run = kRuns[gen() % std::size(kRuns)];
-    constexpr uint64_t kNulls[] = {0, 0, 1, 30, 500, 990};
+    constexpr uint64_t kNulls[] = {0, 0, 1, 60, 120, 500, 990};
     const auto nulls = kNulls[gen() % std::size(kNulls)];
+    const uint64_t first_value = gen() % 6 == 0 ? rows / 7 : 0;
     const auto salt = gen();
     std::vector<uint64_t> key(rows);
     Column column{absl::StrCat("column ", i, " of ", shape.name,
@@ -821,7 +858,7 @@ Table RandomTable(uint64_t seed) {
       if (gen() % 1000 < exceptions) {
         key[row] = gen();
       }
-      column.rows.push_back(gen() % 1000 < nulls
+      column.rows.push_back(row < first_value || gen() % 1000 < nulls
                               ? Value{shape.type}
                               : shape.value(key[row] + salt % 5));
     }
@@ -832,7 +869,7 @@ Table RandomTable(uint64_t seed) {
 }
 
 TEST_F(RelatedColumnsTest, RandomTablesReadBack) {
-  for (uint64_t seed = 0; seed != 60; ++seed) {
+  for (uint64_t seed = 0; seed != 200; ++seed) {
     SCOPED_TRACE(absl::StrCat("seed ", seed));
     const auto table = RandomTable(seed);
     tests::IndexDir dir{TestEnv::MemoryRoot()};

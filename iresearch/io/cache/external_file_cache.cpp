@@ -31,7 +31,6 @@
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/destroy_buffer_upon.hpp"
 #include "iresearch/io/buffer/manager.hpp"
-#include "iresearch/io/files/disk_turns.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -384,7 +383,7 @@ idx_t InputFile::Hint(std::span<FileRange> ranges,
 void InputFile::Prefetch(idx_t offset, idx_t nr_bytes) const noexcept {
   if (mapping) {
     if (paged) {
-      DiskTurns::Reads(data + offset, nr_bytes);
+      PageResidency::NoteRead(data + offset, nr_bytes);
       mapping->Prefetch(offset, nr_bytes);
     }
     return;
@@ -507,7 +506,7 @@ bool InputFile::HintSlow(idx_t offset, idx_t nr_bytes) const noexcept {
   const bool fetch =
     nr_bytes <= HINT_CHUNK || !IsResidentSlow(offset, nr_bytes);
   if (fetch) {
-    DiskTurns::Reads(data + offset, nr_bytes);
+    PageResidency::NoteRead(data + offset, nr_bytes);
     mapping->Prefetch(offset, nr_bytes);
     MarkWarm(offset, nr_bytes);
   }

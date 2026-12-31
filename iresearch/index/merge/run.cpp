@@ -27,7 +27,6 @@
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment/segment.hpp"
-#include "iresearch/io/files/disk_turns.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -133,7 +132,7 @@ bool MergeRun::Rests(Clock::time_point now) const {
     return false;
   }
   SDB_IF_FAILURE("irs::MergeRun::Rests") { return true; }
-  return _works || _rests_until > now + duckdb::DiskTurns::Last();
+  return _works || _rests_until > now + MergeAdmission::kParked;
 }
 
 duckdb::SourceResultType MergeRun::Work(

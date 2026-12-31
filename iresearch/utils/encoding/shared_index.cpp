@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <utility>
 
-#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 
@@ -53,38 +52,38 @@ class IndexFinder {
  public:
   static void Find(PartCursor in, size_t rows, const SharedIndex& above,
                    std::vector<SharedIndex>& found) {
-    const byte_type head = *in.at++;
+    const byte_type head = in.ReadByte();
     const auto kind = static_cast<NumberKind>(head & 0xF);
     const auto word = static_cast<uint8_t>(head >> 4 & 3);
     IndexLevel level{
       .kind = kind,
       .word = word,
-      .offset = static_cast<size_t>(in.at - in.begin),
+      .offset = in.Position(),
     };
     switch (kind) {
       case NumberKind::Patch: {
         RowSet others;
-        in.at = others.Open(in.at, rows);
+        others.Open(in, rows);
         OpenNumbers<U>(in, others.Size());
         Find(in, rows, above, found);
         return;
       }
       case NumberKind::Runs: {
         RowSet starts;
-        in.at = starts.Open(in.at, rows);
+        starts.Open(in, rows);
         level.size = starts.Size() + 1;
         break;
       }
       case NumberKind::RunsAt: {
         PackedLine before;
-        in.at = before.Open(in.at, BlocksOf(rows) + 1);
+        before.Open(in, BlocksOf(rows) + 1);
         level.size = before[BlocksOf(rows)] + 1;
         OpenNumbers<uint32_t>(in, level.size);
         break;
       }
       case NumberKind::Dictionary: {
-        level.size = vread<uint64_t>(in.at);
-        level.offset = static_cast<size_t>(in.at - in.begin);
+        level.size = in.ReadVarint();
+        level.offset = in.Position();
         WithWord(word, [&]<typename C> { OpenNumbers<C>(in, rows); });
         break;
       }
@@ -94,7 +93,7 @@ class IndexFinder {
     SharedIndex index{
       .levels = above.levels,
       .size = level.size,
-      .end = static_cast<size_t>(in.at - in.begin),
+      .end = in.Position(),
     };
     index.levels.push_back(level);
     found.push_back(index);
@@ -116,7 +115,7 @@ std::vector<uint32_t> RunNumbers(PartCursor in, size_t rows,
   };
   if (level.kind == NumberKind::Runs) {
     RowSet starts;
-    starts.Open(in.at, rows);
+    starts.Open(in, rows);
     uint16_t listed[kBlockRows + 1];
     for (size_t block = 0; block != BlocksOf(rows); ++block) {
       const auto place = starts.Locate(block);
@@ -128,7 +127,7 @@ std::vector<uint32_t> RunNumbers(PartCursor in, size_t rows,
     }
   } else {
     PackedLine before;
-    in.at = before.Open(in.at, BlocksOf(rows) + 1);
+    before.Open(in, BlocksOf(rows) + 1);
     const auto starts = OpenNumbers<uint32_t>(in, level.size);
     uint32_t listed[kBlockRows];
     for (size_t block = 0; block != BlocksOf(level.size); ++block) {
@@ -171,12 +170,12 @@ std::vector<SharedIndex> IndexesOf(PartCursor in, size_t rows) {
   return found;
 }
 
-std::vector<uint32_t> GroupsOf(const byte_type* part, size_t rows,
+std::vector<uint32_t> GroupsOf(std::span<const byte_type> part, size_t rows,
                                const SharedIndex& index) {
   std::vector<uint32_t> groups;
   for (const auto& level : index.levels) {
     PartCursor in{part};
-    in.at += level.offset;
+    in.Advance(level.offset);
     auto here = level.kind == NumberKind::Dictionary
                   ? EntryNumbers(in, rows, level)
                   : RunNumbers(in, rows, level);

@@ -84,12 +84,13 @@ IRS_FORCE_INLINE void ForEachValid(const uint64_t* valid, const Piece& piece,
 
 enum class NullsIn : uint8_t { Nowhere, Values, RowSet, Elsewhere };
 
-inline NullsIn TakeNullsIn(encoding::PartCursor& in) noexcept {
-  auto nulls_in = static_cast<NullsIn>(*in.at++);
+inline NullsIn TakeNullsIn(encoding::PartCursor& in) {
+  auto nulls_in = static_cast<NullsIn>(in.ReadByte());
   if (nulls_in == NullsIn::Elsewhere) {
-    in = encoding::PartCursor{in.source};
-    nulls_in = static_cast<NullsIn>(*in.at++);
+    in = in.Source();
+    nulls_in = static_cast<NullsIn>(in.ReadByte());
   }
+  encoding::CheckPart(nulls_in < NullsIn::Elsewhere);
   return nulls_in;
 }
 
@@ -100,7 +101,7 @@ class RowNulls {
     _in = in;
     _values = values;
     if (_in == NullsIn::RowSet) {
-      at.at = _rows.Open(at.at, rows);
+      _rows.Open(at, rows);
     }
   }
 
@@ -128,6 +129,11 @@ class RowNulls {
       kept.block = block;
     }
     return kept.some ? kept.valid.data() : nullptr;
+  }
+
+  bool IsNull(uint64_t row) {
+    const auto* const valid = Valid(row / encoding::kBlockRows);
+    return valid && (valid[row % encoding::kBlockRows / 64] >> row % 64 & 1) == 0;
   }
 
   void ReadValidity(uint64_t first, duckdb::idx_t count, duckdb::Vector& result,

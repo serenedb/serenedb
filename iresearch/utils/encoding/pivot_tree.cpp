@@ -271,13 +271,19 @@ void PivotTree::Build(const SymbolDepths& depths, size_t symbols) noexcept {
   }
 }
 
-const byte_type* PivotTree::Open(const byte_type* in, size_t symbols) noexcept {
+void PivotTree::Open(PartCursor& in, size_t symbols) {
+  constexpr unsigned kDeepest = 15;
+  const auto* const packed = in.Take((symbols + 1) / 2);
   SymbolDepths depths{};
+  size_t leaves = 0;
   for (size_t symbol = 0; symbol != symbols; ++symbol) {
-    depths[symbol] = in[symbol / 2] >> symbol % 2 * 4 & 0xF;
+    const auto depth =
+      static_cast<uint8_t>(packed[symbol / 2] >> symbol % 2 * 4 & 0xF);
+    depths[symbol] = depth;
+    leaves += depth == 0 ? 0 : size_t{1} << (kDeepest - depth);
   }
+  CheckPart(leaves == 0 || leaves == size_t{1} << kDeepest);
   Build(depths, symbols);
-  return in + (symbols + 1) / 2;
 }
 
 void PivotTree::Write(Buffer& out) const {

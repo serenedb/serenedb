@@ -113,7 +113,7 @@ class NumberPart {
     const auto nulls_in = TakeNullsIn(in);
     auto numbers = encoding::OpenNumbers<U>(in, rows, bias);
     _nulls.Open(nulls_in, numbers.get(), in, rows);
-    _bytes.CheckEnd(in);
+    in.CheckEnd();
     return numbers;
   }
 
@@ -545,14 +545,16 @@ class NumberCollector final : public RowCollector {
     });
   }
 
-  static WrittenPart Plain(std::span<const U> values,
-                           duckdb::BaseStatistics stats,
-                           encoding::Buffer& bytes) {
+  WrittenPart Plain(std::span<const U> values, duckdb::BaseStatistics stats,
+                    encoding::Buffer& bytes) const {
     bytes.clear();
     auto* const out = encoding::Grow(bytes, values.size() * sizeof(U));
     for (size_t i = 0; i != values.size(); ++i) {
       encoding::WriteAs(out + i * sizeof(U),
                         static_cast<U>(values[i] + kBias<T>));
+    }
+    if (!_nulls.empty()) {
+      encoding::WriteRowSet(_nulls, values.size(), bytes);
     }
     return {Kind::Plain, std::move(stats)};
   }
@@ -584,7 +586,7 @@ WrittenPart NumberCollector<T>::Write(const PartTarget& target) {
   auto& bytes = target.encoder.bytes;
   const auto values = target.encoder.Values<U>(count);
   _rows.Read(values.data());
-  if (all_valid && target.compression == Compression::None) {
+  if (target.compression == Compression::None) {
     return Plain(values, std::move(stats), bytes);
   }
   std::fill_n(values.begin(), _leading, values[_leading]);

@@ -34,6 +34,7 @@ target_sources(
         encoding/numbers.cpp
         encoding/packed_block.cpp
         encoding/packed_line.cpp
+        encoding/part_bytes.cpp
         encoding/piece_finder.cpp
         encoding/piece_learner.cpp
         encoding/piece_pool.cpp

@@ -28,7 +28,6 @@
 #include <cstring>
 #include <utility>
 
-#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -39,6 +38,7 @@ namespace {
 
 inline constexpr size_t kLongestShape = 255;
 inline constexpr size_t kSampledTexts = 128;
+inline constexpr size_t kScatter = 2654435761;
 inline constexpr size_t kMostFields = 12;
 inline constexpr size_t kLargestGap = 4;
 inline constexpr size_t kWordChars = 8;
@@ -236,10 +236,13 @@ struct Places {
   std::vector<uint8_t> varies;
 };
 
+size_t WidestOf(FieldKind kind) noexcept {
+  return WithKind(kind, []<FieldKind K> { return Digit<K>::kMost; });
+}
+
 void AddField(size_t begin, size_t end, unsigned kinds, TextShape& shape) {
   const auto kind = static_cast<FieldKind>(std::countr_zero(kinds));
-  const size_t most =
-    WithKind(kind, []<FieldKind K> { return Digit<K>::kMost; });
+  const size_t most = WidestOf(kind);
   const size_t rest = (end - begin) % most;
   size_t width = kind == FieldKind::Decimal && rest != 0 ? rest : most;
   while (begin != end) {
@@ -359,8 +362,9 @@ bool TextField::Narrow() const noexcept {
 
 std::optional<TextShape> ShapeOf(std::span<const std::string_view> texts) {
   const size_t taken = std::min(texts.size(), kSampledTexts);
+  const size_t stride = texts.size() / std::max<size_t>(taken, 1);
   const auto sampled = [&](size_t i) {
-    return texts[i * texts.size() / taken];
+    return texts[i * stride + i * kScatter % stride];
   };
   std::array<uint16_t, kLongestShape + 1> sizes{};
   for (size_t i = 0; i != taken; ++i) {
@@ -441,19 +445,20 @@ void WriteShape(const TextShape& shape, Buffer& out) {
 }
 
 void FieldTexts::Open(PartCursor& in, size_t texts) {
-  const size_t size = *in.at++;
-  const size_t fields = *in.at++;
-  std::vector<TextField> found(fields);
+  const size_t size = in.ReadByte();
+  std::vector<TextField> found(in.ReadByte());
   size_t covered = 0;
   for (auto& field : found) {
-    field.begin = *in.at++;
-    field.width = *in.at++;
-    field.kind = static_cast<FieldKind>(*in.at++);
+    field.begin = in.ReadByte();
+    field.width = in.ReadByte();
+    field.kind = static_cast<FieldKind>(in.ReadByte());
+    CheckPart(field.kind <= FieldKind::Base32 &&
+              field.width <= WidestOf(field.kind) &&
+              size_t{field.begin} + field.width <= size);
     covered += field.width;
   }
-  _frame = {reinterpret_cast<const char*>(in.at), size};
+  _frame = in.ReadBytes(size);
   _framed = covered != size;
-  in.at += size;
   for (const auto& field : found) {
     if (field.Narrow()) {
       _narrow.push_back(

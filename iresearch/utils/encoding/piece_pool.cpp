@@ -107,20 +107,21 @@ void PiecePool::Write(Buffer& out) const {
   out.insert(out.end(), _bytes.begin(), _bytes.end());
 }
 
-void PoolView::Open(const byte_type* in) {
-  _groups.resize(vread<uint64_t>(in));
+void PoolView::Open(PartCursor& in) {
+  _groups.resize(in.CheckCount(in.ReadVarint()));
   uint32_t id = 0;
-  uint32_t start = 0;
+  uint64_t start = 0;
   for (auto& group : _groups) {
-    group.size = *in++;
-    const auto count = vread<uint32_t>(in);
+    group.size = in.ReadByte();
     group.first = id;
-    group.start = start;
-    id += count;
-    start += count * group.size;
+    group.start = static_cast<uint32_t>(start);
+    const uint64_t count = in.ReadVarint();
+    start += in.CheckCount(count) * group.size;
+    CheckPart(group.size != 0 && start <= in.Remaining());
+    id += static_cast<uint32_t>(count);
     group.end = id;
   }
-  _bytes = in;
+  _bytes = in.Take(start);
 }
 
 }  // namespace irs::encoding

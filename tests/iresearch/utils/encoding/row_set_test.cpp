@@ -39,9 +39,15 @@ void Check(const std::vector<uint32_t>& members, size_t rows) {
   WriteRowSet(members, rows, bytes);
   ASSERT_EQ(bytes.size(), RowSetBytes(members, rows));
   const tests::GuardedPart part{bytes};
+  PartCursor in{part.Bytes()};
   RowSet set;
-  ASSERT_EQ(part.Data() + bytes.size(), set.Open(part.Data(), rows));
+  set.Open(in, rows);
+  ASSERT_TRUE(in.AtEnd());
   ASSERT_EQ(rows, set.Rows());
+  tests::OpenOtherRows(rows, [&](size_t other) {
+    PartCursor damaged{part.Bytes()};
+    RowSet{}.Open(damaged, other);
+  });
   ASSERT_EQ(members.size(), set.Size());
   std::vector<bool> plain(rows);
   for (const uint32_t row : members) {

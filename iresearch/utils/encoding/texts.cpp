@@ -28,7 +28,6 @@
 #include <memory>
 #include <span>
 
-#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::encoding {
@@ -91,35 +90,37 @@ Texts::~Texts() = default;
 
 void Texts::OpenSizes(PartCursor& in, size_t texts) {
   _size = texts;
-  _form = static_cast<TextForm>(*in.at++);
-  in.at = _bytes.Open(in.at, Pages() + 1);
+  _form = static_cast<TextForm>(in.ReadByte());
+  CheckPart(_form <= TextForm::Fields);
+  _bytes.Open(in, Pages() + 1);
   _sizes.emplace(OpenNumbers<uint32_t>(in, texts));
 }
 
 void Texts::OpenTexts(PartCursor& in, const PoolView& pool,
                       PieceTables* tables) {
   if (_form == TextForm::Raw) {
-    _data = in.at;
-    in.at += Bytes();
+    _data = in.Take(Bytes());
     return;
   }
   if (_form == TextForm::Fields) {
     OpenFields(in, pool);
     return;
   }
-  _visible = vread<uint64_t>(in.at);
+  _visible = in.ReadVarint();
+  if (_visible > pool.Size()) [[unlikely]] {
+    PartErrors::Throw("its pool of pieces is incomplete");
+  }
   _pool = &pool;
   _tables = tables;
   _kinds = OpenNumbers<uint8_t>(in, _visible);
-  in.at = _codes.Open(in.at);
-  in.at = _starts.Open(in.at, Pages() + 1);
-  _data = in.at;
-  in.at += _starts[Pages()];
+  _codes.Open(in);
+  _starts.Open(in, Pages() + 1);
+  _data = in.Take(_starts[Pages()]);
 }
 
 void Texts::OpenFields(PartCursor& in, const PoolView& pool) {
   RowSetWalk others;
-  in.at = others.Open(in.at, _size);
+  others.Open(in, _size);
   _fields.Open(in, _size);
   if (others->Size() != 0) {
     _others = std::make_unique<Others>();
@@ -164,10 +165,6 @@ std::string_view Texts::ReadField(size_t text) {
   auto* const out = RoomFor(_one, _fields.TextSize() + kCopyStep);
   _fields.ReadOne(text, out);
   return {out, _fields.TextSize()};
-}
-
-size_t Texts::VisiblePieces() const noexcept {
-  return std::max(_visible, _others ? _others->texts.VisiblePieces() : 0);
 }
 
 const PieceTable& Texts::Table() {

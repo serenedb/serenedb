@@ -47,18 +47,6 @@ PinnedPart ColumnSegment::PinPart() const {
   return part;
 }
 
-void PinnedPart::CheckEnd(const encoding::PartCursor& in) const {
-  if (in.at != End(in)) [[unlikely]] {
-    ThrowCorrupted("column", "its layout doesn't end where its bytes do");
-  }
-}
-
-void PinnedPart::CheckInside(const encoding::PartCursor& in) const {
-  if (in.at > End(in)) [[unlikely]] {
-    ThrowCorrupted("column", "its layout doesn't end where its bytes do");
-  }
-}
-
 const Codec* GetCodec(Kind kind, duckdb::PhysicalType physical) noexcept {
   switch (kind) {
     case Kind::Constant:

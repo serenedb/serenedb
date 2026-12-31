@@ -43,6 +43,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -210,7 +211,7 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
       .rows = rows,
       .size = bytes.size(),
       .front_size = front_size,
-      .bytes = encoding::Buffer(bytes.size() + ReadContext::kReadSlack),
+      .bytes = encoding::Buffer(bytes.size() + encoding::kReadSlack),
       .pieces = state.pieces ? state.pieces->Fingerprint() : 0,
     };
     absl::c_copy(bytes, part.bytes.begin());

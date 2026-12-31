@@ -35,6 +35,7 @@ namespace irs::encoding {
 namespace {
 
 inline constexpr byte_type kBinned = 0x80;
+inline constexpr unsigned kMostCodeBits = 16;
 
 constexpr unsigned WidthFor(size_t codes) noexcept {
   return static_cast<unsigned>(std::bit_width(codes - 1));
@@ -155,23 +156,25 @@ void CodeBook::Write(Buffer& out) const {
   }
 }
 
-const byte_type* CodeBook::Open(const byte_type* in) {
-  const byte_type head = *in++;
+void CodeBook::Open(PartCursor& in) {
+  const byte_type head = in.ReadByte();
   _binned = (head & kBinned) != 0;
   if (!_binned) {
+    CheckPart(head <= kMostCodeBits);
     _bits = head;
     _bins = 1;
     _lows[0] = 0;
-    return in;
+    return;
   }
   _bins = head & ~kBinned;
-  in = _tree.Open(in, _bins);
+  CheckPart(_bins != 0 && _bins <= kMostBins);
+  _tree.Open(in, _bins);
   for (size_t bin = 0; bin != _bins; ++bin) {
-    _lows[bin] = TakeAs<uint16_t>(in);
-    _widths[bin] = *in++;
+    _lows[bin] = in.ReadFixed<uint16_t>();
+    _widths[bin] = in.ReadByte();
+    CheckPart(_widths[bin] <= kMostCodeBits);
   }
   _table.Set({_lows.data(), _bins}, {_widths.data(), _bins});
-  return in;
 }
 
 void CodeBook::Pack(std::span<const uint16_t> codes, Buffer& out) const {

@@ -28,41 +28,9 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
-#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 
 namespace irs::encoding {
-
-using Buffer = ScratchVector<byte_type>;
-
-template<typename T>
-IRS_FORCE_INLINE T ReadAs(const byte_type* from) noexcept {
-  T value;
-  std::memcpy(&value, from, sizeof(value));
-  return value;
-}
-
-template<typename T>
-IRS_FORCE_INLINE void WriteAs(byte_type* to, const T& value) noexcept {
-  std::memcpy(to, &value, sizeof(value));
-}
-
-template<typename T>
-IRS_FORCE_INLINE T TakeAs(const byte_type*& from) noexcept {
-  const auto value = ReadAs<T>(from);
-  from += sizeof(value);
-  return value;
-}
-
-IRS_FORCE_INLINE inline byte_type* Grow(Buffer& out, size_t bytes) {
-  const size_t size = out.size();
-  out.resize(size + bytes);
-  return out.data() + size;
-}
-
-template<typename T>
-IRS_FORCE_INLINE void PutAs(Buffer& out, T value) {
-  WriteAs(Grow(out, sizeof(value)), value);
-}
 
 IRS_FORCE_INLINE inline uint64_t BitsAt(const byte_type* in, size_t bit,
                                         unsigned bits) noexcept {
@@ -107,7 +75,7 @@ class BitSink {
 
 class PackedLine {
  public:
-  const byte_type* Open(const byte_type* in, size_t count) noexcept;
+  void Open(PartCursor& in, size_t count);
 
   IRS_FORCE_INLINE uint64_t operator[](size_t index) const noexcept {
     const uint64_t line = _base + index * _step;

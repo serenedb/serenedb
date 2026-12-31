@@ -28,6 +28,7 @@
 #include <span>
 
 #include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 
 namespace irs::encoding {
 
@@ -100,7 +101,7 @@ class RowSet {
     const byte_type* data;
   };
 
-  const byte_type* Open(const byte_type* in, size_t rows) noexcept;
+  void Open(PartCursor& in, size_t rows);
 
   size_t Rows() const noexcept { return _rows; }
 
@@ -133,9 +134,7 @@ class RowSet {
 
 class RowSetWalk {
  public:
-  const byte_type* Open(const byte_type* in, size_t rows) noexcept {
-    return _set.Open(in, rows);
-  }
+  void Open(PartCursor& in, size_t rows) { _set.Open(in, rows); }
 
   const RowSet* operator->() const noexcept { return &_set; }
 

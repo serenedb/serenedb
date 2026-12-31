@@ -43,7 +43,6 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/kept_entries.hpp"
@@ -151,7 +150,9 @@ std::shared_ptr<const OpenedPool> PoolOf(const ColumnSegment& segment) {
     auto block =
       segment.ctx.RegisterColBlock(segment.shared_offset, segment.shared_size);
     pool->bytes = Runtime::Get().Buffers().Pin(block);
-    pool->view.Open(pool->bytes.Ptr());
+    encoding::PartCursor in{{pool->bytes.Ptr(), segment.shared_size}};
+    pool->view.Open(in);
+    in.CheckEnd();
   }
   if (kept) {
     kept->cache_id = segment.cache_slot.cache_id;
@@ -169,14 +170,16 @@ class TextPart final : private encoding::PieceTables {
       _bytes{segment.PinPart()},
       _rows{segment.count},
       _rest{_bytes.Cursor()} {
-    auto head = TextHead::From(*_rest.at++);
+    auto head = TextHead::From(_rest.ReadByte());
     if (head.nulls == NullsIn::Elsewhere) {
-      _rest = encoding::PartCursor{_rest.source};
-      head = TextHead::From(*_rest.at++);
+      _rest = _rest.Source();
+      head = TextHead::From(_rest.ReadByte());
     }
+    encoding::CheckPart(head.nulls < NullsIn::Elsewhere);
     _dictionary = head.dictionary;
     if (_dictionary) {
-      const size_t entries = vread<uint64_t>(_rest.at);
+      const size_t entries = _rest.ReadVarint();
+      encoding::CheckPart(entries <= _rows);
       _codes.emplace(
         encoding::OpenNumbers<uint32_t>(_rest, _rows, kFirstEntry));
       _nulls.Open(head.nulls, &**_codes, _rest, _rows);
@@ -186,16 +189,12 @@ class TextPart final : private encoding::PieceTables {
       _nulls.Open(head.nulls, nullptr, _rest, _rows);
       _texts.OpenSizes(_rest, _rows - _nulls.Size());
     }
-    _bytes.CheckInside(_rest);
   }
 
   void OpenTexts(std::shared_ptr<const OpenedPool> pool) {
     _pool = std::move(pool);
     _texts.OpenTexts(_rest, _pool->view, this);
-    _bytes.CheckEnd(_rest);
-    if (_texts.VisiblePieces() > _pool->view.Size()) [[unlikely]] {
-      ThrowCorrupted("column", "its pool of pieces is incomplete");
-    }
+    _rest.CheckEnd();
   }
 
   bool Dictionary() const noexcept { return _dictionary; }
@@ -374,15 +373,6 @@ class Entries {
           Need(page);
         }
       }
-      if (!_part.Nulls().Any()) {
-        _values[kNullEntry] = _values[kFirstEntry];
-      }
-      if constexpr (kKept) {
-        KeepDictionary(
-          _slot, _dictionary,
-          _part.RawBytes() +
-            Size() * (sizeof(string_t) + sizeof(duckdb::hash_t)));
-      }
     }
     return _dictionary;
   }
@@ -460,6 +450,21 @@ class Entries {
       }
       _held = bytes;
       _left = 0;
+      Finish();
+    }
+  }
+
+  void Finish() {
+    if (!_part.Nulls().Any()) {
+      _values[kNullEntry] = _values[kFirstEntry];
+    }
+    if constexpr (kKept) {
+      if (Fits()) {
+        KeepDictionary(
+          _slot, _dictionary,
+          _part.RawBytes() +
+            Size() * (sizeof(string_t) + sizeof(duckdb::hash_t)));
+      }
     }
   }
 
@@ -470,7 +475,9 @@ class Entries {
       _held += _decoder.Decode(_part.Texts(), page, _dictionary->data,
                                _values + kFirstEntry + page * kPageTexts);
       word |= bit;
-      --_left;
+      if (--_left == 0) {
+        Finish();
+      }
     }
   }
 
@@ -725,8 +732,9 @@ class TextScan final : public SegmentScanState {
   }
 
   bool ServesWhole(uint64_t expected) const noexcept {
+    constexpr uint64_t kPerEntry = 4;
     return _entries.Ready() ||
-           (_entries.Fits() && expected >= _part.Entries());
+           (_entries.Fits() && expected * kPerEntry >= _part.Entries());
   }
 
   struct Window {

@@ -163,20 +163,29 @@ class SetBuilder {
 
 }  // namespace
 
-const byte_type* RowSet::Open(const byte_type* in, size_t rows) noexcept {
+void RowSet::Open(PartCursor& in, size_t rows) {
   const size_t blocks = BlocksOf(rows);
   const size_t marks = (blocks + kMarkBlocks - 1) / kMarkBlocks;
   _rows = rows;
-  in = _counts.Open(in, blocks);
-  in = _marks_before.Open(in, marks);
-  _data = _marks_offset.Open(in, marks);
+  _size = 0;
+  _counts.Open(in, blocks);
+  _marks_before.Open(in, marks);
+  _marks_offset.Open(in, marks);
   if (blocks == 0) {
-    _size = 0;
-    return _data;
+    return;
   }
-  const auto last = Locate(blocks - 1);
-  _size = last.before + last.count;
-  return last.data + ShapeOf(last.count, RowsOf(blocks - 1, rows)).bytes;
+  size_t bytes = _marks_offset[marks - 1];
+  CheckPart(bytes <= in.Remaining());
+  _size = _marks_before[marks - 1];
+  for (size_t block = (marks - 1) * kMarkBlocks; block != blocks; ++block) {
+    const size_t size = RowsOf(block, rows);
+    const size_t count = _counts[block];
+    CheckPart(count <= size);
+    _size += count;
+    bytes += ShapeOf(count, size).bytes;
+  }
+  CheckPart(_size <= rows);
+  _data = in.Take(bytes);
 }
 
 RowSet::Place RowSet::Locate(size_t block) const noexcept {

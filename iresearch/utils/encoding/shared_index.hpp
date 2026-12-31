@@ -46,7 +46,7 @@ struct SharedIndex {
 template<typename U>
 std::vector<SharedIndex> IndexesOf(PartCursor in, size_t rows);
 
-std::vector<uint32_t> GroupsOf(const byte_type* part, size_t rows,
+std::vector<uint32_t> GroupsOf(std::span<const byte_type> part, size_t rows,
                                const SharedIndex& index);
 
 template<typename U>

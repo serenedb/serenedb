@@ -76,9 +76,10 @@ TEST(PivotTreeTest, SymbolsOfEveryAlphabetComeBack) {
         body.resize((lead + bits + 7) / 8);
         const tests::GuardedPart head_part{head};
         const tests::GuardedPart part{body};
+        PartCursor in{head_part.Bytes()};
         PivotTree read;
-        ASSERT_EQ(head_part.Data() + head.size(),
-                  read.Open(head_part.Data(), symbols));
+        read.Open(in, symbols);
+        ASSERT_TRUE(in.AtEnd());
         std::vector<uint8_t> back(count + 64);
         ASSERT_EQ(lead + bits,
                   read.Unpack(part.Data(), lead, count, back.data()));
@@ -111,8 +112,10 @@ TEST(CodeBookTest, CodesComeBackWholeAndByPick) {
         Buffer head;
         book.Write(head);
         const tests::GuardedPart head_part{head};
+        PartCursor in{head_part.Bytes()};
         CodeBook read;
-        ASSERT_EQ(head_part.Data() + head.size(), read.Open(head_part.Data()));
+        read.Open(in);
+        ASSERT_TRUE(in.AtEnd());
         for (const size_t count : {size_t{1}, size_t{5}, size_t{1023},
                                    size_t{1024}}) {
           std::vector<uint16_t> codes(count);

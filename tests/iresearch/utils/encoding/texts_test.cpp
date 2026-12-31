@@ -61,6 +61,7 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
     compact ? NumberConfig{.bit_price = kSizeOnly, .slack = 1.2}
             : NumberConfig{}};
   TextWriter writer{numbers};
+  Random gen{16};
   PiecePool pool;
   std::vector<Buffer> parts;
   std::vector<size_t> fronts;
@@ -93,18 +94,29 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
   Buffer pool_bytes;
   pool.Write(pool_bytes);
   const tests::GuardedPart pool_part{pool_bytes};
+  PartCursor pool_in{pool_part.Bytes()};
   PoolView view;
-  view.Open(pool_part.Data());
+  view.Open(pool_in);
+  ASSERT_TRUE(pool_in.AtEnd());
   for (size_t g = 0; g != groups.size(); ++g) {
     const auto& group = groups[g];
-    const tests::GuardedPart part{parts[g]};
-    PartCursor in{part.Data()};
-    ++in.at;
+    tests::GuardedPart part{parts[g]};
+    PartCursor in{part.Bytes()};
+    in.Advance(1);
     Texts texts;
     texts.OpenSizes(in, group.size());
-    ASSERT_EQ(part.Data() + fronts[g], in.at);
+    ASSERT_EQ(fronts[g], in.Position());
     texts.OpenTexts(in, view);
-    ASSERT_EQ(part.Data() + parts[g].size(), in.at);
+    ASSERT_TRUE(in.AtEnd());
+    const auto open = [&](size_t size) {
+      PartCursor damaged{part.Bytes()};
+      damaged.Advance(1);
+      Texts other;
+      other.OpenSizes(damaged, size);
+      other.OpenTexts(damaged, view);
+    };
+    tests::OpenOtherRows(group.size(), open);
+    tests::OpenFlippedBits(part, gen, [&] { open(group.size()); });
     if (described && g == 0) {
       texts.Describe(*described);
     }
@@ -330,6 +342,16 @@ TEST(TextsTest, IdsOfOneShape) {
     Check(Groups(1, 3000, text), false, false, &how);
     EXPECT_NE(std::string::npos, how.find("fields")) << how;
   }
+}
+
+TEST(TextsTest, RisingNumbersOfAWholeRowGroup) {
+  std::string how;
+  Check(Groups(1, 122880,
+               [](size_t i) {
+                 return absl::StrCat("Customer#", absl::Dec(i, absl::kZeroPad9));
+               }),
+        false, false, &how);
+  EXPECT_NE(std::string::npos, how.find("fields1(line)")) << how;
 }
 
 TEST(TextsTest, FormsFollowTheContent) {

@@ -27,6 +27,7 @@
 
 #include "iresearch/utils/encoding/bin_table.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/encoding/pivot_tree.hpp"
 
 namespace irs::encoding {
@@ -47,7 +48,7 @@ class CodeBook {
 
   uint8_t BinOf(uint16_t code) const noexcept;
 
-  const byte_type* Open(const byte_type* in);
+  void Open(PartCursor& in);
 
   void Write(Buffer& out) const;
 

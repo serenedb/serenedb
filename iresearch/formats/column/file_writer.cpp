@@ -32,6 +32,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
@@ -39,7 +40,7 @@ namespace irs {
 namespace {
 
 constexpr uint64_t kLargePart = 4096;
-constexpr char kZeros[64]{};
+constexpr char kZeros[encoding::kBlockAlign]{};
 
 constexpr uint64_t AlignmentOf(uint64_t size) noexcept {
   return size < kLargePart ? 8 : sizeof(kZeros);
@@ -189,6 +190,10 @@ ColFileWriter::Output ColFileWriter::Finish() {
     Out().WriteData(open->bytes.data(), tail);
   }
   SDB_ASSERT(_out ? _out->Position() == end : end == 0);
+  if (_out) {
+    static_assert(encoding::kReadSlack <= sizeof(kZeros));
+    _out->WriteData(duckdb::const_data_ptr_cast(kZeros), encoding::kReadSlack);
+  }
   delete _spare.exchange(nullptr, std::memory_order_acquire);
   return std::move(_out);
 }

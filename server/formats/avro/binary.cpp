@@ -30,7 +30,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
-#include "server/formats/byte_cursor.hpp"
+#include "iresearch/utils/serializer/byte_cursor.hpp"
 
 namespace duckdb {
 namespace {

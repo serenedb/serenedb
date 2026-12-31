@@ -92,8 +92,6 @@ class ReadContext final : public BlockManager {
     duckdb::GlobalObjectCache::Handle cache;
   };
 
-  static constexpr uint64_t kReadSlack = 64;
-
   std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
                                                         uint64_t size);
   std::shared_ptr<duckdb::BlockHandle> RegisterFront(uint64_t offset,

@@ -29,7 +29,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/prefix_sum.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -69,7 +68,7 @@ IRS_FORCE_INLINE decltype(auto) WithWord(unsigned log2, F&& f) {
   if constexpr (sizeof(U) == 8) {
     return f.template operator()<uint64_t>();
   }
-  SDB_UNREACHABLE();
+  PartErrors::Throw("its numbers are wider than their type");
 }
 
 void ClearFrom(size_t rows, uint64_t* mask) noexcept {
@@ -156,19 +155,19 @@ IRS_FORCE_INLINE void WidenAdd(const W* IRS_RESTRICT in, size_t count, U base,
 
 class PackedData {
  public:
-  const byte_type* Open(const byte_type* in, size_t blocks) noexcept {
-    return _offsets.Open(in, blocks + 1);
-  }
+  void Open(PartCursor& in, size_t blocks) { _offsets.Open(in, blocks + 1); }
 
-  const byte_type* SetData(const byte_type* data, size_t size) noexcept {
-    _data = data;
+  void OpenData(PartCursor& in, size_t size) {
     const size_t blocks = BlocksOf(size);
     if (blocks == 0) {
-      return data;
+      return;
     }
-    const auto last = Block(blocks - 1);
-    return last.data +
-           bitpack::PackedBytes(RowsOf(blocks - 1, size), last.bits);
+    const uint64_t first = _offsets[blocks - 1];
+    const uint64_t bits = _offsets[blocks] - first;
+    CheckPart(bits <= 64 && first <= in.Remaining());
+    _data = in.Take(first * kLaneBytes +
+                    bitpack::PackedBytes(RowsOf(blocks - 1, size),
+                                         static_cast<unsigned>(bits)));
   }
 
   struct Place {
@@ -189,9 +188,9 @@ class PackedData {
 
 class Exceptions {
  public:
-  const byte_type* Open(const byte_type* in, size_t size) noexcept {
-    in = _rows.Open(in, size);
-    return _highs.Open(in, _rows->Size());
+  void Open(PartCursor& in, size_t size) {
+    _rows.Open(in, size);
+    _highs.Open(in, _rows->Size());
   }
 
   bool Any() const noexcept { return _rows->Size() != 0; }
@@ -223,7 +222,7 @@ class LineNumbers final : public Numbers<U> {
  public:
   LineNumbers(PartCursor& in, size_t size, U bias)
     : Numbers<U>{size}, _bias{bias} {
-    in.at = _line.Open(in.at, size);
+    _line.Open(in, size);
   }
 
   void Read(size_t block, U* out) final {
@@ -260,13 +259,13 @@ class PackedNumbers final : public Numbers<U> {
   PackedNumbers(PartCursor& in, size_t size, bool patched, U bias)
     : Numbers<U>{size}, _bias{bias} {
     const size_t blocks = BlocksOf(size);
-    in.at = _packed.Open(in.at, blocks);
-    in.at = _bases.Open(in.at, blocks);
+    _packed.Open(in, blocks);
+    _bases.Open(in, blocks);
     if (patched) {
-      in.at = _exceptions.Open(in.at, size);
+      _exceptions.Open(in, size);
     }
     in.Align();
-    in.at = _packed.SetData(in.at, size);
+    _packed.OpenData(in, size);
   }
 
   void Read(size_t block, U* out) final {
@@ -329,14 +328,14 @@ class DeltaNumbers final : public Numbers<U> {
   DeltaNumbers(PartCursor& in, size_t size, bool patched, U bias)
     : Numbers<U>{size}, _bias{bias} {
     const size_t blocks = BlocksOf(size);
-    in.at = _packed.Open(in.at, blocks);
-    in.at = _firsts.Open(in.at, blocks);
-    in.at = _least.Open(in.at, blocks);
+    _packed.Open(in, blocks);
+    _firsts.Open(in, blocks);
+    _least.Open(in, blocks);
     if (patched) {
-      in.at = _exceptions.Open(in.at, size);
+      _exceptions.Open(in, size);
     }
     in.Align();
-    in.at = _packed.SetData(in.at, size);
+    _packed.OpenData(in, size);
   }
 
   void Read(size_t block, U* out) final {
@@ -405,7 +404,7 @@ class BinNumbers final : public Numbers<U> {
   BinNumbers(PartCursor& in, size_t size, U bias)
     : Numbers<U>{size}, _bias{bias} {
     const size_t blocks = BlocksOf(size);
-    const byte_type head = *in.at++;
+    const byte_type head = in.ReadByte();
     const size_t bins = size_t{head} % 16 + 1;
     _holds_nulls = (head & 32) != 0;
     const size_t used = bins - (_holds_nulls ? 1 : 0);
@@ -413,30 +412,31 @@ class BinNumbers final : public Numbers<U> {
     _null_bin = static_cast<uint8_t>(bins - 1);
     _id_bits = static_cast<unsigned>(std::bit_width(bins - 1));
     if (_coded) {
-      in.at = _tree.Open(in.at, bins);
+      _tree.Open(in, bins);
     }
     PackedLine line;
-    in.at = line.Open(in.at, bins);
+    line.Open(in, bins);
+    const auto* const widths = in.Take(bins);
     std::array<W, kMostBins> lows;
     for (size_t bin = 0; bin != bins; ++bin) {
       lows[bin] = static_cast<W>(line[bin]);
+      CheckPart(widths[bin] <= 8 * sizeof(W));
     }
-    _table.Set({lows.data(), bins}, {in.at, bins});
+    _table.Set({lows.data(), bins}, {widths, bins});
     if constexpr (!kDelta) {
       _least = *std::min_element(lows.begin(), lows.begin() + used);
     }
     for (size_t bin = 0; bin != used; ++bin) {
       if constexpr (kDelta) {
-        _steps.Add(lows[bin], in.at[bin]);
+        _steps.Add(lows[bin], widths[bin]);
       } else {
         const uint64_t rise = uint64_t{lows[bin]} - _least;
-        _rise = std::max(_rise, rise + std::min(Ones(in.at[bin]), ~rise));
+        _rise = std::max(_rise, rise + std::min(Ones(widths[bin]), ~rise));
       }
     }
-    in.at += bins;
-    in.at = _bases.Open(in.at, blocks);
-    _data = _offsets.Open(in.at, blocks + 1);
-    in.at = _data + _offsets[blocks];
+    _bases.Open(in, blocks);
+    _offsets.Open(in, blocks + 1);
+    _data = in.Take(_offsets[blocks]);
   }
 
   void Read(size_t block, U* out) final {
@@ -613,9 +613,10 @@ class RunNumbers final : public Numbers<U> {
 
   NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
     if (_shared) {
-      _starts.Open(in.InSource().at, size);
+      auto there = in.TakeInSource();
+      _starts.Open(there, size);
     } else {
-      in.at = _starts.Open(in.at, size);
+      _starts.Open(in, size);
     }
     return OpenNumbers<U>(in, _starts->Size() + 1, bias);
   }
@@ -666,7 +667,8 @@ class DictionaryNumbers final : public Numbers<U> {
  public:
   DictionaryNumbers(PartCursor& in, size_t size, bool sorted, U bias)
     : Numbers<U>{size}, _sorted{sorted} {
-    const size_t entries = vread<uint64_t>(in.at);
+    const size_t entries = in.ReadVarint();
+    CheckPart(entries <= size);
     _codes = OpenNumbers<C>(in, size);
     _table.Open(in, entries, bias);
   }
@@ -742,8 +744,8 @@ template<typename U, typename H, typename L>
 class CutNumbers final : public Numbers<U> {
  public:
   CutNumbers(PartCursor& in, size_t size, U bias) : Numbers<U>{size} {
-    _unit = static_cast<U>(vread<uint64_t>(in.at));
-    _least = static_cast<U>(vread<uint64_t>(in.at));
+    _unit = static_cast<U>(in.ReadVarint());
+    _least = static_cast<U>(in.ReadVarint());
     _base = static_cast<U>(_least + bias);
     _high = OpenNumbers<H>(in, size);
     _low = OpenNumbers<L>(in, size);
@@ -878,7 +880,7 @@ class PatchNumbers final : public Numbers<U> {
 
  private:
   NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
-    in.at = _rows.Open(in.at, size);
+    _rows.Open(in, size);
     return OpenNumbers<U>(in, _rows->Size(), bias);
   }
 
@@ -891,9 +893,9 @@ template<typename U, typename W>
 class ScaleNumbers final : public Numbers<U> {
  public:
   ScaleNumbers(PartCursor& in, size_t size, U bias) : Numbers<U>{size} {
-    _least = static_cast<U>(vread<uint64_t>(in.at));
+    _least = static_cast<U>(in.ReadVarint());
     _base = static_cast<U>(_least + bias);
-    _factor = static_cast<U>(vread<uint64_t>(in.at));
+    _factor = static_cast<U>(in.ReadVarint());
     _inner = OpenNumbers<W>(in, size);
   }
 
@@ -946,9 +948,9 @@ class StrideNumbers final : public Numbers<U> {
  public:
   StrideNumbers(PartCursor& in, size_t size, U bias)
     : Numbers<U>{size}, _bias{bias} {
-    _stride = size_t{*in.at++} + 1;
-    _least = static_cast<U>(vread<uint64_t>(in.at));
-    in.at = _firsts.Open(in.at, BlocksOf(size) * _stride);
+    _stride = size_t{in.ReadByte()} + 1;
+    _least = static_cast<U>(in.ReadVarint());
+    _firsts.Open(in, BlocksOf(size) * _stride);
     _steps = OpenNumbers<U>(in, size);
   }
 
@@ -1025,7 +1027,8 @@ class ListNumbers final : public Numbers<U> {
  private:
   NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
     const size_t blocks = BlocksOf(size);
-    in.at = _ends.Open(in.at, blocks + 1);
+    _ends.Open(in, blocks + 1);
+    CheckPart(_ends[blocks] <= size);
     return OpenNumbers<U>(in, _ends[blocks], bias);
   }
 
@@ -1132,13 +1135,14 @@ class RunAtNumbers final : public Numbers<U> {
   static constexpr size_t kFewRuns = 24;
 
   NumbersPtr<uint32_t> OpenShared(PartCursor& in, size_t size) {
-    auto there = in.InSource();
+    auto there = in.TakeInSource();
     return OpenStarts(there, size);
   }
 
   NumbersPtr<uint32_t> OpenStarts(PartCursor& in, size_t size) {
     const size_t blocks = BlocksOf(size);
-    in.at = _before.Open(in.at, blocks + 1);
+    _before.Open(in, blocks + 1);
+    CheckPart(_before[blocks] < size);
     _runs = _before[blocks] + 1;
     return OpenNumbers<uint32_t>(in, _runs);
   }
@@ -1223,8 +1227,10 @@ class TupleNumbers final : public Numbers<U> {
   }
 
   NumbersPtr<uint16_t> Open(PartCursor& in, size_t size, U bias) {
-    _arity = size_t{1} << *in.at++;
-    const size_t entries = vread<uint64_t>(in.at);
+    const unsigned log2 = in.ReadByte();
+    const size_t entries = in.ReadVarint();
+    CheckPart(log2 <= 3 && entries < size + (size_t{1} << log2));
+    _arity = size_t{1} << log2;
     _table.Open(in, entries, bias);
     return OpenNumbers<uint16_t>(in, (size + _arity - 1) / _arity);
   }
@@ -1241,15 +1247,17 @@ class DecimalNumbers final : public Numbers<U> {
   using Float = std::conditional_t<sizeof(U) == 8, double, float>;
 
   DecimalNumbers(PartCursor& in, size_t size) : Numbers<U>{size} {
-    const byte_type head = *in.at++;
-    _step.exponent = head & 0x1F;
+    const byte_type head = in.ReadByte();
     if (head == kDivisor) {
       _step.form = DecimalForm::Divisor;
-      _step.divisor = static_cast<double>(vread<uint64_t>(in.at));
+      _step.divisor = static_cast<double>(in.ReadVarint());
     } else {
-      _step.factor = *in.at++;
+      _step.exponent = head;
+      _step.factor = in.ReadByte();
+      CheckPart(_step.exponent < kPowers.size() &&
+                _step.factor < kPowers.size());
     }
-    _base = static_cast<int64_t>(TakeAs<uint64_t>(in.at));
+    _base = in.ReadFixed<int64_t>();
     _inner = OpenNumbers<W>(in, size);
   }
 
@@ -1324,7 +1332,7 @@ class DecimalNumbers final : public Numbers<U> {
 
 template<typename U>
 NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
-  const byte_type head = *in.at++;
+  const byte_type head = in.ReadByte();
   const auto kind = static_cast<NumberKind>(head & 0xF);
   const unsigned word = head >> 4 & 3;
   const unsigned other = head >> 6;
@@ -1382,10 +1390,10 @@ NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
           return std::make_unique<DecimalNumbers<U, W>>(in, size);
         });
       }
-      break;
+      PartErrors::Throw("its numbers are wider than their type");
     case NumberKind::Elsewhere: {
-      auto there = in.InSource();
-      const auto base = static_cast<U>(vread<uint64_t>(in.at));
+      auto there = in.TakeInSource();
+      const auto base = static_cast<U>(in.ReadVarint());
       return OpenNumbers<U>(there, size, static_cast<U>(bias - base));
     }
   }

@@ -45,13 +45,13 @@ void Check(const std::vector<U>& source, Random& gen, size_t least_indexes) {
   NumberWriter writer;
   writer.Write<U>({.values = source}, source_bytes);
   const tests::GuardedPart source_part{source_bytes};
-  PartCursor in{source_part.Data()};
-  ++in.at;
+  PartCursor in{source_part.Bytes()};
+  in.Advance(1);
   const auto indexes = IndexesOf<U>(in, kRows);
   ASSERT_LE(least_indexes, indexes.size());
   for (const auto& index : indexes) {
     ASSERT_LE(index.end, source_bytes.size());
-    const auto groups = GroupsOf(source_part.Data(), kRows, index);
+    const auto groups = GroupsOf(source_part.Bytes(), kRows, index);
     ASSERT_EQ(kRows, groups.size());
     std::vector<int64_t> of_group(index.size, -1);
     for (size_t row = 0; row != kRows; ++row) {
@@ -75,10 +75,10 @@ void Check(const std::vector<U>& source, Random& gen, size_t least_indexes) {
       Buffer bytes{byte_type{2}};
       writer.WriteGrouped<uint32_t>(grouped, index, kRows, false, bytes);
       const tests::GuardedPart part{bytes};
-      PartCursor from{part.Data(), source_part.Data()};
-      ++from.at;
+      PartCursor from{part.Bytes(), source_part.Bytes().first(index.end)};
+      from.Advance(1);
       const auto numbers = OpenNumbers<uint32_t>(from, kRows);
-      ASSERT_EQ(part.Data() + bytes.size(), from.at);
+      ASSERT_TRUE(from.AtEnd());
       std::vector<uint32_t> read(kBlockRows);
       for (size_t block = 0; block != BlocksOf(kRows); ++block) {
         numbers->Read(block, read.data());

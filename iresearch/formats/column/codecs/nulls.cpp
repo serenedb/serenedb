@@ -37,7 +37,6 @@ namespace irs::codecs {
 namespace {
 
 using duckdb::idx_t;
-using encoding::kBlockRows;
 
 struct NullsScan final : SegmentScanState {
   explicit NullsScan(const ColumnSegment& segment) : every{segment.size == 0} {
@@ -45,13 +44,8 @@ struct NullsScan final : SegmentScanState {
       bytes = segment.PinPart();
       auto in = bytes.Cursor();
       nulls.Open(NullsIn::RowSet, nullptr, in, segment.count);
-      bytes.CheckEnd(in);
+      in.CheckEnd();
     }
-  }
-
-  bool Valid(uint64_t row) {
-    const auto* const valid = nulls.Valid(row / kBlockRows);
-    return !valid || (valid[row % kBlockRows / 64] >> row % 64 & 1) != 0;
   }
 
   PinnedPart bytes;
@@ -112,7 +106,7 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t,
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
   const uint64_t first = state.GetPositionInSegment();
   for (idx_t i = 0; i < sel_count; ++i) {
-    if (!scan.Valid(first + sel.get_index(i))) {
+    if (scan.nulls.IsNull(first + sel.get_index(i))) {
       validity.SetInvalid(offset + i);
     }
   }
@@ -134,7 +128,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
     state.GetOrCreateSegmentState<NullsScan>([&] { return InitScan(segment); });
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
   for (idx_t i = 0; i < count; ++i) {
-    if (scan.every || !scan.Valid(rows[i])) {
+    if (scan.every || scan.nulls.IsNull(rows[i])) {
       validity.SetInvalid(offset + result_sel.get_index(i));
     }
   }

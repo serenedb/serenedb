@@ -28,6 +28,7 @@
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/encoding/pieces.hpp"
 
 namespace irs::encoding {
@@ -106,7 +107,7 @@ class PoolView {
     uint8_t size;
   };
 
-  void Open(const byte_type* in);
+  void Open(PartCursor& in);
 
   size_t Size() const noexcept {
     return _groups.empty() ? 0 : _groups.back().end;

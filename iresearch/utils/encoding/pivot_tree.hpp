@@ -26,6 +26,7 @@
 #include <span>
 
 #include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 
 namespace irs::encoding {
 
@@ -44,7 +45,7 @@ class PivotTree {
  public:
   void Build(const SymbolDepths& depths, size_t symbols) noexcept;
 
-  const byte_type* Open(const byte_type* in, size_t symbols) noexcept;
+  void Open(PartCursor& in, size_t symbols);
 
   void Write(Buffer& out) const;
 

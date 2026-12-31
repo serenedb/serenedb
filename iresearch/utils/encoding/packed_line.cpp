@@ -100,20 +100,13 @@ byte_type* PutLine(const Line& line, byte_type* to) noexcept {
 
 }  // namespace
 
-const byte_type* PackedLine::Open(const byte_type* in, size_t count) noexcept {
-  const auto bits = TakeAs<uint8_t>(in);
-  const auto lengths = TakeAs<uint8_t>(in);
-  const auto take = [&](size_t bytes) {
-    uint64_t value = 0;
-    std::memcpy(&value, in, bytes);
-    in += bytes;
-    return value;
-  };
-  _bits = bits;
-  _base = UnfoldSign(take(lengths % 16));
-  _step = take(lengths / 16);
-  _rest = in;
-  return in + bitpack::PackedBytes(count, bits);
+void PackedLine::Open(PartCursor& in, size_t count) {
+  _bits = in.ReadByte();
+  CheckPart(_bits <= 64);
+  const size_t lengths = in.ReadByte();
+  _base = UnfoldSign(in.ReadShort(lengths % 16));
+  _step = in.ReadShort(lengths / 16);
+  _rest = in.Take(bitpack::PackedBytes(count, _bits));
 }
 
 size_t PackedLineBytes(std::span<const uint64_t> values) noexcept {

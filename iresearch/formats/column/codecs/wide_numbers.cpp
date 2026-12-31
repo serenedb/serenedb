@@ -75,8 +75,8 @@ struct WideFields {
     return fields;
   }
 
-  static WideFields Take(const byte_type*& in) noexcept {
-    return {encoding::TakeAs<Wide>(in)};
+  static WideFields Take(encoding::PartCursor& in) {
+    return {encoding::ReadAs<Wide>(in.Take(sizeof(Wide)))};
   }
 
   void Put(encoding::Buffer& out) const { encoding::PutAs(out, base); }
@@ -108,7 +108,7 @@ struct WideFields<duckdb::interval_t> {
     return {};
   }
 
-  static WideFields Take(const byte_type*&) noexcept { return {}; }
+  static WideFields Take(encoding::PartCursor&) noexcept { return {}; }
 
   void Put(encoding::Buffer&) const noexcept {}
 
@@ -138,12 +138,12 @@ class WideScan final : public SegmentScanState {
   explicit WideScan(const ColumnSegment& segment) : _bytes{segment.PinPart()} {
     auto in = _bytes.Cursor();
     const auto nulls_in = TakeNullsIn(in);
-    _fields = WideFields<T>::Take(in.at);
+    _fields = WideFields<T>::Take(in);
     for (auto& numbers : _numbers) {
       numbers.emplace(encoding::OpenNumbers<uint64_t>(in, segment.count));
     }
     _nulls.Open(nulls_in, &**_numbers.front(), in, segment.count);
-    _bytes.CheckEnd(in);
+    in.CheckEnd();
   }
 
   void Read(uint64_t first, idx_t count, duckdb::Vector& result, idx_t offset) {

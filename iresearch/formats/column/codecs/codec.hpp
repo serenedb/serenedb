@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,7 +40,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/encoding/numbers.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/scan_type.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -70,15 +71,11 @@ struct SharedScanState {
 
 struct PinnedPart {
   encoding::PartCursor Cursor() const {
-    return encoding::PartCursor{own.Ptr(),
-                                source.IsValid() ? source.Ptr() : nullptr};
-  }
-
-  void CheckEnd(const encoding::PartCursor& in) const;
-  void CheckInside(const encoding::PartCursor& in) const;
-
-  const byte_type* End(const encoding::PartCursor& in) const {
-    return in.begin + (in.begin == own.Ptr() ? own_size : source_size);
+    std::span<const byte_type> there;
+    if (source.IsValid()) {
+      there = {source.Ptr(), source_size};
+    }
+    return encoding::PartCursor{{own.Ptr(), own_size}, there};
   }
 
   duckdb::BufferHandle own;

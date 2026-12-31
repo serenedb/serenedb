@@ -259,10 +259,10 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
   const size_t size = bytes.size();
   bytes.insert(bytes.end(), 5, kOther);
   const tests::GuardedPart part{{bytes.data(), size}};
-  PartCursor in{part.Data()};
-  in.at += 3;
+  PartCursor in{part.Bytes()};
+  in.Advance(3);
   const auto numbers = OpenNumbers<U>(in, rows);
-  ASSERT_EQ(part.Data() + size, in.at);
+  ASSERT_TRUE(in.AtEnd());
   ASSERT_EQ(rows, numbers->Size());
   std::string text;
   numbers->Describe(text);
@@ -438,6 +438,31 @@ TYPED_TEST(NumbersTest, EveryKindIsChosenForItsPattern) {
   }
 }
 
+TYPED_TEST(NumbersTest, DamagedStreamsOpenInsideTheirBytes) {
+  using U = TypeParam;
+  Random gen{15};
+  const auto patterns = Patterns<U>();
+  for (int i = 0; i != 1500; ++i) {
+    const auto& pattern = patterns[gen() % patterns.size()];
+    const size_t rows = 1 + gen() % 9000;
+    const auto values = pattern.make(rows, gen);
+    NumberWriter writer{{
+      .slack = 100,
+      .off = static_cast<uint32_t>(gen() & gen()) &
+             ~(1U << static_cast<unsigned>(NumberKind::Packed)),
+    }};
+    Buffer bytes;
+    writer.Write<U>({.values = values}, bytes);
+    tests::GuardedPart part{bytes};
+    const auto open = [&](size_t size) {
+      PartCursor in{part.Bytes()};
+      OpenNumbers<U>(in, size);
+    };
+    tests::OpenOtherRows(rows, open);
+    tests::OpenFlippedBits(part, gen, [&] { open(rows); });
+  }
+}
+
 template<typename F>
 class DecimalsTest : public ::testing::Test {};
 
@@ -500,7 +525,7 @@ TEST(NumberCursorTest, CopiesAnyRange) {
   Buffer bytes;
   NumberWriter{}.Write<uint32_t>({.values = values}, bytes);
   const tests::GuardedPart part{bytes};
-  PartCursor in{part.Data()};
+  PartCursor in{part.Bytes()};
   NumberCursor<uint32_t> cursor{OpenNumbers<uint32_t>(in, values.size())};
   for (int i = 0; i != 500; ++i) {
     const size_t first = gen() % values.size();

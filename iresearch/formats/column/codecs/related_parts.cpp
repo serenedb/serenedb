@@ -129,18 +129,21 @@ bool OneNumberPerRow(duckdb::PhysicalType physical) {
                               []<typename T> { return kOneNumber<T>; });
 }
 
+std::span<const byte_type> BytesOf(const EncodedPart& part) noexcept {
+  return {part.bytes.data(), part.size};
+}
+
 template<typename U>
 class StoredRows {
  public:
   StoredRows(const Column& column, U bias)
     : _rows{column.part->rows}, _bias{bias} {
-    const auto* const bytes = column.part->bytes.data();
     if (column.part->kind == Kind::Plain) {
-      _plain = bytes;
+      _plain = column.part->bytes.data();
       return;
     }
-    PartCursor in{bytes};
-    in.at += column.begin;
+    PartCursor in{BytesOf(*column.part)};
+    in.Advance(column.begin);
     _numbers = encoding::OpenNumbers<U>(in, _rows);
     _nulls.Open(column.nulls, _numbers.get(), in, _rows);
   }
@@ -252,23 +255,23 @@ class Relations {
       return;
     }
     Column column{.part = &part, .end = part.size};
-    PartCursor in{part.bytes.data()};
+    PartCursor in{BytesOf(part)};
     if (part.kind == Kind::Texts) {
-      const auto head = TextHead::From(*in.at++);
+      const auto head = TextHead::From(in.ReadByte());
       if (!head.dictionary) {
         return;
       }
       column.nulls = head.nulls;
-      column.entries = vread<uint64_t>(in.at);
+      column.entries = in.ReadVarint();
       part.least = 0;
       part.most = column.entries - 1;
     } else if (part.kind == Kind::Numbers && OneNumberPerRow(part.physical)) {
-      column.nulls = static_cast<NullsIn>(*in.at++);
+      column.nulls = static_cast<NullsIn>(in.ReadByte());
     } else if (part.kind != Kind::Plain) {
       return;
     }
     if (part.kind != Kind::Plain) {
-      column.begin = static_cast<size_t>(in.at - in.begin);
+      column.begin = in.Position();
       WithStored(column, [&]<typename U>(U) { FindIndexes<U>(in, column); });
     }
     const size_t place = static_cast<size_t>(&part - _parts.data());
@@ -288,22 +291,36 @@ class Relations {
         best = std::move(index);
       }
     }
-    encoding::OpenNumbers<U>(in, _rows);
-    column.end = static_cast<size_t>(in.at - in.begin);
+    const auto numbers = encoding::OpenNumbers<U>(in, _rows);
+    column.end = in.Position();
     auto& dense = column.over[1];
-    const auto& part = *column.part;
-    if (dense.size == 0 && part.least < part.most &&
-        part.most - part.least < _rows / 2) {
-      dense.size = part.most - part.least + 1;
-      dense.end = column.end;
-      dense.levels.push_back({
-        .kind = encoding::NumberKind::Dictionary,
-        .word = static_cast<uint8_t>(std::countr_zero(sizeof(U))),
-        .offset = column.begin,
-        .size = dense.size,
-        .base = part.least,
-      });
+    auto least = column.part->least;
+    auto most = column.part->most;
+    if (dense.size != 0 || least >= most || most - least >= _rows / 2) {
+      return;
     }
+    if (column.nulls == NullsIn::Values) {
+      U values[kBlockRows];
+      for (size_t block = 0; block != BlocksOf(_rows); ++block) {
+        numbers->Read(block, values);
+        for (size_t i = 0; i != RowsOf(block, _rows); ++i) {
+          least = std::min<uint64_t>(least, values[i]);
+          most = std::max<uint64_t>(most, values[i]);
+        }
+      }
+      if (most - least >= _rows / 2) {
+        return;
+      }
+    }
+    dense.size = most - least + 1;
+    dense.end = column.end;
+    dense.levels.push_back({
+      .kind = encoding::NumberKind::Dictionary,
+      .word = static_cast<uint8_t>(std::countr_zero(sizeof(U))),
+      .offset = column.begin,
+      .size = dense.size,
+      .base = least,
+    });
   }
 
   void Sample(Column& column) {
@@ -471,7 +488,7 @@ class Relations {
 
   std::vector<uint32_t> GroupsOver(size_t source, Over over) const {
     const auto& column = _columns[source];
-    return encoding::GroupsOf(column.part->bytes.data(), _rows,
+    return encoding::GroupsOf(BytesOf(*column.part), _rows,
                               column.IndexOver(over));
   }
 
@@ -619,14 +636,14 @@ class Relations {
   }
 
   size_t TextsBegin(const Column& column) const {
-    PartCursor in{column.part->bytes.data()};
-    in.at += column.end;
+    PartCursor in{BytesOf(*column.part)};
+    in.Advance(column.end);
     if (column.nulls == NullsIn::RowSet) {
       encoding::RowSet nulls;
-      in.at = nulls.Open(in.at, _rows);
+      nulls.Open(in, _rows);
     }
     in.Align();
-    return static_cast<size_t>(in.at - in.begin);
+    return in.Position();
   }
 
   void Assign() {

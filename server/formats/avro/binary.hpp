@@ -29,8 +29,8 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/serializer/byte_cursor.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
-#include "server/formats/byte_cursor.hpp"
 
 namespace duckdb {
 

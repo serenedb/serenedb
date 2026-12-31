@@ -30,6 +30,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/string.hpp"
@@ -134,21 +135,20 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   }
   const auto offset = range->first & ~kFront;
   const auto size = range->second;
-  const auto readable = size + kReadSlack;
-  const bool inside = offset + readable <= File()->GetSize();
-  if (inside && Maps(offset, readable)) {
+  const auto readable = size + encoding::kReadSlack;
+  if (Maps(offset, readable)) {
     return std::make_unique<duckdb::Block>(duckdb::BlockAllocator::Get(),
                                            block_id, *_mapping, offset, size,
                                            /*block_header_size=*/0);
   }
   duckdb::FilePin pinned;
-  if (inside && Wraps(offset, readable)) {
+  if (Wraps(offset, readable)) {
     pinned = File()->Pin(offset, readable);
-  } else if (inside && !_mapping) {
+  } else if (!_mapping) {
     pinned = File()->PinCopy(offset, readable);
   } else {
     pinned = duckdb::ExternalFileCache::AllocateUncached(readable);
-    Read(offset, pinned.GetDataMutable(), size);
+    Read(offset, pinned.GetDataMutable(), readable);
   }
   ColMapping bytes{pinned.Ptr(), size};
   return std::make_unique<PinnedColBlock>(

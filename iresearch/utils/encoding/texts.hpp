@@ -55,8 +55,6 @@ class Texts {
   void OpenTexts(PartCursor& in, const PoolView& pool,
                  PieceTables* tables = nullptr);
 
-  size_t VisiblePieces() const noexcept;
-
   size_t Size() const noexcept { return _size; }
 
   size_t Pages() const noexcept { return PagesOf(_size); }

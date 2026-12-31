@@ -135,16 +135,18 @@ struct ScalarExecutor {
   static constexpr bool TAKES_BATCHES = requires { &ADAPTER::Batch; };
 
   template<typename INPUT_TYPE>
-  static bool GatherBatch(const INPUT_TYPE* input_data,
-                          const SelectionVector& sel,
-                          const ValidityMask& validity, idx_t begin, idx_t end,
-                          INPUT_TYPE* values) {
-    auto first = begin;
-    while (first < end && !validity.RowIsValid(first)) {
-      first++;
-    }
-    if (first == end) {
+  IRS_NO_INLINE static bool GatherBatch(const INPUT_TYPE* input_data,
+                                        const SelectionVector& sel,
+                                        const ValidityMask& validity,
+                                        idx_t begin, idx_t end,
+                                        INPUT_TYPE* values) {
+    static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
+    if (validity.CountValid(begin, end) <= FEW_VALUES) {
       return false;
+    }
+    auto first = begin;
+    while (!validity.RowIsValid(first)) {
+      first++;
     }
     const auto filler = input_data[sel.get_index(first)];
     for (auto row = begin; row < end; row++) {
@@ -170,33 +172,25 @@ struct ScalarExecutor {
                              ValidityMask& result_validity, ADAPTER& adapter) {
     static_assert(BATCH_SIZE % ValidityMask::BITS_PER_VALUE == 0);
     static constexpr idx_t MAX_REFUSALS = 2;
-    static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
     std::array<INPUT_TYPE, BATCH_SIZE> gathered;
     idx_t refusals = 0;
     for (idx_t begin = 0; begin < count; begin += BATCH_SIZE) {
       const auto end = std::min<idx_t>(begin + BATCH_SIZE, count);
-      const auto entries = ValidityMask::EntryCount(end);
-      bool has_null = false;
-      for (auto entry_idx = begin / ValidityMask::BITS_PER_VALUE;
-           entry_idx < entries; entry_idx++) {
-        has_null |=
-          !ValidityMask::AllValid(result_validity.GetValidityEntry(entry_idx));
-      }
-      if (refusals < MAX_REFUSALS &&
-          (!has_null || result_validity.CountValid(begin, end) > FEW_VALUES)) {
+      if (refusals < MAX_REFUSALS) {
         auto values = input_data + begin;
-        if (has_null || sel.IsSet()) {
-          if (!GatherBatch(input_data, sel, result_validity, begin, end,
-                           gathered.data())) {
+        if (sel.IsSet() || !result_validity.CheckAllValid(end, begin)) {
+          values = GatherBatch(input_data, sel, result_validity, begin, end,
+                               gathered.data())
+                     ? gathered.data()
+                     : nullptr;
+        }
+        if (values) {
+          if (adapter.Batch(values, end - begin, result_data + begin)) {
+            refusals = 0;
             continue;
           }
-          values = gathered.data();
+          refusals++;
         }
-        if (adapter.Batch(values, end - begin, result_data + begin)) {
-          refusals = 0;
-          continue;
-        }
-        refusals++;
       }
       result_validity.ForEachValidRow(
         begin, end, [&](idx_t row) IRS_FORCE_INLINE {

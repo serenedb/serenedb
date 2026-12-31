@@ -107,6 +107,9 @@ class PlansBySize {
   }
 
   template<typename T>
+    requires requires(const ReadPlan& plan, const char* text, T& out) {
+      plan.Read(text, out);
+    }
   bool Read(std::string_view text, T& out) const {
     const auto* const plan = ForText(text.size());
     return plan && plan->Read(text.data(), out);

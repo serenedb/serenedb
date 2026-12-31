@@ -449,7 +449,13 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportCast(
   const auto& target_type = expression.GetReturnType();
   std::optional<LogicalType> storage_type;
   if (target_type.IsAggregateState()) {
-    storage_type = target_type.WithoutName();
+    storage_type = TypeVisitor::VisitReplace(
+      target_type.WithoutName(), [](const LogicalType& type) {
+        return type.id() == LogicalTypeId::VARCHAR &&
+                   !StringType::GetCollation(type).empty()
+                 ? LogicalType::VARCHAR
+                 : type;
+      });
   }
   const auto& sql_type = storage_type ? *storage_type : target_type;
   if (!SQLExportHelpers::IsSQLRepresentableType(sql_type) ||

@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "server/execution/aggregate/clustered.hpp"
 #include "server/execution/context.hpp"
 #include "server/function/aggregate/executor.hpp"
 #include "server/function/aggregate_frame_kernels.hpp"

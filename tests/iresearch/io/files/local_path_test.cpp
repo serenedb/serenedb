@@ -133,6 +133,22 @@ TEST_F(LocalPathTest, Canonicalization) {
 }
 
 #ifndef _WIN32
+TEST_F(LocalPathTest, CanonicalizesAPathWhoseRootFolderIsMissing) {
+  struct Case {
+    std::string_view input;
+    std::string_view expected;
+  };
+  constexpr Case kCases[]{
+    {"/serenedb_missing/a", "/serenedb_missing/a"},
+    {"/serenedb_missing//a/./b/", "/serenedb_missing/a/b"},
+    {"/serenedb_missing/a/../b", "/serenedb_missing/b"},
+    {"/../../serenedb_missing", "/serenedb_missing"},
+  };
+  for (const auto& test : kCases) {
+    EXPECT_EQ(_fs->CanonicalizePath(std::string{test.input}), test.expected);
+  }
+}
+
 TEST_F(LocalPathTest, DistinguishesMissingFilesFromSymlinkLoops) {
   const auto dir = Directory("existence_checks");
   const auto file = _fs->JoinPath(dir, "file");

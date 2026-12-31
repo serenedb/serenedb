@@ -71,7 +71,7 @@ TEST(SqlExportPlanExtensionsTest,
   auto plan = LeafExtension("unhandled_extension", TableIndex(82));
   RequirePlanExportIssue(
     LogicalPlanSQLExporter::Export(*connection.context, *plan),
-    LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION);
+    LogicalPlanVerificationIssueCode::UNSUPPORTED_OPERATOR);
 }
 
 TEST(SqlExportPlanExtensionsTest,

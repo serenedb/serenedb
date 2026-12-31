@@ -1,0 +1,95 @@
+statement ok
+CREATE TABLE bag AS
+SELECT i, i % 4 AS few, 'group ' || (i % 4)::text AS few_texts, i >> 10 AS sorted, i % 5000 AS many,
+       CASE WHEN i % 3 <> 0 THEN i <> 4099 END AS all_but_one,
+       CASE WHEN i % 3 <> 0 THEN i = 4099 END AS only_one,
+       CASE WHEN i % 4 <> 2 THEN i % 8 <> 3 END AS partly
+FROM generate_series(0, 10239) AS t(i)
+
+
+query
+SELECT few, bool_and(all_but_one) AS none_false, bool_or(only_one) AS one_true, bool_and(partly) AS part_and, bool_or(partly) AS part_or
+FROM bag GROUP BY few ORDER BY few
+----
+few	none_false	one_true	part_and	part_or
+0	t	f	t	t
+1	t	f	t	t
+2	t	f	NULL	NULL
+3	f	t	f	t
+
+
+query
+SELECT few_texts, bool_and(all_but_one) AS none_false, bool_or(only_one) AS one_true, bool_and(partly) AS part_and, bool_or(partly) AS part_or, count(*) AS rows
+FROM bag GROUP BY few_texts ORDER BY few_texts
+----
+few_texts	none_false	one_true	part_and	part_or	rows
+group 0	t	f	t	t	2560
+group 1	t	f	t	t	2560
+group 2	t	f	NULL	NULL	2560
+group 3	f	t	f	t	2560
+
+
+query
+SELECT sorted, bool_and(all_but_one) AS none_false, bool_or(only_one) AS one_true, bool_and(partly) AS part_and, bool_or(partly) AS part_or
+FROM bag GROUP BY sorted ORDER BY sorted
+----
+sorted	none_false	one_true	part_and	part_or
+0	t	f	f	t
+1	t	f	f	t
+2	t	f	f	t
+3	t	f	f	t
+4	f	t	f	t
+5	t	f	f	t
+6	t	f	f	t
+7	t	f	f	t
+8	t	f	f	t
+9	t	f	f	t
+
+
+query
+SELECT none_false, one_true, count(*) AS groups
+FROM (SELECT many, bool_and(all_but_one) AS none_false, bool_or(only_one) AS one_true FROM bag GROUP BY many) AS g
+GROUP BY none_false, one_true ORDER BY none_false
+----
+none_false	one_true	groups
+f	t	1
+t	f	4999
+
+
+query
+SELECT few, bool_and(all_but_one) FILTER (WHERE i <> 4099) AS none_false, bool_or(only_one) FILTER (WHERE i < 4099) AS one_true
+FROM bag GROUP BY few ORDER BY few
+----
+few	none_false	one_true
+0	t	f
+1	t	f
+2	t	f
+3	t	f
+
+
+query
+SELECT bool_and(all_but_one) AS none_false, bool_or(only_one) AS one_true, bool_and(partly) AS part_and, bool_or(partly) AS part_or FROM bag
+----
+none_false	one_true	part_and	part_or
+f	t	f	t
+
+
+query
+SELECT bool_and(all_but_one) AS none_false, bool_or(only_one) AS one_true FROM bag WHERE i <> 4099
+----
+none_false	one_true
+t	f
+
+
+query
+SELECT bool_and(all_but_one) AS none_false, bool_or(only_one) AS one_true FROM bag WHERE i < 0
+----
+none_false	one_true
+NULL	NULL
+
+
+query
+SELECT bool_and(true) AS yes, bool_or(false) AS no, bool_and(NULL::boolean) AS nothing FROM generate_series(1, 3000)
+----
+yes	no	nothing
+t	f	NULL

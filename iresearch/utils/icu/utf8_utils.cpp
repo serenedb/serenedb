@@ -20,6 +20,9 @@
 
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include <algorithm>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -164,6 +167,13 @@ void ThrowInvalid(std::string_view text, std::string_view what) {
                             ? " (byte sequence mismatch)"
                             : "",
                           " detected in ", what));
+}
+
+std::string ByteSequence(std::string_view bytes) {
+  return absl::StrJoin(bytes, " ", [](std::string* out, char byte) {
+    absl::StrAppend(out, "0x",
+                    absl::Hex(static_cast<uint8_t>(byte), absl::kZeroPad2));
+  });
 }
 
 size_t MakeValid(char* s, size_t len, char special_flag) {

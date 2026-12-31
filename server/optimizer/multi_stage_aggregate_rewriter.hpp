@@ -45,9 +45,6 @@ class MultiStageAggregateRewriter : public LogicalOperatorVisitor {
   bool TryRewrite(std::unique_ptr<LogicalOperator>& op);
   bool ShouldRewrite(const BoundAggregateExpression& aggregate,
                      const LogicalAggregate& op) const;
-  std::unique_ptr<Expression> VisitReplace(
-    BoundColumnRefExpression& expr,
-    std::unique_ptr<Expression>* expr_ptr) override;
 
  private:
   Optimizer& optimizer;

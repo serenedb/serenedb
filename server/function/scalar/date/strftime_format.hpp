@@ -13,11 +13,19 @@
 
 #include <absl/algorithm/container.h>
 
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
+#include "server/function/scalar/date/civil_write.hpp"
 #include "server/function/scalar_function.hpp"
 
 namespace duckdb {
@@ -103,6 +111,8 @@ struct StrTimeFormat {
 
   static std::string ParseFormatSpecifier(std::string_view format_string,
                                           StrTimeFormat& format);
+  static void ParseOrThrow(std::string_view format_string,
+                           StrTimeFormat& format, QueryLocation location = {});
 
   bool HasFormatSpecifier(StrTimeSpecifier s) const {
     return absl::c_linear_search(specifiers, s);
@@ -136,17 +146,22 @@ struct StrTimeFormat {
 
 struct StrfTimeFormat
   : public StrTimeFormat {  // NOLINT: work-around bug in clang-tidy
-  idx_t GetLength(date_t date, dtime_t time, int32_t utc_offset,
-                  const char* tz_name);
-  idx_t GetLength(date_t date, int32_t data[8], const char* tz_name) const;
-
-  void FormatStringNS(date_t date, int32_t data[8], const char* tz_name,
-                      char* target) const;
-  void FormatString(date_t date, int32_t data[8], const char* tz_name,
-                    char* target);
-  void FormatString(date_t date, dtime_t time, char* target);
+  IRS_FORCE_INLINE string_t FormatRow(date_t date, int32_t data[8],
+                                      const char* tz_name,
+                                      StringHeap& heap) const {
+    string_t target = heap.EmptyString(GetLength(date, data, tz_name));
+    FormatString(date, data, tz_name, target.GetDataWriteable());
+    target.Finalize();
+    return target;
+  }
+  string_t FormatRow(date_t date, dtime_t time, int32_t nanos, int32_t offset,
+                     const char* tz_name, StringHeap& heap) const;
 
   static std::string Format(timestamp_t timestamp, const std::string& format);
+
+  std::optional<irs::civil::WritePlan> MakePlan(int32_t offset,
+                                                const char* tz_name) const;
+  void KeepPlan();
 
   void ConvertDateVector(const Vector& input, Vector& result);
   void ConvertTimestampVector(const Vector& input, Vector& result);
@@ -165,11 +180,12 @@ struct StrfTimeFormat
                           StrTimeSpecifier specifier) override;
   static idx_t GetSpecifierLength(StrTimeSpecifier specifier, date_t date,
                                   int32_t data[8], const char* tz_name);
+  idx_t GetLength(date_t date, int32_t data[8], const char* tz_name) const;
+  void FormatString(date_t date, int32_t data[8], const char* tz_name,
+                    char* target) const;
 
-  string_t ConvertTimestampValue(const timestamp_t& input,
-                                 StringHeap& heap) const;
-  string_t ConvertTimestampValue(const timestamp_ns_t& input,
-                                 StringHeap& heap) const;
+  template<typename T>
+  void ConvertVector(const Vector& input, Vector& result) const;
 
   char* WriteString(char* target, const string_t& str) const;
   char* Write2(char* target, uint8_t value) const;
@@ -183,6 +199,11 @@ struct StrfTimeFormat
   char* WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t data[],
                                const char* tz_name, size_t tz_len,
                                char* target) const;
+  bool AddToPlan(irs::civil::WritePlanner& planner, StrTimeSpecifier specifier,
+                 int32_t offset, const char* tz_name) const;
+
+ private:
+  std::shared_ptr<const irs::civil::WritePlan> plan;
 };
 
 struct StrpTimeFormat

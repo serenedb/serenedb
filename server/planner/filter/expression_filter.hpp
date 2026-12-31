@@ -12,7 +12,6 @@
 #pragma once
 
 #include <optional>
-#include <span>
 
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -108,27 +107,8 @@ class ExpressionFilter : public TableFilter {
   TryGetColumnConstantComparison(const BoundFunctionExpression& comparison,
                                  ExpressionType& comparison_type);
 
-  //! Enhanced CheckStatistics that recognizes standard expression patterns
-  static FilterPropagateResult CheckBooleanStatistics(
-    const BaseStatistics& stats, bool negated);
-  static FilterPropagateResult CheckExpressionStatistics(
-    const Expression& expr, const BaseStatistics& stats) {
-    return CheckExpressionStatistics(nullptr, expr, std::span(&stats, 1));
-  }
-  static FilterPropagateResult CheckExpressionStatistics(
-    optional_ptr<ClientContext> context_p, const Expression& expr,
-    const BaseStatistics& stats) {
-    return CheckExpressionStatistics(context_p, expr, std::span(&stats, 1));
-  }
-  static FilterPropagateResult CheckExpressionStatistics(
-    optional_ptr<ClientContext> context_p, const Expression& expr,
-    std::span<const BaseStatistics> input_stats);
   //! Whether statistics can be propagated through this filter expression
   static bool CanPropagateExpressionStatistics(const Expression& expr);
-  //! Derive statistics for an expression over one or more input columns
-  static std::unique_ptr<BaseStatistics> TryGetExpressionStatistics(
-    ClientContext& context, const Expression& expr,
-    std::span<const BaseStatistics> input_stats);
   //! Check if an expression tree contains an internal function with the given
   //! name
   static bool ContainsInternalFunction(const Expression& expr,
@@ -151,15 +131,10 @@ class ExpressionFilter : public TableFilter {
   static std::shared_ptr<DynamicFilterData> GetOptionalDynamicFilterData(
     const TableFilter& filter);
 
-  //! Plan-time statistics checks: walk the expression (used once per filter by
-  //! the optimizer)
-  FilterPropagateResult CheckStatistics(const BaseStatistics& stats) const {
-    return CheckExpressionStatistics(*expr, stats);
-  }
+  //! Plan-time statistics check: compiles a ZonemapChecker for this one
+  //! question
   FilterPropagateResult CheckStatistics(ClientContext& context,
-                                        const BaseStatistics& stats) const {
-    return CheckExpressionStatistics(&context, *expr, stats);
-  }
+                                        const BaseStatistics& stats) const;
   //! Scan-time statistics check through the state's compiled ZonemapChecker
   //! (see ExpressionFilterState); this is the hot path for
   //! per-row-group/segment/group probes

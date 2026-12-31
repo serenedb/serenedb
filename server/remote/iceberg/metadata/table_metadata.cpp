@@ -137,9 +137,9 @@ const IcebergPartitionSpec& IcebergTableMetadata::GetPartitionSpecById(
   int32_t spec_id) const {
   auto res = FindPartitionSpecById(spec_id);
   if (!res) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                    ERR_MSG("Partition spec id ", spec_id,
-                            " not found in Iceberg metadata"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Partition spec id ", spec_id, " not found in Iceberg metadata"));
   }
   return *res;
 }

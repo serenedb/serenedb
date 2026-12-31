@@ -454,9 +454,8 @@ bool CompareLeaf(const T& leaf, const JsonPathPredicate& predicate) {
   }
   const T value = LeafConstant<T>(predicate, 0);
   return irs::Resolve<ValueComparisons>(
-    predicate.compare, [&]<typename OP> IRS_FORCE_INLINE {
-      return OP::Operation(leaf, value);
-    });
+    predicate.compare,
+    [&]<typename OP> IRS_FORCE_INLINE { return OP::Operation(leaf, value); });
 }
 
 std::optional<bool> FollowsBrokenLine(const char* data, idx_t size,

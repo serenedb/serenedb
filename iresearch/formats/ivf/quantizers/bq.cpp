@@ -765,8 +765,8 @@ class BinaryQuantizerReader final : public QuantizerReader {
   }
 
   bool SetQuery(std::span<const float> query) final {
-    _cur = KeyOwnCodebook(_own, *_cb, query, _cb->QueryBits(),
-                          _cb->Symmetric());
+    _cur =
+      KeyOwnCodebook(_own, *_cb, query, _cb->QueryBits(), _cb->Symmetric());
     _errors_ready = false;
     return true;
   }

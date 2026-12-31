@@ -396,11 +396,10 @@ TEST(SqlExportPlanChunksTest,
     };
     sdb::test::BeginStatement(*connection.context);
     auto expressions = Counters(*connection.context);
-    expressions.insert(
-      expressions.begin(),
-      std::make_unique<BoundColumnRefExpression>(
-        LogicalType::BIGINT,
-        ColumnBinding(TableIndex(2000), ProjectionIndex(0))));
+    expressions.insert(expressions.begin(),
+                       std::make_unique<BoundColumnRefExpression>(
+                         LogicalType::BIGINT,
+                         ColumnBinding(TableIndex(2000), ProjectionIndex(0))));
     auto projection =
       PlanProjection(TableIndex(2001), chunks(), std::move(expressions));
     projection->ResolveOperatorTypes();

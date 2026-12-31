@@ -198,9 +198,9 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
       .tables = op.groupings.size(),
       .knows_rows = !op.children.empty() && KnowsRows(context, op.children[0])};
     for (const auto& grouping : op.groupings) {
-      input.tables +=
-        grouping.HasDistinct() ? grouping.distinct_data->radix_tables.size()
-                               : 0;
+      input.tables += grouping.HasDistinct()
+                        ? grouping.distinct_data->radix_tables.size()
+                        : 0;
     }
     grouping_states.reserve(op.groupings.size());
     for (const auto& grouping : op.groupings) {

@@ -57,8 +57,8 @@ class TimeZone {
   virtual void GetOffset(int64_t millis, int32_t& raw_offset,
                          int32_t& dst_offset) const = 0;
   //! The offsets that apply at a local (wall clock) time. A local time that
-  //! occurs twice is the latter of the two, and a local time that does not exist
-  //! is interpreted with the offsets from before the transition
+  //! occurs twice is the latter of the two, and a local time that does not
+  //! exist is interpreted with the offsets from before the transition
   virtual void GetOffsetFromLocal(int64_t millis, int32_t& raw_offset,
                                   int32_t& dst_offset) const = 0;
   virtual bool GetNextTransition(int64_t millis, bool inclusive,

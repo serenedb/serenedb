@@ -192,9 +192,8 @@ bool ICUDateFunc::TryFromNaive(Calendar* calendar, timestamp_t naive,
                                          result.value) &&
            IsInRange(result);
   }
-  return TryGetTime(calendar,
-                    SetComponents(calendar, Timestamp::GetComponents(naive)),
-                    result);
+  return TryGetTime(
+    calendar, SetComponents(calendar, Timestamp::GetComponents(naive)), result);
 }
 
 uint64_t ICUDateFunc::SetTimeNS(Calendar* calendar, timestamp_tz_ns_t date) {

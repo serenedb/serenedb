@@ -14,7 +14,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
 
-#include <vector>
+#include <memory>
+#include <span>
 
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -24,14 +25,6 @@
 namespace duckdb {
 
 class Vector;
-
-//! The order in which the children of an OBJECT are iterated
-enum class VariantIterationOrder {
-  //! The order in which the children are physically stored (no sorting)
-  INTERNAL,
-  //! Sorted by object key
-  LEXICOGRAPHIC,
-};
 
 //===--------------------------------------------------------------------===//
 // VariantIterator
@@ -165,11 +158,9 @@ class VariantNode {
                                     : GetShreddedDecimal();
   }
 
-  //! Iterates the (key, value) children of an OBJECT value (merging shredded +
-  //! unshredded) in the requested order. LEXICOGRAPHIC sorts by key (currently
-  //! materialized + sorted up-front).
-  VariantObjectIterator GetObjectChildren(
-    VariantIterationOrder order = VariantIterationOrder::INTERNAL) const;
+  //! The (key, value) children of an OBJECT value (merging shredded +
+  //! unshredded) in the order they are stored in
+  VariantObjectIterator GetObjectChildren() const;
   //! Lazily iterates the element values of an ARRAY value
   VariantArrayIterator GetArrayChildren() const;
   VariantNode GetField(const string_t& key) const;
@@ -196,6 +187,7 @@ class VariantNode {
   static VariantNode ResolveShredded(PlainVariantNode unshredded,
                                      const RecursiveUnifiedVectorFormat& node,
                                      idx_t index);
+  static bool IsMissing(const RecursiveUnifiedVectorFormat& node, idx_t index);
 
   VariantLogicalType GetShreddedTypeId() const;
   const_data_ptr_t GetShreddedDataPointer() const;
@@ -244,7 +236,13 @@ inline bool VariantIterator::RowIsValid(idx_t row) const {
 //! no child cursor is materialized until it is dereferenced.
 class VariantArrayIterator {
  public:
-  explicit VariantArrayIterator(const VariantNode& array);
+  explicit VariantArrayIterator(PlainVariantNode array) : unshredded(array) {
+    const auto nested = array.GetNestedData();
+    base = nested.children_idx;
+    length = nested.child_count;
+  }
+  VariantArrayIterator(PlainVariantNode unshredded,
+                       const RecursiveUnifiedVectorFormat& array, idx_t index);
 
  public:
   idx_t size() const { return length; }
@@ -287,47 +285,53 @@ class VariantArrayIterator {
   const RecursiveUnifiedVectorFormat* element_node = nullptr;
 };
 
-//! A single (key, value) entry of an OBJECT
-template<typename NODE>
-struct VariantObjectEntry {
-  string_t key;
-  NODE value;
-};
-
-template<typename NODE>
-void SortVariantEntries(std::vector<VariantObjectEntry<NODE>>& entries) {
-  const auto by_key = [](const auto& a, const auto& b) {
-    return a.key < b.key;
-  };
-  if (!absl::c_is_sorted(entries, by_key)) {
-    absl::c_sort(entries, by_key);
-  }
+inline VariantArrayIterator VariantNode::GetArrayChildren() const {
+  return kind == Kind::SHREDDED
+           ? VariantArrayIterator(unshredded, *shredded_format, shredded_index)
+           : VariantArrayIterator(unshredded);
 }
 
-//! Iterates the (key, value) children of an OBJECT VariantNode, merging the
-//! shredded (typed) fields with the leftover unshredded fields. There are two
-//! backing modes:
-//!   - INTERNAL order: lazy forward iteration over the raw entries (skipping
-//!   missing fields)
-//!   - LEXICOGRAPHIC order: iterates the materialized + sorted
-//!   'ordered_entries'
+//! The children of an OBJECT VariantNode by their position: the shredded
+//! (typed) fields, then the leftover unshredded fields. Iterating over them
+//! skips the fields that are missing.
 class VariantObjectIterator {
  public:
-  VariantObjectIterator(const VariantNode& object, VariantIterationOrder order);
+  explicit VariantObjectIterator(const VariantNode& object);
 
  public:
-  //! Forward iterator over the object entries. All modes are position-based, so
-  //! the only difference is how an entry at a position is produced (see Load).
+  idx_t size() const { return typed_field_count + unshredded_fields.size(); }
+  //! Only a shredded typed field can be missing, i.e. absent for this row
+  bool IsMissing(idx_t position) const {
+    return position < typed_field_count &&
+           VariantNode::IsMissing(content->children[position], shredded_index);
+  }
+  string_t Key(idx_t position) const {
+    return position < typed_field_count
+             ? TypedKey(position)
+             : unshredded_fields.Key(position - typed_field_count);
+  }
+  VariantNode Value(idx_t position) const {
+    return position < typed_field_count
+             ? VariantNode::ResolveShredded(
+                 unshredded, content->children[position], shredded_index)
+             : VariantNode(
+                 unshredded_fields.Value(position - typed_field_count));
+  }
+
+  //! A single (key, value) entry of the object
+  struct Entry {
+    string_t key;
+    VariantNode value;
+  };
+
   class Iterator {
    public:
     Iterator(const VariantObjectIterator& parent, idx_t pos)
       : parent(parent), pos(pos) {
       Load();
     }
-    const VariantObjectEntry<VariantNode>& operator*() const { return current; }
-    const VariantObjectEntry<VariantNode>* operator->() const {
-      return &current;
-    }
+    const Entry& operator*() const { return current; }
+    const Entry* operator->() const { return &current; }
     Iterator& operator++() {  // NOLINT: match stl API
       ++pos;
       Load();
@@ -342,57 +346,80 @@ class VariantObjectIterator {
    private:
     const VariantObjectIterator& parent;
     idx_t pos;
-    VariantObjectEntry<VariantNode> current;
+    Entry current;
   };
   Iterator begin() const {  // NOLINT: match stl API
     return Iterator(*this, 0);
   }
   Iterator end() const {  // NOLINT: match stl API
-    return Iterator(*this, EndPos());
-  }
-
-  const std::vector<VariantObjectEntry<VariantNode>>& OrderedEntries() const& {
-    D_ASSERT(order == VariantIterationOrder::LEXICOGRAPHIC);
-    return ordered_entries;
-  }
-  std::vector<VariantObjectEntry<VariantNode>> OrderedEntries() && {
-    D_ASSERT(order == VariantIterationOrder::LEXICOGRAPHIC);
-    return std::move(ordered_entries);
+    return Iterator(*this, size());
   }
 
  private:
-  //! Materializes the entry at the given raw position (before missing-field
-  //! skipping)
-  VariantObjectEntry<VariantNode> RawEntry(idx_t raw_pos) const;
-  //! The end position in the iteration space
-  idx_t EndPos() const {
-    return order == VariantIterationOrder::LEXICOGRAPHIC
-             ? ordered_entries.size()
-             : raw_count;
-  }
+  string_t TypedKey(idx_t position) const;
 
  private:
-  //! UNSHREDDED: the object itself; SHREDDED: its leftover (overlay) object, if
-  //! it has one
+  //! UNSHREDDED: the object itself; SHREDDED: any value of its row
   PlainVariantNode unshredded;
-  VariantIterationOrder order;
-  //! Total number of raw entries (typed fields + leftover fields), before
-  //! missing-field skipping
-  idx_t raw_count;
-
-  //! The 'children' base index of the unshredded object
-  idx_t base = 0;
-
+  //! UNSHREDDED: all fields; SHREDDED: the leftover (overlay) ones
+  PlainVariantObject unshredded_fields;
   //! SHREDDED: the object's typed struct layer + its index, and the number of
   //! typed fields
   const RecursiveUnifiedVectorFormat* content;
   idx_t shredded_index;
   idx_t typed_field_count;
+};
 
-  //! LEXICOGRAPHIC: the entries materialized and sorted by key up-front
-  std::vector<VariantObjectEntry<VariantNode>> ordered_entries;
+inline VariantObjectIterator VariantNode::GetObjectChildren() const {
+  return VariantObjectIterator(*this);
+}
 
-  friend class Iterator;
+struct VariantObjectKey {
+  string_t key;
+  uint32_t position;
+};
+
+template<typename OBJECT>
+std::span<const VariantObjectKey> SortVariantKeys(const OBJECT& object,
+                                                  VariantObjectKey* keys) {
+  const auto size = static_cast<uint32_t>(object.size());
+  size_t count = 0;
+  for (uint32_t position = 0; position < size; position++) {
+    if (!object.IsMissing(position)) {
+      keys[count].key = object.Key(position);
+      keys[count].position = position;
+      count++;
+    }
+  }
+  const std::span sorted(keys, count);
+  const auto by_key = [](const VariantObjectKey& a, const VariantObjectKey& b) {
+    return a.key < b.key;
+  };
+  if (!absl::c_is_sorted(sorted, by_key)) {
+    absl::c_stable_sort(sorted, by_key);
+  }
+  return sorted;
+}
+
+template<typename OBJECT>
+class SortedVariantObject {
+ public:
+  explicit SortedVariantObject(const OBJECT& object)
+    : object(object),
+      owned_keys(
+        std::make_unique_for_overwrite<VariantObjectKey[]>(object.size())),
+      keys(SortVariantKeys(object, owned_keys.get())) {}
+
+ public:
+  std::span<const VariantObjectKey> Keys() const { return keys; }
+  idx_t size() const { return keys.size(); }
+  const string_t& Key(idx_t i) const { return keys[i].key; }
+  auto Value(idx_t i) const { return object.Value(keys[i].position); }
+
+ private:
+  OBJECT object;
+  std::unique_ptr<VariantObjectKey[]> owned_keys;
+  std::span<const VariantObjectKey> keys;
 };
 
 //! Specialization of VectorIterator for VectorVariantType.

@@ -263,19 +263,14 @@ struct VariantBuilder {
 //! into the builder.
 template<typename NODE>
 void EmitIterator(const NODE& root, VariantBuilder& builder) {
-  const auto entries_of = [](const NODE& node) {
-    return node.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC)
-      .OrderedEntries();
-  };
-  using EntriesT = decltype(entries_of(root));
-  using ArrayIterT = decltype(std::declval<NODE>().GetArrayChildren());
+  using ObjectT = decltype(SortedVariantObject(root.GetObjectChildren()));
+  using ArrayT = decltype(root.GetArrayChildren());
 
   struct Frame {
-    bool is_object = false;
+    std::variant<ObjectT, ArrayT> children;
+    idx_t count;
+    idx_t block;
     idx_t index = 0;
-    idx_t block = 0;
-    EntriesT object_children;
-    std::optional<ArrayIterT> array_children;
   };
 
   std::vector<Frame> stack;
@@ -286,40 +281,21 @@ void EmitIterator(const NODE& root, VariantBuilder& builder) {
       builder.EmitNull();
       return;
     }
-    auto type_id = node.GetTypeId();
+    const auto type_id = node.GetTypeId();
+    const auto open = [&](auto&& children) {
+      const auto count = children.size();
+      const auto block = builder.BeginContainer(type_id, count);
+      if (count) {
+        stack.emplace_back(std::move(children), count, block);
+      }
+    };
     switch (type_id) {
-      case VariantLogicalType::OBJECT: {
-        auto children = entries_of(node);
-        auto n = children.size();
-        if (stack.size() >= stack.capacity()) {
-          stack.reserve(std::bit_ceil(stack.size() + 1));
-        }
-        const auto block = builder.BeginContainer(type_id, n);
-        if (n) {
-          Frame frame;
-          frame.is_object = true;
-          frame.block = block;
-          frame.object_children = std::move(children);
-          stack.push_back(std::move(frame));
-        }
+      case VariantLogicalType::OBJECT:
+        open(SortedVariantObject(node.GetObjectChildren()));
         break;
-      }
-      case VariantLogicalType::ARRAY: {
-        auto array_iter = node.GetArrayChildren();
-        auto n = array_iter.size();
-        if (stack.size() >= stack.capacity()) {
-          stack.reserve(std::bit_ceil(stack.size() + 1));
-        }
-        const auto block = builder.BeginContainer(type_id, n);
-        if (n) {
-          Frame frame;
-          frame.is_object = false;
-          frame.block = block;
-          frame.array_children.emplace(std::move(array_iter));
-          stack.push_back(std::move(frame));
-        }
+      case VariantLogicalType::ARRAY:
+        open(node.GetArrayChildren());
         break;
-      }
       default:
         builder.EmitPrimitiveNode(node, type_id);
         break;
@@ -330,38 +306,18 @@ void EmitIterator(const NODE& root, VariantBuilder& builder) {
 
   while (!stack.empty()) {
     auto& frame = stack.back();
-
-    idx_t count;
-    if (frame.is_object) {
-      count = frame.object_children.size();
-    } else {
-      if (!frame.array_children) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Variant array frame has no children"));
-      }
-      count = frame.array_children->size();
-    }
-
-    if (frame.index >= count) {
+    if (frame.index == frame.count) {
       stack.pop_back();
       continue;
     }
 
-    const bool is_object = frame.is_object;
-    const idx_t block = frame.block;
-    const idx_t i = frame.index++;
-
-    if (is_object) {
-      auto& entry = frame.object_children[i];
-      builder.AssignObjectChild(block, i, entry.key);
-      ProcessNode(entry.value);
+    const auto i = frame.index++;
+    if (const auto* object = std::get_if<ObjectT>(&frame.children)) {
+      builder.AssignObjectChild(frame.block, i, object->Key(i));
+      ProcessNode(object->Value(i));
     } else {
-      if (!frame.array_children) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Variant array frame has no children"));
-      }
-      builder.AssignArrayChild(block, i);
-      ProcessNode((*frame.array_children)[i]);
+      builder.AssignArrayChild(frame.block, i);
+      ProcessNode(std::get<ArrayT>(frame.children)[i]);
     }
   }
 }

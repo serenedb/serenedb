@@ -429,9 +429,9 @@ std::unique_ptr<FunctionData> BindZonedStrptime(
              : ICUStrptime::Parse<timestamp_tz_ns_t>);
   } else {
     bound_function.SetReturnType(LogicalType::TIMESTAMP_TZ);
-    bound_function.SetFunctionCallback(
-      is_try ? ICUStrptime::TryParse<timestamp_tz_t>
-             : ICUStrptime::Parse<timestamp_tz_t>);
+    bound_function.SetFunctionCallback(is_try
+                                         ? ICUStrptime::TryParse<timestamp_tz_t>
+                                         : ICUStrptime::Parse<timestamp_tz_t>);
   }
   bound_function.SetInitStateCallback(ICUStrptime::InitCalendarCache);
   return std::make_unique<ICUStrptime::ICUStrptimeBindData>(

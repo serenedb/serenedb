@@ -1376,8 +1376,8 @@ PipelineBroadcastExchange::FlushReadyBatches(
     BufferedPushState result;
     {
       absl::MutexLock guard(lock);
-      result = CompleteAppendLocked(reservation, std::move(copy), 0, false,
-                                    wakeups);
+      result =
+        CompleteAppendLocked(reservation, std::move(copy), 0, false, wakeups);
       WakeWritersLocked(wakeups, WriterWakeMode::FORCE);
     }
     Run(wakeups);
@@ -1533,9 +1533,9 @@ SourceResultType PipelineBroadcastExchange::Scan(
   batch_index_state = SourceBatchIndexState::UNCHANGED;
   {
     absl::MutexLock guard(lock);
-    result = ReserveScanLocked(consumer_idx, interrupt_state, scan_state,
-                               next_chunk, batch_index, batch_index_state,
-                               spool_read, wakeups);
+    result =
+      ReserveScanLocked(consumer_idx, interrupt_state, scan_state, next_chunk,
+                        batch_index, batch_index_state, spool_read, wakeups);
   }
 
   if (spool_read.IsSet()) {

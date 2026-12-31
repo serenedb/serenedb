@@ -209,8 +209,7 @@ void SimpleTimeZone::GetOffset(int64_t millis, int32_t& raw_offset_out,
   dst_offset_out = GetOffsetForFields(year, month, dom, dow, mid) - raw_offset;
 }
 
-void SimpleTimeZone::GetOffsetFromLocal(int64_t millis,
-                                        int32_t& raw_offset_out,
+void SimpleTimeZone::GetOffsetFromLocal(int64_t millis, int32_t& raw_offset_out,
                                         int32_t& dst_offset_out) const {
   raw_offset_out = raw_offset;
   dst_offset_out = 0;

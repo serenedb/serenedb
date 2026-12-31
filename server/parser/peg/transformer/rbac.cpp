@@ -269,11 +269,6 @@ RoleAttributes PEGTransformerFactory::TransformSysIdOption(
   return {};
 }
 
-RoleAttributes PEGTransformerFactory::TransformPasswordNullOption(
-  PEGTransformer& transformer) {
-  return {.password = std::string{}, .null_password = true};
-}
-
 RoleAttributes PEGTransformerFactory::TransformPasswordOption(
   PEGTransformer& transformer, const std::optional<std::string>& encryption,
   std::string password) {
@@ -344,10 +339,6 @@ PEGTransformerFactory::TransformAlterDatabaseSettingsStmt(
   return info;
 }
 
-RoleSpec PEGTransformerFactory::TransformAllRoles(PEGTransformer& transformer) {
-  return {};
-}
-
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRoleAttributes(
   PEGTransformer& transformer, std::string_view kind, const RoleSpec& role,
   const bool& with, const std::vector<RoleAttributes>& options) {
@@ -403,11 +394,6 @@ SettingsClause PEGTransformerFactory::TransformSetClause(
   return {.change = std::move(change)};
 }
 
-SettingsClause PEGTransformerFactory::TransformResetAllClause(
-  PEGTransformer& transformer) {
-  return {.reset_all = true};
-}
-
 SettingsClause PEGTransformerFactory::TransformResetClause(
   PEGTransformer& transformer, const Identifier& name) {
   return {.change = {.name = std::string{name}}};
@@ -460,11 +446,6 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDefaultPrivRevoke(
   info->grant.grant_option = grant_option;
   info->grant.cascade = cascade.value_or(false);
   return info;
-}
-
-ObjectType PEGTransformerFactory::TransformDefaultPrivObjType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformGrantStatement(
@@ -548,11 +529,6 @@ GrantTargetClause PEGTransformerFactory::TransformGrantAllInSchema(
   return target;
 }
 
-ObjectType PEGTransformerFactory::TransformGrantObjTypePlural(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
 GrantTargetClause PEGTransformerFactory::TransformGrantRoutines(
   PEGTransformer& transformer, const ObjectType& type,
   const std::vector<ObjectName>& routines) {
@@ -563,11 +539,6 @@ GrantTargetClause PEGTransformerFactory::TransformGrantPlaces(
   PEGTransformer& transformer, const ObjectType& type,
   const std::vector<QualifiedName>& names) {
   return TransformGrantNamed(transformer, type, names);
-}
-
-ObjectType PEGTransformerFactory::TransformGrantPlaceType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
 }
 
 GrantTargetClause PEGTransformerFactory::TransformGrantNamed(
@@ -581,11 +552,6 @@ GrantTargetClause PEGTransformerFactory::TransformGrantNamed(
   return target;
 }
 
-ObjectType PEGTransformerFactory::TransformGrantNamedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
 MemberOptionClause PEGTransformerFactory::TransformMemberOption(
   PEGTransformer& transformer, std::string name,
   const std::optional<bool>& value, const bool& option_keyword) {
@@ -595,11 +561,6 @@ MemberOptionClause PEGTransformerFactory::TransformMemberOption(
 bool PEGTransformerFactory::TransformOptionBool(PEGTransformer& transformer,
                                                 ParseResult& parse_result) {
   return KeywordsOf(parse_result) == "TRUE";
-}
-
-RoleSpec PEGTransformerFactory::TransformPublicGrantee(
-  PEGTransformer& transformer) {
-  return RoleSpec{Identifier{"public"}};
 }
 
 std::vector<PrivilegeClause> PEGTransformerFactory::TransformAllPrivileges(

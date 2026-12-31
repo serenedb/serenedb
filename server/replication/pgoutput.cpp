@@ -28,17 +28,12 @@
 namespace sdb::replication {
 namespace {
 
-[[noreturn]] void Malformed(std::string_view what) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
-                  ERR_MSG("invalid logical replication message: ", what));
-}
-
 std::string_view ReadTuple(irs::pg::WireReader& c) {
   PgTupleReader tuple{c.Rest()};
   while (tuple.HasNext()) {
     tuple.Next();
   }
-  return c.Take(c.Rest().size() - tuple.Rest().size());
+  return c.Take(c.Left() - tuple.Left());
 }
 
 RelationMessage ReadRelation(irs::pg::WireReader& c) {
@@ -90,7 +85,7 @@ PgOutputMessage Decode(irs::pg::WireReader& c, bool in_stream) {
       InsertMessage m;
       m.relation_id = c.Read<uint32_t>();
       if (c.Read<char>() != 'N') {
-        Malformed("insert without a new tuple");
+        ThrowMalformed("insert without a new tuple");
       }
       m.new_tuple = c.Rest();
       return m;
@@ -107,7 +102,7 @@ PgOutputMessage Decode(irs::pg::WireReader& c, bool in_stream) {
         kind = c.Read<char>();
       }
       if (kind != 'N') {
-        Malformed("update without a new tuple");
+        ThrowMalformed("update without a new tuple");
       }
       m.new_tuple = c.Rest();
       return m;
@@ -118,7 +113,7 @@ PgOutputMessage Decode(irs::pg::WireReader& c, bool in_stream) {
       m.relation_id = c.Read<uint32_t>();
       const auto kind = c.Read<char>();
       if (kind != 'K' && kind != 'O') {
-        Malformed("delete without an old tuple");
+        ThrowMalformed("delete without an old tuple");
       }
       m.old_is_key = kind == 'K';
       m.old_tuple = c.Rest();
@@ -131,8 +126,8 @@ PgOutputMessage Decode(irs::pg::WireReader& c, bool in_stream) {
       const auto flags = c.Read<char>();
       m.cascade = (flags & 1) != 0;
       m.restart_identity = (flags & 2) != 0;
-      if (c.Rest().size() / sizeof(uint32_t) < relations) {
-        Malformed("truncated message");
+      if (c.Left() / sizeof(uint32_t) < relations) {
+        ThrowMalformed("truncated message");
       }
       m.relation_ids.reserve(relations);
       for (uint32_t i = 0; i < relations; ++i) {
@@ -179,37 +174,16 @@ PgOutputMessage Decode(irs::pg::WireReader& c, bool in_stream) {
       return m;
     }
     default:
-      Malformed(absl::StrCat("unsupported message type \"",
+      ThrowMalformed(absl::StrCat("unsupported message type \"",
                              std::string_view{&tag, 1}, "\""));
   }
 }
 
 }  // namespace
 
-PgTupleReader::PgTupleReader(std::string_view tuple)
-  : _tuple{tuple}, _count{_tuple.Read<uint16_t>()} {
-  if (!_tuple.Ok()) {
-    Malformed("truncated tuple");
-  }
-}
-
-PgColumn PgTupleReader::Next() {
-  if (_index == _count) {
-    Malformed("truncated tuple");
-  }
-  ++_index;
-  PgColumn column{.kind = static_cast<TupleColKind>(_tuple.Read<char>())};
-  if (column.kind == TupleColKind::Text ||
-      column.kind == TupleColKind::Binary) {
-    column.data = _tuple.Take(_tuple.Read<uint32_t>());
-  } else if (_tuple.Ok() && column.kind != TupleColKind::Null &&
-             column.kind != TupleColKind::Unchanged) {
-    Malformed("bad tuple column kind");
-  }
-  if (!_tuple.Ok()) {
-    Malformed("truncated tuple");
-  }
-  return column;
+void ThrowMalformed(std::string_view what) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                  ERR_MSG("invalid logical replication message: ", what));
 }
 
 uint32_t StreamedMessageXid(std::string_view payload) {
@@ -217,19 +191,19 @@ uint32_t StreamedMessageXid(std::string_view payload) {
   message.Take(1);
   const auto xid = message.Read<uint32_t>();
   if (!message.Ok()) {
-    Malformed("truncated message");
+    ThrowMalformed("truncated message");
   }
   return xid;
 }
 
 PgOutputMessage DecodePgOutput(std::string_view payload, bool in_stream) {
   if (payload.empty()) {
-    Malformed("empty message");
+    ThrowMalformed("empty message");
   }
   irs::pg::WireReader reader{payload};
   auto message = Decode(reader, in_stream);
   if (!reader.Ok()) {
-    Malformed("truncated message");
+    ThrowMalformed("truncated message");
   }
   return message;
 }

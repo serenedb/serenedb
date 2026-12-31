@@ -41,14 +41,39 @@ struct PgColumn {
   std::string_view data;
 };
 
+[[noreturn]] void ThrowMalformed(std::string_view what);
+
 class PgTupleReader {
  public:
-  explicit PgTupleReader(std::string_view tuple);
+  explicit PgTupleReader(std::string_view tuple)
+    : _tuple{tuple}, _count{_tuple.Read<uint16_t>()} {
+    if (!_tuple.Ok()) [[unlikely]] {
+      ThrowMalformed("truncated tuple");
+    }
+  }
 
   uint16_t Count() const noexcept { return _count; }
   bool HasNext() const noexcept { return _index < _count; }
-  std::string_view Rest() const noexcept { return _tuple.Rest(); }
-  PgColumn Next();
+  size_t Left() const noexcept { return _tuple.Left(); }
+
+  PgColumn Next() {
+    if (_index == _count) [[unlikely]] {
+      ThrowMalformed("truncated tuple");
+    }
+    ++_index;
+    const auto kind = static_cast<TupleColKind>(_tuple.Read<char>());
+    std::string_view data;
+    if (kind == TupleColKind::Text || kind == TupleColKind::Binary) {
+      data = _tuple.Take(_tuple.Read<uint32_t>());
+    } else if (_tuple.Ok() && kind != TupleColKind::Null &&
+               kind != TupleColKind::Unchanged) [[unlikely]] {
+      ThrowMalformed("bad tuple column kind");
+    }
+    if (!_tuple.Ok()) [[unlikely]] {
+      ThrowMalformed("truncated tuple");
+    }
+    return {.kind = kind, .data = data};
+  }
 
  private:
   irs::pg::WireReader _tuple;

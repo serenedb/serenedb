@@ -228,9 +228,16 @@ bool Result::AddRow(std::string_view payload) {
   _data.append(payload);
   for (uint16_t i = 0; i != count; ++i) {
     const auto size = message.Read<int32_t>();
+    if (size < 0) {
+      _cells.push_back({0, -1});
+      continue;
+    }
+    const auto value = message.Take(static_cast<size_t>(size));
+    if (!message.Ok()) {
+      return false;
+    }
     _cells.push_back(
-      {static_cast<uint32_t>(payload.size() - message.Rest().size()), size});
-    message.Take(static_cast<size_t>(std::max(size, 0)));
+      {static_cast<uint32_t>(value.data() - payload.data()), size});
   }
   ++_rows;
   return message.Ok();

@@ -1772,7 +1772,7 @@ BindInfo PgWireSession::ParseBindVars(irs::pg::WireReader& message,
       values.emplace_back();
       continue;
     }
-    if (length < 0 || message.Rest().size() < static_cast<size_t>(length)) {
+    if (length < 0 || message.Left() < static_cast<size_t>(length)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                       ERR_MSG("invalid parameter length: ", length));
     }

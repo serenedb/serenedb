@@ -58,44 +58,46 @@ FrameResult ParseFrame(std::string_view input, FrameKind kind,
 
 class WireReader {
  public:
-  explicit WireReader(std::string_view message) noexcept : _rest{message} {}
+  explicit WireReader(std::string_view message) noexcept
+    : _at{message.data()}, _end{message.data() + message.size()} {}
 
   bool Ok() const noexcept { return _ok; }
-  std::string_view Rest() const noexcept { return _rest; }
+  size_t Left() const noexcept { return static_cast<size_t>(_end - _at); }
+  std::string_view Rest() const noexcept { return {_at, _end}; }
 
   std::string_view Take(size_t size) noexcept {
-    if (_rest.size() < size) [[unlikely]] {
+    if (Left() < size) [[unlikely]] {
       return Fail();
     }
-    const auto taken = _rest.substr(0, size);
-    _rest.remove_prefix(size);
-    return taken;
+    return {std::exchange(_at, _at + size), size};
   }
 
   std::string_view Text() noexcept {
-    const auto end = _rest.find('\0');
-    if (end == std::string_view::npos) [[unlikely]] {
+    const auto size = Rest().find('\0');
+    if (size == std::string_view::npos) [[unlikely]] {
       return Fail();
     }
-    const auto text = _rest.substr(0, end);
-    _rest.remove_prefix(end + 1);
-    return text;
+    return {std::exchange(_at, _at + size + 1), size};
   }
 
   template<typename T>
   T Read() noexcept {
-    const auto* data = Take(sizeof(T)).data();
-    return data ? absl::big_endian::Load<T>(data) : T{};
+    if (Left() < sizeof(T)) [[unlikely]] {
+      Fail();
+      return {};
+    }
+    return absl::big_endian::Load<T>(std::exchange(_at, _at + sizeof(T)));
   }
 
  private:
   std::string_view Fail() noexcept {
-    _rest = {};
+    _at = _end;
     _ok = false;
     return {};
   }
 
-  std::string_view _rest;
+  const char* _at;
+  const char* _end;
   bool _ok = true;
 };
 

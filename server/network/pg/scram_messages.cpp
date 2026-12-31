@@ -30,7 +30,7 @@ SaslInitialResponse ParseSaslInitialResponse(std::string_view payload) {
   irs::pg::WireReader message{payload};
   const auto mechanism = message.Text();
   const auto length = message.Read<uint32_t>();
-  if (!message.Ok() || length != message.Rest().size()) {
+  if (!message.Ok() || length != message.Left()) {
     return {};
   }
   return {.mechanism = mechanism, .data = message.Rest()};

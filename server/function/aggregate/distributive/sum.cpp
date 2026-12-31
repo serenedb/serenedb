@@ -76,6 +76,11 @@ struct SumToHugeintOperation : public SumOperation<AddToHugeint>,
 struct CountIfOperation : public ClusteredStateCopy {
   static constexpr bool PLAIN_STATE = true;
 
+  template<typename T>
+  static T InsteadOfNull(T) {
+    return T(0);
+  }
+
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput&) {

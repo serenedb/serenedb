@@ -91,6 +91,14 @@ struct MinMaxBase {
 
 template<typename REDUCE_OP>
 struct NumericMinMaxBase : public MinMaxBase, public ClusteredStateCopy {
+  template<typename T>
+    requires(std::is_integral_v<T> || std::is_same_v<T, hugeint_t> ||
+             std::is_same_v<T, uhugeint_t> ||
+             (std::is_floating_point_v<T> && std::is_same_v<REDUCE_OP, Max>))
+  static T InsteadOfNull(T taken) {
+    return taken;
+  }
+
   template<typename INPUT_TYPE, typename STATE>
   static void Assign(STATE& state, INPUT_TYPE input, AggregateInputData&) {
     state.value = input;
@@ -204,6 +212,8 @@ struct StringMinMaxBase : public MinMaxBase {
 
 template<typename COMPARE>
 struct StringMinMaxOperation : public StringMinMaxBase {
+  static constexpr bool READS_ROWS_ONCE = true;
+
   static sel_t Rank(sel_t entry) {
     return std::is_same_v<COMPARE, LessThan> ? 0 - entry : entry;
   }
@@ -216,21 +226,15 @@ struct StringMinMaxOperation : public StringMinMaxBase {
     }
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
   static void ClusteredOp(STATE& state, const INPUT_TYPE* texts,
-                          AggregateUnaryInput& input, const sel_t* rows,
-                          const SelectionVector& entries,
-                          const ValidityMask& validity, idx_t begin,
-                          idx_t end) {
+                          AggregateUnaryInput& input, const ROWS& rows) {
     const INPUT_TYPE* best = nullptr;
-    for (auto i = begin; i < end; ++i) {
-      const auto entry = entries.get_index(rows ? rows[i] : i);
-      if (validity.RowIsValid(entry) &&
-          (!best ||
-           COMPARE::template Operation<INPUT_TYPE>(texts[entry], *best))) {
-        best = &texts[entry];
+    rows.VisitValid(0, [&](idx_t row) {
+      if (!best || COMPARE::template Operation<INPUT_TYPE>(texts[row], *best)) {
+        best = &texts[row];
       }
-    }
+    });
     if (best) {
       OP::template Operation<INPUT_TYPE, STATE, OP>(state, *best, input);
     }

@@ -161,6 +161,20 @@ class ElementLanes<string_t> {
   const Lanes _wanted;
 };
 
+template<typename T>
+IRS_FORCE_INLINE std::optional<uint32_t> MatchesOfPart(
+  const ElementLanes<T>& lanes, const T* elements, size_t size) {
+  const auto* readable =
+    ReadableWithinPage(reinterpret_cast<const char*>(elements),
+                       ElementLanes<T>::kCount * sizeof(T));
+  if (!readable) {
+    return std::nullopt;
+  }
+  return irs::simd::MoveMask(
+           lanes.Matches(reinterpret_cast<const T*>(readable))) &
+         ((uint64_t{1} << size) - 1);
+}
+
 inline constexpr size_t kFirstElements = 2;
 inline constexpr size_t kManyTexts = 16;
 
@@ -201,12 +215,8 @@ IRS_NO_INLINE idx_t FindAfterFirst(const T* values, size_t size, T wanted,
   if (at == size) {
     return DConstants::INVALID_INDEX;
   }
-  if (const auto* readable = ReadableWithinPage(
-        reinterpret_cast<const char*>(values + at), kCount * sizeof(T))) {
-    const auto rest = (uint32_t{1} << (size - at)) - 1;
-    return first_valid(
-      at, irs::simd::MoveMask(matches(reinterpret_cast<const T*>(readable))) &
-            rest);
+  if (const auto found = MatchesOfPart(lanes, values + at, size - at)) {
+    return first_valid(at, *found);
   }
   for (; at < size; ++at) {
     if (is_valid(at) && AreSame(values[at], wanted)) {
@@ -258,7 +268,33 @@ IRS_FORCE_INLINE idx_t FindElement(std::span<const T> elements, const T& wanted,
 
 template<typename T>
 bool HasElement(std::span<const T> elements, const T& wanted) {
-  return FindElement(elements, wanted) != DConstants::INVALID_INDEX;
+  if constexpr (!std::is_arithmetic_v<T>) {
+    return FindElement(elements, wanted) != DConstants::INVALID_INDEX;
+  } else {
+    constexpr size_t kCount = ElementLanes<T>::kCount;
+    constexpr size_t kBlock = 8 * kCount;
+    const ElementLanes<T> lanes{wanted};
+    const T* values = elements.data();
+    if (elements.size() < kCount) {
+      const auto found = MatchesOfPart(lanes, values, elements.size());
+      return found ? *found != 0 : IsAmongFew(elements, wanted);
+    }
+    const T* const last = values + elements.size() - kCount;
+    for (; values + kBlock <= last + kCount; values += kBlock) {
+      auto found = lanes.Matches(values);
+      for (size_t at = kCount; at < kBlock; at += kCount) {
+        found |= lanes.Matches(values + at);
+      }
+      if (irs::simd::AnyHighBit(found)) {
+        return true;
+      }
+    }
+    auto found = lanes.Matches(last);
+    for (; values < last; values += kCount) {
+      found |= lanes.Matches(values);
+    }
+    return irs::simd::AnyHighBit(found);
+  }
 }
 
 template<typename T>

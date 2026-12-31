@@ -91,6 +91,11 @@ struct NumericBitwiseOperation : public BitwiseOperation,
                                  public ClusteredStateCopy {
   static constexpr bool PLAIN_STATE = true;
 
+  template<typename T>
+  static T InsteadOfNull(T taken) {
+    return std::is_same_v<OP, BitXor> ? T(0) : taken;
+  }
+
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input) {
     state.value = OP::template Operation<typename STATE::value_type>(

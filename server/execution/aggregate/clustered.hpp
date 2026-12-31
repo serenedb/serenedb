@@ -78,6 +78,13 @@ struct ClusteredAggr {
     idx_t operator[](idx_t i) const { return rows[i]; }
   };
 
+  struct SelectedRowList {
+    const sel_t* selected;
+    const sel_t* rows;
+
+    idx_t operator[](idx_t i) const { return selected[rows[i]]; }
+  };
+
   template<typename ROWS, bool NULLS>
   struct RunRows {
     static constexpr bool CONSECUTIVE = std::is_same_v<ROWS, RowRange>;
@@ -133,19 +140,44 @@ struct ClusteredAggr {
       }
     }
 
+    template<typename Visit>
+      requires(CONSECUTIVE)
+    IRS_FORCE_INLINE void VisitWithNulls(idx_t from, Visit&& visit) const {
+      static constexpr int FEW_VALUES = 8;
+      const auto visit_valid = [&](idx_t row)
+                                 IRS_FORCE_INLINE { visit(row, true); };
+      for (const auto word :
+           ValidityWords(*validity, rows.begin + from, rows.begin + count)) {
+        if (word.valid == ValidityMask::EntryWithValidBits(word.rows) ||
+            std::popcount(word.valid) < FEW_VALUES) {
+          VisitValidWord(word, visit_valid);
+        } else {
+          for (idx_t i = 0; i < word.rows; ++i) {
+            visit(word.row + i, ((word.valid >> i) & 1) != 0);
+          }
+        }
+      }
+    }
+
    private:
     template<typename Visit>
     void VisitValidWords(idx_t from, Visit& visit) const {
-      for (const auto [row, size, valid] :
+      for (const auto word :
            ValidityWords(*validity, rows.begin + from, rows.begin + count)) {
-        if (valid == ValidityMask::EntryWithValidBits(size)) {
-          for (idx_t i = 0; i < size; ++i) {
-            visit(row + i);
-          }
-        } else {
-          for (auto bits = valid; bits != 0; bits &= bits - 1) {
-            visit(row + static_cast<idx_t>(std::countr_zero(bits)));
-          }
+        VisitValidWord(word, visit);
+      }
+    }
+
+    template<typename Visit>
+    IRS_FORCE_INLINE static void VisitValidWord(const ValidityWords::Word& word,
+                                                Visit& visit) {
+      if (word.valid == ValidityMask::EntryWithValidBits(word.rows)) {
+        for (idx_t i = 0; i < word.rows; ++i) {
+          visit(word.row + i);
+        }
+      } else {
+        for (auto bits = word.valid; bits != 0; bits &= bits - 1) {
+          visit(word.row + static_cast<idx_t>(std::countr_zero(bits)));
         }
       }
     }
@@ -183,12 +215,12 @@ struct ClusteredAggr {
     VisitRunsOf<false>(nullptr, visit);
   }
 
-  template<typename Visit>
+  template<bool ROWS_ONCE = false, typename Visit>
   void VisitRuns(const UnifiedVectorFormat& format, Visit&& visit) const {
     if (format.validity.CannotHaveNull()) {
-      VisitSelectedRuns<false>(format, visit);
+      VisitSelectedRuns<ROWS_ONCE, false>(format, visit);
     } else {
-      VisitSelectedRuns<true>(format, visit);
+      VisitSelectedRuns<ROWS_ONCE, true>(format, visit);
     }
   }
 
@@ -225,9 +257,19 @@ struct ClusteredAggr {
     }
   }
 
-  template<bool CAN_HAVE_NULL, typename Visit>
+  template<bool ROWS_ONCE, bool CAN_HAVE_NULL, typename Visit>
   void VisitSelectedRuns(const UnifiedVectorFormat& format,
                          Visit& visit) const {
+    if constexpr (ROWS_ONCE) {
+      if (format.sel->IsSet() && !consecutive) {
+        for (const auto& run : runs()) {
+          visit(run.state,
+                RunRows<SelectedRowList, CAN_HAVE_NULL>{
+                  {format.sel->data(), run.sel}, run.count, &format.validity});
+        }
+        return;
+      }
+    }
     const auto* selected = SelectedRows(format);
     if (!selected) {
       VisitRunsOf<CAN_HAVE_NULL>(&format.validity, visit);

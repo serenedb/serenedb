@@ -27,6 +27,21 @@
 
 namespace duckdb {
 
+template<typename T>
+IRS_FORCE_INLINE T ValueOr(const T& slot, bool is_valid, T other) {
+  if constexpr (std::is_same_v<T, bool>) {
+    const auto byte = reinterpret_cast<const uint8_t&>(slot);
+    return is_valid ? byte != 0 : other;
+  } else if constexpr (requires { T(slot.upper, slot.lower); }) {
+    const T value = slot;
+    return T(is_valid ? value.upper : other.upper,
+             is_valid ? value.lower : other.lower);
+  } else {
+    const T value = slot;
+    return is_valid ? value : other;
+  }
+}
+
 class ValidityWords {
  public:
   ValidityWords(const ValidityMask& mask, idx_t from, idx_t to)

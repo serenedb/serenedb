@@ -326,19 +326,21 @@ class AggregateExecutor {
       }
       return;
     }
+    static constexpr bool ROWS_ONCE = requires { OP::READS_ROWS_ONCE; };
     UnifiedVectorFormat format;
     input.ToUnifiedFormat(format);
     if constexpr (AggregateRanksEntries<OP>) {
       if (DictionaryVector::IsSorted(input)) {
         RankedGroups<STATE_TYPE, INPUT_TYPE, OP> groups{input, aggr_input_data};
-        clustered.VisitRuns(format, [&](data_ptr_t state, const auto& rows) {
-          sel_t best = 0;
-          for (idx_t i = 0; i < rows.count; i++) {
-            const auto entry = UnsafeNumericCast<sel_t>(rows[i]);
-            best = std::max(best, OP::Rank(entry));
-          }
-          groups.Offer(*reinterpret_cast<STATE_TYPE*>(state), best);
-        });
+        clustered.VisitRuns<ROWS_ONCE>(
+          format, [&](data_ptr_t state, const auto& rows) {
+            sel_t best = 0;
+            for (idx_t i = 0; i < rows.count; i++) {
+              const auto entry = UnsafeNumericCast<sel_t>(rows[i]);
+              best = std::max(best, OP::Rank(entry));
+            }
+            groups.Offer(*reinterpret_cast<STATE_TYPE*>(state), best);
+          });
         groups.Update();
         return;
       }
@@ -358,10 +360,11 @@ class AggregateExecutor {
     }
     const auto* const values = UnifiedVectorFormat::GetData<INPUT_TYPE>(format);
     AggregateUnaryInput unary_input(aggr_input_data, format.validity);
-    clustered.VisitRuns(format, [&](data_ptr_t state, const auto& rows) {
-      OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>(
-        *reinterpret_cast<STATE_TYPE*>(state), values, unary_input, rows);
-    });
+    clustered.VisitRuns<ROWS_ONCE>(
+      format, [&](data_ptr_t state, const auto& rows) {
+        OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>(
+          *reinterpret_cast<STATE_TYPE*>(state), values, unary_input, rows);
+      });
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>

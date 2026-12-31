@@ -79,15 +79,6 @@ struct Int64Sum {
   int64_t Total() const { return sum; }
 };
 
-template<typename T>
-IRS_FORCE_INLINE T ValueOrZero(T value, bool is_valid) {
-  if constexpr (std::is_same_v<T, hugeint_t>) {
-    return hugeint_t(is_valid ? value.upper : 0, is_valid ? value.lower : 0);
-  } else {
-    return is_valid ? value : T(0);
-  }
-}
-
 template<typename Sum, typename T>
 Sum AddUpValues(const T* values, const ValidityMask& validity, idx_t from,
                 idx_t to) {
@@ -108,7 +99,7 @@ Sum AddUpValues(const T* values, const ValidityMask& validity, idx_t from,
       }
       add_valid(from, row);
       for (idx_t i = 0; i < rows; ++i) {
-        sum.Add(ValueOrZero(values[row + i], (valid >> i) & 1));
+        sum.Add(ValueOr(values[row + i], ((valid >> i) & 1) != 0, T(0)));
       }
       from = row + rows;
     }

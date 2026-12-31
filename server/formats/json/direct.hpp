@@ -594,8 +594,7 @@ class JsonDirectDecoder {
   bool Json(idx_t id, simdjson::ondemand::value& value, idx_t row);
   [[gnu::noinline]] bool Record(idx_t id, simdjson::ondemand::value& value,
                                 idx_t row);
-  [[gnu::noinline]] bool RecordValue(idx_t id,
-                                     simdjson::ondemand::value& value,
+  [[gnu::noinline]] bool RecordValue(idx_t id, simdjson::ondemand::value& value,
                                      idx_t row);
   [[gnu::noinline]] bool RecordLiteral(idx_t id,
                                        simdjson::ondemand::value& value,

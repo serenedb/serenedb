@@ -1016,8 +1016,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> InitJsonRecordsetState(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
   return std::make_unique<JsonRecordsetState>(
-    context.client,
-    irs::utils::downCast<JsonRecordBindData>(*input.bind_data));
+    context.client, irs::utils::downCast<JsonRecordBindData>(*input.bind_data));
 }
 
 duckdb::OperatorResultType JsonPopulateRecordsetFunction(
@@ -1107,8 +1106,7 @@ std::unique_ptr<duckdb::FunctionLocalState> InitJsonPopulateRecordState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return std::make_unique<JsonPopulateRecordState>(
-    state.GetContext(),
-    irs::utils::downCast<JsonRecordBindData>(*bind_data));
+    state.GetContext(), irs::utils::downCast<JsonRecordBindData>(*bind_data));
 }
 
 void JsonPopulateRecordFunction(duckdb::DataChunk& args,
@@ -1130,22 +1128,22 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
       reader.decoder.DefaultRecord(reader.root, row, row);
       continue;
     }
-    reader.Read(jsons[index].AsView(),
-                [&](ondemand::document& doc, ondemand::json_type type,
-                    bool again) -> simdjson::error_code {
-                  if (type != ondemand::json_type::object) {
-                    irs::pg::ThrowNotJsonObject(type ==
-                                                ondemand::json_type::array);
-                  }
-                  if (again) {
-                    reader.decoder.Null(reader.root, row);
-                  }
-                  ondemand::value value;
-                  if (const auto error = doc.get_value().get(value)) {
-                    return error;
-                  }
-                  return reader.ReadRecord(value, row, row);
-                });
+    reader.Read(
+      jsons[index].AsView(),
+      [&](ondemand::document& doc, ondemand::json_type type,
+          bool again) -> simdjson::error_code {
+        if (type != ondemand::json_type::object) {
+          irs::pg::ThrowNotJsonObject(type == ondemand::json_type::array);
+        }
+        if (again) {
+          reader.decoder.Null(reader.root, row);
+        }
+        ondemand::value value;
+        if (const auto error = doc.get_value().get(value)) {
+          return error;
+        }
+        return reader.ReadRecord(value, row, row);
+      });
   }
   reader.decoder.Finish(reader.root, count);
   if (result.GetType().IsDomain()) {

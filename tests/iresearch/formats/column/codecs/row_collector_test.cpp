@@ -90,7 +90,7 @@ Feed InVectors(const LogicalType& type, const std::vector<Value>& rows) {
 
 bool GetsDictionary(size_t rows, irs::Compression compression,
                     const std::function<std::string(uint64_t)>& text) {
-  const LogicalType type{LogicalTypeId::VARCHAR};
+  const LogicalType type = LogicalType::VARCHAR;
   std::vector<Value> values;
   for (uint64_t row = 0; row != rows; ++row) {
     values.emplace_back(text(row));

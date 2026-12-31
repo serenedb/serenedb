@@ -672,6 +672,15 @@ bool ICUDateFunc::TryFromNaive(Calendar* calendar, timestamp_t naive,
   return ICUFromNaiveTimestamp::TryOperation(calendar, naive, result, error);
 }
 
+int64_t SecondsOfZone(interval_t zone) {
+  if (zone.months != 0 || zone.days != 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("interval time zone \"", Interval::ToString(zone),
+                            "\" must not include months or days"));
+  }
+  return zone.micros / Interval::MICROS_PER_SEC;
+}
+
 void RegisterICUTimeZoneFunctions(BuiltinFunctions& loader) {
   // Table functions
   TableFunction tz_names("pg_timezone_names", {}, ICUTimeZoneFunction,

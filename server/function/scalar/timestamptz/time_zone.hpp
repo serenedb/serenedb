@@ -11,9 +11,16 @@
 
 #pragma once
 
+#include <cstdint>
+
+#include "iresearch/types/interval.hpp"
+
 namespace duckdb {
 
 class BuiltinFunctions;
+
+//! The seconds east of Greenwich of a zone that is given as an interval
+int64_t SecondsOfZone(interval_t zone);
 
 void RegisterICUTimeZoneFunctions(BuiltinFunctions& loader);
 

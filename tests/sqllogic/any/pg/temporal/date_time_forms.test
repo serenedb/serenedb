@@ -54,6 +54,25 @@ SELECT TIMESTAMPTZ '2024-01-01 12:00:00+00' AT TIME ZONE INTERVAL '2 mons 01:00'
 db error: ERROR: interval time zone "2 mons 01:00:00" must not include months or days
 
 
+statement error
+SELECT TIMETZ '12:00:00+00' AT TIME ZONE INTERVAL '1 day 02:00';
+----
+db error: ERROR: interval time zone "1 day 02:00:00" must not include months or days
+
+
+statement error
+SELECT timezone(INTERVAL '2 mons 01:00', TIMETZ '12:00:00+00');
+----
+db error: ERROR: interval time zone "2 mons 01:00:00" must not include months or days
+
+
+query
+SELECT TIMETZ '12:00:00.25+00' AT TIME ZONE INTERVAL '05:30:15.9' AS odd, TIMETZ '23:30:00-02' AT TIME ZONE INTERVAL '01:00' AS next_day;
+----
+odd	next_day
+17:30:15.25+05:30:15	02:30:00+01
+
+
 query
 SELECT date_add(TIMESTAMPTZ '2021-10-31 00:00:00+02', INTERVAL '1 day', 'Europe/Warsaw') AS day, date_add(TIMESTAMPTZ '2021-10-31 00:00:00+02', INTERVAL '24 hours', 'Europe/Warsaw') AS hours, date_add(TIMESTAMPTZ '2021-10-31 00:00:00+02', INTERVAL '1 day') AS session, date_subtract(TIMESTAMPTZ '2021-10-31 23:00:00+00', INTERVAL '1 day', 'Europe/Warsaw') AS back, date_add(TIMESTAMPTZ '2024-01-31 12:00:00+00', INTERVAL '1 month -1 day', 'America/New_York') AS month;
 ----

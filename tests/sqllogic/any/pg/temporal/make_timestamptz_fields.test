@@ -54,3 +54,30 @@ zone	noon
 Europe/Berlin	2023-07-01 06:00:00-04
 UTC	2023-07-01 08:00:00-04
 NULL	NULL
+
+
+# an offset is one east of Greenwich here, and one west of it in the name of a zone
+statement ok
+SET TimeZone = 'UTC';
+
+query
+SELECT make_timestamptz(2013, 7, 15, 8, 15, 23.5, '+2') AS plus_two, make_timestamptz(2013, 7, 15, 8, 15, 23.5, '-03:30') AS minus_three_thirty, make_timestamptz(2013, 7, 15, 8, 15, 23.5, '+0530') AS plus_five_thirty, make_timestamptz(2013, 7, 15, 8, 15, 23.5, 'UTC+2') AS posix_name, TIMESTAMP '2013-07-15 08:15:23.5' AT TIME ZONE '+2' AS at_time_zone;
+----
+plus_two	minus_three_thirty	plus_five_thirty	posix_name	at_time_zone
+2013-07-15 06:15:23.5+00	2013-07-15 11:45:23.5+00	2013-07-15 02:45:23.5+00	2013-07-15 10:15:23.5+00	2013-07-15 10:15:23.5+00
+
+
+query
+SELECT zone, make_timestamptz(2023, 7, 1, 12, 0, 0, zone) AS noon FROM (VALUES (1, '+2'), (2, '-2'), (3, 'Etc/GMT+2'), (4, '-02:15:30'), (5, 'Europe/Berlin'), (6, NULL)) t(i, zone) ORDER BY i;
+----
+zone	noon
++2	2023-07-01 10:00:00+00
+-2	2023-07-01 14:00:00+00
+Etc/GMT+2	2023-07-01 14:00:00+00
+-02:15:30	2023-07-01 14:15:30+00
+Europe/Berlin	2023-07-01 10:00:00+00
+NULL	NULL
+
+
+statement error (22023)
+SELECT make_timestamptz(2023, 7, 1, 12, 0, 0, '+99');

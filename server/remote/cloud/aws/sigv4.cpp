@@ -117,11 +117,7 @@ Signature Sign(const Credentials& credentials, const SignInput& input,
   signed_headers.append_range(input.headers);
   absl::c_sort(signed_headers,
                [](const http::Header& lhs, const http::Header& rhs) {
-                 return std::lexicographical_compare(
-                   lhs.name.begin(), lhs.name.end(), rhs.name.begin(),
-                   rhs.name.end(), [](unsigned char a, unsigned char b) {
-                     return absl::ascii_tolower(a) < absl::ascii_tolower(b);
-                   });
+                 return duckdb::StringUtil::CILessThan(lhs.name, rhs.name);
                });
 
   std::string names;

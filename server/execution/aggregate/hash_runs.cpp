@@ -143,7 +143,9 @@ void KeyCounter::Loads::Add(HashRuns runs) {
   const size_t mask = _loads.size() - 1;
   const size_t shift = _shift;
   for (const uint64_t run : runs) {
-    AddLoad(loads[(run >> shift) & mask], HashRun::LengthOf(run));
+    auto& load = loads[(run >> shift) & mask];
+    load = static_cast<uint16_t>(
+      std::min<uint64_t>(load + HashRun::LengthOf(run), kMostLoad));
   }
 }
 

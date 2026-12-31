@@ -78,6 +78,13 @@ struct ClusteredAggr {
     idx_t operator[](idx_t i) const { return rows[i]; }
   };
 
+  struct SelectedRowList {
+    const sel_t* selected;
+    const sel_t* rows;
+
+    idx_t operator[](idx_t i) const { return selected[rows[i]]; }
+  };
+
   template<typename ROWS, bool NULLS>
   struct RunRows {
     static constexpr bool CONSECUTIVE = std::is_same_v<ROWS, RowRange>;
@@ -183,12 +190,12 @@ struct ClusteredAggr {
     VisitRunsOf<false>(nullptr, visit);
   }
 
-  template<typename Visit>
+  template<bool FEW_ROWS = false, typename Visit>
   void VisitRuns(const UnifiedVectorFormat& format, Visit&& visit) const {
     if (format.validity.CannotHaveNull()) {
-      VisitSelectedRuns<false>(format, visit);
+      VisitSelectedRuns<FEW_ROWS, false>(format, visit);
     } else {
-      VisitSelectedRuns<true>(format, visit);
+      VisitSelectedRuns<FEW_ROWS, true>(format, visit);
     }
   }
 
@@ -225,9 +232,19 @@ struct ClusteredAggr {
     }
   }
 
-  template<bool CAN_HAVE_NULL, typename Visit>
+  template<bool FEW_ROWS, bool CAN_HAVE_NULL, typename Visit>
   void VisitSelectedRuns(const UnifiedVectorFormat& format,
                          Visit& visit) const {
+    if constexpr (FEW_ROWS) {
+      if (format.sel->IsSet() && !consecutive) {
+        for (const auto& run : runs()) {
+          visit(run.state,
+                RunRows<SelectedRowList, CAN_HAVE_NULL>{
+                  {format.sel->data(), run.sel}, run.count, &format.validity});
+        }
+        return;
+      }
+    }
     const auto* selected = SelectedRows(format);
     if (!selected) {
       VisitRunsOf<CAN_HAVE_NULL>(&format.validity, visit);

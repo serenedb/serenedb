@@ -358,10 +358,11 @@ class AggregateExecutor {
     }
     const auto* const values = UnifiedVectorFormat::GetData<INPUT_TYPE>(format);
     AggregateUnaryInput unary_input(aggr_input_data, format.validity);
-    clustered.VisitRuns(format, [&](data_ptr_t state, const auto& rows) {
-      OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>(
-        *reinterpret_cast<STATE_TYPE*>(state), values, unary_input, rows);
-    });
+    clustered.VisitRuns<requires { OP::READS_FEW_ROWS; }>(
+      format, [&](data_ptr_t state, const auto& rows) {
+        OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>(
+          *reinterpret_cast<STATE_TYPE*>(state), values, unary_input, rows);
+      });
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>

@@ -1,28 +1,29 @@
 query
-SELECT * FROM json_execute_serialized_sql(json_set(
-    json_serialize_sql('SELECT * FROM draft'),
-    '$.statements[0].node.from_table',
-    '{
-        "type":"COLUMN_DATA", "alias":"draft",
-        "expected_names":["hero","kills","deaths","gold","damage","debt","odds"],
-        "collection":{
-            "types":[{"id":"VARCHAR"},{"id":"TINYINT"},{"id":"SMALLINT"},{"id":"USMALLINT"},
-                     {"id":"UHUGEINT"},{"id":"HUGEINT"},{"id":"DOUBLE"}],
-            "values":[
-                [{"type":{"id":"VARCHAR"},"is_null":false,"value":"Pudge"}],
-                [{"type":{"id":"TINYINT"},"is_null":false,"value":3}],
-                [{"type":{"id":"SMALLINT"},"is_null":false,"value":22}],
-                [{"type":{"id":"USMALLINT"},"is_null":false,"value":65535}],
-                [{"type":{"id":"UHUGEINT"},"is_null":false,"value":{"upper":1,"lower":322}}],
-                [{"type":{"id":"HUGEINT"},"is_null":false,"value":{"upper":-1,"lower":0}}],
-                [{"type":{"id":"DOUBLE"},"is_null":false,"value":0.25}]
-            ]
-        }
-    }'
-));
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql($$
+    SELECT 'Pudge' AS hero, 3::TINYINT AS kills, 22::SMALLINT AS deaths,
+           65535::USMALLINT AS gold, 18446744073709551938::UHUGEINT AS damage,
+           -18446744073709551616::HUGEINT AS debt, 0.25::DOUBLE AS odds
+$$));
 ----
 hero	kills	deaths	gold	damage	debt	odds
 Pudge	3	22	65535	18446744073709551938	-18446744073709551616	0.25
+
+statement error
+SELECT json_deserialize_sql(json_set(
+    json_serialize_sql('SELECT * FROM (SELECT 1 AS lane, 2 AS hero) PIVOT (sum(lane) FOR hero IN (1, 2))'),
+    '$.statements[0].node.from_table.pivots[0].entries[0]',
+    '{"values":[
+        {"type":{"id":"TINYINT"},"is_null":false,"value":3},
+        {"type":{"id":"SMALLINT"},"is_null":false,"value":22},
+        {"type":{"id":"USMALLINT"},"is_null":false,"value":65535},
+        {"type":{"id":"UHUGEINT"},"is_null":false,"value":{"upper":1,"lower":322}},
+        {"type":{"id":"HUGEINT"},"is_null":false,"value":{"upper":-1,"lower":0}},
+        {"type":{"id":"DOUBLE"},"is_null":false,"value":0.25}
+    ]}'
+));
+----
+db error: ERROR: PIVOT can't have these columns to pivot
+
 
 statement ok
 CREATE MACRO draft_size(kind, amount) AS json_deserialize_sql(json_set(

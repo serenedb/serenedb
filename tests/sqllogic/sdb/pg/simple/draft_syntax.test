@@ -67,22 +67,34 @@ ALTER SEQUENCE hook_streak RESTART WITH 0 RESTART WITH 1;
 db error: ERROR: conflicting or redundant options
 
 
-statement error
+statement ok
+CREATE SEQUENCE hook_streak;
+
+statement ok
 ALTER SEQUENCE hook_streak INCREMENT BY 25;
-----
-db error: ERROR: ALTER SEQUENCE option not yet supported
 
+query
+SELECT increment_by FROM pg_sequences WHERE sequencename = 'hook_streak';
+----
+increment_by
+25
 
 statement error
-VACUUM FREEZE ancient;
+ALTER SEQUENCE hook_streak INCREMENT BY 25 INCREMENT BY 50;
 ----
-db error: ERROR: FREEZE is not yet implemented
+db error: ERROR: Increment should be passed at most once
 
+
+statement ok
+CREATE TABLE team_chat(hero TEXT);
+
+statement ok
+VACUUM FREEZE VERBOSE team_chat;
 
 statement error
-VACUUM VERBOSE team_chat;
+VACUUM FULL ancient;
 ----
-db error: ERROR: VERBOSE is not yet implemented
+db error: ERROR: FULL is not yet implemented
 
 
 statement error

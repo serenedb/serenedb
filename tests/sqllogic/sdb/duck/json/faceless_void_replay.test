@@ -1,66 +1,60 @@
 query
 SELECT dawn, hook::TEXT AS hook, rewind::TEXT AS rewind, pause
-FROM json_execute_serialized_sql(json_set(
-    json_serialize_sql('SELECT * FROM replay'),
-    '$.statements[0].node.from_table',
-    '{
-        "type":"COLUMN_DATA", "alias":"replay",
-        "expected_names":["dawn","hook","rewind","pause"],
-        "collection":{
-            "types":[{"id":"DATE"},{"id":"TIME_NS"},{"id":"TIMESTAMP_NS"},{"id":"INTERVAL"}],
-            "values":[
-                [{"type":{"id":"DATE"},"is_null":false,"value":1}],
-                [{"type":{"id":"TIME_NS"},"is_null":false,"value":322}],
-                [{"type":{"id":"TIMESTAMP_NS"},"is_null":false,"value":-1}],
-                [{"type":{"id":"INTERVAL"},"is_null":false,"value":{"months":1,"days":2,"micros":322}}]
-            ]
-        }
-    }'
-));
+FROM json_execute_serialized_sql(json_serialize_sql($$
+    SELECT DATE '1970-01-02' AS dawn, '00:00:00.000000322'::TIME_NS AS hook,
+           '1969-12-31 23:59:59.999999999'::TIMESTAMP_NS AS rewind,
+           INTERVAL '1 month 2 days 322 microseconds' AS pause
+$$));
 ----
 dawn	hook	rewind	pause
 1970-01-02	00:00:00.000000322	1969-12-31 23:59:59.999999999	1 mon 2 days 00:00:00.000322
 
+statement error
+SELECT json_deserialize_sql(json_set(
+    json_serialize_sql('SELECT * FROM (SELECT 1 AS mana, 2 AS tick) PIVOT (sum(mana) FOR tick IN (1, 2))'),
+    '$.statements[0].node.from_table.pivots[0].entries[0]',
+    '{"values":[
+        {"type":{"id":"DATE"},"is_null":false,"value":1},
+        {"type":{"id":"TIME_NS"},"is_null":false,"value":322},
+        {"type":{"id":"TIMESTAMP_NS"},"is_null":false,"value":-1},
+        {"type":{"id":"INTERVAL"},"is_null":false,"value":{"months":1,"days":2,"micros":322}}
+    ]}'
+));
+----
+db error: ERROR: PIVOT can't have these columns to pivot
+
+
 query
-SELECT * FROM json_execute_serialized_sql(json_set(
-    json_serialize_sql('SELECT count(*) AS ticks, count(column1) AS active, sum(column1) AS mana FROM replay'),
-    '$.statements[0].node.from_table',
-    '{"type":"COLUMN_DATA","alias":"replay","expected_names":[],"collection":{"types":[{"id":"INTEGER"}],"values":[[' ||
-    repeat('{"type":{"id":"INTEGER"},"is_null":false,"value":3},', 2048) ||
-    '{"type":{"id":"INTEGER"},"is_null":true},{"type":{"id":"INTEGER"},"is_null":false,"value":22}]]}}'
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql(
+    'SELECT count(*) AS ticks, count(x) AS active, sum(x) AS mana FROM (VALUES ' ||
+    repeat('(3),', 2048) || '(NULL), (22)) replay(x)'
 ));
 ----
 ticks	active	mana
 2050	2049	6166
 
 query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql(
+    'SELECT count(*) AS missed_hooks FROM (VALUES (NULL::TIMESTAMP)) replay(hook) WHERE hook IS NOT NULL'
+));
+----
+missed_hooks
+0
+
+statement error
 SELECT * FROM json_execute_serialized_sql(json_set(
     json_serialize_sql('SELECT count(*) AS missed_hooks FROM replay'),
     '$.statements[0].node.from_table',
     '{"type":"COLUMN_DATA","alias":"replay","expected_names":["hook"],"collection":{"types":[{"id":"TIMESTAMP"}],"values":[]}}'
 ));
 ----
-missed_hooks
-0
+db error: ERROR: A statement can't hold a collection of rows
+
 
 query
-WITH replay AS (
-    SELECT json_deserialize_sql(json_set(
-        json_serialize_sql('SELECT * FROM replay'),
-        '$.statements[0].node.from_table',
-        '{
-            "type":"COLUMN_DATA", "alias":"replay", "expected_names":["hero"],
-            "collection":{"types":[{"id":"VARCHAR"}],"values":[[
-                {"type":{"id":"VARCHAR"},"is_null":false,"value":"Faceless Void"},
-                {"type":{"id":"VARCHAR"},"is_null":false,"value":"Pudge"}
-            ]]}
-        }'
-    )) AS saved
-)
-SELECT contains(saved, '2 Rows') AS both_heroes,
-       strpos(saved, 'Faceless Void') > 0 AS has_void,
-       strpos(saved, 'Pudge') > strpos(saved, 'Faceless Void') AS void_before_pudge
-FROM replay;
+SELECT json_deserialize_sql(json_serialize_sql($$
+    SELECT * FROM (VALUES ('Faceless Void'), ('Pudge')) draft(hero)
+$$)) AS saved;
 ----
-both_heroes	has_void	void_before_pudge
-t	t	t
+saved
+SELECT * FROM (VALUES ('Faceless Void'), ('Pudge')) AS draft(hero)

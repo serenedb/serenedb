@@ -122,11 +122,19 @@ SELECT ST_AsMVT({'g': ST_Point(1, 2), 'hero': ['Pudge', 'Chinchopa']});
 <REGEX>:(?s).*ST_AsMVT: property column "hero" has unsupported type "VARCHAR\[\]".*
 
 
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 2147483648::BIGINT}, 'hooks', 4096, 'g', 'id');
 ----
 <REGEX>:.*ST_AsMVT: feature id out of range for int32.*
 
+
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_Point(1, 2), 'id': 2147483648::BIGINT}, 'hooks', 4096, 'g', 'id')) AS tile;
+----
+tile
+1A1B78020A05686F6F6B73120D08808080800818012203090204288020
 
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('MULTIPOINT ((1 1), EMPTY)')});

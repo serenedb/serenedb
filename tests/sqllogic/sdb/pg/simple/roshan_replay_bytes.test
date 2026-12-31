@@ -1,25 +1,34 @@
 statement ok
 CREATE MACRO roshan_replay(rune) AS json_set(
-  json_serialize_sql('SELECT * FROM pit'),
-  '$.statements[0].node.from_table',
-  '{
-    "type":"COLUMN_DATA", "alias":"pit",
-    "expected_names":["hook","damage"],
-    "collection":{
-      "types":[{"id":"BLOB"},{"id":"DOUBLE"}],
-      "values":[
-        [{"type":{"id":"BLOB"},"is_null":false,"value":' || rune || '}],
-        [{"type":{"id":"DOUBLE"},"is_null":false,"value":18446744073709551616}]
-      ]
-    }
-  }');
+  json_serialize_sql('SELECT * FROM pit USING SAMPLE 3 ROWS'),
+  '$.statements[0].node.sample.sample_size',
+  '{"type":{"id":"BLOB"},"is_null":false,"value":' || rune || '}'
+);
 
 query
 SELECT hex(hook) AS bytes, damage = 18446744073709551616::DOUBLE AS full_damage
-FROM json_execute_serialized_sql(roshan_replay('"pudge\\x00\\xFF"'));
+FROM json_execute_serialized_sql(json_serialize_sql($$
+  SELECT encode('pudge') || unhex('00FF') AS hook, 18446744073709551616::DOUBLE AS damage
+$$));
 ----
 bytes	full_damage
 707564676500FF	t
+
+statement error
+SELECT json_deserialize_sql(json_set(
+  json_serialize_sql('SELECT * FROM pit USING SAMPLE 3 PERCENT'),
+  '$.statements[0].node.sample.sample_size',
+  '{"type":{"id":"DOUBLE"},"is_null":false,"value":18446744073709551616}'
+));
+----
+db error: ERROR: The size of a sample can't be 1.8446744073709552e+19
+
+
+statement error
+SELECT json_deserialize_sql(roshan_replay('"pudge\\x00\\xFF"'));
+----
+db error: ERROR: The size of a sample can't be of type BLOB
+
 
 statement error
 SELECT json_deserialize_sql(roshan_replay('"pudge\\xGG"'));

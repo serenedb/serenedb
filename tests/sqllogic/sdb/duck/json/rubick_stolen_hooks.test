@@ -1,7 +1,7 @@
 statement ok
 CREATE MACRO scorecard(kind, hits) AS (
-    '{"type":"COLUMN_DATA","alias":"draft","expected_names":["hooks"],"collection":{"types":[{"id":"' ||
-    kind || '"}],"values":[[{"type":{"id":"' || kind || '"},"is_null":false,"value":' || hits || '}]]}}'
+    json_serialize_sql('SELECT * FROM (VALUES (' || hits::VARCHAR || '::' || kind || ')) AS draft(hooks)')
+      -> 'statements' -> 0 -> 'node' -> 'from_table'
 );
 
 statement ok

@@ -69,6 +69,9 @@ class RelationManager {
   //! Extract the set of relations referred to inside an expression
   bool ExtractBindings(const Expression& expression,
                        irs::containers::FlatHashSet<RelationIndex>& bindings);
+  //! Extract the relations a filter reads, false if it has to stay where it is
+  bool ExtractMovableFilter(const Expression& filter,
+                            irs::containers::FlatHashSet<RelationIndex>& read);
   bool TryNormalizeBinding(ColumnBinding binding,
                            ColumnBinding& normalized) const;
   bool HasCompleteStats() const { return stats_complete; }
@@ -101,8 +104,6 @@ class RelationManager {
                                        column_binding_set_t& column_bindings);
   void GetColumnBindingsFromOperator(LogicalOperator& op,
                                      column_binding_set_t& column_bindings);
-  //! Whether a column of the expression ends below the relations
-  bool ReadsHiddenColumn(const Expression& expression) const;
   void BindToJoinInputs(FilterInfo& condition, LogicalComparisonJoin& join,
                         JoinRelationSetManager& set_manager);
   void RegisterRelationBindings(LogicalOperator& op, RelationIndex relation_id,

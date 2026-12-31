@@ -50,12 +50,12 @@ std::unique_ptr<KeyValueSecret> Create(ClientContext& context,
   auto secret = std::make_unique<KeyValueSecret>(input.scope, input.type,
                                                  input.provider, input.name);
   for (const auto* option : kProxyOptions) {
+    secret->TrySetValue(option, input);
     if constexpr (Environment) {
       if (const auto* value = FromEnvironment(option)) {
-        secret->secret_map[option] = Value{value};
+        secret->Complete(option, value);
       }
     }
-    secret->TrySetValue(option, input);
   }
   for (const auto* option :
        {"verify_ssl", "extra_http_headers", "bearer_token"}) {

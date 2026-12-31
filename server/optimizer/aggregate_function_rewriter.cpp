@@ -78,11 +78,12 @@ const BoundAggregateExpression* FindPlainSum(AggregateRewriteState& state,
       const auto& aggregate = downCast<BoundAggregateExpression>(*expression);
       if (IsPlain(aggregate) &&
           aggregate.Function().GetPrimaryName() == "sum") {
-        sums.try_emplace(*aggregate.GetChildren()[0], &aggregate);
+        sums.try_emplace(ExpressionKey(*aggregate.GetChildren()[0]),
+                         &aggregate);
       }
     }
   }
-  const auto entry = state.plain_sums->find(argument);
+  const auto entry = state.plain_sums->find(ExpressionKey(argument));
   return entry == state.plain_sums->end() ? nullptr : entry->second;
 }
 

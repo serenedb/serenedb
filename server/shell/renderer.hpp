@@ -31,7 +31,6 @@ struct ResultMetadata {
 
   std::vector<std::string> column_names;
   std::vector<duckdb::LogicalType> types;
-  std::vector<std::string> type_names;
 
   idx_t ColumnCount() const { return column_names.size(); }
 };

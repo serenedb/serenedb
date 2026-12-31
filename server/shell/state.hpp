@@ -492,7 +492,6 @@ struct ShellState {
   void Print(const std::string& str) {
     Print(PrintOutput::STDOUT, str.c_str(), str.size());
   }
-  bool ColumnTypeIsInteger(const char* type);
   std::unique_ptr<ShellRenderer> GetRenderer();
   std::unique_ptr<ShellRenderer> GetRenderer(RenderMode mode);
   SuccessState ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement,

@@ -267,49 +267,6 @@ bool RenderingQueryResult::FailedBeforeFirstRow() {
 //===--------------------------------------------------------------------===//
 // Result Metadata
 //===--------------------------------------------------------------------===//
-std::string GetTypeName(duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::BOOLEAN:
-      return "BOOLEAN";
-    case duckdb::LogicalTypeId::TINYINT:
-      return "TINYINT";
-    case duckdb::LogicalTypeId::SMALLINT:
-      return "SMALLINT";
-    case duckdb::LogicalTypeId::INTEGER:
-      return "INTEGER";
-    case duckdb::LogicalTypeId::BIGINT:
-      return "BIGINT";
-    case duckdb::LogicalTypeId::FLOAT:
-      return "FLOAT";
-    case duckdb::LogicalTypeId::DOUBLE:
-      return "DOUBLE";
-    case duckdb::LogicalTypeId::DECIMAL:
-      return "DECIMAL";
-    case duckdb::LogicalTypeId::DATE:
-      return "DATE";
-    case duckdb::LogicalTypeId::TIME:
-    case duckdb::LogicalTypeId::TIME_NS:
-      return "TIME";
-    case duckdb::LogicalTypeId::TIMESTAMP:
-    case duckdb::LogicalTypeId::TIMESTAMP_NS:
-    case duckdb::LogicalTypeId::TIMESTAMP_MS:
-    case duckdb::LogicalTypeId::TIMESTAMP_SEC:
-      return "TIMESTAMP";
-    case duckdb::LogicalTypeId::VARCHAR:
-      return "VARCHAR";
-    case duckdb::LogicalTypeId::LIST:
-      return "LIST";
-    case duckdb::LogicalTypeId::MAP:
-      return "MAP";
-    case duckdb::LogicalTypeId::STRUCT:
-      return "STRUCT";
-    case duckdb::LogicalTypeId::BLOB:
-      return "BLOB";
-    default:
-      return "NULL";
-  }
-}
-
 ResultMetadata::ResultMetadata(
   std::span<const duckdb::Identifier> names,
   std::span<const duckdb::LogicalType> result_types) {
@@ -317,11 +274,9 @@ ResultMetadata::ResultMetadata(
   idx_t nCol = names.size();
   column_names.reserve(nCol);
   types.reserve(nCol);
-  irs::containers::ReserveMore(type_names, nCol);
   for (idx_t c = 0; c < nCol; c++) {
     column_names.push_back(names[c].GetIdentifierName());
     types.push_back(result_types[c]);
-    type_names.push_back(GetTypeName(types.back()));
   }
 }
 
@@ -954,12 +909,8 @@ class ModeLatexRenderer : public ColumnRenderer {
     auto column_count = result.ColumnCount();
 
     out.Print("\\begin{tabular}{|");
-    for (idx_t i = 0; i < column_count; i++) {
-      if (state.ColumnTypeIsInteger(result.type_names[i].c_str())) {
-        out.Print("r");
-      } else {
-        out.Print("l");
-      }
+    for (const auto& type : result.types) {
+      out.Print(IsRightAligned(type) ? "r" : "l");
     }
     out.Print("|}\n");
     out.Print("\\hline\n");
@@ -978,6 +929,23 @@ class ModeLatexRenderer : public ColumnRenderer {
 
   const char* GetColumnSeparator() override { return " & "; }
   const char* GetRowSeparator() override { return " \\\\\n"; }
+
+ private:
+  static bool IsRightAligned(const duckdb::LogicalType& type) {
+    switch (type.id()) {
+      using enum duckdb::LogicalTypeId;
+      case TINYINT:
+      case SMALLINT:
+      case INTEGER:
+      case BIGINT:
+      case FLOAT:
+      case DOUBLE:
+      case DECIMAL:
+        return true;
+      default:
+        return false;
+    }
+  }
 };
 
 //===--------------------------------------------------------------------===//

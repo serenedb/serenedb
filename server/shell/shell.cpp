@@ -733,34 +733,6 @@ void ShellState::SetTableName(const char* zName) {
     zName ? SQLIdentifier::ToString(std::string_view(zName)) : std::string();
 }
 
-bool ShellState::ColumnTypeIsInteger(const char* type) {
-  if (!type) {
-    return false;
-  }
-  if (strcmp(type, "TINYINT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "SMALLINT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "INTEGER") == 0) {
-    return true;
-  }
-  if (strcmp(type, "BIGINT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "FLOAT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "DOUBLE") == 0) {
-    return true;
-  }
-  if (strcmp(type, "DECIMAL") == 0) {
-    return true;
-  }
-  return false;
-}
-
 ShellState*& ShellState::GetReference() {
   // NOTE: this is a raw pointer to avoid the ShellState from being
   // automatically destroyed if the CLI exits Destroying a DuckDB database

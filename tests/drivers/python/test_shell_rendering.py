@@ -72,6 +72,25 @@ def test_markdown(shell, dot_command):
     result = test.run()
     result.check_stdout("| a  |  str  |")
 
+def test_latex_aligns_by_type(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".mode latex")
+        .statement(
+            "SELECT 42 AS a, 'hello' AS str, 5::HUGEINT AS h, 1.5::DECIMAL(2,1) AS d, 2.5::DOUBLE AS f, true AS b")
+    )
+
+    result = test.run()
+    result.check_stdout([
+        "\\begin{tabular}{|rllrrl|}",
+        "\\hline",
+        "a  &  str  & h &  d  &  f  &  b   \\\\",
+        "\\hline",
+        "42 & hello & 5 & 1.5 & 2.5 & true \\\\",
+        "\\hline",
+        "\\end{tabular}",
+    ])
+
 def test_mode_insert_table(shell):
     test = (
         ShellTest(shell)

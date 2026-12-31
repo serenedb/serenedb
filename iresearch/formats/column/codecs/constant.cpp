@@ -221,6 +221,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
             duckdb::SelectionVector&, idx_t& sel_count,
             duckdb::TableFilterState& filter_state) {
   auto& scanned = utils::downCast<Scanned>(*state.scan_state);
+  state.filtered_by_entry = true;
   if (scanned.filtered && !scanned.accepted) {
     sel_count = 0;
     return;

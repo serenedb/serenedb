@@ -1080,10 +1080,12 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   }
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   if constexpr (R::kFiltersRuns) {
-    if (!every_row &&
-        scan.Runs(result.GetType())
-          .Filter(scan.frames, start, vector_count, !state.filter_only, result,
-                  sel, sel_count, filter_state)) {
+    state.filtered_by_entry =
+      !every_row &&
+      scan.Runs(result.GetType())
+        .Filter(scan.frames, start, vector_count, !state.filter_only, result,
+                sel, sel_count, filter_state);
+    if (state.filtered_by_entry) {
       return;
     }
   } else if constexpr (R::kFiltersEntries) {

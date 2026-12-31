@@ -1282,7 +1282,7 @@ struct DictionaryScan final : SegmentScanState {
       FilterEveryEntry(filter);
     }
     const bool lazy = verdicts.Lazy();
-    state.every_entry_filtered = !lazy;
+    state.filtered_by_entry = !lazy;
     if (!lazy && verdicts.Matches() == 0) {
       sel_count = 0;
       return;

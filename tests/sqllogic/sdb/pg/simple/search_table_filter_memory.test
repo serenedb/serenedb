@@ -61,6 +61,19 @@ SELECT count(*) AS n FROM fm WHERE line LIKE '%needle%' AND id >= 80000;
 n
 3
 
+foreach run 1 2 3
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_c_with_another_${run}.json';
+
+query
+SELECT count(*) AS n FROM fm WHERE line LIKE '%needle%' AND k <> 6;
+----
+n
+4
+
+endloop
+
 foreach run 1 2
 
 statement ok
@@ -147,6 +160,9 @@ fm_a_like_2	4
 fm_a_like_3	4
 fm_b_other_columns	4
 fm_c_with_a_range	3
+fm_c_with_another_1	4
+fm_c_with_another_2	4
+fm_c_with_another_3	4
 fm_d_nothing_found_1	64
 fm_d_nothing_found_2	0
 fm_e_parameter_1	64
@@ -1141,3 +1157,38 @@ n
 
 statement ok
 RESET fm.flag;
+
+# A condition that follows the time zone fails on a row that the other one leaves out. The rows that it drops are still found without it, and in another time zone.
+
+statement ok
+CREATE TABLE fm_zone (id BIGINT, line TEXT, at TEXT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO fm_zone SELECT i, 'line ' || i || CASE WHEN i % 5000 = 1000 THEN ' needle' ELSE ' hay' END, CASE WHEN i = 100 THEN 'never' ELSE '2026-01-01 00:30:00' END FROM range(20000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fm_zone;
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+query
+SELECT count(*) AS n FROM fm_zone WHERE at::TIMESTAMPTZ >= '2026-01-01 00:00:00+00' AND line LIKE '%ne%dle%';
+----
+n
+0
+
+statement ok
+SET TimeZone = 'UTC';
+
+query
+SELECT count(*) AS n FROM fm_zone WHERE at::TIMESTAMPTZ >= '2026-01-01 00:00:00+00' AND line LIKE '%ne%dle%';
+----
+n
+4
+
+query
+SELECT count(*) AS n FROM fm_zone WHERE line LIKE '%ne%dle%';
+----
+n
+4

@@ -311,7 +311,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     const bool list_like = type.id() == duckdb::LogicalTypeId::LIST ||
                            type.id() == duckdb::LogicalTypeId::MAP;
     const bool nested = spec.row_gather || extract || type.IsNested();
-    _has_dynamic |= spec.is_dynamic;
+    _has_dynamic |= spec.is_dynamic && !nested;
     _cols.push_back(Col{
       .reader = reader,
       .field = spec.field,
@@ -450,17 +450,6 @@ void ColFilterChain::PlanNotes() {
   }
 }
 
-bool ColFilterChain::OnlyLasting(duckdb::idx_t evaluated) const noexcept {
-  for (duckdb::idx_t i = 0; i != evaluated; ++i) {
-    const auto at =
-      _adaptive && i < _movable ? _adaptive->GetPermutation()[i] : i;
-    if (!_memory->cols[_order[at]].lasting) {
-      return false;
-    }
-  }
-  return true;
-}
-
 void ColFilterChain::OrderFilters() {
   _order.resize(_cols.size());
   absl::c_iota(_order, 0);
@@ -592,9 +581,10 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   f.deferred = false;
   // The cached verdict is trusted even for dynamic filters: DeadUntil
-  // re-evaluates them per window on every scan path, and a dynamic bound
-  // only tightens -- every dynamic filter is advisory (prune-only), so a
-  // one-window-stale verdict merely under-prunes, never drops a live row.
+  // re-evaluates them on every scan path when their bound has moved, and a
+  // dynamic bound only tightens -- every dynamic filter is advisory
+  // (prune-only), so a one-window-stale verdict merely under-prunes, never
+  // drops a live row.
   if (!f.nested && (anchor >= f.checked.end || anchor < f.checked.begin)) {
     f.checked = f.reader->Locate(anchor, f.checked);
     const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
@@ -693,7 +683,10 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::ApplyFilters(
     timing = _adaptive->BeginFilter();
   }
   Window window{.given = survivors};
-  if constexpr (For == NotesFor::EachFilter) {
+  if constexpr (For == NotesFor::AllFilters) {
+    window.whole = ~uint64_t{0};
+    window.lasting = survivors == span;
+  } else if constexpr (For == NotesFor::EachFilter) {
     if (!_memory->notes.empty()) {
       const auto& all = _memory->notes.front();
       window.whole = all.FindWhole(anchor, span, sel, survivors);
@@ -701,8 +694,7 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::ApplyFilters(
     }
   }
   Col* failed = nullptr;
-  duckdb::idx_t i = 0;
-  for (; i < _movable && survivors != 0; ++i) {
+  for (duckdb::idx_t i = 0; i < _movable && survivors != 0; ++i) {
     auto& f = _cols[_order[_adaptive ? _adaptive->GetPermutation()[i] : i]];
     f.state->speculative = f.state->can_throw && i + 1 < _movable;
     survivors =
@@ -715,10 +707,14 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::ApplyFilters(
     failed->state->has_failed = true;
     OrderFilters();
     if (survivors != 0) {
-      survivors = ApplyAgain(*failed, span, sel, survivors, output);
+      const auto passed = ApplyAgain(*failed, span, sel, survivors, output);
+      if constexpr (For != NotesFor::Nothing) {
+        window.lasting &= passed == survivors || Lasts(*failed);
+      }
+      survivors = passed;
     }
   }
-  for (; i < _order.size() && survivors != 0; ++i) {
+  for (duckdb::idx_t i = _movable; i < _order.size() && survivors != 0; ++i) {
     auto& f = _cols[_order[i]];
     f.state->speculative = false;
     survivors =
@@ -728,11 +724,6 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::ApplyFilters(
     _adaptive->EndFilter(timing);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
-  if constexpr (For == NotesFor::AllFilters) {
-    window.whole = ~uint64_t{0};
-    window.lasting = window.given == span &&
-                     (_memory->all_last || (survivors == 0 && OnlyLasting(i)));
-  }
   if constexpr (For != NotesFor::Nothing) {
     if (window.lasting) {
       _memory->notes.front().Note(anchor, span, window.whole, sel, survivors);
@@ -749,26 +740,28 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::ApplyAndNote(
   Col& f, Window& window, uint64_t anchor, duckdb::idx_t span,
   duckdb::SelectionVector& sel, duckdb::idx_t survivors,
   duckdb::DataChunk* output) {
-  if constexpr (For != NotesFor::EachFilter) {
-    return Apply(f, anchor, span, sel, survivors, output);
-  } else {
-    auto& kept = _memory->cols[&f - _cols.data()];
-    if (_memory->known && kept.slow) {
-      survivors = LeaveOut(f, kept, anchor, span, sel, survivors);
+  Memory::Col* kept = nullptr;
+  if constexpr (For == NotesFor::EachFilter) {
+    kept = &_memory->cols[&f - _cols.data()];
+    if (_memory->known && kept->slow && anchor >= kept->idle_until) {
+      survivors = LeaveOut(f, *kept, anchor, span, sel, survivors);
       if (survivors == 0) {
         return 0;
       }
     }
-    const auto passed = Apply(f, anchor, span, sel, survivors, output);
-    if (!kept.lasting) {
-      window.lasting &= passed == survivors;
-    } else if (survivors == window.given && kept.note != 0) {
-      if (auto& notes = _memory->notes[kept.note]) {
+  }
+  const auto passed = Apply(f, anchor, span, sel, survivors, output);
+  if constexpr (For != NotesFor::Nothing) {
+    window.lasting &= passed == survivors || Lasts(f);
+  }
+  if constexpr (For == NotesFor::EachFilter) {
+    if (survivors == window.given && kept->note != 0) {
+      if (auto& notes = _memory->notes[kept->note]) {
         notes.Note(anchor, span, window.whole, sel, passed);
       }
     }
-    return passed;
   }
+  return passed;
 }
 
 duckdb::idx_t ColFilterChain::LeaveOut(Col& f, Memory::Col& kept,
@@ -783,13 +776,14 @@ duckdb::idx_t ColFilterChain::LeaveOut(Col& f, Memory::Col& kept,
     if (anchor < block.begin || anchor + span > block.end) {
       return survivors;
     }
+    bool pays = !scan.filtered_by_entry || f.scan.opened_block != block.block;
     if (std::exchange(kept.counted_until, block.end) != block.end) {
       const auto rows = known.CountOthers(anchor, block.end);
-      kept.leaves_out = rows.left_out * 7 >= rows.kept;
-      scan.rows_to_come = kept.leaves_out ? rows.kept : 0;
+      pays = rows.left_out * 7 >= rows.kept;
+      scan.rows_to_come = pays ? rows.kept : 0;
     }
-    if (!kept.leaves_out ||
-        (scan.every_entry_filtered && f.scan.opened_block == block.block)) {
+    if (!pays) {
+      kept.idle_until = block.end;
       return survivors;
     }
   }
@@ -1144,11 +1138,15 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
   }
 }
 
-uint64_t ColFilterChain::DeadUntil(uint64_t row) {
-  if (row - _live_begin < _live_rows) {
-    return 0;
-  }
+bool ColFilterChain::BoundMoved() const {
+  return absl::c_any_of(_cols, [](const Col& f) {
+    return f.is_dynamic && !f.nested && f.state->zonemap_checker->HasChanged();
+  });
+}
+
+uint64_t ColFilterChain::FindDeadUntil(uint64_t row) {
   uint64_t dead_end = 0;
+  auto live_end = std::numeric_limits<uint64_t>::max();
   for (auto& f : _cols) {
     if (f.nested || row >= f.reader->RowCount()) {
       continue;
@@ -1164,27 +1162,19 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
     if (ZoneDead(f.verdict)) {
       dead_end = std::max<uint64_t>(dead_end, f.checked.end);
     }
+    live_end = std::min<uint64_t>(live_end, f.checked.end);
   }
-  const auto* const known = _memory ? _memory->known : nullptr;
-  if (dead_end != 0 || (_has_dynamic && !known)) {
+  if (dead_end != 0) {
     return dead_end;
   }
-  auto live_end = std::numeric_limits<uint64_t>::max();
-  for (const auto& f : _cols) {
-    if (!f.nested && row < f.reader->RowCount()) {
-      live_end = std::min<uint64_t>(live_end, f.checked.end);
-    }
-  }
-  if (known) {
+  if (const auto* const known = _memory ? _memory->known : nullptr) {
     if (const auto next = known->SkipVectors(row, live_end); next != row) {
       return next;
     }
     live_end = std::min(live_end, known->LiveUntil(row));
   }
-  if (!_has_dynamic) {
-    _live_begin = row;
-    _live_rows = live_end - row;
-  }
+  _live_begin = row;
+  _live_rows = live_end - row;
   return 0;
 }
 

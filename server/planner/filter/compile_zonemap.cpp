@@ -62,6 +62,7 @@ class NotZonemapChecker final : public ZonemapChecker {
   }
 
   bool IsFullyCompiled() const final { return child->IsFullyCompiled(); }
+  bool HasChanged() const final { return child->HasChanged(); }
 
  private:
   std::unique_ptr<ZonemapChecker> child;

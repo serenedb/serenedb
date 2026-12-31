@@ -407,6 +407,10 @@ class ConjunctionZonemapChecker final : public ZonemapChecker {
   }
 
   bool IsFullyCompiled() const final { return fully_compiled; }
+  bool HasChanged() const final {
+    return absl::c_any_of(
+      children, [](const auto& child) { return child->HasChanged(); });
+  }
 
  private:
   std::vector<std::unique_ptr<ZonemapChecker>> children;
@@ -432,6 +436,10 @@ class DynamicZonemapChecker final : public ZonemapChecker {
     }
     return compiled ? compiled->Check(stats, context)
                     : FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  }
+
+  bool HasChanged() const final {
+    return !constant.IsNewest(filter_data->Constant());
   }
 
  private:

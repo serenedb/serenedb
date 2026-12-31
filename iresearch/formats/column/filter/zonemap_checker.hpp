@@ -63,6 +63,7 @@ class ZonemapChecker {
     const BaseStatistics& stats, optional_ptr<ClientContext> context) const = 0;
 
   virtual bool IsFullyCompiled() const { return true; }
+  virtual bool HasChanged() const { return !IsFullyCompiled(); }
 };
 
 }  // namespace duckdb

@@ -226,7 +226,11 @@ bool FilterRecall::FindEmptyRowGroups(
 }
 
 void FilterRecall::Release(Segment& segment, bool asked_later) {
-  if (const auto* known = segment.known.TryGet(); known && _every_row) {
+  const auto* known = segment.known.TryGet();
+  if (!known) {
+    return;
+  }
+  if (_every_row) {
     (*known)->Complete();
   }
   if (!asked_later) {

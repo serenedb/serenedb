@@ -59,9 +59,13 @@ class FilterRecall {
   }
 
   void FinishUnit(std::optional<bool> learned) noexcept {
-    if (learned && !_every_row) {
-      *learned ? _futile.store(0, std::memory_order_relaxed)
-               : void(_futile.fetch_add(1, std::memory_order_relaxed));
+    if (!learned || _every_row) {
+      return;
+    }
+    if (*learned) {
+      _futile.store(0, std::memory_order_relaxed);
+    } else {
+      _futile.fetch_add(1, std::memory_order_relaxed);
     }
   }
   void FinishSegment(uint32_t seg, bool asked_later) {

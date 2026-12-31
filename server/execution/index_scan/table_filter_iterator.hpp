@@ -94,7 +94,7 @@ struct ColFilterSpec {
   // Per-filter invariants, computed once at pushdown (walking the filter
   // expression per segment would repeat identical work):
   // a dynamic filter's bound tightens while the scan runs -- its zonemap
-  // verdict is re-evaluated per window instead of cached.
+  // verdict is re-evaluated when the bound has moved.
   bool is_dynamic = false;
   bool optional = false;
   // Bare IS [NOT] NULL: evaluated on the validity child alone where the block
@@ -197,7 +197,7 @@ class ColFilterChain {
     // this column and the final survivors gather it densely instead.
     bool deferred = false;
     // A dynamic filter's bound tightens while the scan runs; its verdict is
-    // re-evaluated per window instead of cached (duckdb's segment_checked).
+    // re-evaluated when the bound has moved.
     bool is_dynamic = false;
     // Bare IS [NOT] NULL on a filter-only column: GatherFilter answers it
     // from the validity child alone where the block codec keeps validity
@@ -291,7 +291,11 @@ class ColFilterChain {
   // such end so the caller can jump the scan there (duckdb
   // CheckZonemapSegments) instead of emitting and dropping window by window.
   // 0 = no skip. Shares the per-filter verdict cache with FilterWindow.
-  uint64_t DeadUntil(uint64_t row);
+  uint64_t DeadUntil(uint64_t row) {
+    return row - _live_begin < _live_rows && !(_has_dynamic && BoundMoved())
+             ? 0
+             : FindDeadUntil(row);
+  }
 
   bool FinishNotes();
 
@@ -374,9 +378,9 @@ class ColFilterChain {
     struct Col {
       const LastingFilter* lasting = nullptr;
       uint64_t counted_until = 0;
+      uint64_t idle_until = 0;
       uint32_t note = 0;
       bool slow = false;
-      bool leaves_out = false;
     };
 
     EmptyRowsPtr rows;
@@ -394,8 +398,12 @@ class ColFilterChain {
     bool lasting = false;
   };
 
+  bool BoundMoved() const;
+  uint64_t FindDeadUntil(uint64_t row);
   void PlanNotes();
-  bool OnlyLasting(duckdb::idx_t evaluated) const noexcept;
+  bool Lasts(const Col& f) const noexcept {
+    return _memory->all_last || _memory->cols[&f - _cols.data()].lasting;
+  }
   void OrderFilters();
   template<NotesFor For>
   duckdb::idx_t ApplyFilters(uint64_t anchor, duckdb::idx_t span,

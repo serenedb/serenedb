@@ -29,11 +29,11 @@ namespace sdb::otel {
 
 // `json` is followed by simdjson::SIMDJSON_PADDING readable bytes and is
 // parsed in place.
-void ParseLogsRequest(std::string_view json, utils::JsonParser& parser,
-                      ExportLogsRequest& out);
-void ParseTracesRequest(std::string_view json, utils::JsonParser& parser,
-                        ExportTracesRequest& out);
-void ParseMetricsRequest(std::string_view json, utils::JsonParser& parser,
-                         ExportMetricsRequest& out);
+void ParseRequest(std::string_view json, utils::JsonParser& parser,
+                  ExportLogsRequest& out);
+void ParseRequest(std::string_view json, utils::JsonParser& parser,
+                  ExportTracesRequest& out);
+void ParseRequest(std::string_view json, utils::JsonParser& parser,
+                  ExportMetricsRequest& out);
 
 }  // namespace sdb::otel

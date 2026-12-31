@@ -198,13 +198,7 @@ uint64_t ParseSkip(const Value& value) {
   if (absl::EqualsIgnoreCase(text, "none")) {
     return 0;
   }
-  const auto lsn = irs::pg::ParseLsn(text);
-  if (!lsn) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("invalid input syntax for type pg_lsn: \"", text, "\""));
-  }
-  return *lsn;
+  return irs::pg::RequireLsn(text);
 }
 
 SubscriptionOptions ParseOptions(const sdb::catalog::Options& options,

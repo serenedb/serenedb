@@ -686,10 +686,10 @@ class JoinHashTable {
     optional_ptr<const SelectionVector>& current_sel);
   void Hash(DataChunk& keys, const SelectionVector& sel, idx_t count,
             Vector& hashes) const;
-  //! Combine the hashes of all equality keys after the first into the hashes of
-  //! the first
-  void CombineKeyHashes(DataChunk& keys, const SelectionVector& sel,
-                        idx_t count, Vector& hashes) const;
+  //! Hashes the keys into the first column of `hashes` and inserts each key
+  //! that has a Bloom filter into it
+  void HashForFilters(DataChunk& keys, const SelectionVector& sel, idx_t count,
+                      DataChunk& hashes) const;
 
   bool TryProbePerfectHashTable(ScanStructure& scan_structure, DataChunk& keys);
   bool CanUsePerfectDictionaryLookup() const;

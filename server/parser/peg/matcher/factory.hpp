@@ -98,10 +98,9 @@ class MatcherFactory {
   const PEGKeywordHelper& keyword_helper;
   //! Keeps terminal rule names alive while the matcher graph is constructed.
   terminal_rule_overrides_t terminal_rule_overrides;
-  string_map_t<std::reference_wrapper<Matcher>> matchers;
+  string_map_t<Matcher*> matchers;
   MatcherConstructionState construction_state;
-  mutable case_insensitive_map_t<std::reference_wrapper<KeywordMatcher>>
-    keywords;
+  mutable case_insensitive_map_t<KeywordMatcher*> keywords;
   case_insensitive_map_t<KeywordInfo> keyword_overrides;
   string_set_t no_suggestion_rules;
   string_set_t packrat_memoized_rules;

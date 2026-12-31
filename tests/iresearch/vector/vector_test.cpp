@@ -23,11 +23,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <barrier>
 #include <cstdint>
 #include <limits>
-#include <memory>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -35,13 +32,11 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -320,105 +315,4 @@ TEST(vector_test, borrowed_data_has_validity_for_every_row) {
     ++row;
   }
   EXPECT_EQ(row, rows.size());
-}
-
-TEST(vector_test, threads_hash_the_same_texts_at_once) {
-  using duckdb::FlatVector;
-  using duckdb::hash_t;
-  using duckdb::LogicalType;
-  using duckdb::Value;
-  constexpr duckdb::idx_t kTexts = 2048;
-  constexpr duckdb::idx_t kThreads = 4;
-  duckdb::Vector texts{LogicalType::VARCHAR, kTexts};
-  for (duckdb::idx_t i = 0; i < kTexts; ++i) {
-    texts.SetValue(i, i % 7 == 0 ? Value{LogicalType::VARCHAR}
-                                 : Value{absl::StrCat(
-                                     "a text too long to be inlined, ", i)});
-  }
-  FlatVector::SetSize(texts, duckdb::count_t(kTexts));
-  duckdb::Vector expected{LogicalType::HASH};
-  duckdb::VectorOperations::Hash(texts, expected, kTexts);
-  for (int round = 0; round < 50; ++round) {
-    const auto hashes = std::make_shared<duckdb::TextHashes>(kTexts, 1);
-    hashes->Keep();
-    std::barrier start{kThreads};
-    std::vector<std::jthread> threads;
-    for (duckdb::idx_t thread = 0; thread < kThreads; ++thread) {
-      threads.emplace_back([&, thread] {
-        constexpr duckdb::idx_t kRows = kTexts / 2;
-        duckdb::SelectionVector entries{kRows};
-        for (duckdb::idx_t i = 0; i < kRows; ++i) {
-          entries.set_index(i, (i * 5 + thread) % kTexts);
-        }
-        duckdb::Vector rows{texts, entries, kRows};
-        auto& dictionary =
-          duckdb::downCast<duckdb::DictionaryBuffer>(rows.BufferMutable())
-            .GetEntry();
-        dictionary.text_hashes = hashes;
-        if (thread % 2 == 0) {
-          dictionary.id = "texts";
-        }
-        duckdb::Vector actual{LogicalType::HASH};
-        start.arrive_and_wait();
-        duckdb::VectorOperations::Hash(rows, actual, kRows);
-        for (duckdb::idx_t i = 0; i < kRows; ++i) {
-          EXPECT_EQ(
-            FlatVector::GetData<hash_t>(actual)[i],
-            FlatVector::GetData<hash_t>(expected)[entries.get_index(i)]);
-        }
-      });
-    }
-  }
-}
-
-TEST(vector_test, last_column_comes_out_of_combined_hashes) {
-  using duckdb::LogicalType;
-  using duckdb::Value;
-  using duckdb::VectorOperations;
-  constexpr duckdb::idx_t kCount = 3;
-  constexpr auto kNan = std::numeric_limits<double>::quiet_NaN();
-  const auto column = [](const Value& value) {
-    duckdb::Vector vector{value.type()};
-    for (duckdb::idx_t i = 0; i < kCount; ++i) {
-      vector.SetValue(i, value);
-    }
-    return vector;
-  };
-  const auto expect_equal = [](const duckdb::Vector& actual,
-                               const duckdb::Vector& expected) {
-    for (duckdb::idx_t i = 0; i < kCount; ++i) {
-      EXPECT_EQ(duckdb::FlatVector::GetData<duckdb::hash_t>(actual)[i],
-                duckdb::FlatVector::GetData<duckdb::hash_t>(expected)[i]);
-    }
-  };
-  const auto text = column(Value{"a text that is too long to be inlined"});
-  duckdb::Vector text_hashes{LogicalType::HASH};
-  VectorOperations::Hash(text, text_hashes, kCount);
-  const std::pair<Value, Value> equal_values[] = {
-    {Value::INTEGER(7), Value::INTEGER(7)},
-    {Value{LogicalType::BIGINT}, Value{LogicalType::BIGINT}},
-    {Value::BOOLEAN(true), Value::BOOLEAN(true)},
-    {Value::HUGEINT(-1), Value::HUGEINT(-1)},
-    {Value::DOUBLE(-0.0), Value::DOUBLE(0.0)},
-    {Value::FLOAT(0.0F), Value::FLOAT(-0.0F)},
-    {Value::DOUBLE(kNan), Value::DOUBLE(-kNan)},
-    {Value::INTERVAL(1, 0, 0), Value::INTERVAL(0, 30, 0)},
-  };
-  for (const auto& [combined, stored] : equal_values) {
-    SCOPED_TRACE(combined.ToString());
-    duckdb::Vector hashes{LogicalType::HASH};
-    duckdb::Vector last{LogicalType::HASH};
-    VectorOperations::Hash(text, hashes, kCount);
-    VectorOperations::CombineHash(hashes, column(combined), kCount);
-    duckdb::Vector first_two{LogicalType::HASH};
-    VectorOperations::Copy(hashes, first_two, kCount, 0, 0);
-    VectorOperations::CombineHash(hashes, column(Value::BIGINT(11)), kCount);
-
-    VectorOperations::Hash(column(Value::BIGINT(11)), last, kCount);
-    VectorOperations::UncombineHash(hashes, last, kCount);
-    expect_equal(hashes, first_two);
-    VectorOperations::Hash(column(stored), last, kCount);
-    VectorOperations::UncombineHash(hashes, last, kCount);
-    expect_equal(hashes, text_hashes);
-  }
 }

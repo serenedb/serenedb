@@ -29,6 +29,7 @@
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/prefetch.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -531,8 +532,10 @@ void GroupedAggregateHashTable::CopyRows(data_ptr_t* rows,
   groups.Initialize(Allocator::DefaultAllocator(), group_types);
   AggregateHTLookupState lookup_state;
   Vector sources(LogicalType::POINTER);
+  Vector hashes(LogicalType::HASH);
   Vector targets(LogicalType::POINTER);
   const auto source_data = FlatVector::GetDataMutable<data_ptr_t>(sources);
+  const auto hash_data = FlatVector::GetDataMutable<hash_t>(hashes);
   for (idx_t offset = 0; offset < row_count; offset += STANDARD_VECTOR_SIZE) {
     const auto chunk_count =
       std::min<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
@@ -541,7 +544,11 @@ void GroupedAggregateHashTable::CopyRows(data_ptr_t* rows,
     GatherGroups(lookup_state, sources,
                  *FlatVector::IncrementalSelectionVector(), chunk_count,
                  groups);
-    FindOrCreateGroups(groups, targets);
+    std::transform(
+      source_data, source_data + chunk_count, hash_data,
+      [&](const_data_ptr_t row) { return Load<hash_t>(row + hash_offset); });
+    FlatVector::SetSize(hashes, chunk_count);
+    FindOrCreateGroups(groups, hashes, targets, state.new_groups);
     FlatVector::SetSize(targets, chunk_count);
     RowOperations::CombineStates(state.row_state, *layout_ptr, sources, targets,
                                  AggregateCombineType::PRESERVE_INPUT);
@@ -790,15 +797,21 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   return new_group_count;
 }
 
+static bool RarelyRepeatsCachedTexts(const Vector& input) {
+  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+    return false;
+  }
+  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
+  const auto texts = entry.cached_texts.lock();
+  return texts && input.size() * texts->VectorCount() < 2 * entry.data.size();
+}
+
 void GroupedAggregateHashTable::PrefetchTexts(const DataChunk& groups,
                                               const data_ptr_t group_rows[],
                                               const idx_t count) {
   const auto& rows = state.group_compare_vector;
   for (idx_t column = 0; column < groups.ColumnCount(); column++) {
-    const auto hashes = DictionaryVector::KeptHashes(groups.data[column]);
-    if (!hashes ||
-        (!hashes->AreComplete() && string_references.MakesHashes()) ||
-        groups.size() * hashes->vector_count >= 2 * hashes->text_count) {
+    if (!RarelyRepeatsCachedTexts(groups.data[column])) {
       continue;
     }
     const auto& format =
@@ -819,14 +832,19 @@ void GroupedAggregateHashTable::PrefetchTexts(const DataChunk& groups,
   }
 }
 
-static void SliceDictionary(Vector& result, const Vector& input,
+static void SliceDictionary(Vector& result, Vector& input,
                             const SelectionVector& entries, const idx_t count) {
-  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
+  auto& dictionary = downCast<DictionaryBuffer>(input.BufferMutable());
+  const auto& entry = dictionary.GetEntry();
+  const auto is_cached = !entry.cached_texts.expired();
+  if (is_cached && DictionaryVector::HasCachedHashes(input)) {
+    result.Dictionary(dictionary.GetEntryPtr(), entries, count);
+    return;
+  }
   result.Slice(entry.data, entries, count);
-  if (entry.text_hashes) {
-    auto& slice = downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry();
-    slice.cached_texts = entry.cached_texts;
-    slice.text_hashes = entry.text_hashes;
+  if (is_cached) {
+    downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry().cached_texts =
+      entry.cached_texts;
   }
 }
 
@@ -983,33 +1001,15 @@ optional_idx GroupedAggregateHashTable::TryAddCompressedGroups(
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
-                                          const std::vector<idx_t>& filter,
-                                          optional_ptr<Vector> group_hashes) {
+                                          const std::vector<idx_t>& filter) {
   // check if we can use an optimized path that utilizes compressed vectors
   auto result = TryAddCompressedGroups(groups, payload, filter);
   if (result.IsValid()) {
     sink_count += groups.size();
     return result.GetIndex();
   }
-  if (!group_hashes) {
-    state.runs.Hash(groups, state.hashes);
-    return AddChunk(groups, state.runs, state.hashes, payload, filter);
-  }
-#ifdef DEBUG
-  Vector computed_hashes(LogicalType::HASH, groups.size());
-  groups.Hash(computed_hashes);
-  for (idx_t i = 0; i < groups.size(); i++) {
-    D_ASSERT(FlatVector::GetData<hash_t>(computed_hashes)[i] ==
-             FlatVector::GetData<hash_t>(*group_hashes)[i]);
-  }
-#endif
-  state.runs.Reduce(groups);
-  if (state.runs.count != groups.size()) {
-    VectorOperations::Copy(*group_hashes, state.hashes, state.runs.starts,
-                           state.runs.count, 0, 0);
-    group_hashes = state.hashes;
-  }
-  return AddChunk(groups, state.runs, *group_hashes, payload, filter);
+  state.runs.Hash(groups, state.hashes);
+  return AddChunk(groups, state.runs, state.hashes, payload, filter);
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, GroupRuns& runs,
@@ -1184,13 +1184,22 @@ void GroupedAggregateHashTable::FetchAggregates(DataChunk& groups,
                                 result, 0);
 }
 
+namespace {
+
+struct FoundEntries {
+  idx_t empty = 0;
+  idx_t to_compare = 0;
+};
+
+}  // namespace
+
 template<bool HAS_SEL, bool CREATE_MISSING>
-static void GroupedAggregateHashTableInnerLoop(
+static FoundEntries GroupedAggregateHashTableInnerLoop(
   ht_entry_t* const entries, const idx_t capacity, const hash_t bitmask,
   const hash_t* const hash_salts, uint64_t* const ht_offsets,
   const SelectionVector* const sel_vector, const idx_t remaining_entries,
-  SelectionVector& empty_vector, SelectionVector& compare_vector,
-  idx_t& empty_count, idx_t& compare_count) {
+  SelectionVector& empty_vector, SelectionVector& compare_vector) {
+  FoundEntries found;
   // For each remaining entry, figure out whether or not it belongs to a full or
   // empty group
   for (idx_t i = 0; i < remaining_entries; i++) {
@@ -1206,13 +1215,13 @@ static void GroupedAggregateHashTableInnerLoop(
         if constexpr (CREATE_MISSING) {
           entry.SetSalt(salt);
         }
-        empty_vector.set_index(empty_count++, index);
+        empty_vector.set_index(found.empty++, index);
         break;
       }
 
       if (entry.GetSalt() == salt)
         [[likely]] {  // Matching salt: compare groups
-        compare_vector.set_index(compare_count++, index);
+        compare_vector.set_index(found.to_compare++, index);
         break;
       }
 
@@ -1225,6 +1234,7 @@ static void GroupedAggregateHashTableInnerLoop(
                               "GroupedAggregateHashTable"));
     }
   }
+  return found;
 }
 
 idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
@@ -1318,8 +1328,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   idx_t iteration_count;
   for (iteration_count = 0; remaining_entries > 0 && iteration_count < capacity;
        iteration_count++) {
-    idx_t new_entry_count = 0;
-    idx_t need_compare_count = 0;
     idx_t no_match_count = 0;
 
     // "new_groups_out" contains ALL groups for the chunk, "empty_vector" only
@@ -1327,17 +1335,12 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
     // but offset by the current "new_group_count".
     empty_vector.Initialize(new_groups_out.data() + new_group_count,
                             new_groups_out.Capacity() - new_group_count);
-    if (sel_vector->IsSet()) {
-      GroupedAggregateHashTableInnerLoop<true, true>(
-        entries, capacity, bitmask, hash_salts, ht_offsets, sel_vector,
-        remaining_entries, empty_vector, state.group_compare_vector,
-        new_entry_count, need_compare_count);
-    } else {
-      GroupedAggregateHashTableInnerLoop<false, true>(
-        entries, capacity, bitmask, hash_salts, ht_offsets, sel_vector,
-        remaining_entries, empty_vector, state.group_compare_vector,
-        new_entry_count, need_compare_count);
-    }
+    const auto [new_entry_count, need_compare_count] =
+      irs::Resolve(sel_vector->IsSet(), [&]<bool HAS_SEL> IRS_FORCE_INLINE {
+        return GroupedAggregateHashTableInnerLoop<HAS_SEL, true>(
+          entries, capacity, bitmask, hash_salts, ht_offsets, sel_vector,
+          remaining_entries, empty_vector, state.group_compare_vector);
+      });
     new_group_count += new_entry_count;
 
     if (occupied_count > new_entry_count + need_compare_count) [[unlikely]] {
@@ -1512,19 +1515,14 @@ idx_t GroupedAggregateHashTable::LookupGroups(
   idx_t iteration_count;
   for (iteration_count = 0; remaining_count > 0 && iteration_count < capacity;
        iteration_count++) {
-    idx_t missing_count = 0;
-    idx_t compare_count = 0;
-    if (remaining_sel->IsSet()) {
-      GroupedAggregateHashTableInnerLoop<true, false>(
-        entries, capacity, bitmask, hash_salts, ht_offsets, remaining_sel,
-        remaining_count, lookup_state.missing_vector,
-        lookup_state.group_compare_vector, missing_count, compare_count);
-    } else {
-      GroupedAggregateHashTableInnerLoop<false, false>(
-        entries, capacity, bitmask, hash_salts, ht_offsets, remaining_sel,
-        remaining_count, lookup_state.missing_vector,
-        lookup_state.group_compare_vector, missing_count, compare_count);
-    }
+    const auto compare_count =
+      irs::Resolve(remaining_sel->IsSet(), [&]<bool HAS_SEL> IRS_FORCE_INLINE {
+        return GroupedAggregateHashTableInnerLoop<HAS_SEL, false>(
+                 entries, capacity, bitmask, hash_salts, ht_offsets,
+                 remaining_sel, remaining_count, lookup_state.missing_vector,
+                 lookup_state.group_compare_vector)
+          .to_compare;
+      });
 
     for (idx_t compare_idx = 0; compare_idx < compare_count; compare_idx++) {
       const auto index =

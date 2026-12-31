@@ -672,7 +672,6 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     entries.dictionary->id = owner->id;
     entries.dictionary->sorted = owner->sorted;
     entries.dictionary->cached_texts = cached;
-    entries.dictionary->text_hashes = cached->hashes;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
     entries.heap = cached->Heap();
@@ -688,8 +687,6 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     decoded.size_with_hashes = decoded.GetEstimatedCacheMemory() +
                                h.entry_count * sizeof(duckdb::hash_t);
     decoded.row_count = h.row_count;
-    decoded.hashes = std::make_shared<duckdb::TextHashes>(
-      h.entry_count, math::DivCeil64(h.row_count, STANDARD_VECTOR_SIZE));
     decoded.mean_length = h.raw_bytes / h.entry_count;
   }
 

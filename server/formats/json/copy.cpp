@@ -12,6 +12,7 @@
 #include <absl/strings/match.h>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -149,7 +150,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
   identifier_map_t<std::vector<Value>> csv_copy_options{
     {"file_extension",
      {is_geojsonl ? "geojsonl" : (is_geojson ? "geojson" : "json")}}};
-  for (const auto* option : CopyOptionsByName(copy_info.options)) {
+  for (const auto* option : irs::containers::EntriesByKey(copy_info.options)) {
     auto& [option_name, option_values] = *option;
     if (option_name == "dateformat" || option_name == "date_format") {
       date_format = ParseDateFormatOption(

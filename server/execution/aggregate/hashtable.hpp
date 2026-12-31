@@ -194,8 +194,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! data in the group chunk. When resize = true, aggregates will not be
   //! computed but instead just assigned.
   idx_t AddChunk(DataChunk& groups, DataChunk& payload,
-                 const std::vector<idx_t>& filter,
-                 optional_ptr<Vector> group_hashes = nullptr);
+                 const std::vector<idx_t>& filter);
   idx_t AddChunk(DataChunk& groups, Vector& group_hashes, DataChunk& payload,
                  const std::vector<idx_t>& filter);
   idx_t AddChunk(DataChunk& groups, GroupRuns& runs, Vector& run_hashes,

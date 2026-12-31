@@ -1,4 +1,4 @@
-# description: a GROUP BY refers to cached texts only if the operators above it read few of them: under an aggregate that doesn't read them, a HAVING or a small LIMIT it holds their dictionaries, but where the text of every group is read again it copies them and holds none
+# description: a GROUP BY refers to cached texts only if the operators above it read few of them: under an aggregate that doesn't read them, a HAVING or a small LIMIT it holds the dictionary its groups come from, but where the text of every group is read again it copies them and holds none
 
 control substitution on
 
@@ -131,7 +131,7 @@ SET GLOBAL sdb_object_cache_size = 1;
 
 
 query
-SELECT CASE WHEN '${kind}' LIKE 'refers%' THEN memory_usage_bytes >= 2 * 450000 ELSE memory_usage_bytes = 0 END AS as_expected FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+SELECT CASE WHEN '${kind}' LIKE 'refers%' THEN memory_usage_bytes >= 450000 ELSE memory_usage_bytes = 0 END AS as_expected FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
 ----
 as_expected
 t

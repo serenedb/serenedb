@@ -23,7 +23,7 @@ namespace duckdb::variant {
 
 //! A TUPLE is an unnamed struct - it is serialized as a variant ARRAY (no
 //! keys), matching the JSON-array representation produced for tuples.
-template<bool WRITE_DATA, bool IGNORE_NULLS, bool HAS_KEYS>
+template<bool WRITE_DATA, bool HAS_KEYS>
 bool ConvertFieldsToVariant(
   ToVariantSourceData& source, ToVariantGlobalResultData& result, idx_t count,
   optional_ptr<const SelectionVector> selvec,
@@ -96,7 +96,7 @@ bool ConvertFieldsToVariant(
       }
       children_offset_data[result_index] += children.size();
       sel.count++;
-    } else if constexpr (!IGNORE_NULLS) {
+    } else {
       HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
                                     blob_offset, values_index_selvec, i,
                                     is_root);
@@ -118,7 +118,7 @@ bool ConvertFieldsToVariant(
   return true;
 }
 
-template<bool WRITE_DATA, bool IGNORE_NULLS, typename ENTRY>
+template<bool WRITE_DATA, typename ENTRY>
 bool ConvertElementsToVariant(
   ToVariantSourceData& source, ToVariantGlobalResultData& result, idx_t count,
   optional_ptr<const SelectionVector> selvec,
@@ -155,7 +155,7 @@ bool ConvertElementsToVariant(
       WriteArrayChildren<WRITE_DATA>(
         result.variant, result.variant.children_data[result_index],
         children_offset_data[result_index], entry, result_index, sel);
-    } else if constexpr (!IGNORE_NULLS) {
+    } else {
       HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
                                     blob_offset, values_index_selvec, i,
                                     is_root);

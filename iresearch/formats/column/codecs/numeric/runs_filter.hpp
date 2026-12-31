@@ -30,6 +30,7 @@
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -142,12 +143,16 @@ class RunsFilter {
     return true;
   }
 
-  void FilterMask(R& frames, uint64_t row, uint32_t rows,
-                  duckdb::TableFilterState& filter_state, uint32_t first_bit,
-                  uint64_t* mask) {
-    const auto runs = frames.RunsOf(row, rows);
+  uint32_t FilterMask(R& frames, uint64_t row, uint32_t rows,
+                      duckdb::TableFilterState& filter_state,
+                      uint32_t first_bit, uint64_t* mask) {
+    auto runs = frames.RunsOf(row, rows);
     const auto* ends = frames.RunEnds() + runs.first;
     const auto skipped = static_cast<uint32_t>(row - frames.FrameBegin());
+    if (runs.count > kRows) {
+      runs.count = kRows;
+      rows = ends[kRows - 1] - skipped;
+    }
     const auto begin_of = [&](uint32_t run) {
       return first_bit +
              (run == 0 ? 0 : std::min(ends[run - 1] - skipped, rows));
@@ -160,11 +165,13 @@ class RunsFilter {
         SetBitRange(mask, begin_of(first), begin_of(first + length));
       }
     }
+    return rows;
   }
 
  private:
   uint32_t Accept(R& frames, uint32_t first, uint32_t n,
                   duckdb::TableFilterState& filter_state) {
+    SDB_ASSERT(n <= kRows);
     frames.RunValues(first, n, _values);
     const auto padded = n >= 64 ? (n + 63) / 64 * 64 : n;
     std::fill(_values + n, _values + padded, _values[0]);

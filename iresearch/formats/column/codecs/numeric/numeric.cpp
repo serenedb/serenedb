@@ -1160,9 +1160,11 @@ MaskedRows MaskPassing(const ColumnSegment& segment, ColumnScanState& state,
   if (frames.FrameEnd() <= row) {
     return {};
   }
-  const auto until = std::min(end, frames.FrameEnd());
-  scan.Runs(type).FilterMask(frames, row, static_cast<uint32_t>(until - row),
-                             filter_state, first_bit, mask);
+  const auto until =
+    row + scan.Runs(type).FilterMask(
+            frames, row,
+            static_cast<uint32_t>(std::min(end, frames.FrameEnd()) - row),
+            filter_state, first_bit, mask);
   return {.known_until = until, .same_until = until};
 }
 

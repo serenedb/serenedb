@@ -24,7 +24,7 @@ foreach table rep_matrix rep_matrix_plain
 
 statement count 24576
 INSERT INTO ${table}
-SELECT i, i::BIGINT // 5 * 7919 % 701,
+SELECT i, i::BIGINT // 3 * 7919 % 701,
   CASE WHEN i % 640 >= 90 AND i % 97 <> 5 THEN i::BIGINT // 9 % 300 * 1000003 END,
   i // 37 % 50,
   CASE WHEN i // 6 % 11 <> 0 THEN repeat('ä', i // 6 % 5) || 'zone ' || i::BIGINT // 6 * 7919 % 600 ELSE '' END,

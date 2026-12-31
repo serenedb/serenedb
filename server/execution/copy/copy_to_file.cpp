@@ -1961,7 +1961,8 @@ void CopyOutputFileRegistry::PublishCreatedPath(
 optional_ptr<CopyToFileInfo> CopyOutputFileRegistry::AddFile(
   const std::string& file_name) {
   auto file_info = std::make_unique<CopyToFileInfo>(file_name);
-  if (op.return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
+  if (op.return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS ||
+      op.return_type == CopyFunctionReturnType::WRITTEN_FILES) {
     file_info->file_stats = std::make_unique<CopyFunctionFileStatistics>();
   }
   auto result = file_info.get();
@@ -4321,6 +4322,12 @@ void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
                                   std::move(extra_values)));
 }
 
+std::span<const std::unique_ptr<CopyToFileInfo>>
+PhysicalCopyToFile::WrittenFiles() const {
+  return downCast<CopyToFileGlobalState>(*sink_state)
+    .output_files.GetWrittenFiles();
+}
+
 bool PhysicalCopyToFile::EndsBatch(
   const CopyFunctionBatchAnalyzer& batch) const {
   static constexpr idx_t kBatchesPerFile = 16;
@@ -4753,18 +4760,23 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
   auto& gstate = downCast<CopyToFileGlobalState>(*sink_state);
   gstate.WaitForLifecycleTasks();
   absl::MutexLock global_guard(gstate.lock);
-  if (return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
+  const bool returns_positions =
+    return_type == CopyFunctionReturnType::WRITTEN_FILES;
+  if (returns_positions ||
+      return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
     auto& source_state =
       downCast<CopyToFileGlobalSourceState>(input.global_state);
     idx_t next_end = std::min<idx_t>(source_state.offset + STANDARD_VECTOR_SIZE,
                                      gstate.output_files.WrittenFileCount());
-    idx_t count = next_end - source_state.offset;
-    for (idx_t i = 0; i < count; i++) {
-      auto& file_entry =
-        gstate.output_files.GetWrittenFile(source_state.offset + i);
-      ReturnStatistics(chunk, file_entry);
+    for (idx_t file_idx = source_state.offset; file_idx < next_end;
+         file_idx++) {
+      if (returns_positions) {
+        chunk.data[0].Append(Value::UBIGINT(file_idx));
+      } else {
+        ReturnStatistics(chunk, gstate.output_files.GetWrittenFile(file_idx));
+      }
     }
-    source_state.offset += count;
+    source_state.offset = next_end;
     return source_state.offset < gstate.output_files.WrittenFileCount()
              ? SourceResultType::HAVE_MORE_OUTPUT
              : SourceResultType::FINISHED;

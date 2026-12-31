@@ -56,6 +56,7 @@
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/catalog/secret/secrets_of.hpp"
 #include "server/catalog/table_column.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/function/table_function.hpp"
 #include "server/parser/info/write.hpp"
 #include "server/parser/sql_statement.hpp"
@@ -231,7 +232,10 @@ class RemoteSink {
 
   virtual std::unique_ptr<RemoteSink> Another();
   virtual void Write(duckdb::DataChunk&) { SDB_ASSERT(false); }
-  virtual void Written(duckdb::DataChunk&) { SDB_ASSERT(false); }
+  virtual void Written(
+    std::span<const std::unique_ptr<duckdb::CopyToFileInfo>>) {
+    SDB_ASSERT(false);
+  }
   virtual uint64_t Finish() = 0;
 };
 

@@ -27,6 +27,7 @@
 #include <roaring/roaring64.h>
 
 #include <algorithm>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -39,8 +40,10 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/unified_format.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/formats/multi_file/states.hpp"
 #include "server/remote/iceberg/catalog/change.hpp"
@@ -155,7 +158,8 @@ class IcebergSink final : public catalog::RemoteSink {
     _deleted.Add(row_ids);
   }
 
-  void Written(duckdb::DataChunk& written) final {
+  void Written(
+    std::span<const std::unique_ptr<duckdb::CopyToFileInfo>> written) final {
     _rows += AddWrittenFiles(_context, *TableOf(_table).metadata,
                              _table.path.back(), written, _files.data);
   }
@@ -394,10 +398,11 @@ void CheckWrite(const catalog::RemoteObject& table,
   }
 }
 
-uint64_t AddWrittenFiles(duckdb::ClientContext& context,
-                         const IcebergTableMetadata& metadata,
-                         std::string_view table, duckdb::DataChunk& written,
-                         std::vector<IcebergManifestEntry>& files) {
+uint64_t AddWrittenFiles(
+  duckdb::ClientContext& context, const IcebergTableMetadata& metadata,
+  std::string_view table,
+  std::span<const std::unique_ptr<duckdb::CopyToFileInfo>> written,
+  std::vector<IcebergManifestEntry>& files) {
   const auto& schema = metadata.GetLatestSchema();
   const auto& spec = metadata.GetLatestPartitionSpec();
   const bool by_columns = PartitionsByColumns(spec, schema);
@@ -408,18 +413,17 @@ uint64_t AddWrittenFiles(duckdb::ClientContext& context,
   }
   uint64_t rows = 0;
   irs::containers::ReserveMore(files, written.size());
-  for (duckdb::idx_t row = 0; row != written.size(); ++row) {
+  for (const auto& info : written) {
+    const auto& statistics = *info->file_stats;
     auto& entry = files.emplace_back();
     entry.status = duckdb::IcebergManifestEntryStatusType::ADDED;
     auto& file = entry.data_file;
     file.content = duckdb::IcebergManifestEntryContentType::DATA;
-    file.file_path = written.GetValue(0, row).GetValue<std::string>();
+    file.file_path = info->file_path;
     file.file_format = "parquet";
-    file.record_count =
-      static_cast<int64_t>(written.GetValue(1, row).GetValue<uint64_t>());
-    file.file_size_in_bytes =
-      static_cast<int64_t>(written.GetValue(2, row).GetValue<uint64_t>());
-    if (const auto keys = written.GetValue(5, row); !keys.IsNull()) {
+    file.record_count = static_cast<int64_t>(statistics.row_count);
+    file.file_size_in_bytes = static_cast<int64_t>(statistics.file_size_bytes);
+    if (const auto& keys = info->partition_keys; !keys.IsNull()) {
       const auto& values = duckdb::MapValue::GetChildren(keys);
       file.partition_info.reserve(values.size());
       for (const auto& key : values) {
@@ -439,8 +443,8 @@ uint64_t AddWrittenFiles(duckdb::ClientContext& context,
     if (metadata.HasSortOrder() && metadata.GetLatestSortOrder().IsSorted()) {
       file.sort_order_id = metadata.GetLatestSortOrder().sort_order_id;
     }
-    duckdb::IcebergDataFileStats::PopulateFromReturnStats(
-      context, file, written.GetValue(4, row), metadata, table);
+    duckdb::IcebergDataFileStats::Populate(
+      context, file, statistics.column_statistics, metadata, table);
     DUCKDB_LOG(context, duckdb::IcebergLogType,
                "Iceberg INSERT, wrote data_file '%s', record_count=%lld, "
                "file_size=%lld bytes",

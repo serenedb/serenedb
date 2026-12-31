@@ -111,6 +111,7 @@ enum class CopyFunctionReturnType : uint8_t {
   CHANGED_ROWS,
   CHANGED_ROWS_AND_FILE_LIST,
   WRITTEN_FILE_STATISTICS,
+  WRITTEN_FILES,
 };
 
 std::vector<Identifier> GetCopyFunctionReturnNames(

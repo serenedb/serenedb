@@ -11,7 +11,6 @@
 
 #include "server/remote/iceberg/expression/value.hpp"
 
-#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/date.hpp"
@@ -251,28 +250,12 @@ SerializeResult IcebergValue::SerializeValue(
           return SerializeResult(column_type, Value::BLOB(bytes, size));
         });
     }
-    case LogicalTypeId::BLOB: {
-      // do not double serialize blob values.
-      if (input_value.type() != LogicalType::VARCHAR) {
-        return SerializeResult(column_type, input_value);
-      }
-      const auto& hex = StringValue::Get(input_value);
-      std::string bytes;
-      if (!absl::HexStringToBytes(hex, &bytes)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                        ERR_MSG("Cannot write a blob bound from '", hex,
-                                "': it is not a hex string"));
-      }
-      return SerializeResult(
-        column_type,
-        Value::BLOB(const_data_ptr_cast(bytes.data()), bytes.size()));
-    }
+    case LogicalTypeId::BLOB:
+      return SerializeResult(column_type, input_value);
     case LogicalTypeId::BOOLEAN: {
       //! Iceberg serializes boolean bounds as a single byte: 0x00 = false, 0x01
-      //! = true. The value arrives as a string ("0"/"1" from parquet
-      //! RETURN_STATS column stats -- proper since duckdb#20222 -- or
-      //! "true"/"false" from the partition-value VARCHAR cast in the
-      //! manifest-list writer); the BOOLEAN cast accepts both forms.
+      //! = true. The statistics of a Parquet column have it as a TINYINT, a
+      //! partition has it as a BOOLEAN; the BOOLEAN cast accepts both.
       const uint8_t val =
         input_value.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>() ? 1
                                                                          : 0;
@@ -281,9 +264,9 @@ SerializeResult IcebergValue::SerializeValue(
       auto ret = SerializeResult(column_type, serialized_val);
       return ret;
     }
-      // GEOMETRY and VARIANT bounds are not produced via this string-Value
-      // path; they require multi-double / variant-binary encodings built inline
-      // at the stats-collection site (see IcebergInsertGlobalState::AddFiles).
+      // GEOMETRY and VARIANT bounds are not produced via this path; they
+      // require multi-double / variant-binary encodings built inline at the
+      // stats-collection site (see IcebergDataFileStats::Populate).
     case LogicalTypeId::GEOMETRY:
     case LogicalTypeId::VARIANT:
     default:

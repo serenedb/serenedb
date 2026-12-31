@@ -20,7 +20,10 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -52,6 +55,15 @@ struct CopyFunctionFileStatistics {
   Value footer_size_bytes;
   InsertionOrderPreservingMap<Value> extra_info;
   std::vector<CopyFunctionColumnStatistics> column_statistics;
+};
+
+struct CopyToFileInfo {
+  explicit CopyToFileInfo(std::string file_path_p)
+    : file_path(std::move(file_path_p)) {}
+
+  std::string file_path;
+  std::unique_ptr<CopyFunctionFileStatistics> file_stats;
+  Value partition_keys;
 };
 
 }  // namespace duckdb

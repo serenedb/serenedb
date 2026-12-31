@@ -19,8 +19,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "server/remote/iceberg/statistics/metrics_mode.hpp"
-#include "server/remote/iceberg/statistics/statistics.hpp"
 
 namespace duckdb {
 
@@ -103,9 +103,6 @@ struct IcebergValue {
   static DeserializeResult DeserializeValue(
     const string_t& blob, const LogicalType& target,
     std::optional<SerializeBound> bound = std::nullopt);
-  static SerializeResult SerializeValue(IcebergColumnStats& stats,
-                                        const LogicalType& column_type,
-                                        SerializeBound bound_type);
   static SerializeResult SerializeValue(
     const Value& input_value, const LogicalType& column_type,
     SerializeBound bound_type,

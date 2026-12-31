@@ -34,13 +34,13 @@
 namespace duckdb::cache_test {
 namespace {
 
-class RemoteFileCacheTest : public TestBase {
+class RemoteFileCacheTest : public FileCacheTest {
  protected:
   void TearDown() override {
     auto& cache = irs::Runtime::Get().FileCache();
     cache.SetEnabled(true);
     cache.ForgetDirectory("remote://" + test_dir().string());
-    TestBase::TearDown();
+    FileCacheTest::TearDown();
   }
 };
 

@@ -494,7 +494,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::ScanSamplingInfo sampling;
   duckdb::optional_idx sample_seed;
   duckdb::optional_idx row_limit;
-  duckdb::optional_idx distinct_limit;
+  std::optional<duckdb::DistinctHint> distinct_hint;
   duckdb::idx_t small_chunk = 0;
   uint64_t small_chunks = 0;
 

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/execution/operator.hpp"
@@ -69,7 +71,7 @@ class PhysicalTableScan : public PhysicalOperator {
   std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
   optional_idx row_limit;
-  optional_idx distinct_limit;
+  std::optional<DistinctHint> distinct_hint;
   //! Virtual columns
   virtual_column_map_t virtual_columns;
 

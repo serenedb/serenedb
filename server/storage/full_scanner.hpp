@@ -58,7 +58,8 @@ class FullScanner {
               std::span<const MultiColumnCheck> multi,
               duckdb::ClientContext* context, irs::ColFilterStateCache& states,
               bool share_payloads, double read_share = 0,
-              std::vector<irs::codecs::CodesPlace>* unread_codes = nullptr);
+              std::vector<irs::codecs::CodesPlace>* unread_codes = nullptr,
+              bool reads_entries = false);
   ~FullScanner();
 
   FullScanner(const FullScanner&) = delete;
@@ -106,7 +107,8 @@ class FullScanner {
 
   void BindDistinct(const irs::SegmentView& segment,
                     std::span<const irs::ColumnstoreProjection> projections,
-                    std::vector<irs::codecs::CodesPlace>& unread_codes);
+                    std::vector<irs::codecs::CodesPlace>& unread_codes,
+                    bool reads_entries);
   bool LocateFilter(uint64_t& end);
   void LocateReturned(uint64_t row);
   void OpenReturned();

@@ -65,14 +65,16 @@ foreach rows TRUE x%7<>3 x>690 (n)ISNULL n>200000000 t<>'' (s)LIKE'%7%' octet_le
 query
 WITH reference AS (SELECT DISTINCT ${part} AS v FROM rep_matrix_plain WHERE ${rows}),
   scanned AS (SELECT DISTINCT ${part} AS v FROM rep_matrix WHERE ${rows}),
-  first AS (SELECT DISTINCT ${part} AS v FROM rep_matrix WHERE ${rows} LIMIT 40)
+  first AS (SELECT DISTINCT ${part} AS v FROM rep_matrix WHERE ${rows} LIMIT 40),
+  ends AS (SELECT min(${part}) AS low, max(${part}) AS high FROM rep_matrix WHERE ${rows})
 SELECT (SELECT count(*) FROM (FROM scanned EXCEPT ALL FROM reference)) AS strange,
   (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM scanned)) AS missing,
   (SELECT count(*) FROM (FROM first EXCEPT ALL FROM reference)) AS strange_first,
-  (SELECT least(count(*), 40) FROM reference) - (SELECT count(*) FROM first) AS missing_first
+  (SELECT least(count(*), 40) FROM reference) - (SELECT count(*) FROM first) AS missing_first,
+  (SELECT (low, high) FROM ends) IS NOT DISTINCT FROM (SELECT (min(v), max(v)) FROM reference) AS same_ends
 ----
-strange	missing	strange_first	missing_first
-0	0	0	0
+strange	missing	strange_first	missing_first	same_ends
+0	0	0	0	t
 
 endloop
 

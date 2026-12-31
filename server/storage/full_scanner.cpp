@@ -77,6 +77,7 @@ struct FullScanner::Distinct {
   std::vector<Returned*> changing;
   Returned* filtered = nullptr;
   duckdb::TableFilterState* filter = nullptr;
+  bool reads_entries = false;
   bool runs = false;
   bool gives = false;
   bool has_deleted = false;
@@ -94,7 +95,7 @@ FullScanner::FullScanner(
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
   irs::ColFilterStateCache& states, bool share_payloads, double read_share,
-  std::vector<irs::codecs::CodesPlace>* unread_codes)
+  std::vector<irs::codecs::CodesPlace>* unread_codes, bool reads_entries)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -155,14 +156,14 @@ FullScanner::FullScanner(
 
   _filters.FinishBind();
   if (unread_codes) {
-    BindDistinct(segment, projections, *unread_codes);
+    BindDistinct(segment, projections, *unread_codes, reads_entries);
   }
 }
 
 void FullScanner::BindDistinct(
   const irs::SegmentView& segment,
   std::span<const irs::ColumnstoreProjection> projections,
-  std::vector<irs::codecs::CodesPlace>& unread_codes) {
+  std::vector<irs::codecs::CodesPlace>& unread_codes, bool reads_entries) {
   unread_codes.resize(projections.size());
   std::vector<Distinct::Returned> returned;
   returned.reserve(projections.size());
@@ -197,6 +198,7 @@ void FullScanner::BindDistinct(
   _distinct = std::make_unique_for_overwrite<Distinct>();
   _distinct->deleted = segment.Deleted();
   _distinct->returned = std::move(returned);
+  _distinct->reads_entries = reads_entries;
 }
 
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
@@ -398,6 +400,7 @@ void FullScanner::OpenReturned() {
     auto& state = column.state.emplace(column.reader->InitScan(*_ctx));
     state.column = column.output;
     state.distinct = &column.distinct;
+    state.st.reads_entries = _distinct->reads_entries;
   }
 }
 

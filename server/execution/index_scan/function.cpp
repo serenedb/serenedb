@@ -358,7 +358,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
       state->doc_address_output_idx == duckdb::DConstants::INVALID_INDEX &&
       !(state->pushed_filters &&
         state->pushed_filters->HasMultiColumnFilters())) {
-    state->distinct_limit = input.distinct_limit;
+    state->distinct_hint = input.distinct_hint;
   }
 
   if (state->shape == ScanShape::TsDict) {

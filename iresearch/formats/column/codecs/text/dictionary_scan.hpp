@@ -1302,7 +1302,7 @@ struct DictionaryScan final : SegmentScanState {
     const auto given = listed.value_or(0);
     const auto count = std::min<idx_t>(list_size - given, most);
     listed = given + static_cast<uint32_t>(count);
-    WriteEntries(given, count, result);
+    WriteEntries(state, given, count, result);
     return {
       .values = count,
       .rows = *listed == list_size ? rows : 0,
@@ -1311,13 +1311,19 @@ struct DictionaryScan final : SegmentScanState {
     };
   }
 
-  void WriteEntries(uint32_t first, idx_t count, duckdb::Vector& result) {
+  void WriteEntries(const ColumnScanState& state, uint32_t first, idx_t count,
+                    duckdb::Vector& result) {
     if (count == 0) {
       return;
     }
     if (accepted.empty()) {
       first += first_entry;
-      result.Slice(dictionary.Whole()->data, first, first + count);
+      const auto& whole = dictionary.Whole();
+      if (state.reads_entries && whole->sorted) {
+        result.Dictionary(whole, duckdb::SelectionVector(first, count), count);
+      } else {
+        result.Slice(whole->data, first, first + count);
+      }
       return;
     }
     dictionary.Write(

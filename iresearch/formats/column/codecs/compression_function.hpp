@@ -139,6 +139,7 @@ struct ColumnScanState {
   bool dynamic_filter = false;
   bool filter_only = false;
   bool strings_follow = false;
+  bool reads_entries = false;
   AcrossBlocks across = AcrossBlocks::No;
   BlockLooks looks;
 };

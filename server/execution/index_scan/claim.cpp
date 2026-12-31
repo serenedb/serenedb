@@ -666,7 +666,7 @@ uint64_t CountDifferentRows(const ScanGlobalState& g) {
 
 void SizeSmallChunks(ScanGlobalState& g) {
   constexpr uint64_t kChunksPerShare = 4;
-  const auto limit = g.distinct_limit.GetIndex();
+  const auto limit = g.distinct_hint->limit;
   if (limit < STANDARD_VECTOR_SIZE) {
     g.small_chunk = limit;
     g.small_chunks = 1;
@@ -878,7 +878,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       EveryRowQualifies(g)) {
     parallel = std::min(parallel, WindowsFor(g, g.row_limit.GetIndex()));
   }
-  if (g.distinct_limit.IsValid() && g.shape == ScanShape::ColScan &&
+  if (g.distinct_hint && g.shape == ScanShape::ColScan &&
       KnowsDifferentRows(g)) {
     const auto full_vectors =
       irs::math::DivCeil64(CountDifferentRows(g), STANDARD_VECTOR_SIZE);
@@ -893,7 +893,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       g.sample_seed.IsValid()) {
     g.workers = 1;
   }
-  if (g.distinct_limit.IsValid()) {
+  if (g.distinct_hint) {
     SizeSmallChunks(g);
   }
   g.units.Seal(g.total_segments, g.workers);

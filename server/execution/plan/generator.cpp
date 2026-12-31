@@ -11,8 +11,6 @@
 
 #include "server/execution/plan/generator.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <limits>
 
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -108,6 +106,7 @@ struct RowNeeds {
 
   void Merge(const RowNeeds& other) {
     repeats |= other.repeats;
+    reads_entries |= other.reads_entries;
     may_lose_rows |= other.may_lose_rows;
     can_fail |= other.can_fail;
     limit = std::max(limit, other.limit);
@@ -116,6 +115,7 @@ struct RowNeeds {
   bool repeats = true;
   bool may_lose_rows = false;
   bool can_fail = false;
+  bool reads_entries = false;
   idx_t limit = std::numeric_limits<int64_t>::max();
 };
 
@@ -123,12 +123,13 @@ using CTEScanNeeds = reference_map_t<const PhysicalOperator, RowNeeds>;
 
 RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates,
                  const GroupLimit& group_limit = {}) {
-  RowNeeds needs{
-    .repeats = !absl::c_all_of(
-      aggregates, [](const std::unique_ptr<Expression>& aggregate) {
-        return downCast<BoundAggregateExpression>(*aggregate)
-          .IgnoresDuplicates();
-      })};
+  RowNeeds needs{.repeats = false};
+  for (const auto& expression : aggregates) {
+    const auto& aggregate = downCast<BoundAggregateExpression>(*expression);
+    needs.repeats |= !aggregate.IgnoresDuplicates();
+    needs.reads_entries |=
+      !aggregate.IsDistinct() && !aggregate.Function().GathersRows();
+  }
   if (group_limit.limit.IsValid()) {
     needs.may_lose_rows = true;
     needs.limit = std::max<idx_t>(group_limit.limit.GetIndex(), 1);
@@ -136,7 +137,7 @@ RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates,
   return needs;
 }
 
-void SetDistinctLimit(PhysicalTableScan& scan, RowNeeds needs) {
+void SetDistinctHint(PhysicalTableScan& scan, RowNeeds needs) {
   if (needs.repeats) {
     return;
   }
@@ -152,15 +153,18 @@ void SetDistinctLimit(PhysicalTableScan& scan, RowNeeds needs) {
     }
   }
   if (!needs.repeats && !(drops_rows && needs.can_fail)) {
-    scan.distinct_limit = needs.limit;
+    scan.distinct_hint = {
+      .limit = needs.limit,
+      .reads_entries = needs.reads_entries,
+    };
   }
 }
 
-void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
-                       CTEScanNeeds& cte_scans);
+void SetDistinctHints(PhysicalOperator& op, RowNeeds needs,
+                      CTEScanNeeds& cte_scans);
 
-void SetDistinctLimitsBelow(PhysicalJoin& join, RowNeeds needs,
-                            CTEScanNeeds& cte_scans) {
+void SetDistinctHintsBelow(PhysicalJoin& join, RowNeeds needs,
+                           CTEScanNeeds& cte_scans) {
   needs.may_lose_rows = true;
   needs.repeats |= join.join_type == JoinType::SINGLE;
   RowNeeds subquery{.repeats = false, .may_lose_rows = true};
@@ -185,18 +189,18 @@ void SetDistinctLimitsBelow(PhysicalJoin& join, RowNeeds needs,
   const bool right_is_subquery = join.join_type == JoinType::SEMI ||
                                  join.join_type == JoinType::ANTI ||
                                  join.join_type == JoinType::MARK;
-  SetDistinctLimits(join.children[0], left_is_subquery ? subquery : needs,
-                    cte_scans);
-  SetDistinctLimits(join.children[1], right_is_subquery ? subquery : needs,
-                    cte_scans);
+  SetDistinctHints(join.children[0], left_is_subquery ? subquery : needs,
+                   cte_scans);
+  SetDistinctHints(join.children[1], right_is_subquery ? subquery : needs,
+                   cte_scans);
 }
 
-void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
-                       CTEScanNeeds& cte_scans) {
+void SetDistinctHints(PhysicalOperator& op, RowNeeds needs,
+                      CTEScanNeeds& cte_scans) {
   StackDepth::Check();
   switch (op.type) {
     case PhysicalOperatorType::TABLE_SCAN:
-      SetDistinctLimit(downCast<PhysicalTableScan>(op), needs);
+      SetDistinctHint(downCast<PhysicalTableScan>(op), needs);
       return;
     case PhysicalOperatorType::UNGROUPED_AGGREGATE:
       needs = NeedsOf(downCast<PhysicalUngroupedAggregate>(op).aggregates);
@@ -227,7 +231,7 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
     case PhysicalOperatorType::EXECUTE: {
       const auto& execute = downCast<PhysicalExecute>(op);
       if (!execute.prepared->physical_plan) {
-        SetDistinctLimits(execute.plan, needs, cte_scans);
+        SetDistinctHints(execute.plan, needs, cte_scans);
       }
       return;
     }
@@ -237,12 +241,12 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
       return;
     case PhysicalOperatorType::CTE: {
       const auto& cte = downCast<PhysicalCTE>(op);
-      SetDistinctLimits(op.children[1], needs, cte_scans);
+      SetDistinctHints(op.children[1], needs, cte_scans);
       RowNeeds body{.repeats = cte.cte_body_has_side_effects, .limit = 1};
       for (const PhysicalOperator& scan : cte.cte_scans) {
         body.Merge(cte_scans[scan]);
       }
-      SetDistinctLimits(op.children[0], body, cte_scans);
+      SetDistinctHints(op.children[0], body, cte_scans);
       return;
     }
     case PhysicalOperatorType::CROSS_PRODUCT:
@@ -253,13 +257,13 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
     case PhysicalOperatorType::IE_JOIN:
     case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
-      SetDistinctLimitsBelow(downCast<PhysicalJoin>(op), needs, cte_scans);
+      SetDistinctHintsBelow(downCast<PhysicalJoin>(op), needs, cte_scans);
       return;
     default:
       needs = {};
   }
   for (auto& child : op.children) {
-    SetDistinctLimits(child, needs, cte_scans);
+    SetDistinctHints(child, needs, cte_scans);
   }
 }
 
@@ -356,7 +360,7 @@ std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(
   physical_plan->Root().estimated_cardinality = op.estimated_cardinality;
   DropUnusedCTEOrders();
   CTEScanNeeds cte_scans;
-  SetDistinctLimits(physical_plan->Root(), {}, cte_scans);
+  SetDistinctHints(physical_plan->Root(), {}, cte_scans);
 
   const auto debug_verify_vector = ArmedDebugVectorVerification();
   if (debug_verify_vector != DebugVectorVerification::NONE) {

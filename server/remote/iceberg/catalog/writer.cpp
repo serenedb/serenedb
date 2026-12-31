@@ -20,7 +20,6 @@
 
 #include "server/remote/iceberg/catalog/writer.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
@@ -47,10 +46,10 @@
 #include "server/formats/multi_file/reader.hpp"
 #include "server/formats/multi_file/states.hpp"
 #include "server/remote/iceberg/catalog/change.hpp"
-#include "server/remote/iceberg/catalog/layout.hpp"
 #include "server/remote/iceberg/catalog/table.hpp"
 #include "server/remote/iceberg/deletes/data.hpp"
 #include "server/remote/iceberg/deletes/deletion_vector.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
 #include "server/remote/iceberg/file_writer.hpp"
 #include "server/remote/iceberg/logging.hpp"
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
@@ -348,13 +347,6 @@ class IcebergSink final : public catalog::RemoteSink {
   DeletedRows _deleted ABSL_GUARDED_BY(_mutex);
 };
 
-std::string PartitionNameOf(const duckdb::IcebergPartitionSpecField& field,
-                            const duckdb::IcebergTableSchema& schema,
-                            bool by_columns) {
-  return by_columns ? schema.GetColumnByFieldId(field.source_id).name
-                    : field.GetPartitionSpecFieldName();
-}
-
 }  // namespace
 
 void RequireWritableFormat(const IcebergTableMetadata& metadata,
@@ -403,13 +395,23 @@ uint64_t AddWrittenFiles(
   std::string_view table,
   std::span<const std::unique_ptr<duckdb::CopyToFileInfo>> written,
   std::vector<IcebergManifestEntry>& files) {
-  const auto& schema = metadata.GetLatestSchema();
+  struct Partition {
+    uint64_t field_id;
+    duckdb::LogicalType type;
+  };
   const auto& spec = metadata.GetLatestPartitionSpec();
-  const bool by_columns = PartitionsByColumns(spec, schema);
-  std::vector<std::string> partitions;
+  std::vector<Partition> partitions;
   partitions.reserve(spec.fields.size());
   for (const auto& field : spec.fields) {
-    partitions.push_back(PartitionNameOf(field, schema, by_columns));
+    if (field.transform.Type() == duckdb::IcebergTransformType::VOID) {
+      continue;
+    }
+    partitions.push_back({
+      field.partition_field_id,
+      field.transform.GetSerializedType(
+        duckdb::IcebergPartitionConstants::GetSourceType(
+          field, metadata.GetLatestSchema(), metadata)),
+    });
   }
   uint64_t rows = 0;
   irs::containers::ReserveMore(files, written.size());
@@ -423,22 +425,16 @@ uint64_t AddWrittenFiles(
     file.file_format = "parquet";
     file.record_count = static_cast<int64_t>(statistics.row_count);
     file.file_size_in_bytes = static_cast<int64_t>(statistics.file_size_bytes);
-    if (const auto& keys = info->partition_keys; !keys.IsNull()) {
-      const auto& values = duckdb::MapValue::GetChildren(keys);
-      file.partition_info.reserve(values.size());
-      for (const auto& key : values) {
-        const auto& pair = duckdb::StructValue::GetChildren(key);
-        const auto it =
-          absl::c_find(partitions, duckdb::StringValue::Get(pair[0]));
-        SDB_ASSERT(it != partitions.end());
-        const auto& field = spec.fields[it - partitions.begin()];
-        file.partition_info.push_back({
-          field.partition_field_id,
-          pair[1].DefaultCastAs(field.transform.GetSerializedType(
-            duckdb::IcebergPartitionConstants::GetSourceType(field, schema,
-                                                             metadata))),
-        });
+    const auto& values = info->partition_values;
+    SDB_ASSERT(values.size() == partitions.size());
+    file.partition_info.reserve(values.size());
+    for (size_t i = 0; i != values.size(); ++i) {
+      const auto& [field_id, type] = partitions[i];
+      auto value = values[i].DefaultCastAs(type);
+      if (!value.IsNull() && duckdb::IcebergValue::IsNaN(value)) {
+        value = Value{"NaN"}.DefaultCastAs(type);
       }
+      file.partition_info.push_back({field_id, std::move(value)});
     }
     if (metadata.HasSortOrder() && metadata.GetLatestSortOrder().IsSorted()) {
       file.sort_order_id = metadata.GetLatestSortOrder().sort_order_id;

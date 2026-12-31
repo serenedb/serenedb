@@ -63,7 +63,7 @@ struct CopyToFileInfo {
 
   std::string file_path;
   std::unique_ptr<CopyFunctionFileStatistics> file_stats;
-  Value partition_keys;
+  std::vector<Value> partition_values;
 };
 
 }  // namespace duckdb

@@ -50,7 +50,8 @@ class PhysicalCopyToFile : public PhysicalOperator {
   static std::string GetTrimmedPath(ClientContext& context,
                                     const std::string& file_path);
   static void ReturnStatistics(DataChunk& chunk,
-                               CopyToFileInfo& written_file_info);
+                               CopyToFileInfo& written_file_info,
+                               const Value& partition_keys);
   std::span<const std::unique_ptr<CopyToFileInfo>> WrittenFiles() const;
 
   bool Rotate() const {

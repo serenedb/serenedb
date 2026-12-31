@@ -1768,6 +1768,23 @@ static Value TextsOfColumn(const CopyFunctionColumnStatistics& statistics) {
                     std::move(names), std::move(texts));
 }
 
+static Value TextsOfPartition(const PhysicalCopyToFile& op,
+                              std::span<const Value> values) {
+  if (values.empty()) {
+    return Value();
+  }
+  std::vector<Value> names;
+  std::vector<Value> texts;
+  names.reserve(values.size());
+  texts.reserve(values.size());
+  for (idx_t i = 0; i < values.size(); i++) {
+    names.emplace_back(op.names[op.partition_columns[i]]);
+    texts.push_back(values[i].DefaultCastAs(LogicalType::VARCHAR));
+  }
+  return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR,
+                    std::move(names), std::move(texts));
+}
+
 static Value TextsOfColumns(
   std::span<const CopyFunctionColumnStatistics> column_statistics) {
   struct NamedColumn {
@@ -1933,18 +1950,7 @@ PendingFileState CopyOutputFileRegistry::ReserveFile(
 
   if (result.written_file_info && !op.partition_columns.empty()) {
     D_ASSERT(partition_values);
-    std::vector<Value> partition_keys;
-    std::vector<Value> partition_values_as_varchar;
-    for (idx_t i = 0; i < op.partition_columns.size(); i++) {
-      const auto& partition_col_name = op.names[op.partition_columns[i]];
-      const auto& partition_value = (*partition_values)[i];
-      partition_keys.emplace_back(partition_col_name);
-      partition_values_as_varchar.push_back(
-        partition_value.DefaultCastAs(LogicalType::VARCHAR));
-    }
-    result.written_file_info->partition_keys = Value::MAP(
-      LogicalType::VARCHAR, LogicalType::VARCHAR, std::move(partition_keys),
-      std::move(partition_values_as_varchar));
+    result.written_file_info->partition_values = *partition_values;
   }
   return result;
 }
@@ -4294,7 +4300,8 @@ std::string PhysicalCopyToFile::GetTrimmedPath(ClientContext& context,
 }
 
 void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
-                                          CopyToFileInfo& info) {
+                                          CopyToFileInfo& info,
+                                          const Value& partition_keys) {
   auto& file_stats = *info.file_stats;
 
   // filename VARCHAR
@@ -4308,7 +4315,7 @@ void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
   chunk.data[4].Append(TextsOfColumns(file_stats.column_statistics));
 
   // partition_keys map(varchar, varchar)
-  chunk.data[5].Append(info.partition_keys);
+  chunk.data[5].Append(partition_keys);
 
   // extra info map(varchar, variant)
   std::vector<Value> extra_keys;
@@ -4773,7 +4780,9 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
       if (returns_positions) {
         chunk.data[0].Append(Value::UBIGINT(file_idx));
       } else {
-        ReturnStatistics(chunk, gstate.output_files.GetWrittenFile(file_idx));
+        auto& file = gstate.output_files.GetWrittenFile(file_idx);
+        ReturnStatistics(chunk, file,
+                         TextsOfPartition(*this, file.partition_values));
       }
     }
     source_state.offset = next_end;

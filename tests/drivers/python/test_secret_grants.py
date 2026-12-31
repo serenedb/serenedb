@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import closing
 from pathlib import Path
 
 import psycopg
@@ -18,6 +20,7 @@ import pytest
 from fake_s3 import FakeS3
 from fake_store import FakeStore, Handler
 from serened import Serened
+from test_pgwire_raw import WireConn, errors, first_field
 
 SERENED_BIN = os.environ.get(
     "SDB_DRV_SERENED_BIN",
@@ -137,6 +140,7 @@ def test_a_role_opens_what_its_secret_covers_and_nothing_else(lake: _Lake, tmp_p
 @pytest.mark.parametrize("statement", [
     "SELECT * FROM read_csv('s3://lake/orders.csv')",
     "SELECT * FROM glob('s3://lake/*')",
+    "SELECT * FROM read_csv('s3://lake/orders.csv'), glob('s3://lake/*')",
     "COPY (SELECT 1 AS n) TO 's3://lake/copied'",
 ])
 def test_a_prepared_statement_opens_what_the_secret_still_covers(lake: _Lake,
@@ -149,6 +153,7 @@ def test_a_prepared_statement_opens_what_the_secret_still_covers(lake: _Lake,
         for conn in (analyst, session):
             conn.execute(f"PREPARE prepared AS {statement}")
             conn.execute("EXECUTE prepared")
+        analyst.execute(f"PREPARE unexecuted AS {statement}")
         session.execute("SET ROLE reader")
         with pytest.raises(Refused):
             session.execute("EXECUTE prepared")
@@ -169,8 +174,51 @@ def test_a_prepared_statement_opens_what_the_secret_still_covers(lake: _Lake,
 
         lake.signers()
         admin.execute("REVOKE USAGE ON SECRET lake FROM analyst")
-        with pytest.raises(Refused):
-            analyst.execute("EXECUTE prepared")
+        for name in ("prepared", "unexecuted"):
+            with pytest.raises(Refused):
+                analyst.execute(f"EXECUTE {name}")
+        assert lake.signers() == {}
+
+
+@pytest.mark.parametrize("query, params", [
+    ("SELECT count(*) FROM read_csv('s3://lake/*.csv')", []),
+    ("SELECT count(*) FROM read_csv('s3://lake/*.csv') JOIN read_csv('s3://lake/orders.csv') "
+     "USING (n) WHERE n < $1", [b"9"]),
+    ("SELECT count(*) FROM read_csv($1)", [b"s3://lake/*.csv"]),
+])
+def test_a_statement_planned_ahead_opens_what_its_role_still_may(
+        lake: _Lake, monkeypatch: pytest.MonkeyPatch, query: str, params: list[bytes]) -> None:
+    monkeypatch.setenv("SDB_DRV_HOST", "127.0.0.1")
+    monkeypatch.setenv("SDB_DRV_PORT", str(lake.server.port))
+    with lake.connect() as admin, closing(WireConn()) as conn:
+        _create_lake(admin, "KEY_ID 'lake', SECRET 'secret'")
+        admin.execute("CREATE OR REPLACE PERSISTENT SECRET private "
+                      "(TYPE s3, KEY_ID 'private', SECRET 'secret', SCOPE 's3://lake/orders')")
+        admin.execute("GRANT USAGE ON SECRET lake TO analyst")
+        conn.run_ok("SET ROLE analyst")
+
+        def plan() -> None:
+            lake.signers()
+            lake.store.requests.clear()
+            conn.parse("", query)
+            conn.bind("", "", params)
+            conn.describe("P")
+
+        def run() -> list:
+            conn.execute("")
+            conn.sync()
+            return conn.drain_to_ready()
+
+        plan()
+        assert first_field(run()) == b"2"
+        assert lake.store.requests["LIST"] == 1
+        assert set(lake.signers()) == {"lake"}
+
+        plan()
+        time.sleep(0.5)
+        assert set(lake.signers()) == {"lake"}
+        admin.execute("REVOKE USAGE ON SECRET lake FROM analyst")
+        assert errors(run())[0]["C"] == "42501"
         assert lake.signers() == {}
 
 

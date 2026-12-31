@@ -312,8 +312,14 @@ class PlainVariantNode {
     }
     return result;
   }
+  uint32_t GetChildKeyIndex(idx_t child_index) const {
+    return variant->GetKeysIndex(row, child_index);
+  }
+  const string_t& GetKey(uint32_t key_index) const {
+    return variant->GetKey(row, key_index);
+  }
   const string_t& GetChildKey(idx_t child_index) const {
-    return variant->GetKey(row, variant->GetKeysIndex(row, child_index));
+    return GetKey(GetChildKeyIndex(child_index));
   }
   PlainVariantNode GetChild(idx_t child_index) const {
     return InSameRow(variant->GetValuesIndex(row, child_index));

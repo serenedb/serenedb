@@ -1,0 +1,48 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+query
+SELECT hero, try_strptime('2024-03-01 00:00:00 ' || ward, '%Y-%m-%d %H:%M:%S %Z') AS first_blood
+FROM (VALUES ('Pudge', 'Pudge-32244'),
+             ('Chinchopa', 'Chinchopa+112233'),
+             ('Invoker', 'Invoker+11:22:33'),
+             ('Rubick', 'Rubick-3:22:44'),
+             ('Riki', 'Riki-3:22:4'),
+             ('Dazzle', 'Dazzle-3:22:44Z'),
+             ('Sniper', 'Sniper-3:2:44'),
+             ('Techies', 'Techies-3224444'),
+             ('Slark', 'Slark-3:22W'),
+             ('Zeus', 'Zeus-32260'),
+             ('Storm', 'Storm+003:22')) AS draft(hero, ward)
+ORDER BY hero;
+----
+hero	first_blood
+Chinchopa	2024-03-01 11:22:33+00
+Dazzle	NULL
+Invoker	2024-03-01 11:22:33+00
+Pudge	2024-02-29 20:37:16+00
+Riki	NULL
+Rubick	2024-02-29 20:37:16+00
+Slark	NULL
+Sniper	NULL
+Storm	NULL
+Techies	NULL
+Zeus	NULL
+
+query
+SELECT try_strptime(ping, ['%Y-%m-%d %H:%M %Z', '%d/%m/%Y %H:%M %z']) AS replay,
+       count(*) AS pings
+FROM (VALUES ('2024-02-29 03:22 UTC'),
+             ('29/02/2024 04:22 +0100'),
+             ('2024-02-29 04:22 UTC'),
+             ('pord weather')) AS chat(ping)
+GROUP BY try_strptime(ping, ['%Y-%m-%d %H:%M %Z', '%d/%m/%Y %H:%M %z'])
+ORDER BY replay NULLS LAST;
+----
+replay	pings
+2024-02-29 03:22:00+00	2
+2024-02-29 04:22:00+00	1
+NULL	1
+
+statement ok
+RESET TimeZone;

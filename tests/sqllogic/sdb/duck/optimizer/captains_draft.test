@@ -1,0 +1,102 @@
+statement ok
+CREATE TABLE captains(hero INTEGER, slot INTEGER, player VARCHAR);
+
+statement ok
+INSERT INTO captains VALUES (1, 1, 'Pudge'), (1, 2, 'Rubick'), (2, 1, 'Chinchopa');
+
+statement ok
+CREATE TABLE bids(hero INTEGER, slot INTEGER, gold INTEGER);
+
+statement ok
+INSERT INTO bids VALUES (1, 1, 322), (1, 1, 50), (1, 2, 200), (2, 1, 90), (2, 2, 10);
+
+query
+WITH draft AS MATERIALIZED (
+    SELECT c.hero, c.slot, c.player, b.gold
+    FROM bids b JOIN captains c ON b.hero = c.hero AND b.slot = c.slot
+), cheapest AS (
+    SELECT hero, slot, min(gold) AS cost
+    FROM bids WHERE (hero, slot) IN (SELECT hero, slot FROM draft)
+    GROUP BY hero, slot
+)
+SELECT d.player, d.gold
+FROM draft d JOIN cheapest m ON d.hero = m.hero AND d.slot = m.slot AND d.gold = m.cost
+ORDER BY d.player;
+----
+player	gold
+Chinchopa	90
+Pudge	50
+Rubick	200
+
+query
+WITH draft AS MATERIALIZED (
+    SELECT c.hero, c.slot, c.player, b.gold
+    FROM captains c JOIN bids b ON b.hero = c.hero AND b.slot = c.slot
+), cheapest AS (
+    SELECT hero, slot, min(gold) AS cost
+    FROM bids WHERE (slot, hero) IN (SELECT slot, hero FROM draft)
+    GROUP BY hero, slot
+)
+SELECT d.player, d.gold
+FROM draft d JOIN cheapest m ON d.hero = m.hero AND d.slot = m.slot AND d.gold = m.cost
+ORDER BY d.player;
+----
+player	gold
+Chinchopa	90
+Pudge	50
+Rubick	200
+
+query
+WITH draft AS MATERIALIZED (
+    SELECT c.hero, c.player, b.gold
+    FROM captains c JOIN bids b ON b.hero = c.hero AND b.slot = c.slot
+), cheapest AS (
+    SELECT hero, min(gold) AS cost FROM bids
+    WHERE hero IN (SELECT hero FROM draft)
+    GROUP BY hero
+)
+SELECT d.player, d.gold, m.cost
+FROM draft d JOIN cheapest m USING (hero)
+ORDER BY d.player, d.gold;
+----
+player	gold	cost
+Chinchopa	90	10
+Pudge	50	50
+Pudge	322	50
+Rubick	200	50
+
+query
+WITH draft AS MATERIALIZED (
+    SELECT c.hero, c.player, b.gold
+    FROM captains c JOIN bids b USING (hero)
+    WHERE c.slot = 1
+), cheapest AS (
+    SELECT hero, min(gold) AS cost FROM bids
+    WHERE hero IN (SELECT hero FROM draft GROUP BY hero HAVING count(*) > 2)
+    GROUP BY hero
+)
+SELECT d.player, d.gold
+FROM draft d JOIN cheapest m ON d.hero = m.hero AND d.gold = m.cost
+ORDER BY d.player;
+----
+player	gold
+Pudge	50
+
+query
+WITH draft AS MATERIALIZED (
+    SELECT c.hero, c.player, b.gold
+    FROM captains c JOIN bids b USING (hero)
+    WHERE c.slot = 1
+), cheapest AS (
+    SELECT hero, min(gold) AS cost FROM bids
+    WHERE hero IN (SELECT hero FROM draft)
+      AND gold > slot * 25
+    GROUP BY hero
+)
+SELECT d.player, d.gold
+FROM draft d JOIN cheapest m ON d.hero = m.hero AND d.gold = m.cost
+ORDER BY d.player;
+----
+player	gold
+Chinchopa	90
+Pudge	50

@@ -10,12 +10,16 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <bit>
+#include <cmath>
+#include <span>
+#include <vector>
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/function/aggregate/arena_value.hpp"
@@ -644,11 +648,24 @@ double FinalizeEntropy(STATE& state) {
   if (!state.frequency_map) {
     return 0;
   }
-  double count = static_cast<double>(state.count);
+  std::vector<size_t> frequencies;
+  frequencies.reserve(state.frequency_map->size());
+  for (const auto& [_, seen] : *state.frequency_map) {
+    frequencies.push_back(seen.count);
+  }
+  // the sum of doubles depends on their order, that of the map on the process
+  irs::ordering::UnstableSort(std::span{frequencies});
+  const auto count = static_cast<double>(state.count);
   double entropy = 0;
-  for (auto& val : *state.frequency_map) {
-    double val_sec = static_cast<double>(val.second.count);
-    entropy += (val_sec / count) * log2(count / val_sec);
+  double part = 0;
+  size_t last = 0;
+  for (const auto frequency : frequencies) {
+    if (frequency != last) {
+      const auto share = static_cast<double>(frequency) / count;
+      part = share * std::log2(count / static_cast<double>(frequency));
+      last = frequency;
+    }
+    entropy += part;
   }
   return entropy;
 }
@@ -731,6 +748,7 @@ AggregateFunctionSet EntropyFun::GetFunctions() {
     {}, LogicalType::DOUBLE, nullptr, nullptr, nullptr, nullptr, nullptr,
     FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindEntropyAggregate);
   fun.GetSignature().AddParameter("x", LogicalTypeId::ANY);
+  fun.SetCollationHandling(FunctionCollationHandling::COMPARE_ARGUMENTS);
   entropy.AddFunction(fun);
   return entropy;
 }

@@ -1,0 +1,44 @@
+statement ok
+CREATE VIEW samples AS
+SELECT i, TIMESTAMP '2026-01-01' + i * INTERVAL '1 second' AS ts,
+       CASE WHEN i < 32 THEN 1 ELSE 2 END AS k,
+       otel_exponential_histogram(0, 0, 0, [1, 1], 0, []) AS h
+FROM range(64) AS t(i);
+
+query
+SELECT DISTINCT k, round(otel_predict_linear(i, ts, k) OVER w, 6) AS prediction,
+       round(otel_histogram_quantile(0.5, [1, 1], [k]) OVER w, 6) AS median,
+       round(otel_histogram_fraction(0, k, h) OVER w, 6) AS fraction
+FROM samples
+WINDOW w AS (ORDER BY k GROUPS BETWEEN CURRENT ROW AND CURRENT ROW)
+ORDER BY k;
+----
+k	prediction	median	fraction
+1	32	1	0
+2	65	2	0.5
+
+query
+WITH frames AS (
+    SELECT i, otel_predict_linear(i, ts, k) OVER w AS prediction,
+           otel_histogram_quantile(0.5, [1, 1], [k]) OVER w AS median
+    FROM samples
+    WHERE i BETWEEN 29 AND 34
+    WINDOW w AS (ORDER BY k RANGE BETWEEN CURRENT ROW AND CURRENT ROW EXCLUDE CURRENT ROW)
+)
+SELECT i, round(prediction, 6) AS prediction, round(median, 6) AS median
+FROM frames
+ORDER BY i;
+----
+i	prediction	median
+29	32	1
+30	32	1
+31	31	1
+32	36	2
+33	36	2
+34	35	2
+
+statement error
+SELECT otel_predict_linear(i, ts, i) OVER (ORDER BY k GROUPS CURRENT ROW)
+FROM samples;
+----
+db error: ERROR: otel_predict_linear(): all rows of a group must have the same seconds

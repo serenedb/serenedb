@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+CREATE TABLE replays (id INTEGER, hero TEXT);
+
+statement count 1
+INSERT INTO replays VALUES (322, 'Pudge');
+
+connection coach
+statement ok
+SELECT pg_backup_start('missed_hook');
+
+system ok
+mkdir -p "$__TEST_DIR__/missed" && cp -R "${SDB_DATADIR}/snapshot" "${SDB_DATADIR}/wal" "${SDB_DATADIR}/PG_VERSION" "$__TEST_DIR__/missed/"
+
+statement error
+CREATE SERVER delayed FOREIGN DATA WRAPPER serenedb_fdw
+OPTIONS (path '${__TEST_DIR__}/missed', database '${__DATABASE__}');
+----
+db error: ERROR: the directory "<slt:ignore>/segments" of replays (oid <slt:ignore>) is missing
+
+
+query
+SELECT count(*) AS attached FROM sdb_databases() WHERE database_name = 'delayed';
+----
+attached
+0
+
+system ok
+cp -R "${SDB_DATADIR}/segments" "$__TEST_DIR__/missed/"
+
+connection coach
+statement ok
+SELECT * FROM pg_backup_stop();
+
+statement count 1
+INSERT INTO replays VALUES (17, 'Lion');
+
+statement ok
+CREATE SERVER delayed FOREIGN DATA WRAPPER serenedb_fdw
+OPTIONS (path '${__TEST_DIR__}/missed', database '${__DATABASE__}');
+
+query
+SELECT id, hero FROM delayed.public.replays ORDER BY id;
+----
+id	hero
+322	Pudge
+
+statement ok
+DROP SERVER delayed;

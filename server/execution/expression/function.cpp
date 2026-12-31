@@ -17,6 +17,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/speculate.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -29,9 +30,6 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
       expr.GetReturnType().InternalType() == PhysicalType::STRUCT) {
     return;  // FIXME: get this working for STRUCT
-  }
-  if (expr.IsVolatile()) {
-    return;
   }
 
   // Set input_col_idx accordingly, marking the expression as eligible for
@@ -51,6 +49,9 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
       break;  // FIXME
     }
     input_col_idx = child_idx;
+  }
+  if (input_col_idx.IsValid() && expr.IsVolatile()) {
+    input_col_idx.SetInvalid();
   }
 }
 
@@ -148,7 +149,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
 
     // Loop over the dictionary, executing at most STANDARD_VECTOR_SIZE at a
     // time
-    try {
+    const bool executed = Speculate([&] {
       for (idx_t offset = 0; offset < input_dictionary_size;
            offset += STANDARD_VECTOR_SIZE) {
         const auto count =
@@ -167,9 +168,8 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
         VectorOperations::Copy(output_intermediate, new_dictionary->data, count,
                                0, offset);
       }
-    } catch (const irs::QueryCanceled&) {
-      throw;
-    } catch (...) {
+    });
+    if (!executed) {
       failed_input_dictionary_id = input_dictionary_id;
       return false;
     }

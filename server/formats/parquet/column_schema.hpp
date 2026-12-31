@@ -175,6 +175,7 @@ struct ParquetColumnSchema {
     duckdb_parquet::FieldRepetitionType::OPTIONAL;
   //! Whether the column can be recognized as a GEOMETRY type
   bool allow_geometry = false;
+  bool unrecognized_logical_type = false;
 };
 
 }  // namespace duckdb

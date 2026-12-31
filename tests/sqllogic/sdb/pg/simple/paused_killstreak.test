@@ -1,0 +1,62 @@
+statement ok
+CREATE SEQUENCE pudge_streak START 9;
+
+statement ok
+CREATE TEMP SEQUENCE demo_streak START 2;
+
+statement ok
+CREATE MACRO fresh_meat() AS nextval('pudge_streak');
+
+query
+SELECT fresh_meat() AS kills;
+----
+kills
+9
+
+statement ok
+PREPARE back_to_spawn AS SELECT setval('pudge_streak'::regclass, 1, false);
+
+statement ok
+SET default_transaction_read_only = on;
+
+statement error
+SELECT fresh_meat();
+----
+db error: ERROR: cannot execute nextval() in a read-only transaction
+
+
+statement error
+EXECUTE back_to_spawn;
+----
+db error: ERROR: cannot execute setval() in a read-only transaction
+
+
+query
+SELECT currval('pudge_streak') AS live, nextval('demo_streak') AS demo;
+----
+live	demo
+9	2
+
+query
+SELECT setval('demo_streak', 322, false) AS rewind;
+----
+rewind
+322
+
+query
+SELECT nextval('demo_streak') AS replay;
+----
+replay
+322
+
+statement ok
+RESET default_transaction_read_only;
+
+query
+SELECT fresh_meat() AS kills;
+----
+kills
+10
+
+statement ok
+DEALLOCATE back_to_spawn;

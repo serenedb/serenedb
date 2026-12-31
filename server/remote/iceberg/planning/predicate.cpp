@@ -94,7 +94,7 @@ static bool MatchBoundsConstantTemplated(const Value& constant,
     }
   }
 
-  auto constant_value = TRANSFORM::ApplyTransform(constant, transform);
+  const Value& constant_value = TRANSFORM::ApplyTransform(constant, transform);
   if (constant_value.IsNull()) {
     //! Comparison with NULL is never true here
     return false;

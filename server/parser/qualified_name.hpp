@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <compare>
 #include <concepts>
 #include <optional>
 #include <span>
@@ -82,7 +83,7 @@ struct QualifiedName {
   std::string ToString() const { return QualifiedNameView{*this}.ToString(); }
   std::string ToBuiltinString() const;
 
-  bool operator==(const QualifiedName&) const = default;
+  auto operator<=>(const QualifiedName&) const = default;
 
   template<typename H>
   friend H AbslHashValue(H state, const QualifiedName& name) {
@@ -115,7 +116,7 @@ struct QualifiedColumnName {
 
   static QualifiedColumnName FromParts(std::vector<Identifier> parts);
 
-  bool operator==(const QualifiedColumnName&) const = default;
+  auto operator<=>(const QualifiedColumnName&) const = default;
 
   std::string ToString() const;
 

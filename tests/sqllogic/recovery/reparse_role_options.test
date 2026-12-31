@@ -1,0 +1,190 @@
+statement ok
+CREATE ROLE chinchopa;
+
+statement ok
+CREATE ROLE pudge;
+
+statement ok
+CREATE DATABASE "Low Priority";
+
+statement ok
+CREATE SCHEMA "Pord Weather";
+
+statement ok
+CREATE TABLE predictions (hero TEXT, "hook chance" INTEGER, mmr INTEGER, excuses TEXT);
+
+statement ok
+CREATE INDEX "missed hooks" ON predictions USING inverted (hero);
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement ok
+ALTER ROLE chinchopa WITH CREATEDB NOLOGIN CONNECTION LIMIT 5;
+
+statement ok
+ALTER DATABASE "Low Priority" WITH CONNECTION LIMIT 10 ALLOW_CONNECTIONS FALSE;
+
+query
+SELECT rolcreatedb, rolcanlogin, rolconnlimit FROM pg_roles WHERE rolname = 'chinchopa';
+----
+rolcreatedb	rolcanlogin	rolconnlimit
+t	f	5
+
+query
+SELECT datconnlimit, datallowconn FROM pg_database WHERE datname = 'Low Priority';
+----
+datconnlimit	datallowconn
+10	f
+
+statement ok
+SET application_name = 'Pudge''s weather station';
+
+statement ok
+ALTER ROLE chinchopa IN DATABASE "Low Priority" SET application_name FROM CURRENT;
+
+statement ok
+RESET application_name;
+
+query
+SELECT d.datname, s.setconfig[1] AS setting
+FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
+WHERE s.setrole = 'chinchopa'::regrole ORDER BY d.datname;
+----
+datname	setting
+Low Priority	application_name=Pudge's weather station
+
+statement ok
+ALTER ROLE chinchopa IN DATABASE "Low Priority" RESET application_name;
+
+query
+SELECT count(*) AS settings FROM pg_db_role_setting WHERE setrole = 'chinchopa'::regrole;
+----
+settings
+0
+
+statement ok
+GRANT SELECT (hero, "hook chance"), UPDATE ("hook chance") ON TABLE predictions TO chinchopa;
+
+query
+SELECT has_column_privilege('chinchopa', 'predictions', 'hero', 'SELECT') AS read_hero,
+       has_column_privilege('chinchopa', 'predictions', 'hook chance', 'SELECT') AS read_chance,
+       has_column_privilege('chinchopa', 'predictions', 'hook chance', 'UPDATE') AS change_chance,
+       has_column_privilege('chinchopa', 'predictions', 'mmr', 'UPDATE') AS boost_mmr;
+----
+read_hero	read_chance	change_chance	boost_mmr
+t	t	t	f
+
+statement ok
+GRANT ALL PRIVILEGES ON TABLE predictions TO pudge;
+
+query
+SELECT has_table_privilege('pudge', 'predictions', 'DELETE') AS can_hide_misses;
+----
+can_hide_misses
+t
+
+statement error
+ALTER SCHEMA "Pord Weather" SET (forecast = 'pord');
+----
+db error: ERROR: a schema of a database has no options
+
+
+statement error
+ALTER SCHEMA "Pord Weather" RESET (forecast, humidity);
+----
+db error: ERROR: a schema of a database has no options
+
+
+statement error
+ALTER TABLE predictions SET SORTED BY ("hook chance" DESC NULLS FIRST, hero ASC);
+----
+db error: ERROR: SET SORTED BY is not supported
+
+
+statement error
+ALTER TABLE predictions RESET SORTED BY;
+----
+db error: ERROR: SET SORTED BY is not supported
+
+
+statement error
+ALTER TABLE predictions SET PARTITIONED BY (hero);
+----
+db error: ERROR: SET PARTITIONED BY is not supported
+
+
+statement error
+ALTER TABLE predictions RESET PARTITIONED BY;
+----
+db error: ERROR: SET PARTITIONED BY is not supported
+
+
+statement error
+ALTER INDEX "missed hooks" SET (compaction_interval = 500);
+----
+db error: ERROR: compaction_interval is a table option
+HINT: Change it with ALTER TABLE ... SET (compaction_interval = ...).
+
+
+statement error
+ALTER INDEX "missed hooks" RESET (segment_memory_max);
+----
+db error: ERROR: segment_memory_max is a table option
+HINT: Set it in CREATE TABLE ... WITH (segment_memory_max = ...).
+
+
+statement ok
+ALTER TABLE predictions SET (compaction_interval = 0);
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'predictions';
+----
+reloptions
+{compaction_interval=0}
+
+statement ok
+ALTER TABLE predictions RESET (compaction_interval);
+
+statement ok
+ALTER TABLE predictions DROP COLUMN IF EXISTS excuses CASCADE;
+
+statement ok
+ALTER TABLE predictions OWNER TO chinchopa;
+
+statement ok
+REASSIGN OWNED BY chinchopa TO pudge;
+
+query
+SELECT pg_get_userbyid(relowner) AS owner_name, reloptions
+FROM pg_class WHERE relname = 'predictions';
+----
+owner_name	reloptions
+pudge	NULL
+
+query
+SELECT attname FROM pg_attribute
+WHERE attrelid = 'predictions'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum;
+----
+attname
+hero
+hook chance
+mmr
+
+statement ok
+DROP OWNED BY pudge CASCADE;
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT count(*) AS predictions_left FROM pg_class WHERE relname IN ('predictions', 'missed hooks');
+----
+predictions_left
+0
+
+statement ok
+DROP DATABASE "Low Priority";
+
+statement ok
+DROP ROLE chinchopa, pudge;

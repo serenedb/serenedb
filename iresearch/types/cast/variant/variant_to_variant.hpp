@@ -102,7 +102,7 @@ struct VariantToVariantDataWriter : VariantBlobWriter<WriteState> {
   }
 };
 
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 bool ConvertVariantToVariant(
   ToVariantSourceData& source_data, ToVariantGlobalResultData& result_data,
   idx_t count, optional_ptr<const SelectionVector> selvec,
@@ -135,11 +135,9 @@ bool ConvertVariantToVariant(
     uint32_t keys_count = 0;
     uint32_t blob_size = 0;
     if (!source.RowIsValid(scan_index)) {
-      if constexpr (!IGNORE_NULLS) {
-        HandleVariantNull<WRITE_DATA>(
-          result_data, result_index, values_offset_data, blob_offset,
-          values_index_selvec, source_index, is_root);
-      }
+      HandleVariantNull<WRITE_DATA>(result_data, result_index,
+                                    values_offset_data, blob_offset,
+                                    values_index_selvec, source_index, is_root);
       continue;
     }
     if (WRITE_DATA && values_index_selvec) {

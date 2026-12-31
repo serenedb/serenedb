@@ -21,8 +21,8 @@
 
 namespace duckdb::variant {
 
-template<bool WRITE_DATA, bool IGNORE_NULLS, VariantLogicalType TYPE_ID,
-         typename T, typename PAYLOAD = PlainPayload>
+template<bool WRITE_DATA, VariantLogicalType TYPE_ID, typename T,
+         typename PAYLOAD = PlainPayload>
 static bool ConvertPrimitiveTemplated(
   ToVariantSourceData& source, ToVariantGlobalResultData& result, idx_t count,
   optional_ptr<const SelectionVector> selvec,
@@ -53,7 +53,7 @@ static bool ConvertPrimitiveTemplated(
       WriteValue<WRITE_DATA>(result, result_index, values_offset_data,
                              blob_offset, values_index_selvec, i, type_id, val,
                              payload);
-    } else if constexpr (!IGNORE_NULLS) {
+    } else {
       HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
                                     blob_offset, values_index_selvec, i,
                                     is_root);
@@ -62,7 +62,7 @@ static bool ConvertPrimitiveTemplated(
   return true;
 }
 
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 bool ConvertPrimitiveToVariant(
   ToVariantSourceData& source, ToVariantGlobalResultData& result, idx_t count,
   optional_ptr<const SelectionVector> selvec,
@@ -70,7 +70,7 @@ bool ConvertPrimitiveToVariant(
   auto& type = source.vec.GetType();
   const auto convert = [&]<typename T, VariantLogicalType TYPE_ID>(
                          const auto&... payload) IRS_FORCE_INLINE {
-    return ConvertPrimitiveTemplated<WRITE_DATA, IGNORE_NULLS, TYPE_ID, T>(
+    return ConvertPrimitiveTemplated<WRITE_DATA, TYPE_ID, T>(
       source, result, count, selvec, values_index_selvec, is_root, payload...);
   };
   const auto other = [&] {

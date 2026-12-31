@@ -267,8 +267,7 @@ static std::string PrefixedIntegerToBignum(const char* begin, const char* end,
   if (TryCast::Operation<string_t, uhugeint_t>(str_val, uhugeint_value)) {
     return Value::UHUGEINT(uhugeint_value);
   }
-  return Value::BIGNUM(
-    Bignum::VarcharToBignum(string_t(absl::StrReplaceAll(text, {{"_", ""}}))));
+  return Value::BIGNUM(Bignum::VarcharToBignum(str_val));
 }
 
 [[gnu::noinline]] static bool SpelledIntegerToInt64(std::string_view text,

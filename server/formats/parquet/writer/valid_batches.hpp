@@ -21,6 +21,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstring>
 #include <span>
 
 #include "iresearch/vector/validity_mask.hpp"
@@ -74,8 +75,19 @@ void ForEachValidBatch(const ValidityMask& mask, const T* data, idx_t begin,
     sink(std::span<const T>{data + begin, end - begin});
     return;
   }
-  ForEachValidBatch<T>(
-    mask, begin, end, [&](idx_t row) { return data[row]; }, sink);
+  constexpr idx_t kBatchValues = 8192 / sizeof(T);
+  T values[kBatchValues];
+  while (begin != end) {
+    const auto batch_end = std::min<idx_t>(end, begin + kBatchValues);
+    idx_t count = 0;
+    for (; begin != batch_end; ++begin) {
+      std::memcpy(values + count, data + begin, sizeof(T));
+      count += mask.RowIsValidUnsafe(begin);
+    }
+    if (count != 0) {
+      sink(std::span<const T>{values, count});
+    }
+  }
 }
 
 }  // namespace duckdb

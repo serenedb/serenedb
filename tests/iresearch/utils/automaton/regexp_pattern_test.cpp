@@ -34,6 +34,7 @@
 #include "iresearch/utils/automaton/levenshtein_description.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
 #include "iresearch/utils/automaton/regexp_pattern.hpp"
+#include "iresearch/utils/automaton/wildcard_pattern.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 class RegexpUtilsTest : public TestBase {
@@ -149,63 +150,49 @@ TEST_F(RegexpUtilsTest, extract_prefix) {
                              ToBytesView("(?s)hello world.*"))));
 }
 
-// UnescapeRegexp
+// Unescape
 
 TEST_F(RegexpUtilsTest, unescape_empty) {
   irs::bstring out;
-  auto result = irs::UnescapeRegexp(ToBytesView(""), out);
+  auto result = irs::Unescape(ToBytesView(""), out);
   EXPECT_TRUE(result.empty());
   EXPECT_TRUE(out.empty());
 }
 
 TEST_F(RegexpUtilsTest, unescape_no_escapes) {
   irs::bstring out;
-  auto result = irs::UnescapeRegexp(ToBytesView("hello"), out);
+  auto result = irs::Unescape(ToBytesView("hello"), out);
   EXPECT_EQ("hello", irs::ViewCast<char>(result));
 }
 
 TEST_F(RegexpUtilsTest, unescape_single_metacharacters) {
   irs::bstring out;
-  EXPECT_EQ(".",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\."), out)));
-  EXPECT_EQ("*",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\*"), out)));
-  EXPECT_EQ("+",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\+"), out)));
-  EXPECT_EQ("?",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\?"), out)));
-  EXPECT_EQ("|",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\|"), out)));
-  EXPECT_EQ("(",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\("), out)));
-  EXPECT_EQ(")",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\)"), out)));
-  EXPECT_EQ("[",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\["), out)));
-  EXPECT_EQ("]",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\]"), out)));
-  EXPECT_EQ("^",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\^"), out)));
-  EXPECT_EQ("$",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\$"), out)));
-  EXPECT_EQ("\\",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\\\"), out)));
-  EXPECT_EQ("{",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\{"), out)));
-  EXPECT_EQ("}",
-            irs::ViewCast<char>(irs::UnescapeRegexp(ToBytesView("\\}"), out)));
+  EXPECT_EQ(".", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\."), out)));
+  EXPECT_EQ("*", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\*"), out)));
+  EXPECT_EQ("+", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\+"), out)));
+  EXPECT_EQ("?", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\?"), out)));
+  EXPECT_EQ("|", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\|"), out)));
+  EXPECT_EQ("(", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\("), out)));
+  EXPECT_EQ(")", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\)"), out)));
+  EXPECT_EQ("[", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\["), out)));
+  EXPECT_EQ("]", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\]"), out)));
+  EXPECT_EQ("^", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\^"), out)));
+  EXPECT_EQ("$", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\$"), out)));
+  EXPECT_EQ("\\", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\\\"), out)));
+  EXPECT_EQ("{", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\{"), out)));
+  EXPECT_EQ("}", irs::ViewCast<char>(irs::Unescape(ToBytesView("\\}"), out)));
 }
 
 TEST_F(RegexpUtilsTest, unescape_all_metacharacters_concatenated) {
   irs::bstring out;
-  auto result = irs::UnescapeRegexp(
+  auto result = irs::Unescape(
     ToBytesView("\\.\\*\\+\\?\\|\\(\\)\\[\\]\\^\\$\\\\\\{\\}"), out);
   EXPECT_EQ(".*+?|()[]^$\\{}", irs::ViewCast<char>(result));
 }
 
 TEST_F(RegexpUtilsTest, unescape_mixed_literals_and_escapes) {
   irs::bstring out;
-  auto result = irs::UnescapeRegexp(ToBytesView("foo\\.bar\\*baz"), out);
+  auto result = irs::Unescape(ToBytesView("foo\\.bar\\*baz"), out);
   EXPECT_EQ("foo.bar*baz", irs::ViewCast<char>(result));
 }
 
@@ -214,7 +201,7 @@ TEST_F(RegexpUtilsTest, unescape_clears_output_buffer) {
   // a buffer across multiple patterns.
   irs::bstring out;
   out.assign(ToBytesView("stale-data"));
-  auto result = irs::UnescapeRegexp(ToBytesView("abc"), out);
+  auto result = irs::Unescape(ToBytesView("abc"), out);
   EXPECT_EQ("abc", irs::ViewCast<char>(result));
   EXPECT_EQ(3u, out.size());
 }

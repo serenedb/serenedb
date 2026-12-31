@@ -1,0 +1,81 @@
+statement ok
+CREATE TABLE picks (slot INT, hero TEXT);
+
+statement ok
+INSERT INTO picks VALUES (1, 'Pudge'), (1, 'Rubick'), (2, 'Chinchopa'), (3, 'Riki');
+
+statement ok
+CREATE TABLE casts (slot INT, spell INT, stolen INT);
+
+statement ok
+INSERT INTO casts VALUES (1, 10, 11), (1, 11, 12), (2, 10, 42), (3, 12, 10), (4, 10, 11);
+
+statement ok
+CREATE TABLE spells (spell INT, damage INT);
+
+statement ok
+INSERT INTO spells VALUES (10, 322), (11, 17), (12, NULL);
+
+statement ok
+CREATE TABLE assists AS SELECT slot, stolen AS spell FROM casts;
+
+statement ok
+SET disabled_optimizers = 'projection_pullup,join_order,common_subplan,cte_filter_pusher,filter_pushdown,filter_pullup';
+
+query
+WITH variants(reason, source, join_key, domain_key, pairing) AS (VALUES
+    ('different join', 'casts', 'stolen', 'slot', '='),
+    ('different source', 'assists', 'spell', 'slot', '='),
+    ('exact', 'casts', 'spell', 'slot', '='),
+    ('other slots', 'casts', 'spell', 'slot', '<>'),
+    ('shifted picks', 'casts', 'spell', 'slot + 1', '=')
+), plans AS (
+    SELECT reason, json_serialize_plan(format('
+        WITH hits AS MATERIALIZED (
+            SELECT p.slot, s.damage FROM picks p
+            JOIN casts c ON c.slot = p.slot JOIN spells s ON c.spell = s.spell
+        )
+        SELECT c.slot, min(s.damage)
+        FROM %s c JOIN spells s ON c.%s = s.spell
+        SEMI JOIN (SELECT DISTINCT %s AS slot FROM hits) h ON c.slot %s h.slot
+        GROUP BY c.slot', source, join_key, domain_key, pairing), optimize := true)::TEXT AS plan
+    FROM variants
+)
+SELECT reason, len(regexp_extract_all(plan, 'LOGICAL_GET')) AS scans
+FROM plans ORDER BY reason;
+----
+reason	scans
+different join	5
+different source	5
+exact	3
+other slots	5
+shifted picks	5
+
+query
+WITH hits AS MATERIALIZED (
+    SELECT p.slot, s.damage FROM picks p
+    JOIN casts c ON c.slot = p.slot JOIN spells s ON c.spell = s.spell
+)
+SELECT c.slot, min(s.damage) AS weakest, max(s.damage) AS strongest
+FROM casts c JOIN spells s ON c.spell = s.spell
+SEMI JOIN (SELECT DISTINCT slot FROM hits) h ON c.slot = h.slot
+GROUP BY c.slot ORDER BY c.slot;
+----
+slot	weakest	strongest
+1	17	322
+2	322	322
+3	NULL	NULL
+
+query
+WITH hits AS MATERIALIZED (
+    SELECT p.slot, s.damage FROM picks p
+    JOIN casts c ON c.slot = p.slot JOIN spells s ON c.spell = s.spell
+)
+SELECT c.slot, min(s.damage) AS stolen
+FROM casts c JOIN spells s ON c.stolen = s.spell
+SEMI JOIN (SELECT DISTINCT slot FROM hits) h ON c.slot = h.slot
+GROUP BY c.slot ORDER BY c.slot;
+----
+slot	stolen
+1	17
+3	322

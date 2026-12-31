@@ -1,0 +1,61 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement count 2
+COPY (
+    SELECT * FROM (VALUES
+        ('Pudge', NULL::BIGINT, []::DOUBLE[], NULL::INT[], '00000000-0000-0000-0000-000000000322'::UUID),
+        ('Chinchopa', NULL, NULL, [], '00000000-0000-0000-0000-000000000420'::UUID)
+    ) t(hero, last_hit, damage, assists, replay)
+) TO '${__TEST_DIR__}/misses.parquet' (FORMAT parquet, PARQUET_VERSION V2, DICTIONARY_SIZE_LIMIT 0);
+
+query
+SELECT hero, last_hit, len(damage) AS hits, len(assists) AS saves, right(replay::VARCHAR, 3) AS game
+FROM read_parquet('${__TEST_DIR__}/misses.parquet') ORDER BY hero;
+----
+hero	last_hit	hits	saves	game
+Chinchopa	NULL	NULL	0	420
+Pudge	NULL	0	NULL	322
+
+query
+SELECT path_in_schema, encodings, num_values, stats_null_count FROM parquet_metadata('${__TEST_DIR__}/misses.parquet')
+ORDER BY column_id;
+----
+path_in_schema	encodings	num_values	stats_null_count
+hero	DELTA_LENGTH_BYTE_ARRAY	2	0
+last_hit	DELTA_BINARY_PACKED	2	2
+damage, list, element	BYTE_STREAM_SPLIT	2	2
+assists, list, element	DELTA_BINARY_PACKED	2	2
+replay	PLAIN	2	0
+
+statement count 4
+COPY (
+    SELECT * FROM (VALUES
+        (1, 'Pudge', NULL::INT),
+        (2, 'Pudge', 322),
+        (3, NULL, 42),
+        (4, NULL, 17)
+    ) t(tick, caster, damage)
+    ORDER BY tick
+) TO '${__TEST_DIR__}/missed_casts.parquet'
+(FORMAT parquet, PARQUET_VERSION V2, DATA_PAGE_SIZE_LIMIT 1, DICTIONARY_SIZE_LIMIT 2);
+
+query
+SELECT tick, caster, damage FROM read_parquet('${__TEST_DIR__}/missed_casts.parquet') ORDER BY tick;
+----
+tick	caster	damage
+1	Pudge	NULL
+2	Pudge	322
+3	NULL	42
+4	NULL	17
+
+query
+SELECT path_in_schema, encodings, num_values, stats_null_count FROM parquet_metadata('${__TEST_DIR__}/missed_casts.parquet')
+ORDER BY column_id;
+----
+path_in_schema	encodings	num_values	stats_null_count
+tick	DELTA_BINARY_PACKED	4	0
+caster	RLE_DICTIONARY	4	2
+damage	DELTA_BINARY_PACKED	4	1

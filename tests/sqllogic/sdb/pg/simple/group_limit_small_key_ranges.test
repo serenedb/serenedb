@@ -2,10 +2,6 @@
 # groups of the result need, whatever the planner thinks of the number of groups.
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
-statement ok
 SET threads = 1
 
 
@@ -18,16 +14,15 @@ FROM range(3000000) t(i);
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT day, sum(v) FROM sales GROUP BY day ORDER BY day DESC LIMIT 7;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT day, sum(v) FROM sales GROUP BY day ORDER BY day DESC LIMIT 7;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=7, rows=7, time=0.000000s) Top: 7; Order By: day DESC
-      PERFECT_HASH_GROUP_BY (est=150, rows=7, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1); Group Limit: 7
-        TABLE_SCAN (est=3000000, rows=173760, time=0.000000s) Table: sales; Projections: day, v
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=7, rows=7) Top: 7; Order By: day DESC
+      PERFECT_HASH_GROUP_BY (est=150, rows=7) Groups: #0; Aggregates: sum_no_overflow(#1); Group Limit: 7
+        TABLE_SCAN (est=3000000, rows=173760) Table: sales; Projections: day, v
+          Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: day; Check: optional: Dynamic Filter (day >= ?)}
 
@@ -42,18 +37,17 @@ day	sum	count
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT day, shop, count(*) FROM sales GROUP BY day, shop LIMIT 12;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT day, shop, count(*) FROM sales GROUP BY day, shop LIMIT 12;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=12, rows=12, time=0.000000s) Limit: 12
-      PROJECTION (est=712, rows=15, time=0.000000s) Projections: #0, CAST(#1 AS INTEGER), #2
-        PERFECT_HASH_GROUP_BY (est=712, rows=15, time=0.000000s) Groups: #0, #1; Aggregates: count_star(); Group Limit: 12
-          PROJECTION (est=3000000, rows=92160, time=0.000000s) Projections: day, CAST(shop AS TINYINT)
-            TABLE_SCAN (est=3000000, rows=92160, time=0.000000s) Table: sales; Projections: day, shop
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=12, rows=12) Limit: 12
+      PROJECTION (est=712, rows=15) Projections: #0, CAST(#1 AS INTEGER), #2
+        PERFECT_HASH_GROUP_BY (est=712, rows=15) Groups: #0, #1; Aggregates: count_star(); Group Limit: 12
+          PROJECTION (est=3000000, rows=92160) Projections: day, CAST(shop AS TINYINT)
+            TABLE_SCAN (est=3000000, rows=92160) Table: sales; Projections: day, shop
+              Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Dynamic Column {Field: day; Check: optional: Dynamic Filter (day <= ?)}
 
@@ -70,18 +64,17 @@ high	count
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT country, city, count(*) FROM sales GROUP BY country, city LIMIT 1000;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT country, city, count(*) FROM sales GROUP BY country, city LIMIT 1000;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=1000, rows=500, time=0.000000s) Limit: 1000
-      PROJECTION (est=23750, rows=500, time=0.000000s) Projections: #0, CAST(#1 AS BIGINT), #2
-        PERFECT_HASH_GROUP_BY (est=23750, rows=500, time=0.000000s) Groups: #0, #1; Aggregates: count_star(); Group Limit: 1000
-          PROJECTION (est=3000000, rows=3000000, time=0.000000s) Projections: country, CAST(city AS SMALLINT)
-            TABLE_SCAN (est=3000000, rows=3000000, time=0.000000s) Table: sales; Projections: country, city
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=1000, rows=500) Limit: 1000
+      PROJECTION (est=23750, rows=500) Projections: #0, CAST(#1 AS BIGINT), #2
+        PERFECT_HASH_GROUP_BY (est=23750, rows=500) Groups: #0, #1; Aggregates: count_star(); Group Limit: 1000
+          PROJECTION (est=3000000, rows=3000000) Projections: country, CAST(city AS SMALLINT)
+            TABLE_SCAN (est=3000000, rows=3000000) Table: sales; Projections: country, city
+              Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Dynamic Column {Field: country; Check: optional: Dynamic Filter (country <= ?)}
 
@@ -97,31 +90,29 @@ count	sum	min	max
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT day, sum(v) FROM sales GROUP BY day ORDER BY day LIMIT 140;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT day, sum(v) FROM sales GROUP BY day ORDER BY day LIMIT 140;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=140, rows=140, time=0.000000s) Top: 140; Order By: day ASC
-      PERFECT_HASH_GROUP_BY (est=150, rows=150, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
-        TABLE_SCAN (est=3000000, rows=3000000, time=0.000000s) Table: sales; Projections: day, v
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=140, rows=140) Top: 140; Order By: day ASC
+      PERFECT_HASH_GROUP_BY (est=150, rows=150) Groups: #0; Aggregates: sum_no_overflow(#1)
+        TABLE_SCAN (est=3000000, rows=3000000) Table: sales; Projections: day, v
+          Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: day; Check: optional: Dynamic Filter (day <= ?)}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT day, sum(v) FROM sales GROUP BY day LIMIT 140;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT day, sum(v) FROM sales GROUP BY day LIMIT 140;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=140, rows=140, time=0.000000s) Limit: 140
-      PERFECT_HASH_GROUP_BY (est=150, rows=150, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
-        TABLE_SCAN (est=3000000, rows=3000000, time=0.000000s) Table: sales; Projections: day, v
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=140, rows=140) Limit: 140
+      PERFECT_HASH_GROUP_BY (est=150, rows=150) Groups: #0; Aggregates: sum_no_overflow(#1)
+        TABLE_SCAN (est=3000000, rows=3000000) Table: sales; Projections: day, v
+          Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: day; Check: optional: Dynamic Filter (day <= ?)}
 
@@ -137,18 +128,17 @@ count	min	max
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT country, date_trunc('month', ts) AS month, count(*) FROM sales GROUP BY country, month ORDER BY country, month LIMIT 4;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT country, date_trunc('month', ts) AS month, count(*) FROM sales GROUP BY country, month ORDER BY country, month LIMIT 4;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=4, rows=4, time=0.000000s) Top: 4; Order By: country ASC, month ASC
-      PROJECTION (est=50, rows=4, time=0.000000s) Projections: #0, __internal_date_trunc_month_unbucket(#1, 1, 0), #2
-        PERFECT_HASH_GROUP_BY (est=50, rows=4, time=0.000000s) Groups: #0, #1; Aggregates: count_star(); Group Limit: 4
-          PROJECTION (est=3000000, rows=241664, time=0.000000s) Projections: country, __internal_date_trunc_month_bucket(ts, 1, 0)
-            TABLE_SCAN (est=3000000, rows=241664, time=0.000000s) Table: sales; Projections: country, ts
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=4, rows=4) Top: 4; Order By: country ASC, month ASC
+      PROJECTION (est=50, rows=4) Projections: #0, __internal_date_trunc_month_unbucket(#1, 1, 0), #2
+        PERFECT_HASH_GROUP_BY (est=50, rows=4) Groups: #0, #1; Aggregates: count_star(); Group Limit: 4
+          PROJECTION (est=3000000, rows=241664) Projections: country, __internal_date_trunc_month_bucket(ts, 1, 0)
+            TABLE_SCAN (est=3000000, rows=241664) Table: sales; Projections: country, ts
+              Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Dynamic Column {Field: country; Check: optional: Dynamic Filter (country <= ?)}
 

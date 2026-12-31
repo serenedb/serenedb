@@ -45,7 +45,7 @@ public	i	{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}
 
 
 query
-SELECT (SELECT count(*) FROM pg_init_privs WHERE classoid = 'pg_class'::regclass) =
+SELECT (SELECT count(*) FROM pg_init_privs WHERE classoid = 'pg_class'::regclass AND objsubid = 0) =
        (SELECT count(*) FROM pg_class WHERE relnamespace = 'pg_catalog'::regnamespace) AS every_catalog_relation;
 ----
 every_catalog_relation

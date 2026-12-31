@@ -73,6 +73,7 @@ AlterTableAction <-
 	AddColumn /
 	DropConstraint /
 	DropColumn /
+	AlterConstraint /
 	AlterColumn /
 	AddConstraint /
 	ValidateTableConstraint /
@@ -101,6 +102,7 @@ AlwaysFireMode <- 'ALWAYS'
 TriggerTarget <- AllTriggers / ColId
 AllTriggers <- 'ALL' / 'USER'
 DropConstraint <- 'DROP' 'CONSTRAINT' IfExists? ConstraintName DropBehavior?
+AlterConstraint <- 'ALTER' 'CONSTRAINT' ConstraintName ConstraintAttributes
 RenameConstraint <- 'RENAME' 'CONSTRAINT' ConstraintName 'TO' ConstraintName
 AddColumn <- 'ADD' 'COLUMN'? IfNotExists? AddColumnEntry
 AddColumnEntry <- DottedIdentifier Type? GeneratedColumn? ColumnConstraint*
@@ -117,11 +119,18 @@ SetTablespace <- 'SET' 'TABLESPACE' ColId
 SetOptions <- 'SET' RelOptionList
 ResetOptions <- 'RESET' RelOptionList
 
-AlterColumnAction <- SetDefault / DropDefault / SetNotNull / DropNotNull / AlterType / SetCompressionDefault / SetCompressionCodec
+AlterColumnAction <- SetDefault / DropDefault / SetNotNull / DropNotNull / AlterType / SetCompressionDefault / SetCompressionCodec / AddIdentity / SetIdentity / DropIdentity
 SetDefault <- 'SET' 'DEFAULT' Expression
 DropDefault <- 'DROP' 'DEFAULT'
 SetNotNull <- 'SET' 'NOT' 'NULL'
 DropNotNull <- 'DROP' 'NOT' 'NULL'
+AddIdentity <- 'ADD' IdentityConstraint
+SetIdentity <- IdentitySetting+
+IdentitySetting <- SetIdentityKind / SetIdentityOption / IdentityRestart
+SetIdentityKind <- 'SET' 'GENERATED' IdentityKind
+SetIdentityOption <- 'SET' SequenceOption
+IdentityRestart <- SeqRestart
+DropIdentity <- 'DROP' 'IDENTITY' IfExists?
 SetCompressionDefault <- 'SET' 'COMPRESSION' 'DEFAULT'
 SetCompressionCodec <- 'SET' 'COMPRESSION' CompressionCodec
 

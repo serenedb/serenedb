@@ -23,7 +23,7 @@ struct Int96 {
 };
 
 timestamp_t ImpalaTimestampToTimestamp(const Int96& raw_ts);
-Int96 TimestampToImpalaTimestamp(timestamp_t& ts);
+Int96 TimestampToImpalaTimestamp(timestamp_t ts);
 
 timestamp_t ParquetTimestampMsToTimestamp(const int64_t& raw_ts);
 

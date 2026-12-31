@@ -196,6 +196,9 @@ void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
     if (aggregate.GetFilter()) {
       auto& filtered_data = filter_set.GetFilterData(aggr_idx);
       chunk_count = filtered_data.ApplyFilter(input);
+      if (chunk_count == 0) {
+        continue;
+      }
 
       child_executor.SetChunk(filtered_data.filtered_payload);
     } else {
@@ -270,7 +273,7 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
     auto& distinct_info = *op.distinct_collection_info;
 
     for (auto& idx : distinct_info.indices) {
-      idx_t table_idx = distinct_info.table_map[idx];
+      idx_t table_idx = distinct_info.table_map[idx].GetIndex();
       if (!data.radix_tables[table_idx]) {
         // This aggregate has identical input as another aggregate, so no table
         // is created for it
@@ -317,7 +320,7 @@ void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext& context,
   for (auto& idx : distinct_indices) {
     auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[idx]);
 
-    idx_t table_idx = distinct_info.table_map[idx];
+    idx_t table_idx = distinct_info.table_map[idx].GetIndex();
     if (!distinct_data->radix_tables[table_idx]) {
       // This distinct aggregate shares its data with another
       continue;
@@ -336,7 +339,9 @@ void PhysicalUngroupedAggregate::SinkDistinct(ExecutionContext& context,
 
       // Apply the filter before inserting into the hashtable
       auto& filtered_data = sink.execute_state.filter_set.GetFilterData(idx);
-      filtered_data.ApplyFilter(chunk);
+      if (filtered_data.ApplyFilter(chunk) == 0) {
+        continue;
+      }
 
       radix_table.Sink(context, filtered_data.filtered_payload, sink_input,
                        empty_chunk, distinct_filter);
@@ -430,9 +435,7 @@ SinkCombineResultType PhysicalUngroupedAggregate::Combine(
 
   gstate.state.Combine(*lstate.state);
 
-  auto& client_profiler = QueryProfiler::Get(context.client);
-  context.thread.profiler.Flush(*this);
-  client_profiler.Flush(context.thread.profiler);
+  QueryProfiler::FlushOperator(context, *this);
 
   return SinkCombineResultType::FINISHED;
 }
@@ -521,12 +524,10 @@ void UngroupedDistinctAggregateFinalizeEvent::Schedule() {
       global_source_states.push_back(nullptr);
       continue;
     }
-    D_ASSERT(distinct_data.info.table_map.count(agg_idx));
-
     // Distinct aggregates with equal inputs share a radix table: the first of
     // them owns the table and scans it once for all of them, so only the owner
     // gets a global source state
-    auto table_idx = distinct_data.info.table_map.at(agg_idx);
+    auto table_idx = distinct_data.info.table_map[agg_idx].GetIndex();
     auto& table_aggregates = table_aggregate_indexes[table_idx];
     table_aggregates.push_back(agg_idx);
     if (table_aggregates.size() > 1) {
@@ -595,7 +596,7 @@ UngroupedDistinctAggregateFinalizeTask::AggregateDistinct() {
       continue;
     }
 
-    const auto table_idx = distinct_data.info.table_map.at(agg_idx);
+    const auto table_idx = distinct_data.info.table_map[agg_idx].GetIndex();
     auto& radix_table = *distinct_data.radix_tables[table_idx];
     auto& aggregate_indexes = finalize_event.table_aggregate_indexes[table_idx];
     if (!blocked) {

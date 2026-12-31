@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT hero, hits::TINYINT::VARIANT AS hooks, (hits > 0)::VARIANT AS landed,
+           accuracy::DOUBLE::VARIANT AS rate,
+           CASE WHEN hits IS NULL THEN 'pord weather'::VARIANT ELSE hits::VARIANT END AS report
+    FROM (VALUES ('Pudge', 4, 1.0), ('Chinchopa', 2, 0.5), ('Rubick', 0, 0.0), ('Riki', NULL, NULL)) p(hero, hits, accuracy)
+) TO '${__TEST_DIR__}/hook_accuracy.parquet' (
+    FORMAT parquet, SHREDDING {hooks: 'TINYINT', landed: 'BOOLEAN', rate: 'DOUBLE', report: 'INTEGER'}
+);
+
+query
+SELECT hero, hooks, landed, rate FROM read_parquet('${__TEST_DIR__}/hook_accuracy.parquet')
+ORDER BY hero;
+----
+hero	hooks	landed	rate
+Chinchopa	2	true	0.5
+Pudge	4	true	1.0
+Riki	NULL	NULL	NULL
+Rubick	0	false	0.0
+
+query
+SELECT p.hero, r.hero AS rival
+FROM read_parquet('${__TEST_DIR__}/hook_accuracy.parquet') p
+JOIN read_parquet('${__TEST_DIR__}/hook_accuracy.parquet') r ON p.landed = r.landed
+WHERE p.hooks > r.hooks;
+----
+hero	rival
+Pudge	Chinchopa
+
+query
+SELECT hero FROM read_parquet('${__TEST_DIR__}/hook_accuracy.parquet')
+WHERE hooks > 2147483648::BIGINT::VARIANT OR hooks IS NULL;
+----
+hero
+Riki
+
+query
+SELECT hero FROM read_parquet('${__TEST_DIR__}/hook_accuracy.parquet')
+WHERE rate = '-0.0'::DOUBLE::VARIANT;
+----
+hero
+Rubick
+
+query
+SELECT hero FROM read_parquet('${__TEST_DIR__}/hook_accuracy.parquet')
+WHERE report = 'pord weather'::VARIANT;
+----
+hero
+Riki

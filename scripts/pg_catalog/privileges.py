@@ -25,6 +25,9 @@ PREDEFINED_ROLE_MODES = {
     'OBJECT_SCHEMA': (('USAGE',), ('USAGE',), ()),
 }
 
+OWN_PRIVILEGES = {'OBJECT_SECRET': ([], ['USAGE'])}
+OWN_NOUNS = {'OBJECT_SECRET': 'secret'}
+
 KINDS = (
     ('OBJECT_TABLE', 'Schema', ('Table', ('View', 'OBJECT_VIEW'))),
     ('OBJECT_SEQUENCE', 'Schema', ('Sequence',)),
@@ -39,9 +42,10 @@ KINDS = (
     ('OBJECT_TABLESPACE', 'Instance', ('Tablespace',)),
     ('OBJECT_ROLE', 'Instance', ('Role',)),
     ('OBJECT_FDW', 'Instance', ('Wrapper', ('WrapperGrants', 'OBJECT_FDW'))),
+    ('OBJECT_SECRET', 'Instance', ('Secret',)),
     (None, 'Schema', ('Job',)),
     (None, 'None', ('None', 'Membership', 'Setting', 'DefaultPrivileges',
-                    'Secret', 'Origin', 'Trigger',
+                    'Origin', 'Trigger',
                     ('ScalarFunction', 'OBJECT_FUNCTION'),
                     ('Aggregate', 'OBJECT_AGGREGATE'),
                     ('WindowFunction', 'OBJECT_FUNCTION'),
@@ -87,9 +91,9 @@ def check(classes, defaults, nouns):
 def generate(gen):
     bits = source.privilege_bits()
     order = [name for name, _ in bits]
-    defaults = source.default_privileges()
+    defaults = source.default_privileges() | OWN_PRIVILEGES
     classes = source.object_type_classes()
-    nouns = source.object_nouns()
+    nouns = source.object_nouns() | OWN_NOUNS
     shared = {relation.oid for relation in gen.relations.values()
               if relation.shared}
     check(classes, defaults, nouns)

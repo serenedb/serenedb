@@ -1,0 +1,64 @@
+statement error
+CREATE TEXT SEARCH DICTIONARY ping_words AS split_text() WITH (frequency, offset);
+----
+db error: ERROR: missing feature 'position' required when 'offset' feature is specified
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY ping_words AS split_text() WITH (position, offset);
+----
+db error: ERROR: missing feature 'frequency' required when 'position' feature is specified
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ping_words AS split_text() WITH (frequency, position, offset);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ward_location AS
+  encode_geopoint('map/observer/spot/lat', 'map/observer/spot/lng');
+
+statement ok
+CREATE TABLE pings (hero TEXT PRIMARY KEY, message TEXT, replay JSON);
+
+statement ok
+INSERT INTO pings VALUES
+  ('Pudge', 'hook the ward', '{"map":{"observer":{"spot":{"lng":10,"lat":20}}}}'),
+  ('Chinchopa', 'ward here', '{"map":{"observer":{"spot":{"lat":20.001,"lng":10}}}}'),
+  ('Riki', 'ward missing', '{"map":{"observer":{"spot":{"lat":20}}}}'),
+  ('Invoker', 'pord weather', '{"map":{"observer":{"spot":{"lat":20,"lng":10}}}}'),
+  ('Rubick', 'stolen ward', '{"map":{"observer":{"spot":{"lat":10,"lng":20}}}}');
+
+statement ok
+CREATE INDEX ping_idx ON pings USING inverted(hero, message ping_words, replay ward_location)
+  INCLUDE (message);
+
+query
+EXPLAIN (FORMAT json)
+SELECT hero, ts_highlight(message, ts_offsets(message)) AS ping
+FROM ping_idx
+WHERE message @@ 'ward'
+  AND ST_Distance_Centroid(replay, '{"type":"Point","coordinates":[10,20]}') < 200;
+----
+QUERY PLAN
+<slt:ignore>"Index": "ping_idx"<slt:ignore>"name": "Geo Distance"<slt:ignore>"Verify": "inline"<slt:ignore>"Offsets": "message"<slt:ignore>
+
+query
+SELECT hero, ts_highlight(message, ts_offsets(message)) AS ping
+FROM ping_idx
+WHERE message @@ 'ward'
+  AND ST_Distance_Centroid(replay, '{"type":"Point","coordinates":[10,20]}') < 200
+ORDER BY hero;
+----
+hero	ping
+Chinchopa	<b>ward</b> here
+Pudge	hook the <b>ward</b>
+
+query
+SELECT hero FROM ping_idx
+WHERE ST_Intersects(replay, '{"type":"Polygon","coordinates":[[[9,19],[11,19],[11,21],[9,21],[9,19]]]}')
+ORDER BY hero;
+----
+hero
+Chinchopa
+Invoker
+Pudge

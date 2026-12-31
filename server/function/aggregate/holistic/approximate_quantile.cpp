@@ -9,11 +9,17 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <limits>
+#include <type_traits>
 
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -53,6 +59,22 @@ struct ApproxQuantileCoding {
       target = NumericLimits<TARGET_TYPE>::Maximum();
     }
     return false;
+  }
+
+  template<typename TARGET_TYPE>
+  static void DecodeAs(const LogicalType& type, double source,
+                       TARGET_TYPE& target) {
+    Decode(source, target);
+    if constexpr (std::is_same_v<TARGET_TYPE, hugeint_t> ||
+                  std::signed_integral<TARGET_TYPE>) {
+      if (type.id() == LogicalTypeId::DECIMAL) {
+        const auto largest = static_cast<TARGET_TYPE>(
+          kPowersOfTen<TARGET_TYPE>[DecimalType::GetWidth(type)] -
+          TARGET_TYPE{1});
+        target =
+          std::clamp(target, static_cast<TARGET_TYPE>(-largest), largest);
+      }
+    }
   }
 };
 
@@ -226,7 +248,8 @@ struct ApproxQuantileScalarOperation : public ApproxQuantileOperation {
       downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
     D_ASSERT(bind_data.quantiles.size() == 1);
     duckdb_tdigest::TDigest::QuantileReader quantile{*state.h};
-    ApproxQuantileCoding::Decode(quantile(bind_data.quantiles[0]), target);
+    ApproxQuantileCoding::DecodeAs(finalize_data.result.GetType(),
+                                   quantile(bind_data.quantiles[0]), target);
   }
 };
 
@@ -250,10 +273,11 @@ struct ApproxQuantileListOperation : public ApproxQuantileOperation {
     ListVector::Reserve(result, target.offset + target.length);
     auto values = FlatVector::GetDataMutable<CHILD_TYPE>(
       ListVector::GetChildMutable(result));
+    const auto& type = ListType::GetChildType(result.GetType());
     duckdb_tdigest::TDigest::QuantileReader quantile{*state.h};
     for (idx_t i = 0; i < target.length; ++i) {
-      ApproxQuantileCoding::Decode(quantile(quantiles[i]),
-                                   values[target.offset + i]);
+      ApproxQuantileCoding::DecodeAs(type, quantile(quantiles[i]),
+                                     values[target.offset + i]);
     }
     ListVector::SetListSize(result, target.offset + target.length);
   }

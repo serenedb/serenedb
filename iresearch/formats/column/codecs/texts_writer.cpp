@@ -160,6 +160,7 @@ NullsIn WriteDictionary(DistinctTexts& values, std::span<uint32_t> codes,
       .values = codes,
       .any = rows.any,
       .any_bits = 8 * static_cast<double>(null_bytes),
+      .dense = true,
     },
     out);
   auto nulls_in = NullsIn::Nowhere;

@@ -25,6 +25,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -226,6 +227,107 @@ ClassCounts CountClasses(std::span<const uint8_t> classes) noexcept {
   return apart[0];
 }
 
+template<typename U>
+class BlockEntries {
+ public:
+  size_t Find(const U* values, const uint8_t* any, size_t rows,
+              std::vector<U>& entries, uint16_t* places) {
+    U room[kBlockRows];
+    if (any) {
+      values = FillFree(values, any, rows, room);
+    }
+    U least = values[0];
+    U most = values[0];
+    for (size_t i = 1; i != rows; ++i) {
+      least = std::min(least, values[i]);
+      most = std::max(most, values[i]);
+    }
+    const uint64_t range = static_cast<U>(most - least);
+    return range < kMarks ? Mark(values, rows, least, range, entries, places)
+                          : Count(values, rows, entries, places);
+  }
+
+ private:
+  static constexpr uint64_t kMarks = uint64_t{1} << 15;
+  static constexpr size_t kSlots = 4 * kBlockRows;
+  static constexpr uint16_t kNone = 0xFFFF;
+
+  static const U* FillFree(const U* values, const uint8_t* any, size_t rows,
+                           U* filled) noexcept {
+    const size_t first =
+      static_cast<size_t>(std::find(any, any + rows, 0) - any);
+    U last = values[first == rows ? 0 : first];
+    for (size_t i = 0; i != rows; ++i) {
+      last = any[i] != 0 ? last : values[i];
+      filled[i] = last;
+    }
+    return filled;
+  }
+
+  size_t Mark(const U* values, size_t rows, U least, uint64_t range,
+              std::vector<U>& entries, uint16_t* places) {
+    const size_t words = range / 64 + 1;
+    std::fill_n(_marks.data(), words, 0);
+    for (size_t i = 0; i != rows; ++i) {
+      const auto at = static_cast<U>(values[i] - least);
+      _marks[at / 64] |= uint64_t{1} << at % 64;
+    }
+    uint16_t rank = 0;
+    for (size_t word = 0; word != words; ++word) {
+      _before[word] = rank;
+      for (uint64_t left = _marks[word]; left != 0; left &= left - 1) {
+        entries.push_back(static_cast<U>(
+          least + word * 64 + static_cast<size_t>(std::countr_zero(left))));
+        ++rank;
+      }
+    }
+    for (size_t i = 0; i != rows; ++i) {
+      const auto at = static_cast<U>(values[i] - least);
+      const uint64_t below = (uint64_t{1} << at % 64) - 1;
+      places[i] = static_cast<uint16_t>(
+        _before[at / 64] + std::popcount(_marks[at / 64] & below));
+    }
+    return rank;
+  }
+
+  size_t Count(const U* values, size_t rows, std::vector<U>& entries,
+               uint16_t* places) {
+    _slots.fill(kNone);
+    U found[kBlockRows];
+    uint16_t size = 0;
+    for (size_t i = 0; i != rows; ++i) {
+      const U value = values[i];
+      auto slot = static_cast<size_t>(
+        (uint64_t{value} ^ uint64_t{value} >> 32) * 0x9E3779B97F4A7C15 >> 52);
+      while (_slots[slot] != kNone && found[_slots[slot]] != value) {
+        slot = (slot + 1) % kSlots;
+      }
+      if (_slots[slot] == kNone) {
+        found[size] = value;
+        _slots[slot] = size++;
+      }
+      places[i] = _slots[slot];
+    }
+    std::array<uint16_t, kBlockRows> order;
+    std::iota(order.begin(), order.begin() + size, uint16_t{0});
+    std::sort(order.begin(), order.begin() + size,
+              [&](uint16_t a, uint16_t b) { return found[a] < found[b]; });
+    std::array<uint16_t, kBlockRows> ranks;
+    for (uint16_t rank = 0; rank != size; ++rank) {
+      ranks[order[rank]] = rank;
+      entries.push_back(found[order[rank]]);
+    }
+    for (size_t i = 0; i != rows; ++i) {
+      places[i] = ranks[places[i]];
+    }
+    return size;
+  }
+
+  std::array<uint64_t, kMarks / 64> _marks;
+  std::array<uint16_t, kMarks / 64> _before;
+  std::array<uint16_t, kSlots> _slots;
+};
+
 struct Outside {
   std::vector<uint32_t> rows;
   std::vector<uint64_t> highs;
@@ -370,6 +472,7 @@ struct NumberWriter::State {
                  static_cast<double>(values.size()),
       .type_bits = 8 * sizeof(U),
       .floats = input.floats,
+      .dense = input.dense,
     };
     const auto options = Estimate(SampleOf(values, facts), outlook, inner, depth);
     return WriteAs(input, facts, options.front(), depth, off, out);
@@ -984,33 +1087,15 @@ struct NumberWriter::State {
     std::vector<uint16_t> index(n);
     std::vector<uint64_t> ends{0};
     size_t most = 1;
-    std::vector<U> sorted;
+    BlockEntries<U> block_entries;
     for (size_t block = 0; block != BlocksOf(n); ++block) {
-      const U* from = values.data() + block * kBlockRows;
+      const size_t begin = block * kBlockRows;
       const size_t rows = RowsOf(block, n);
-      sorted.clear();
-      for (size_t i = 0; i != rows; ++i) {
-        if (!IsAny(input.any, block * kBlockRows + i) &&
-            (sorted.empty() || from[i] != sorted.back())) {
-          sorted.push_back(from[i]);
-        }
-      }
-      absl::c_sort(sorted);
-      sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
-      if (sorted.empty()) {
-        sorted.push_back(from[0]);
-      }
-      uint16_t place = 0;
-      for (size_t i = 0; i != rows; ++i) {
-        if (!IsAny(input.any, block * kBlockRows + i) &&
-            from[i] != sorted[place]) {
-          place = static_cast<uint16_t>(absl::c_lower_bound(sorted, from[i]) -
-                                        sorted.begin());
-        }
-        index[block * kBlockRows + i] = place;
-      }
-      most = std::max(most, sorted.size());
-      entries.insert(entries.end(), sorted.begin(), sorted.end());
+      const size_t here = block_entries.Find(
+        values.data() + begin,
+        input.any.empty() ? nullptr : input.any.data() + begin, rows, entries,
+        index.data() + begin);
+      most = std::max(most, here);
       ends.push_back(entries.size());
     }
     const unsigned word = WordFor(WidthOf(most - 1));

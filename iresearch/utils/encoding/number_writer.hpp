@@ -51,6 +51,7 @@ struct NumberInput {
   AnyRows any;
   double any_bits = 0;
   bool floats = false;
+  bool dense = false;
 };
 
 struct Written {

@@ -586,10 +586,15 @@ class Estimator {
                  1U << static_cast<unsigned>(NumberKind::Runs) |
                  1U << static_cast<unsigned>(NumberKind::Patch);
     Estimator deeper{inner, _directory};
-    const auto by_value = deeper.Best(codes, child_outlook, depth - 1);
-    to.push_back({.kind = NumberKind::Dictionary,
-                  .bits = entries + by_value.bits,
-                  .nanos = 0.15 + by_value.nanos});
+    const bool dense =
+      outlook.dense || numbered.values.back() - numbered.values.front() + 1 ==
+                         numbered.values.size();
+    if (!dense) {
+      const auto by_value = deeper.Best(codes, child_outlook, depth - 1);
+      to.push_back({.kind = NumberKind::Dictionary,
+                    .bits = entries + by_value.bits,
+                    .nanos = 0.15 + by_value.nanos});
+    }
     std::vector<uint32_t> order(counts.size());
     absl::c_iota(order, 0U);
     absl::c_stable_sort(order, [&](uint32_t a, uint32_t b) {

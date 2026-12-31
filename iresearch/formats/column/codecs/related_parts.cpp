@@ -54,13 +54,14 @@ using encoding::RowsOf;
 using encoding::SharedIndex;
 
 inline constexpr size_t kSampledBlocks = 4;
-inline constexpr size_t kEstimatedBlocks = 12;
+inline constexpr size_t kEstimatedBlocks = 8;
 inline constexpr size_t kMostSampled = kSampledBlocks * kBlockRows;
 inline constexpr size_t kSampleWords = kMostSampled / 64;
 inline constexpr size_t kPartners = 2;
 inline constexpr size_t kLeastBytes = 256;
 inline constexpr double kLeastSaved = 512;
 inline constexpr double kPromising = 0.6;
+inline constexpr double kLeastShare = 0.001;
 inline constexpr double kPlaceBits = 5;
 inline constexpr uint32_t kMissing = ~uint32_t{0};
 inline constexpr uint64_t kScatter = 0x9E3779B97F4A7C15;
@@ -408,6 +409,9 @@ class Relations {
 
   void FindPartners() {
     _partners.resize(_columns.size());
+    const double all = absl::c_accumulate(
+      _columns, 0.0,
+      [](double sum, const Column& column) { return sum + column.Bits(); });
     const size_t sampled = _columns.front().ids.size();
     for (size_t source = 0; source != _columns.size(); ++source) {
       const auto& from = _columns[source];
@@ -417,7 +421,8 @@ class Relations {
       size_t repeats = 0;
       for (size_t to = 0; to != _columns.size(); ++to) {
         const auto& column = _columns[to];
-        if (to == source || column.role == Role::Source) {
+        if (to == source || column.role == Role::Source ||
+            column.Bits() < kLeastShare * all) {
           continue;
         }
         if (CanPay(column, runs)) {

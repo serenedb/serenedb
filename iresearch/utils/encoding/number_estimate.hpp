@@ -77,6 +77,7 @@ struct Outlook {
   double changes = kUnknown;
   unsigned type_bits = 64;
   bool floats = false;
+  bool dense = false;
 };
 
 double PlacesBits(double share) noexcept;

@@ -123,7 +123,7 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener) {
   }
   read("http_retry_backoff", options.retry_backoff);
   read("http_keep_alive", options.keep_alive);
-  read("enable_curl_server_cert_verification", options.verify);
+  read("enable_server_cert_verification", options.verify);
   read("ca_cert_file", options.ca_file);
   read("http_proxy_username", options.proxy.username);
   read("http_proxy_password", options.proxy.password);

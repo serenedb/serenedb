@@ -49,7 +49,7 @@ A connection string is a list of `key=value` pairs separated by spaces, such as 
 | `user` | `username` | `default` | ClickHouse user |
 | `password` | `passwd` | empty | Password of the user |
 | `database` | `dbname` | `default` | Database that table names without a schema mean after `USE server` |
-| `secure` | `ssl` | `false` | `true`, `1`, `yes` or `on` connects with TLS; the server certificate is checked as `enable_curl_server_cert_verification` and `ca_cert_file` say |
+| `secure` | `ssl` | `false` | `true`, `1`, `yes` or `on` connects with TLS; the server certificate is checked as `enable_server_cert_verification` and `ca_cert_file` say |
 | `compression` | | `lz4` | Compression of the rows that SereneDB and ClickHouse exchange, in both directions: `none`, `zstd` or `lz4` |
 | `uri` | | | A [URI](#clickhouse-uri) with these values. An option beside it wins |
 | `secret` | | the unnamed `clickhouse` secret, if there is one | The name of a [secret](#clickhouse-secrets) that gives the options left out |

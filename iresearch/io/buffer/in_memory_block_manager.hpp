@@ -33,12 +33,6 @@ class InMemoryBlockManager : public BlockManager {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Cannot perform IO in in-memory database - Read!"));
   }
-  void ReadBlocks(QueryContext context, FileBuffer& buffer,
-                  block_id_t start_block, idx_t block_count) override {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Cannot perform IO in in-memory database - ReadBlocks!"));
-  }
   // LCOV_EXCL_STOP
 };
 

@@ -28,7 +28,6 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/io/buffer/storage_block_prefetch.hpp"
 #include "iresearch/io/cache/validation_mode.hpp"
 #include "iresearch/io/files/sync_mode.hpp"
 #include "iresearch/parallel/thread_pin_mode.hpp"

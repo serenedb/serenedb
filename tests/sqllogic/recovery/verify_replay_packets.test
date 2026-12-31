@@ -1,0 +1,54 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+COPY (
+    SELECT tick, replay, repeat(md5(tick::VARCHAR), 128) AS unused_chat
+    FROM (VALUES
+        (1, {'hero': 'Pudge', 'pings': [322, NULL, 0]}::VARIANT),
+        (2, {'hero': 'Chinchopa', 'pings': []::INTEGER[], 'forecast': 'pord weather'}::VARIANT),
+        (3, 'replay unavailable'::VARIANT),
+        (4, NULL::VARIANT)
+    ) t(tick, replay)
+) TO '${__TEST_DIR__}/draft.parquet' (
+    FORMAT PARQUET, SHREDDING {replay: 'STRUCT(hero VARCHAR, pings INTEGER[])'}, COMPRESSION 'uncompressed'
+);
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET debug_verification_mode = 'verify_serialization';
+
+query
+SELECT tick, replay FROM read_parquet('${__TEST_DIR__}/draft.parquet') ORDER BY tick;
+----
+tick	replay
+1	{"hero":"Pudge","pings":[322,null,0]}
+2	{"forecast":"pord weather","hero":"Chinchopa","pings":[]}
+3	"replay unavailable"
+4	NULL
+
+statement ok
+SET sdb_faults = 'verify_vector_sequence_operator';
+
+query
+SELECT i::INTEGER AS wave, 322 - 10 * i AS mmr, 'Pudge' AS hero, [i, NULL]::BIGINT[2] AS hooks
+FROM range(4) t(i) ORDER BY i;
+----
+wave	mmr	hero	hooks
+0	322	Pudge	{0,NULL}
+1	312	Pudge	{1,NULL}
+2	302	Pudge	{2,NULL}
+3	292	Pudge	{3,NULL}
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

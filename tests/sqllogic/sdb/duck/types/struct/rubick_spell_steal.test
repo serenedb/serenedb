@@ -1,0 +1,12 @@
+query
+SELECT stolen[1].spell AS first_spell, stolen[2].spell AS next_spell,
+       stolen[2].level AS level
+FROM (
+    SELECT remap_struct([{ability: 'Hook'}, {ability: 'Black Hole'}],
+                        [{spell: '', level: 0}],
+                        {list: ('bag', {spell: 'ability'})},
+                        {list: {level: 3}}) AS stolen
+) AS rubick;
+----
+first_spell	next_spell	level
+Hook	Black Hole	3

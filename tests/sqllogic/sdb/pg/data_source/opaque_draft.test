@@ -1,0 +1,52 @@
+control substitution on
+
+statement count 1
+COPY (SELECT 'Pudge' AS hero, 322 AS mmr) TO '${__TEST_DIR__}/draft.arrows'
+(FORMAT ARROWS, FIELD_METADATA {
+    'hero': {'ARROW:extension:name': 'arrow.opaque',
+             'ARROW:extension:metadata': '{"vendor_name":"Pord","type_name":"weather","score":322,"penalty":-25,"odds":0.5,"party":true,"coach":null,"team":["Meepo"],"runes":{"dd":2}}'},
+    'mmr': {'ARROW:extension:name': 'arrow.opaque',
+            'ARROW:extension:metadata': '{"vendor_name":"DuckDB","type_name":"chinchopa","muted":false}'}
+});
+
+query
+SELECT hero, mmr FROM read_arrow('${__TEST_DIR__}/draft.arrows');
+----
+hero	mmr
+Pudge	322
+
+statement count 1
+COPY (SELECT 1 AS hero) TO '${__TEST_DIR__}/broken.arrows'
+(FORMAT ARROWS, FIELD_METADATA {
+    'hero': {'ARROW:extension:name': 'arrow.opaque', 'ARROW:extension:metadata': 'Pudge'}
+});
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/broken.arrows');
+----
+db error: ERROR: Failed to parse JSON string: Pudge
+
+
+statement count 1
+COPY (SELECT 1 AS hero) TO '${__TEST_DIR__}/roster.arrows'
+(FORMAT ARROWS, FIELD_METADATA {
+    'hero': {'ARROW:extension:name': 'arrow.opaque', 'ARROW:extension:metadata': '["Riki"]'}
+});
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/roster.arrows');
+----
+db error: ERROR: Failed to parse JSON string: ["Riki"]
+
+
+statement count 1
+COPY (SELECT 1 AS hero) TO '${__TEST_DIR__}/huge.arrows'
+(FORMAT ARROWS, FIELD_METADATA {
+    'hero': {'ARROW:extension:name': 'arrow.opaque',
+             'ARROW:extension:metadata': '{"vendor_name":"DuckDB","type_name":"hugeint"}'}
+});
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/huge.arrows');
+----
+db error: ERROR: hugeint column must have a w:16 storage type, got format 'i'

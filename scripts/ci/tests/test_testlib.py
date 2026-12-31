@@ -396,6 +396,7 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
                        ("unnamed.test", "statement error\n  create secret (TYPE s3)\n"),
                        ("drop.test", "statement ok\nDROP TEMPORARY SECRET s\n"),
                        ("set.test", "statement ok\nset global threads = 1\n"),
+                       ("verify.test", "statement ok\nSET GLOBAL debug_verification = true\n"),
                        ("reset.test", "statement ok\nRESET GLOBAL threads\n"),
                        ("show.test", "query\nSHOW ALL;\n----\n")):
         (base / name).write_text(text)
@@ -406,6 +407,7 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
     units = sqllogic.sqllogic_units(ctx, args, [])
     assert {u.id.rsplit("/", 1)[1] for u in units if u.shared} == {"session.test", "bootstrap.test"}
     assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
+    assert set(fuzz._cancellable_files(ctx)) == {"sdb/session.test", "sdb/bootstrap.test"}
 
 
 @pytest.mark.parametrize(("build_dir", "server_of_set"), [(None, "running"), (Path("/usr"), "own")])

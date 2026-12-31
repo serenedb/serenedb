@@ -4323,11 +4323,7 @@ DateUnit DecodeDateUnit(std::string_view text) {
 std::string UnitName(std::string_view text) {
   auto name = absl::AsciiStrToLower(text);
   if (name.size() > kUnitNameMaxBytes) {
-    auto size = kUnitNameMaxBytes;
-    while (size > 0 && irs::utf8_utils::IsContinuation(name[size])) {
-      --size;
-    }
-    name.resize(size);
+    name.resize(irs::utf8_utils::CharacterStart(name, kUnitNameMaxBytes));
   }
   return name;
 }

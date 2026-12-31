@@ -178,6 +178,7 @@ class PhysicalPlanGenerator {
  protected:
   PhysicalOperator& CreatePlan(LogicalAggregate& op);
   PhysicalOperator& CreatePlan(LogicalAnyJoin& op);
+  PhysicalOperator& CreatePlan(LogicalSpatialJoin& op);
   PhysicalOperator& CreatePlan(LogicalBuildIndex& op);
   PhysicalOperator& CreatePlan(LogicalColumnDataGet& op);
   PhysicalOperator& CreatePlan(LogicalCommand& op);

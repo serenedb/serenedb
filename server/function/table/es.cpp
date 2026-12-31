@@ -51,6 +51,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/json/parser_buffers.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"

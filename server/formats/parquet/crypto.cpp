@@ -474,10 +474,6 @@ bool ParquetCrypto::ValidKey(const std::string& key) {
   }
 }
 
-static std::string Base64Decode(const std::string& key) {
-  return Blob::FromBase64(key);
-}
-
 void ParquetCrypto::AddKey(ClientContext& context,
                            const FunctionParameters& parameters) {
   if (parameters.values[0].IsNull() || parameters.values[1].IsNull()) {
@@ -494,7 +490,7 @@ void ParquetCrypto::AddKey(ClientContext& context,
   } else {
     std::string decoded_key;
     try {
-      decoded_key = Base64Decode(key);
+      decoded_key = Blob::FromBase64(key);
     } catch (const irs::DataException&) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

@@ -146,8 +146,8 @@ BoundStatement BindCreateTrigger(Binder& binder, CreateTriggerInfo& info) {
     definition->columns.push_back(
       sdb::catalog::RequireColumn(table, column).oid);
   }
-  definition->old_table = std::string{info.old_table};
-  definition->new_table = std::string{info.new_table};
+  definition->old_table = info.old_table;
+  definition->new_table = info.new_table;
   definition->timing = info.timing;
   definition->for_each = info.for_each;
   const bool session = sdb::catalog::IsSession(on_table);

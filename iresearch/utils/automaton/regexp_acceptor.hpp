@@ -22,9 +22,6 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <array>
-#include <atomic>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -33,6 +30,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/automaton/ranged_automaton.hpp"
 #include "iresearch/utils/automaton/regexp_pattern.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -41,40 +39,15 @@
 
 namespace irs {
 
-class RegexpAcceptor {
+struct RegexpRow : RangedRow {
+  bool assertions{false};
+  uint32_t set_size{0};
+  uint32_t context{0};
+  const int* set{nullptr};
+};
+
+class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
  public:
-  using PayloadType = byte_type;
-  static constexpr bool kHasPayload = false;
-  static constexpr bool kCheapRuns = true;
-  static constexpr bool kMayBeUnknown = true;
-
-  static constexpr uint32_t kMaxLabel = 255;
-
-  using Mask = ByteSet;
-
-  struct Row {
-    Mask loop;
-    const int* set{nullptr};
-    uint32_t set_size{0};
-    uint32_t context{0};
-    std::atomic_bool built{false};
-    bool accept{false};
-    bool dead{false};
-    bool unknown{false};
-    bool assertions{false};
-    uint8_t lo{1};
-    uint8_t hi{0};
-
-    std::atomic<const Row*>* Next() noexcept {
-      return reinterpret_cast<std::atomic<const Row*>*>(this + 1);
-    }
-    const std::atomic<const Row*>* Next() const noexcept {
-      return reinterpret_cast<const std::atomic<const Row*>*>(this + 1);
-    }
-  };
-
-  using State = const Row*;
-
   struct WildcardTag {};
 
   enum class PartKind : uint8_t {
@@ -110,14 +83,10 @@ class RegexpAcceptor {
   explicit RegexpAcceptor(std::span<const Part> parts,
                           int64_t max_mem = kDefaultMaxMem,
                           size_t max_dfa_mem = kDefaultMaxDfaMem);
-  RegexpAcceptor(const RegexpAcceptor&) = delete;
-  RegexpAcceptor& operator=(const RegexpAcceptor&) = delete;
 
   bool ok() const noexcept { return _start && !_start->dead; }
 
   std::string_view Error() const noexcept { return _error; }
-
-  State Start() const noexcept { return _start; }
 
   bytes_view LowerBound() const noexcept { return _lower; }
 
@@ -137,61 +106,7 @@ class RegexpAcceptor {
 
   std::span<const bstring> Literals() const noexcept { return _literals; }
 
-  const std::array<uint8_t, kMaxLabel + 1>& Bytemap() const noexcept {
-    return _bytemap;
-  }
-
-  static bool Alive(State state) noexcept { return !state->dead; }
-
-  static bool Unknown(State state) noexcept { return state->unknown; }
-
-  State Step(State from, byte_type label) const {
-    const auto c = _bytemap[label];
-    if (const auto* next = from->Next()[c].load(std::memory_order_acquire))
-      [[likely]] {
-      return next;
-    }
-    return StepSlow(from, c);
-  }
-
-  bool Accept(State state, PayloadType& payload) const noexcept {
-    payload = 0;
-    return state->accept;
-  }
-
-  static size_t Stay(const Mask& loop, const byte_type* p, size_t n) noexcept {
-    constexpr size_t kBlock = 16;
-    constexpr uint32_t kAll = (uint32_t{1} << kBlock) - 1;
-    if (n == 0 || !loop.Contains(p[0])) {
-      return 0;
-    }
-    size_t i = 1;
-    for (; i + kBlock <= n; i += kBlock) {
-      const auto stays = ClassifyByteSet16(p + i, loop);
-      if (stays != kAll) {
-        return i + static_cast<size_t>(std::countr_one(stays));
-      }
-    }
-    for (; i != n; ++i) {
-      if (!loop.Contains(p[i])) {
-        return i;
-      }
-    }
-    return n;
-  }
-
-  size_t StepRun(State from, const byte_type* p, size_t n, State& out) const {
-    const auto i = Stay(Built(from).loop, p, n);
-    out = i == n ? from : Step(from, p[i]);
-    return i;
-  }
-
-  bool LiveRange(State state, uint32_t& lo, uint32_t& hi) const {
-    const auto& row = Built(state);
-    lo = row.lo;
-    hi = row.hi;
-    return row.lo <= row.hi;
-  }
+  State TargetLocked(const Row& from, byte_type label) const;
 
   bool Matches(bytes_view term) const;
 
@@ -200,7 +115,6 @@ class RegexpAcceptor {
  private:
   static constexpr size_t kMaxBoundLength = 32;
   static constexpr size_t kFloodRows = 256;
-  static constexpr size_t kChunkBytes = size_t{64} << 10;
 
   void Compile(bytes_view pattern, RegexpSyntax syntax, bool wildcard,
                int64_t max_mem);
@@ -220,20 +134,8 @@ class RegexpAcceptor {
   void AddStarts(std::vector<int>& queue, std::span<uint32_t> index,
                  std::vector<int>& stack) const;
 
-  const Row& Built(State state) const {
-    if (!state->built.load(std::memory_order_acquire)) [[unlikely]] {
-      Build(const_cast<Row*>(state));
-    }
-    return *state;
-  }
-
-  State StepSlow(State from, uint8_t c) const;
   ByteSet DeadBytesLocked() const;
-  void Build(Row* row) const;
-  void BuildLocked(Row* row) const;
   State InternLocked(std::span<const int> queue, uint32_t context) const;
-  size_t RowBytes(size_t set_size) const noexcept;
-  Row* AllocateLocked(size_t set_size) const;
   void AddToQueue(std::vector<int>& queue, std::span<uint32_t> index,
                   std::vector<int>& stack, int id, uint32_t satisfied) const;
   void Resolve(const int* set, uint32_t size, uint32_t satisfied,
@@ -242,13 +144,10 @@ class RegexpAcceptor {
   bool Simulate(State from, bytes_view rest) const;
 
   std::unique_ptr<re2::Prog> _prog;
-  std::array<uint8_t, kMaxLabel + 1> _bytemap{};
-  std::array<uint8_t, kMaxLabel + 1> _representative{};
-  uint32_t _classes{0};
   bool _finite{false};
   bool _text{true};
   bool _contained{false};
-  State _start{nullptr};
+  int _split{0};
   bstring _lower;
   std::vector<bstring> _suffixes;
   std::vector<ExemptKey> _exempt;
@@ -256,17 +155,8 @@ class RegexpAcceptor {
   std::vector<bstring> _literals;
   KeyBytes _bytes;
   std::string _error;
-  size_t _max_dfa_mem{kDefaultMaxDfaMem};
 
-  mutable absl::Mutex _mutex;
   mutable containers::FlatHashMap<std::string_view, Row*> _rows;
-  mutable std::vector<std::unique_ptr<std::byte[]>> _chunks;
-  mutable size_t _chunk_used{kChunkBytes};
-  mutable size_t _chunk_size{kChunkBytes};
-  mutable size_t _arena_bytes{0};
-  mutable size_t _dfa_mem{0};
-  mutable Row* _dead{nullptr};
-  mutable Row* _unknown{nullptr};
   mutable std::vector<int> _queue;
   mutable std::vector<uint32_t> _index;
   mutable std::vector<int> _stack;
@@ -274,7 +164,6 @@ class RegexpAcceptor {
   mutable std::vector<int> _resolved;
   mutable std::vector<uint32_t> _resolved_index;
   std::unique_ptr<re2::Prog> _bytes_prog;
-  int _split{0};
 };
 
 }  // namespace irs

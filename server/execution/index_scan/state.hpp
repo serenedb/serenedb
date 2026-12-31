@@ -786,6 +786,7 @@ struct ColScanLocalState final : public ScanLocalState {
   uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
   bool has_mask = false;
   duckdb::idx_t next_chunk = 0;
+  duckdb::idx_t handed_rows = 0;
   std::vector<irs::codecs::CodesPlace> unread_codes;
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;

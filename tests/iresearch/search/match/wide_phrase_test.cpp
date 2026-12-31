@@ -50,6 +50,7 @@
 #include "tests/iresearch/scripted_file_system.hpp"
 #include "tests/iresearch/search/match/phrase_families.hpp"
 #include "tests/iresearch/search/match/phrase_index.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_param.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -342,7 +343,6 @@ class ColdPhraseTest : public TestBase {};
 
 TEST_F(ColdPhraseTest, reads_what_is_not_in_memory) {
   const irs::RawTF scorer;
-  auto& cache = irs::Runtime::Get().FileCache();
   const auto expect_same =
     [&]<typename Part>(std::span<const std::string> docs) {
       const PositionalIndex warm{docs, scorer};
@@ -355,8 +355,7 @@ TEST_F(ColdPhraseTest, reads_what_is_not_in_memory) {
           const auto filter = PhraseOf<Part>(phrase);
           const auto expected = warm.Run(*filter, scorer);
           tests::DropScriptedMappings();
-          cache.SetEnabled(false);
-          cache.SetEnabled(true);
+          tests::DropCachedBlocks(irs::Runtime::Get().FileCache());
           duckdb::PageResidency::Invalidate();
           tests::ExpectFamilies(expected, cold.Run(*filter, scorer));
         }

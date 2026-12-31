@@ -34,6 +34,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
                             duckdb::ClientContext& context,
                             irs::ColFilterStateCache& states,
                             const irs::EmptyRowsPtr* known) {
+  states.FinishNotes();
   _chain.Clear();
   _active = active;
   _score_state = nullptr;

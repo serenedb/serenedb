@@ -803,8 +803,10 @@ duckdb::idx_t ColFilterChain::LeaveOut(Col& f, Memory::Col& kept,
 
 bool ColFilterChain::FinishNotes() {
   bool learned = false;
-  for (auto& notes : _memory->notes) {
-    learned |= notes.Finish();
+  if (_memory) {
+    for (auto& notes : _memory->notes) {
+      learned |= notes.Finish();
+    }
   }
   return learned;
 }

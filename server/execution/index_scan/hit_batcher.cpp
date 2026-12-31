@@ -73,6 +73,9 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   const auto read_share = LargestReadShare(_columns);
   _columns.clear();
   _absent.clear();
+  if (states) {
+    states->FinishNotes();
+  }
   _filters.Clear();
   _score_state = nullptr;
   _rg_col = nullptr;

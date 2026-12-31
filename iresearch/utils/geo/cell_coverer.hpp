@@ -48,6 +48,7 @@ struct CellRange {
   int LevelFor(const CellOptions& options) const noexcept;
 
   void AddTo(std::vector<S2CellId>& cells, int level) const;
+  void AddFewTo(std::vector<S2CellId>& cells) const;
 
   int face;
   int i_low;
@@ -56,9 +57,27 @@ struct CellRange {
   int j_high;
 };
 
+struct FaceVertices {
+  static constexpr double kRounding = 4e-15;
+
+  bool Read(std::span<const S2Point> points);
+
+  Point At(uint32_t vertex) const noexcept { return {us[vertex], vs[vertex]}; }
+  CellRange RangeOf(const Box& box) const noexcept;
+
+  std::vector<double> us;
+  std::vector<double> vs;
+  Box bounds;
+  int face = 0;
+};
+
 class FaceCoverer {
  public:
-  std::optional<CellRange> Read(std::span<const S2Point> points);
+  std::optional<CellRange> Read(std::span<const S2Point> points) {
+    return _vertices.Read(points)
+             ? std::optional{_vertices.RangeOf(_vertices.bounds)}
+             : std::nullopt;
+  }
 
   bool Cover(const CellRange& range, std::span<const Run> runs,
              const CellOptions& options, size_t most,
@@ -86,11 +105,8 @@ class FaceCoverer {
   };
 
   S2CellId IdOf(const Candidate& candidate) const noexcept {
-    return S2CellId::FromFaceIJ(_face, candidate.i, candidate.j)
+    return S2CellId::FromFaceIJ(_vertices.face, candidate.i, candidate.j)
       .parent(candidate.level);
-  }
-  Point At(uint32_t vertex) const noexcept {
-    return {_xs[vertex], _ys[vertex]};
   }
 
   void Begin(Candidate& candidate) const noexcept {
@@ -100,14 +116,11 @@ class FaceCoverer {
            std::vector<S2CellId>& cells);
   void Split(Candidate& candidate);
 
-  std::vector<double> _xs;
-  std::vector<double> _ys;
+  FaceVertices _vertices;
   std::vector<Run> _runs;
   std::vector<Piece> _pieces;
   std::vector<Candidate> _open;
   AreaLocator _locator;
-  Box _bounds;
-  int _face = 0;
   bool _has_areas = false;
 };
 

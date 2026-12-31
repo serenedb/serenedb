@@ -544,8 +544,10 @@ struct ExpectedGeoCheck final : irs::GeoCheck {
   bool Equals(const irs::GeoCheck& other) const final {
     const auto& actual =
       irs::utils::downCast<connector::GeoPredicateCheck>(other);
-    EXPECT_EQ(description, actual.Description());
-    return description == actual.Description();
+    const auto actual_description =
+      connector::DescribeGeoCheck(actual.Matches());
+    EXPECT_EQ(description, actual_description);
+    return description == actual_description;
   }
 
   std::string description;
@@ -3442,13 +3444,17 @@ TEST_F(SearchFilterBuilderTest, test_Geo_WhatIsFarIsTheRestOfTheRows) {
 TEST_F(SearchFilterBuilderTest, test_Geo_Json) {
   using enum irs::analysis::GeoJsonTokenizer::Coding;
   const auto near = NearOnGlobe("POINT(10 20)", irs::geo::Globe::kTouching);
-  constexpr std::string_view kRead =
-    "st_intersects(sdb_shape_of_text(g), 'POINT(10 20)'::GEOGRAPHY)";
+  const auto intersects = [](std::string_view shape) {
+    return absl::StrCat("st_intersects(", shape,
+                        "(g), 'POINT(10 20)'::GEOGRAPHY)");
+  };
   for (const auto coding : {Source, Wkb}) {
     for (const std::string_view shape :
          {R"({"type":"Point","coordinates":[10,20]})", "POINT(10 20)"}) {
       irs::BooleanFilter expected;
-      auto& geo = AddGeoFilter(expected, near, std::string{kRead});
+      auto& geo = AddGeoFilter(
+        expected, near,
+        intersects(coding == Wkb ? "sdb_stored_shape" : "sdb_shape_of_text"));
       if (coding == Wkb) {
         geo.mutable_options()->store_field_id = kTestTokenizerColumnId;
       }
@@ -3461,8 +3467,10 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Json) {
   irs::BooleanFilter negated;
   const std::string_view undecided[] = {StoredCells::kNothingTerm,
                                         StoredCells::kNoShapeTerm};
-  AddGeoFilter(AddNegation(negated), near,
-               absl::StrCat("(NOT (", kRead, ")) IS NOT TRUE"), undecided);
+  AddGeoFilter(
+    AddNegation(negated), near,
+    absl::StrCat("(NOT (", intersects("sdb_shape_of_text"), ")) IS NOT TRUE"),
+    undecided);
   AssertFilter(negated,
                "SELECT * FROM foo WHERE NOT ST_Intersects(g, 'POINT(10 20)')",
                kJsonColumn, true, GeoProvider(kJsonColumn[0].type));

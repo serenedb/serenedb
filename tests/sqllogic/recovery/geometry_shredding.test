@@ -1006,6 +1006,14 @@ DOUBLE	23392
 GEOMETRY	1152
 
 
+# The corners of the shapes a filter keeps
+query
+SELECT sum(ST_NPoints(ln)) AS lines, sum(ST_NPoints(pg)) AS polygons, sum(ST_NPoints(mp)) AS places, sum(ST_NPoints(ml)) AS parts, sum(ST_NPoints(mpg)) AS areas FROM (SELECT * FROM gs_kinds WHERE length(id::VARCHAR || ST_AsText(pg)) % 3 = 1) AS kept;
+----
+lines	polygons	places	parts	areas
+270	360	180	360	360
+
+
 statement ok
 DELETE FROM gs_kinds WHERE id % 50 = 7;
 

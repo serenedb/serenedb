@@ -32,7 +32,7 @@
 namespace irs::geo {
 namespace {
 
-constexpr double kRounding = 4e-15;
+constexpr auto kRounding = FaceVertices::kRounding;
 constexpr int kMostSteps = 3;
 constexpr uint32_t kMostSides = 1 << kMostSteps;
 
@@ -113,24 +113,37 @@ void CellRange::AddTo(std::vector<S2CellId>& cells, int level) const {
   }
 }
 
-std::optional<CellRange> FaceCoverer::Read(std::span<const S2Point> points) {
-  _face = S2::GetFace(points.front());
-  _bounds = Box::Nothing();
-  _xs.resize(points.size());
-  _ys.resize(points.size());
-  for (size_t at = 0; at != points.size(); ++at) {
-    if (S2::GetFace(points[at]) != _face) {
-      return std::nullopt;
-    }
-    S2::ValidFaceXYZtoUV(_face, points[at], &_xs[at], &_ys[at]);
-    _bounds.Add(At(static_cast<uint32_t>(at)));
+void CellRange::AddFewTo(std::vector<S2CellId>& cells) const {
+  constexpr uint64_t kMost = 4;
+  int level = kDepth;
+  while (CountAt(level) > kMost) {
+    --level;
   }
+  AddTo(cells, level);
+}
+
+bool FaceVertices::Read(std::span<const S2Point> points) {
+  face = S2::GetFace(points.front());
+  bounds = Box::Nothing();
+  us.resize(points.size());
+  vs.resize(points.size());
+  for (size_t at = 0; at != points.size(); ++at) {
+    if (S2::GetFace(points[at]) != face) {
+      return false;
+    }
+    S2::ValidFaceXYZtoUV(face, points[at], &us[at], &vs[at]);
+    bounds.Add(At(static_cast<uint32_t>(at)));
+  }
+  return true;
+}
+
+CellRange FaceVertices::RangeOf(const Box& box) const noexcept {
   const auto index = [](double at) { return S2::STtoIJ(S2::UVtoST(at)); };
-  return CellRange{.face = _face,
-                   .i_low = index(_bounds.low.x - kRounding),
-                   .j_low = index(_bounds.low.y - kRounding),
-                   .i_high = index(_bounds.high.x + kRounding),
-                   .j_high = index(_bounds.high.y + kRounding)};
+  return {.face = face,
+          .i_low = index(box.low.x - kRounding),
+          .j_low = index(box.low.y - kRounding),
+          .i_high = index(box.high.x + kRounding),
+          .j_high = index(box.high.y + kRounding)};
 }
 
 void FaceCoverer::Split(Candidate& candidate) {
@@ -146,7 +159,8 @@ void FaceCoverer::Split(Candidate& candidate) {
   candidate.inside = 0;
   for (auto& piece :
        std::span{_pieces}.subspan(candidate.first_piece, candidate.pieces)) {
-    piece.children = TouchedBy(At(piece.from), At(piece.to), xs, ys, side);
+    piece.children =
+      TouchedBy(_vertices.At(piece.from), _vertices.At(piece.to), xs, ys, side);
     candidate.touched |= piece.children;
   }
   if (!_has_areas) {
@@ -158,7 +172,9 @@ void FaceCoverer::Split(Candidate& candidate) {
     const auto at = static_cast<uint32_t>(std::countr_zero(lowest));
     const Point middle{(xs[at / side] + xs[at / side + 1]) / 2,
                        (ys[at % side] + ys[at % side + 1]) / 2};
-    if (_locator.Locate(_runs, _xs.data(), _ys.data(), _bounds, middle)
+    if (_locator
+          .Locate(_runs, _vertices.us.data(), _vertices.vs.data(),
+                  _vertices.bounds, middle)
           .Merged() != Location::Exterior) {
       candidate.inside |= area;
     }
@@ -222,7 +238,7 @@ bool FaceCoverer::Cover(const CellRange& range, std::span<const Run> runs,
       for (const auto& run : _runs) {
         const auto apart = run.role == Role::Point ? 0U : 1U;
         for (auto at = run.first; at + apart != run.first + run.size; ++at) {
-          if (Box::Of(At(at), At(at + apart)).Meets(box)) {
+          if (Box::Of(_vertices.At(at), _vertices.At(at + apart)).Meets(box)) {
             _pieces.push_back({.from = at, .to = at + apart});
           }
         }

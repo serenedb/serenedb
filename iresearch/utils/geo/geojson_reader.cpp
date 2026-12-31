@@ -21,6 +21,7 @@
 #include "iresearch/utils/geo/geojson_reader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
@@ -532,6 +533,11 @@ bool GeoJsonReader::ReadText(std::string_view text, duckdb::StringHeap& heap,
 }
 
 std::optional<uint32_t> GeoJsonReader::SridOfText(std::string_view text) {
+  const bool may_have_crs =
+    absl::StrContains(text, "crs") || absl::StrContains(text, '\\');
+  if (!may_have_crs) {
+    return std::nullopt;
+  }
   duckdb::JSONTreeParser parser;
   duckdb::JSONParseError error;
   const auto* value = parser.ParseBorrowed(text.data(), text.size(), error);

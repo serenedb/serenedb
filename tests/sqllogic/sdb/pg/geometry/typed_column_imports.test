@@ -323,3 +323,23 @@ SELECT * FROM read_json('${__TEST_DIR__}/mixed_unfit.json', columns = {'id': 'IN
 ----
 db error: ERROR: JSON transform error in file "<slt:ignore>/mixed_unfit.json", in line 3: Geometry SRID (3857) does not match column SRID (4326)
 Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+# A number too large for a double is infinite, and that is no place on the globe.
+statement ok
+COPY (SELECT E'{"id": 1, "g": {"type": "Point", "coordinates": [1, 2]}}\n{"id": 2, "g": {"type": "Point", "coordinates": [1e999, 2]}}\n'::bytea) TO '${__TEST_DIR__}/endless.json' (FORMAT blob)
+
+
+statement error
+SELECT id, ST_AsText(g) AS shape FROM read_json('${__TEST_DIR__}/endless.json', columns = {'id': 'INTEGER', 'g': 'GEOGRAPHY'});
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/endless.json", in line 2: geography takes only finite coordinates
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+query
+SELECT id, ST_AsText(g) AS shape FROM read_json('${__TEST_DIR__}/endless.json', columns = {'id': 'INTEGER', 'g': 'GEOGRAPHY'}, ignore_errors = true) ORDER BY id;
+----
+id	shape
+1	POINT(1 2)
+2	NULL

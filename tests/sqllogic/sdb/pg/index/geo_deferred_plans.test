@@ -270,9 +270,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM gdm_wkb_idx WHERE ST_Intersects(geo, '{"
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_wkb_idx; Lookup: search; Column Filter: ((id % 3) = 0); Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
+    Geo {Field: geo(string); Predicate: st_intersects(sdb_stored_shape(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
+    Geo {Field: geo(string); Predicate: st_intersects(sdb_stored_shape(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM gdm_shape_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.6,55.715],[37.606,55.715],[37.606,55.721],[37.6,55.721],[37.6,55.715]]]}') OR id < 0
@@ -389,9 +389,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM gdm_centroid_wkb_idx WHERE ST_Intersects
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: gdm_centroid_wkb_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
+    Geo {Field: geo(string); Predicate: st_intersects(sdb_stored_shape(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
+    Geo {Field: geo(string); Predicate: st_intersects(sdb_stored_shape(geo), 'POLYGON((37.6 55.715,37.606 55.715,37.606 55.721,37.6 55.721,37.6 55.715))'::GEOGRAPHY); Verify: table filter}
 
 query
 SELECT id FROM gdm_g_shape_idx WHERE ST_Intersects(geo, 'POLYGON((37.6 55.715, 37.606 55.715, 37.606 55.721, 37.6 55.721, 37.6 55.715))'::GEOMETRY('OGC:CRS84')) ORDER BY id

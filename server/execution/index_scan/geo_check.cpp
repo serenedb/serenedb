@@ -20,6 +20,8 @@
 
 #include "server/execution/index_scan/geo_check.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 #include <memory>
 #include <span>
@@ -33,6 +35,8 @@
 #include "iresearch/vector/selection.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/index_scan/deferred_check.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/operator.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
 namespace sdb::connector {
@@ -75,13 +79,32 @@ class PredicateWorker final : public irs::GeoCheck::Worker {
 
 }  // namespace
 
+std::string DescribeGeoCheck(const duckdb::Expression& matches) {
+  switch (matches.GetExpressionType()) {
+    case duckdb::ExpressionType::COMPARE_DISTINCT_FROM:
+      return absl::StrCat(
+        "(",
+        DescribeGeoCheck(duckdb::BoundComparisonExpression::Left(
+          irs::utils::downCast<duckdb::BoundFunctionExpression>(matches))),
+        ") IS NOT TRUE");
+    case duckdb::ExpressionType::OPERATOR_NOT:
+      return absl::StrCat(
+        "NOT (",
+        DescribeGeoCheck(
+          *irs::utils::downCast<duckdb::BoundOperatorExpression>(matches)
+             .GetChildren()[0]),
+        ")");
+    default:
+      return matches.ToString();
+  }
+}
+
 GeoPredicateCheck::GeoPredicateCheck(
   duckdb::ClientContext& context, duckdb::LogicalType stored,
-  std::unique_ptr<duckdb::Expression> matches, std::string description)
+  std::unique_ptr<duckdb::Expression> matches)
   : _context{context},
     _stored{std::move(stored)},
-    _matches{std::move(matches)},
-    _description{std::move(description)} {}
+    _matches{std::move(matches)} {}
 
 std::unique_ptr<irs::GeoCheck::Worker> GeoPredicateCheck::Start() const {
   return std::make_unique<PredicateWorker>(_context, _stored, *_matches);

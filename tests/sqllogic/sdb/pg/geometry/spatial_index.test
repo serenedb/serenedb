@@ -910,9 +910,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM on_globe WHERE ST_DWithin(geom, ST_Point
 QUERY PLAN
 IRESEARCH_SCAN (est=1000) Table: on_globe; Projections: id
   Index Filter:
-    Geo {Field: geom(string); Predicate: st_dwithin(geom, st_point(CAST(5 AS DOUBLE), CAST(5 AS DOUBLE), 0), CAST((1 + 1) AS DOUBLE)); Verify: false}
+    Geo {Field: geom(string); Predicate: st_dwithin(geom, 'POINT(5 5)'::GEOMETRY, CAST((1 + 1) AS DOUBLE)); Verify: false}
   Table Filter:
-    Geo {Field: geom(string); Predicate: st_dwithin(geom, st_point(CAST(5 AS DOUBLE), CAST(5 AS DOUBLE), 0), CAST((1 + 1) AS DOUBLE)); Verify: table filter}
+    Geo {Field: geom(string); Predicate: st_dwithin(geom, 'POINT(5 5)'::GEOMETRY, CAST((1 + 1) AS DOUBLE)); Verify: table filter}
 
 
 query

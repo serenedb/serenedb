@@ -25,6 +25,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/line_set.hpp"
 #include "iresearch/utils/geo/snapping.hpp"
@@ -63,6 +64,11 @@ bool TryNodings(double grid_size, const Box& bounds, Try&& try_noding) {
   Noding noding{.kind = Noding::Kind::Snapped,
                 .size = SmallestSnapping(bounds)};
   for (uint32_t at = 0; at != kSnappings; ++at, noding.size *= 10) {
+    SDB_IF_FAILURE("geo_finest_snapping") {
+      if (at == 0) {
+        continue;
+      }
+    }
     if (try_noding(noding)) {
       return true;
     }

@@ -478,7 +478,7 @@ void ScanBindData::AppendSummary(
   }
   if (search.nearest) {
     out.insert("Nearest", absl::StrCat(search.nearest->rows, " by ",
-                                       search.nearest->description));
+                                       search.nearest->distance->ToString()));
   }
   for (const auto& req : ts_dict.requests) {
     if (!req.having_filter) {

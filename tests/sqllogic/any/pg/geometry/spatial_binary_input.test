@@ -189,6 +189,23 @@ big_endian	little_endian	line	no_system
 0020000001000010e63ff00000000000004000000000000000	0101000020e6100000000000000000f03f0000000000000040	00A0000002000010E6000000023FF000000000000040000000000000004008000000000000401000000000000040140000000000004018000000000000	00000000013FF00000000000004000000000000000
 
 
+# PostGIS takes every other name for little-endian.
+onlyif postgres
+query
+SELECT encode(ST_AsBinary('POINT(1 2)'::geometry, 'big'), 'hex') AS little_endian;
+----
+little_endian
+0101000000000000000000f03f0000000000000040
+
+
+skipif postgres
+statement error
+SELECT encode(ST_AsBinary('POINT(1 2)'::geometry, 'big'), 'hex') AS little_endian;
+----
+db error: ERROR: The byte order is NDR (little-endian) or XDR (big-endian), not 'big'
+
+
+
 query
 SELECT ST_AsEWKT(ST_GeomFromEWKB(ST_AsEWKB('SRID=4326;MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)))'::geometry, 'XDR'))) AS back;
 ----

@@ -20,13 +20,10 @@
 
 #include "server/optimizer/search/geo_filter_builder.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -306,8 +303,10 @@ struct ShapeColumn {
   }
 
   std::unique_ptr<Expression> Read() const {
-    auto stored =
-      std::make_unique<duckdb::BoundReferenceExpression>(StoredType(), 0ULL);
+    const auto* json = duckdb::TextOfShape(shape);
+    auto stored = std::make_unique<duckdb::BoundReferenceExpression>(
+      duckdb::Identifier{(json ? *json : shape).ToString()}, StoredType(),
+      0ULL);
     if (tokenizer.StoresShapes()) {
       return duckdb::ShapeOfBytes(std::move(stored));
     }
@@ -403,31 +402,24 @@ CellSearch::ptr CellsNear(const ShapeColumn& column, const Question& question) {
            : CellSearch::OnGlobe(cells, row, question.extent, reach);
 }
 
-struct Wanted {
-  std::unique_ptr<Expression> matches;
-  std::string description;
-};
-
-Wanted WantedRows(const Expression& expr, const ShapeColumn& column,
-                  bool negated, bool finds_near) {
-  Wanted wanted{.matches = expr.Copy(), .description = expr.ToString()};
-  ReplaceShape(wanted.matches, column);
+std::unique_ptr<Expression> WantedRows(const Expression& expr,
+                                       const ShapeColumn& column, bool negated,
+                                       bool finds_near) {
+  auto matches = expr.Copy();
+  ReplaceShape(matches, column);
   if (negated) {
-    auto matches = std::make_unique<duckdb::BoundOperatorExpression>(
+    auto others = std::make_unique<duckdb::BoundOperatorExpression>(
       ExpressionType::OPERATOR_NOT, duckdb::LogicalType::BOOLEAN);
-    matches->GetChildrenMutable().push_back(std::move(wanted.matches));
-    wanted = {.matches = std::move(matches),
-              .description = absl::StrCat("NOT (", wanted.description, ")")};
+    others->GetChildrenMutable().push_back(std::move(matches));
+    matches = std::move(others);
   }
-  if (!finds_near) {
-    wanted = {
-      .matches = BoundComparisonExpression::Create(
-        ExpressionType::COMPARE_DISTINCT_FROM, std::move(wanted.matches),
-        std::make_unique<duckdb::BoundConstantExpression>(
-          duckdb::Value::BOOLEAN(true))),
-      .description = absl::StrCat("(", wanted.description, ") IS NOT TRUE")};
+  if (finds_near) {
+    return matches;
   }
-  return wanted;
+  return BoundComparisonExpression::Create(
+    ExpressionType::COMPARE_DISTINCT_FROM, std::move(matches),
+    std::make_unique<duckdb::BoundConstantExpression>(
+      duckdb::Value::BOOLEAN(true)));
 }
 
 bool ReadsOnlyTheShape(const Expression& matches) {
@@ -479,8 +471,8 @@ std::optional<absl::Status> TryGeoPredicate(BoolTarget filter,
       "The index does not answer questions about boxes of geographies");
   }
   const bool finds_near = predicate->is_near_when_true != ctx.negated;
-  auto wanted = WantedRows(expr, *column, ctx.negated, finds_near);
-  if (!ReadsOnlyTheShape(*wanted.matches)) {
+  auto matches = WantedRows(expr, *column, ctx.negated, finds_near);
+  if (!ReadsOnlyTheShape(*matches)) {
     return absl::InvalidArgumentError(
       "Expected constants besides the indexed shape");
   }
@@ -506,8 +498,7 @@ std::optional<absl::Status> TryGeoPredicate(BoolTarget filter,
   }
   options.store_field_id = column->Stored();
   options.check = std::make_shared<const GeoPredicateCheck>(
-    ctx.client_context, column->StoredType(), std::move(wanted.matches),
-    std::move(wanted.description));
+    ctx.client_context, column->StoredType(), std::move(matches));
   return absl::OkStatus();
 }
 
@@ -526,9 +517,9 @@ std::shared_ptr<const NearestSpec> NearestBy(const FilterContext& ctx,
   if (!column) {
     return nullptr;
   }
-  auto wanted =
+  auto from_shape =
     WantedRows(distance, *column, /*negated=*/false, /*finds_near=*/true);
-  if (!ReadsOnlyTheShape(*wanted.matches)) {
+  if (!ReadsOnlyTheShape(*from_shape)) {
     return nullptr;
   }
   const auto question = QuestionOf(ctx, predicate, first.has_value());
@@ -553,8 +544,7 @@ std::shared_ptr<const NearestSpec> NearestBy(const FilterContext& ctx,
       on_plane ? 1 : question.globe.ShortestPerRadian(/*use_spheroid=*/true),
     .cost = (on_plane ? kOnPlane : kOnGlobe) +
             (column->tokenizer.Text() ? kFromText : 0),
-    .distance = std::move(wanted.matches),
-    .description = std::move(wanted.description),
+    .distance = std::move(from_shape),
     .rows = rows,
     .keeps_ties = keeps_ties,
   };

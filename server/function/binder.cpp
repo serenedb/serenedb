@@ -25,6 +25,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <optional>
+#include <span>
 #include <string>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -157,6 +159,14 @@ bool IsPlannerOnly(const Expression& expr) {
          downCast<BoundFunctionExpression>(expr).Function().IsPlannerOnly();
 }
 
+std::unique_ptr<Expression> ConstantInsteadOf(const Expression& expr,
+                                              Value value) {
+  auto constant = std::make_unique<BoundConstantExpression>(std::move(value));
+  constant->SetAlias(expr.GetAlias());
+  constant->SetQueryLocation(expr.GetQueryLocation());
+  return constant;
+}
+
 bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
   bool folded = true;
   ExpressionIterator::EnumerateChildren(
@@ -175,32 +185,55 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
         folded = false;
         return;
       }
-      auto constant =
-        std::make_unique<BoundConstantExpression>(std::move(value));
-      constant->SetAlias(input->GetAlias());
-      constant->SetQueryLocation(input->GetQueryLocation());
-      input = std::move(constant);
+      input = ConstantInsteadOf(*input, std::move(value));
     });
   return folded;
 }
 
-bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
-  const auto& type = argument.GetReturnType();
-  if (type.id() == LogicalTypeId::SQLNULL) {
+std::optional<bool> IsNullConstant(const Expression& argument) {
+  if (argument.GetReturnType().id() == LogicalTypeId::SQLNULL) {
     return true;
   }
-  if (const auto* value = BoundConstantExpression::TryGet(argument)) {
-    return value->IsNull();
+  const auto* value = BoundConstantExpression::TryGet(argument);
+  return value ? std::optional{value->IsNull()} : std::nullopt;
+}
+
+bool IsFoldable(const Expression& argument) {
+  return argument.GetReturnType().id() != LogicalTypeId::LAMBDA &&
+         argument.IsFoldable();
+}
+
+std::optional<Value> TryFold(ClientContext& context, Expression& argument) {
+  Value value;
+  if (!FoldInputs(context, argument, true) || IsPlannerOnly(argument) ||
+      !ExpressionExecutor::TryEvaluateFoldable(context, argument, value)) {
+    return std::nullopt;
   }
-  if (type.id() == LogicalTypeId::LAMBDA || !argument.IsFoldable()) {
+  return value;
+}
+
+bool FoldsToNull(ClientContext& context, const Expression& argument) {
+  if (const auto is_null = IsNullConstant(argument)) {
+    return *is_null;
+  }
+  if (!IsFoldable(argument)) {
     return false;
   }
-  const auto copy = keep ? argument.Copy() : nullptr;
-  auto& probe = copy ? *copy : argument;
-  Value value;
-  return FoldInputs(context, probe, true) && !IsPlannerOnly(probe) &&
-         ExpressionExecutor::TryEvaluateFoldable(context, probe, value) &&
-         value.IsNull();
+  const auto value = TryFold(context, *argument.Copy());
+  return value && value->IsNull();
+}
+
+bool FoldsToNull(ClientContext& context, std::unique_ptr<Expression>& argument,
+                 bool keep) {
+  if (keep || IsNullConstant(*argument) || !IsFoldable(*argument)) {
+    return FoldsToNull(context, *argument);
+  }
+  auto value = TryFold(context, *argument);
+  if (value && !value->IsNull() && GeoType::IsGeo(argument->GetReturnType())) {
+    argument = ConstantInsteadOf(*argument, std::move(*value));
+    return false;
+  }
+  return value && value->IsNull();
 }
 
 bool TakesMember(ClientContext& context, const BoundScalarFunction& function,
@@ -698,12 +731,12 @@ LogicalType NumericOf(ClientContext& context, const ScalarFunction& function,
   uint8_t whole = 0;
   uint8_t scale = 0;
   for (idx_t i = 0; i < count; ++i) {
-    auto& argument = *call.positional[i];
+    const auto& argument = *call.positional[i];
     uint8_t width = 0;
     uint8_t digits = 0;
     if (parameters[i].GetType().id() == LogicalTypeId::DECIMAL &&
         argument.GetReturnType().GetDecimalProperties(width, digits) &&
-        !FoldsToNull(context, argument, true)) {
+        !FoldsToNull(context, argument)) {
       whole = std::max<uint8_t>(whole, width - digits);
       scale = std::max(scale, digits);
     }
@@ -1162,14 +1195,14 @@ std::unique_ptr<Expression> BindChosen(
   const bool null_gives_null =
     function->GetNullHandling() == FunctionNullHandling::DEFAULT_NULL_HANDLING;
   const bool keep = function->HasBindExpressionCallback();
-  if (null_gives_null && (absl::c_any_of(call.positional,
-                                         [&](const auto& argument) {
-                                           return FoldsToNull(context,
-                                                              *argument, keep);
-                                         }) ||
-                          absl::c_any_of(call.named, [&](const auto& argument) {
-                            return FoldsToNull(context, *argument.second, keep);
-                          }))) {
+  if (null_gives_null &&
+      (absl::c_any_of(std::span{call.positional},
+                      [&](auto& argument) {
+                        return FoldsToNull(context, argument, keep);
+                      }) ||
+       absl::c_any_of(std::span{call.named}, [&](auto& argument) {
+         return FoldsToNull(context, argument.second, keep);
+       }))) {
     return NullResult(context, binder, function, std::move(call));
   }
   std::unique_ptr<Expression> bound;
@@ -1195,7 +1228,7 @@ std::unique_ptr<Expression> BindChosen(
   if (scalar.Function().GetNullHandling() ==
         FunctionNullHandling::DEFAULT_NULL_HANDLING &&
       absl::c_any_of(scalar.GetChildrenMutable(), [&](const auto& argument) {
-        return FoldsToNull(context, *argument, true);
+        return FoldsToNull(context, *argument);
       })) {
     return NullOf(scalar.GetReturnType());
   }

@@ -114,6 +114,30 @@ bool MayCross(const Point& from, const Point& to, const Box& box) noexcept {
   return left && right;
 }
 
+template<typename At>
+bool MeetsEdges(const EdgeTree& tree, const At& at, const Box& box,
+                std::vector<EdgeTree::Node>& open) {
+  bool meets = false;
+  tree.ForEachLeaf(
+    open, [&](const Box& own) { return !meets && own.Meets(box); },
+    [&](const EdgeTree::Leaf& leaf) {
+      if (meets) {
+        return;
+      }
+      const auto end = leaf.first + leaf.edges;
+      if (!leaf.connected) {
+        for (auto vertex = leaf.first; vertex != end; ++vertex) {
+          meets |= box.Covers(at(vertex));
+        }
+        return;
+      }
+      for (auto vertex = leaf.first; vertex != end; ++vertex) {
+        meets |= MayCross(at(vertex), at(vertex + 1), box);
+      }
+    });
+  return meets;
+}
+
 Box Widened(const Box& box, double distance) noexcept {
   if (distance == 0) {
     return box;
@@ -214,24 +238,9 @@ class PlaneRegion final : public CellRegion {
   }
 
   bool MeetsEdges(const Box& box) {
-    bool meets = false;
-    _shape->Tree().ForEachLeaf(
-      _open, [&](const Box& own) { return !meets && own.Meets(box); },
-      [&](const EdgeTree::Leaf& leaf) {
-        if (meets) {
-          return;
-        }
-        if (!leaf.connected) {
-          for (uint32_t at = leaf.first; at != leaf.first + leaf.edges; ++at) {
-            meets |= box.Covers(_shape->At(at));
-          }
-          return;
-        }
-        for (uint32_t at = leaf.first; at != leaf.first + leaf.edges; ++at) {
-          meets |= MayCross(_shape->At(at), _shape->At(at + 1), box);
-        }
-      });
-    return meets;
+    return geo::MeetsEdges(
+      _shape->Tree(), [&](uint32_t vertex) { return _shape->At(vertex); }, box,
+      _open);
   }
 
   const Boxes& _bounds;
@@ -252,13 +261,7 @@ std::vector<S2CellId> CellsAround(const Boxes& bounds) {
       if (!box.Meets({{-reach, -reach}, {reach, reach}})) {
         continue;
       }
-      const auto range = RangeOf(scale, box);
-      constexpr uint64_t kMost = 4;
-      int level = kDepth;
-      while (range.CountAt(level) > kMost) {
-        --level;
-      }
-      range.AddTo(cells, level);
+      RangeOf(scale, box).AddFewTo(cells);
     }
   }
   return cells;
@@ -458,6 +461,115 @@ class MapSearch final : public CellSearch {
   Boxes _bounds;
   GlobePlace _place;
   S2Cap _around;
+};
+
+class FaceEdges {
+ public:
+  static std::optional<FaceEdges> Of(const GlobeShape& shape, S1Angle reach) {
+    constexpr double kFarthest = 0.5;
+    FaceEdges edges;
+    if (shape.IsEverywhere() || !(reach.radians() <= kFarthest) ||
+        !edges._vertices.Read(shape.Points())) {
+      return std::nullopt;
+    }
+    edges._reach = reach;
+    const auto& [low, high] = edges._vertices.bounds;
+    edges._bounds = edges.Reached(
+      R2Rect{R1Interval{low.x, high.x}, R1Interval{low.y, high.y}});
+    if (edges._bounds.Magnitude() >= 1) {
+      return std::nullopt;
+    }
+    uint32_t runs = 0;
+    for (const auto& run : shape.Runs()) {
+      edges._tree.Add(runs++, run.first, run.size, run.role != Role::Point,
+                      edges._vertices.us.data(), edges._vertices.vs.data());
+    }
+    edges._tree.Finish();
+    return edges;
+  }
+
+  bool Holds(S2CellId cell) const noexcept {
+    return cell.face() == _vertices.face;
+  }
+
+  bool MayMeet(S2CellId cell, std::vector<EdgeTree::Node>& open) const {
+    return MeetsEdges(
+      _tree, [&](uint32_t vertex) { return _vertices.At(vertex); },
+      Reached(cell.GetBoundUV()), open);
+  }
+
+  std::vector<S2CellId> Around() const {
+    std::vector<S2CellId> cells;
+    _vertices.RangeOf(_bounds).AddFewTo(cells);
+    return cells;
+  }
+
+ private:
+  Box Reached(const R2Rect& square) const {
+    const auto wide = S2CellId::ExpandedByDistanceUV(square, _reach);
+    return Box{{wide[0][0], wide[1][0]}, {wide[0][1], wide[1][1]}}.Grown(
+      FaceVertices::kRounding);
+  }
+
+  FaceVertices _vertices;
+  EdgeTree _tree;
+  Box _bounds;
+  S1Angle _reach;
+};
+
+class FaceRegion final : public CellRegion {
+ public:
+  FaceRegion(const GlobePlace& place, const FaceEdges& edges,
+             const S2Region* surroundings)
+    : _shape{*place.shape},
+      _edges{edges},
+      _surroundings{surroundings ? surroundings->Clone() : nullptr},
+      _distance{place} {}
+
+  bool MayMeet(S2CellId cell) final {
+    return _edges.Holds(cell) &&
+           (_edges.MayMeet(cell, _open) || _shape.Contains(cell.ToPoint()));
+  }
+
+  bool Covers(S2CellId cell) final {
+    return _surroundings ? _surroundings->Contains(S2Cell{cell})
+                         : _edges.Holds(cell) && !_edges.MayMeet(cell, _open) &&
+                             _shape.Contains(cell.ToPoint());
+  }
+
+  double DistanceTo(S2CellId cell) final {
+    return AtLeast(_distance.Of(S2Cell{cell}));
+  }
+
+ private:
+  const GlobeShape& _shape;
+  const FaceEdges& _edges;
+  std::unique_ptr<S2Region> _surroundings;
+  std::vector<EdgeTree::Node> _open;
+  DistanceToPlace _distance;
+};
+
+class FaceSearch final : public CellSearch {
+ public:
+  FaceSearch(const CellOptions& options, const Asked& asked, GlobePlace place,
+             FaceEdges edges, std::unique_ptr<const S2Region> surroundings)
+    : CellSearch{options, asked, {StoredCells::kAnywhereTerm}},
+      _place{std::move(place)},
+      _edges{std::move(edges)},
+      _surroundings{std::move(surroundings)} {
+    _place.shape->PrepareToShare();
+  }
+
+  std::vector<S2CellId> Around() const { return _edges.Around(); }
+
+ private:
+  std::unique_ptr<CellRegion> Open(bool) const final {
+    return std::make_unique<FaceRegion>(_place, _edges, _surroundings.get());
+  }
+
+  GlobePlace _place;
+  FaceEdges _edges;
+  std::unique_ptr<const S2Region> _surroundings;
 };
 
 class GlobeRegion final : public CellRegion {
@@ -821,14 +933,26 @@ CellSearch::ptr CellSearch::OnGlobe(const CellOptions& options,
   if (!box) {
     return nullptr;
   }
+  const Asked asked{.box = *box,
+                    .reach = distance.length2(),
+                    .extent = extent,
+                    .space = StoredCells::Space::Globe,
+                    .on_globe = true};
+  auto place = PlaceOf(row, extent);
+  if (!place.point) {
+    if (auto edges = FaceEdges::Of(*place.shape, distance.ToAngle())) {
+      constexpr double kSmallestCell = 1e-9;
+      auto surroundings =
+        distance.radians() > kSmallestCell ? place.Within(distance) : nullptr;
+      auto search = std::make_unique<FaceSearch>(
+        options, asked, std::move(place), *std::move(edges),
+        std::move(surroundings));
+      const auto cells = search->Around();
+      return Begin(std::move(search), cells);
+    }
+  }
   auto search =
-    std::make_unique<GlobeSearch>(options,
-                                  Asked{.box = *box,
-                                        .reach = distance.length2(),
-                                        .extent = extent,
-                                        .space = StoredCells::Space::Globe,
-                                        .on_globe = true},
-                                  PlaceOf(row, extent), distance);
+    std::make_unique<GlobeSearch>(options, asked, std::move(place), distance);
   const auto cells = search->Around();
   return Begin(std::move(search), cells);
 }

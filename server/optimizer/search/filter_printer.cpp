@@ -594,9 +594,9 @@ struct FilterPrinter {
       const auto& options = f.options();
       ExplainNode node{"Geo"};
       node.attributes["Field"] = FieldName(f.field_id(), f.dict());
-      node.attributes["Predicate"] =
+      node.attributes["Predicate"] = sdb::connector::DescribeGeoCheck(
         downCast<const sdb::connector::GeoPredicateCheck>(*options.check)
-          .Description();
+          .Matches());
       if (options.ChecksEveryRow()) {
         node.attributes["Cells"] = "all";
       }

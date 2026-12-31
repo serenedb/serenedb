@@ -30,23 +30,22 @@
 
 namespace sdb::connector {
 
+std::string DescribeGeoCheck(const duckdb::Expression& matches);
+
 class GeoPredicateCheck final : public irs::GeoCheck {
  public:
   GeoPredicateCheck(duckdb::ClientContext& context, duckdb::LogicalType stored,
-                    std::unique_ptr<duckdb::Expression> matches,
-                    std::string description);
+                    std::unique_ptr<duckdb::Expression> matches);
 
   std::unique_ptr<Worker> Start() const final;
   bool Equals(const irs::GeoCheck& other) const final;
 
   const duckdb::Expression& Matches() const noexcept { return *_matches; }
-  const std::string& Description() const noexcept { return _description; }
 
  private:
   duckdb::ClientContext& _context;
   duckdb::LogicalType _stored;
   std::unique_ptr<duckdb::Expression> _matches;
-  std::string _description;
 };
 
 }  // namespace sdb::connector

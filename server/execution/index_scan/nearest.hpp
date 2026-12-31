@@ -23,7 +23,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <string>
 #include <vector>
 
 #include "iresearch/index/field_meta.hpp"
@@ -49,7 +48,6 @@ struct NearestSpec {
   double unit = 1;
   double cost = 0;
   std::unique_ptr<const duckdb::Expression> distance;
-  std::string description;
   uint64_t rows = 0;
   bool keeps_ties = false;
 };

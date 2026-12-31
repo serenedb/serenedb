@@ -27,6 +27,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -55,9 +56,7 @@ class GeometryRow {
   bool IsPoint() const { return Shape().type == duckdb::GeometryType::POINT; }
 
   bool IsSame(const GeometryRow& other) const {
-    if (!_rows || _rows != other._rows) {
-      return false;
-    }
+    SDB_ASSERT(_rows && _rows == other._rows);
     const auto place = _rows->PlaceOf(_row);
     return place != 0 && place == _rows->PlaceOf(other._row);
   }

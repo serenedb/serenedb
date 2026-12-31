@@ -31,6 +31,10 @@ CREATE TABLE gsh_gaps AS SELECT printf('MULTILINESTRING(%s(%f 10, %f 11))', CASE
 
 
 statement ok
+CREATE TABLE gsh_nulls AS SELECT CASE WHEN i % 9 = 0 THEN NULL ELSE printf('LINESTRING(%f 10, %f 11)', i * 0.1, i * 0.1 + 0.5) END::geography AS g FROM range(100) t(i);
+
+
+statement ok
 CREATE TABLE gsh_cap AS SELECT printf('POLYGON((0 80, 90 80, 180 80, -90 %f, 0 80))', 80 + i * 0.01)::geography AS g FROM range(100) t(i);
 
 
@@ -129,7 +133,14 @@ x_min	x_max	y_min	y_max
 170.0	-170.0	10.0	20.0
 
 
-# Lines without a vertex don't widen the box of the others.
+# Rows without a line don't widen the box of the others, nor do lines without a vertex.
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, round((s).extent.y_max::numeric, 6) AS y_max, (SELECT count(*) FROM gsh_nulls WHERE g && 'POLYGON((0 0, 1 0, 1 20, 0 20, 0 0))') AS found FROM (SELECT stats(g) AS s FROM gsh_nulls LIMIT 1);
+----
+x_min	x_max	y_min	y_max	found
+0.1	10.3	10.0	11.000000	9
+
+
 query
 SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, round((s).extent.y_max::numeric, 6) AS y_max, (SELECT count(*) FROM gsh_gaps WHERE g && 'POLYGON((0 0, 1 0, 1 20, 0 20, 0 0))') AS found FROM (SELECT stats(g) AS s FROM gsh_gaps LIMIT 1);
 ----

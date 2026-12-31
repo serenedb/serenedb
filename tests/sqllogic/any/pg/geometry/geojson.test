@@ -450,3 +450,11 @@ statement error
 SELECT ST_AsGeoJSON(ST_MakePoint('Infinity', 1), 9, 1);
 ----
 db error: ERROR: GeoJSON has no number for the coordinate inf
+
+
+# The coordinate system of a text, however its key is written
+query
+SELECT ST_SRID('{"type":"Point","crs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[1,2]}'::geometry) AS plain, ST_SRID('{"type":"Point","\u0063rs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[1,2]}'::geometry) AS escaped, ST_SRID('{"type":"Point","coordinates":[1,2]}'::geometry) AS none;
+----
+plain	escaped	none
+3857	3857	0

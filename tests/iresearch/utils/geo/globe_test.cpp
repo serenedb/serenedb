@@ -580,6 +580,26 @@ TEST(GeographyTests, DistancesOfManyPointsAreThoseOfEachPair) {
   }
 }
 
+TEST(GeographyTests, APoleIsReachedFromEveryLatitude) {
+  constexpr double kDegrees = 1e-12;
+  for (const auto& spheroid :
+       {irs::geo::Spheroid{6371008.771415059, 0},
+        irs::geo::Spheroid{6378137, 1 / 298.257223563}}) {
+    for (int half_degrees = -180; half_degrees != 180; ++half_degrees) {
+      const auto from = spheroid.At(30, half_degrees * 0.5);
+      const irs::geo::GeodesicLine north{spheroid, from, {0, 1}};
+      auto distance = spheroid.Distance(from, spheroid.At(30, 90));
+      for (int step = 0; step != 4; ++step) {
+        const auto [longitude, latitude, azimuth] = north.At(distance);
+        ASSERT_NEAR(90, latitude, kDegrees) << half_degrees;
+        ASSERT_TRUE(longitude == 30 || std::abs(longitude) == 150) << longitude;
+        ASSERT_EQ(0, azimuth.sin);
+        distance = std::nextafter(distance, 0);
+      }
+    }
+  }
+}
+
 TEST(GeographyTests, OnlyNumbersAreOnTheGlobe) {
   constexpr auto kNan = std::numeric_limits<double>::quiet_NaN();
   constexpr auto kInfinity = std::numeric_limits<double>::infinity();

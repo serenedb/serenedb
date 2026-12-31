@@ -205,10 +205,6 @@ class JoinHashTable {
     }
   };
 
-  //! only compare salts with the ht entries if the capacity is larger than 8192
-  //! so that it does not fit into the CPU cache
-  static constexpr const idx_t USE_SALT_THRESHOLD = 8192;
-
   struct CorrelatedKeys {
     CorrelatedKeys(std::span<const LogicalType> types, bool outer_can_be_null);
     void Add(ClientContext& context, DataChunk& join_keys);
@@ -699,8 +695,6 @@ class JoinHashTable {
                           TupleDataChunkState& key_state,
                           std::span<const uint64_t> results,
                           const SelectionVector& result_sel);
-
-  bool UseSalt() const;
 
   //! Resolve keys to equality-group heads and return their probe positions in
   //! match_sel.

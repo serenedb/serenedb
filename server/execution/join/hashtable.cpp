@@ -25,6 +25,7 @@
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -443,24 +444,13 @@ void JoinHashTable::Merge(JoinHashTable& other) {
 
 static void ApplyBitmaskAndGetSaltBuild(Vector& hashes_v, Vector& salt_v,
                                         const idx_t& bitmask, idx_t shift) {
+  SDB_ASSERT(hashes_v.GetVectorType() == VectorType::FLAT_VECTOR);
   const idx_t count = hashes_v.size();
-  if (hashes_v.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    auto& hash = *ConstantVector::GetData<hash_t>(hashes_v);
-    salt_v.SetVectorType(VectorType::CONSTANT_VECTOR);
-
-    *ConstantVector::GetData<hash_t>(salt_v) = ht_entry_t::ExtractSalt(hash);
-    salt_v.Flatten();
-
-    hash = (hash >> shift) & bitmask;
-    hashes_v.Flatten();
-  } else {
-    hashes_v.Flatten();
-    auto salt_data = FlatVector::Writer<hash_t>(salt_v, count_t(count));
-    auto hashes = FlatVector::GetDataMutable<hash_t>(hashes_v);
-    for (idx_t i = 0; i < count; i++) {
-      salt_data.WriteValue(ht_entry_t::ExtractSalt(hashes[i]));
-      hashes[i] = (hashes[i] >> shift) & bitmask;
-    }
+  auto salt_data = FlatVector::Writer<hash_t>(salt_v, count_t(count));
+  auto hashes = FlatVector::GetDataMutable<hash_t>(hashes_v);
+  for (idx_t i = 0; i < count; i++) {
+    salt_data.WriteValue(ht_entry_t::ExtractSalt(hashes[i]));
+    hashes[i] = (hashes[i] >> shift) & bitmask;
   }
 }
 
@@ -470,7 +460,6 @@ idx_t GetOptionalIndex(optional_ptr<const SelectionVector> sel,
   return HAS_SEL ? sel->get_index(idx) : idx;
 }
 
-template<bool USE_SALTS>
 IRS_FORCE_INLINE static void CheckEntry(const ht_entry_t entry,
                                         const hash_t hash, bool& has_salt_match,
                                         bool& needs_next) {
@@ -478,7 +467,7 @@ IRS_FORCE_INLINE static void CheckEntry(const ht_entry_t entry,
   // an empty entry reads as salt 0, so a match also needs occupied; & instead
   // of && keeps it branch-free
   const bool salt_match =
-    occupied & (!USE_SALTS || entry.GetSalt() == ht_entry_t::ExtractSalt(hash));
+    occupied & (entry.GetSalt() == ht_entry_t::ExtractSalt(hash));
   has_salt_match = salt_match;
   needs_next = occupied & !salt_match;
 }
@@ -500,7 +489,7 @@ IRS_FORCE_INLINE static idx_t GetHTOffsetAndSalt(const hash_t hash_dense,
 }
 
 //! Per-row linear probing with branches
-template<bool USE_SALTS, bool HAS_SEL>
+template<bool HAS_SEL>
 static idx_t ProbeForPointersBranching(
   JoinHashTable::ProbeState& state, JoinHashTable& ht,
   unsafe_optional_ptr<ht_entry_t> entries, Vector& pointers_result_v,
@@ -521,7 +510,7 @@ static idx_t ProbeForPointersBranching(
       if (!entry.IsOccupied()) {
         break;
       }
-      if (!USE_SALTS || entry.GetSalt() == ht_entry_t::ExtractSalt(hash)) {
+      if (entry.GetSalt() == ht_entry_t::ExtractSalt(hash)) {
         const auto row_index = GetOptionalIndex<HAS_SEL>(row_sel, i);
         state.keys_to_compare_sel.set_index(compare_count++, row_index);
         pointers_result[row_index] = entry.GetPointerOrNull();
@@ -538,7 +527,7 @@ static idx_t ProbeForPointersBranching(
 //! Linear probing of all rows at once, one entry per round, without
 //! data-dependent branches; the probe works on dense indices, mapped through
 //! row_sel.
-template<bool USE_SALTS, bool HAS_SEL>
+template<bool HAS_SEL>
 static idx_t ProbeForPointersBranchless(
   JoinHashTable::ProbeState& state, JoinHashTable& ht,
   unsafe_optional_ptr<ht_entry_t> entries, Vector& pointers_result_v,
@@ -568,7 +557,7 @@ static idx_t ProbeForPointersBranchless(
     const auto row_index = GetOptionalIndex<HAS_SEL>(row_sel, i);
     const auto entry = dense_entries[i];
     pointers_result[row_index] = entry.GetPointerOrNull();
-    CheckEntry<USE_SALTS>(entry, hashes_dense[i], is_match[i], needs_next[i]);
+    CheckEntry(entry, hashes_dense[i], is_match[i], needs_next[i]);
   }
 
   // the rows whose initial entry holds another salt
@@ -593,8 +582,8 @@ static idx_t ProbeForPointersBranchless(
       const auto dense_index = state.rows_to_probe_sel.get_index(i);
       bool row_is_match;
       bool row_needs_next;
-      CheckEntry<USE_SALTS>(*get_entry(i), hashes_dense[dense_index],
-                            row_is_match, row_needs_next);
+      CheckEntry(*get_entry(i), hashes_dense[dense_index], row_is_match,
+                 row_needs_next);
       state.rows_found_sel.AppendIf(found_count, dense_index, row_is_match);
       state.rows_to_probe_sel.AppendIf(next_probe_count, dense_index,
                                        row_needs_next);
@@ -632,12 +621,11 @@ static idx_t ProbeForPointersBranchless(
 /// for each entry, do linear probing until
 /// a) an empty entry is found
 ///    -> no match
-/// b) an entry is found where (and the salt matches if USE_SALTS is true)
+/// b) an entry is found where the salt matches
 ///    -> match, add to compare sel and increase found count
 //! Returns the number of rows in keys_to_compare_sel, with their entry pointer
 //! in pointers_result_v. Short vectors and retries after a key mismatch probe
 //! with branches.
-template<bool USE_SALTS>
 static idx_t ProbeForPointers(JoinHashTable::ProbeState& state,
                               JoinHashTable& ht,
                               unsafe_optional_ptr<ht_entry_t> entries,
@@ -648,10 +636,10 @@ static idx_t ProbeForPointers(JoinHashTable::ProbeState& state,
   D_ASSERT(count <= STANDARD_VECTOR_SIZE);
   return irs::Resolve(has_row_sel, [&]<bool HAS_SEL> IRS_FORCE_INLINE {
     if (is_retry || count <= JoinHashTable::BRANCHING_PROBE_MAX_COUNT) {
-      return ProbeForPointersBranching<USE_SALTS, HAS_SEL>(
+      return ProbeForPointersBranching<HAS_SEL>(
         state, ht, entries, pointers_result_v, row_sel, count);
     }
-    return ProbeForPointersBranchless<USE_SALTS, HAS_SEL>(
+    return ProbeForPointersBranchless<HAS_SEL>(
       state, ht, entries, pointers_result_v, row_sel, count);
   });
 }
@@ -686,7 +674,6 @@ static void DensifyHashes(Vector& hashes_v, Vector& hashes_dense_v,
 //! Gets a pointer to the entry in the HT for each of the hashes_v using linear
 //! probing. Will update the key_match_sel vector and the count argument to the
 //! number and position of the matches
-template<bool USE_SALTS>
 static void GetRowPointersInternal(
   DataChunk& keys, TupleDataChunkState& key_state,
   JoinHashTable::ProbeState& state, Vector& hashes_v,
@@ -718,9 +705,9 @@ static void GetRowPointersInternal(
   std::fill_n(ht_offsets_and_salts, keys.size(), DConstants::INVALID_INDEX);
   bool is_retry = false;
   do {
-    const idx_t keys_to_compare_count = ProbeForPointers<USE_SALTS>(
-      state, ht, entries, pointers_result_v, row_sel, elements_to_probe_count,
-      has_row_sel, is_retry);
+    const idx_t keys_to_compare_count =
+      ProbeForPointers(state, ht, entries, pointers_result_v, row_sel,
+                       elements_to_probe_count, has_row_sel, is_retry);
 
     // if there are no keys to compare, we are done
     if (keys_to_compare_count == 0) {
@@ -834,11 +821,6 @@ idx_t JoinHashTable::SelectProbeCandidates(
   return approved;
 }
 
-inline bool JoinHashTable::UseSalt() const {
-  // only use salt for large hash tables
-  return this->capacity > USE_SALT_THRESHOLD;
-}
-
 void JoinHashTable::GetRowPointers(DataChunk& keys,
                                    TupleDataChunkState& key_state,
                                    ProbeState& state,
@@ -882,12 +864,8 @@ void JoinHashTable::GetRowPointers(DataChunk& keys,
            hashes);
     }
   }
-  auto entries = GetEntries();
-  irs::Resolve(UseSalt(), [&]<bool USE_SALTS> IRS_FORCE_INLINE {
-    GetRowPointersInternal<USE_SALTS>(keys, key_state, state, hashes, sel,
-                                      count, *this, entries, pointers_result_v,
-                                      match_sel, has_sel);
-  });
+  GetRowPointersInternal(keys, key_state, state, hashes, sel, count, *this,
+                         GetEntries(), pointers_result_v, match_sel, has_sel);
 }
 
 static void HashKeys(std::span<const Vector> keys, idx_t size,

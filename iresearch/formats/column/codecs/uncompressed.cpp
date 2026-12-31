@@ -39,6 +39,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
@@ -546,8 +547,8 @@ class StringLayout {
   IRS_FORCE_INLINE void Prefetch(idx_t row, uint64_t bytes) const noexcept {
     const auto offset = DictionaryOffset(_offsets[row]);
     const auto previous = row > 0 ? DictionaryOffset(_offsets[row - 1]) : 0;
-    PrefetchText(reinterpret_cast<const char*>(_dictionary_end - offset),
-                 std::min<uint64_t>(offset - previous, bytes));
+    PrefetchLines(_dictionary_end - offset,
+                  std::min<uint64_t>(offset - previous, bytes));
   }
 
   void Scan(duckdb::Vector& result, idx_t start, idx_t count,

@@ -37,6 +37,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::fast_text {
 namespace {
@@ -88,8 +89,6 @@ uint32_t Hash(std::string_view word) noexcept {
   }
   return hash;
 }
-
-bool IsContinuation(char c) noexcept { return (c & 0xC0) == 0x80; }
 
 float StdLog(float x) noexcept {
   return static_cast<float>(std::log(static_cast<double>(x) + 1e-5));
@@ -489,14 +488,14 @@ void Model::AddSubwords(std::string_view word,
                         std::vector<int32_t>& ids) const {
   const auto bucket = static_cast<uint32_t>(_bucket);
   for (size_t i = 0; i < word.size(); ++i) {
-    if (IsContinuation(word[i])) {
+    if (utf8_utils::IsContinuation(word[i])) {
       continue;
     }
     uint32_t hash = kFnvBasis;
     for (size_t j = i, n = 1;
          j < word.size() && n <= static_cast<size_t>(_maxn); ++n) {
       hash = HashStep(hash, word[j++]);
-      while (j < word.size() && IsContinuation(word[j])) {
+      while (j < word.size() && utf8_utils::IsContinuation(word[j])) {
         hash = HashStep(hash, word[j++]);
       }
       if (n >= static_cast<size_t>(_minn) &&

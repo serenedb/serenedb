@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE callouts ("Hero" TEXT, tips STRUCT("Hook" INT, "HOOK" INT));
+
+statement count 2
+INSERT INTO callouts VALUES ('Pudge', ROW(322, 1)), ('Chinchopa', ROW(17, 2));
+
+statement error
+SELECT tips.hook FROM callouts;
+----
+db error: ERROR: column reference "hook" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+query
+SELECT hero, tips."Hook" AS paid, tips."HOOK" AS missed FROM callouts ORDER BY hero;
+----
+Hero	paid	missed
+Chinchopa	17	2
+Pudge	322	1
+
+query
+SELECT hero, tips."Hook" AS tip, ban
+FROM callouts FULL JOIN (VALUES ('Pudge', true), ('Riki', false)) b("Hero", ban)
+USING ("Hero") ORDER BY 1;
+----
+Hero	tip	ban
+Chinchopa	17	NULL
+Pudge	322	t
+Riki	NULL	f
+
+statement ok
+CREATE FUNCTION courier("Hero" TEXT) RETURNS INT LANGUAGE sql RETURN (
+  SELECT tips."Hook" FROM callouts c WHERE c."Hero" = courier."Hero"
+);
+
+statement ok
+ALTER FUNCTION courier RENAME TO courier_delivery;
+
+query
+SELECT courier_delivery('Pudge') AS paid, courier_delivery('Riki') AS invisible;
+----
+paid	invisible
+322	NULL
+
+statement ok
+CREATE MACRO collect_tips("Hero") AS TABLE
+  SELECT tips."HOOK" AS missed FROM callouts c WHERE c."Hero" = collect_tips."Hero";
+
+query
+SELECT * FROM collect_tips('Chinchopa');
+----
+missed
+2

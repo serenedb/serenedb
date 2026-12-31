@@ -1,0 +1,51 @@
+statement ok
+SET debug_verification = true;
+
+query
+WITH comms(raw, slot) AS (
+    VALUES ('{"hero":"Pudge","wheel":["hook","oops"]}', 1),
+           ('{"hero":"Chinchopa","wheel":["pord weather","ez"]}', 0)
+)
+SELECT json_extract_string(raw, '$.hero') AS hero,
+       json_extract_string(raw, ['$.wheel[0]', '$.wheel[1]']) AS wheel,
+       json_extract_string(raw, '$.wheel[' || slot || ']') AS spam,
+       json_extract_string(json_set(raw, '$.wheel[1]', '"muted"')::TEXT, '$.wheel[1]') AS after_report,
+       raw::JSON -> 'wheel' ->> slot AS replay
+FROM comms ORDER BY hero;
+----
+hero	wheel	spam	after_report	replay
+Chinchopa	{"pord weather",ez}	pord weather	muted	pord weather
+Pudge	{hook,oops}	oops	muted	oops
+
+query
+WITH macros(owner, keys) AS (
+    VALUES ({'hero': 'Pudge', 'team.side': 'Dire'}::VARIANT, [['hook', 'oops']]),
+           ({'hero': 'Chinchopa', 'team.side': 'Radiant'}::VARIANT, [['ez', 'gg']])
+)
+SELECT variant_extract_string(owner, 'hero') AS hero,
+       variant_extract_string(owner, ['hero', 'team.side', 'mute']) AS profile,
+       array_ndims(keys) AS dimensions, keys[1][2] AS panic
+FROM macros ORDER BY hero;
+----
+hero	profile	dimensions	panic
+Chinchopa	{Chinchopa,Radiant,NULL}	2	gg
+Pudge	{Pudge,Dire,NULL}	2	oops
+
+query
+WITH log(line) AS (
+    VALUES ('Pudge:hook pudge:oops'), ('Chinchopa:ez Rubick:gg')
+), chat AS (
+    SELECT regexp_extract_all(line, '([A-Za-z]+):([a-z]+)', ['hero', 'ping']) AS msg
+    FROM log
+)
+SELECT format('%s said %s', msg[1].hero, msg[1].ping) AS opener,
+       msg[2].ping AS reply,
+       least(msg[1].ping COLLATE NOCASE, msg[2].ping) AS first_macro
+FROM chat ORDER BY opener;
+----
+opener	reply	first_macro
+Chinchopa said ez	gg	ez
+Pudge said hook	oops	hook
+
+statement ok
+RESET debug_verification;

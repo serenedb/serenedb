@@ -1067,19 +1067,19 @@ re2::Regexp* RegexpTree(bytes_view pattern, RegexpSyntax syntax, bool bytes,
 
 RegexpAcceptor::RegexpAcceptor(bytes_view pattern, RegexpSyntax syntax,
                                int64_t max_mem, size_t max_dfa_mem)
-  : _max_dfa_mem{max_dfa_mem} {
+  : RangedAutomaton{max_dfa_mem} {
   Compile(pattern, syntax, false, max_mem);
 }
 
 RegexpAcceptor::RegexpAcceptor(WildcardTag, bytes_view pattern, int64_t max_mem,
                                size_t max_dfa_mem)
-  : _max_dfa_mem{max_dfa_mem} {
+  : RangedAutomaton{max_dfa_mem} {
   Compile(pattern, RegexpSyntax::Perl, true, max_mem);
 }
 
 RegexpAcceptor::RegexpAcceptor(std::span<const Part> parts, int64_t max_mem,
                                size_t max_dfa_mem)
-  : _max_dfa_mem{max_dfa_mem} {
+  : RangedAutomaton{max_dfa_mem} {
   CompileParts(parts, max_mem);
 }
 
@@ -1244,46 +1244,17 @@ void RegexpAcceptor::Setup() {
       _bytes_prog->set_anchor_end(true);
       const auto* text = _prog->bytemap();
       const auto* bytes = _bytes_prog->bytemap();
-      _classes = 0;
-      for (uint32_t label = 0; label <= kMaxLabel; ++label) {
-        uint32_t c = 0;
-        for (; c != _classes; ++c) {
-          const auto seen = _representative[c];
-          if (text[seen] == text[label] && bytes[seen] == bytes[label]) {
-            break;
-          }
-        }
-        if (c == _classes) {
-          _representative[_classes++] = static_cast<uint8_t>(label);
-        }
-        _bytemap[label] = static_cast<uint8_t>(c);
-      }
+      SplitClasses([&](uint32_t label) {
+        return uint64_t{text[label]} << 8 | bytes[label];
+      });
     } else if (_prog) {
       _prog->set_anchor_end(true);
-      _classes = static_cast<uint32_t>(_prog->bytemap_range());
-      SDB_ASSERT(_classes != 0);
-      std::copy(_prog->bytemap(), _prog->bytemap() + _bytemap.size(),
-                _bytemap.begin());
-      for (int label = kMaxLabel; label >= 0; --label) {
-        _representative[_bytemap[label]] = static_cast<uint8_t>(label);
-      }
+      SetClasses(_prog->bytemap());
+      SDB_ASSERT(std::cmp_equal(_classes, _prog->bytemap_range()));
     } else {
       _classes = 1;
     }
-
-    _dead = AllocateLocked(0);
-    _dead->dead = true;
-    _unknown = AllocateLocked(0);
-    _unknown->unknown = true;
-    _unknown->lo = 0;
-    _unknown->hi = kMaxLabel;
-    _unknown->loop.words.fill(~uint64_t{0});
-    for (uint32_t c = 0; c != _classes; ++c) {
-      _dead->Next()[c].store(_dead, std::memory_order_relaxed);
-      _unknown->Next()[c].store(_unknown, std::memory_order_relaxed);
-    }
-    _dead->built.store(true, std::memory_order_relaxed);
-    _unknown->built.store(true, std::memory_order_relaxed);
+    AddTraps();
 
     if (!_prog) {
       _start = _dead;
@@ -1306,7 +1277,7 @@ void RegexpAcceptor::Setup() {
       if (row->built.load(std::memory_order_relaxed)) {
         continue;
       }
-      BuildLocked(row);
+      BuildLocked(*row);
       ++built;
       for (uint32_t c = 0; c != _classes; ++c) {
         auto* target =
@@ -1377,60 +1348,23 @@ ByteSet RegexpAcceptor::DeadBytesLocked() const {
   return dead;
 }
 
-RegexpAcceptor::State RegexpAcceptor::StepSlow(State from, uint8_t c) const {
-  Build(const_cast<Row*>(from));
-  return from->Next()[c].load(std::memory_order_acquire);
-}
-
-void RegexpAcceptor::Build(Row* row) const {
-  absl::MutexLock lock{&_mutex};
-  BuildLocked(row);
-}
-
-void RegexpAcceptor::BuildLocked(Row* row) const {
-  if (row->built.load(std::memory_order_relaxed)) {
-    return;
-  }
+RegexpAcceptor::State RegexpAcceptor::TargetLocked(const Row& from,
+                                                   byte_type label) const {
   SDB_ASSERT(_prog);
-  auto* next = row->Next();
-  for (uint32_t c = 0; c != _classes; ++c) {
-    const uint8_t label = _representative[c];
-    const int* set = row->set;
-    size_t size = row->set_size;
-    if (row->assertions) {
-      Resolve(row->set, row->set_size, BeforeByte(row->context, label),
-              _resolved, _resolved_index, _stack);
-      set = _resolved.data();
-      size = _resolved.size();
-    }
-    _queue.clear();
-    for (size_t i = 0; i != size; ++i) {
-      auto* ip = Inst(set[i]);
-      if (ip->opcode() == re2::kInstByteRange && ip->Matches(label)) {
-        AddToQueue(_queue, _index, _stack, Out(set[i], ip), 0);
-      }
-    }
-    next[c].store(InternLocked(_queue, AfterByte(label)),
-                  std::memory_order_release);
+  std::span set{from.set, from.set_size};
+  if (from.assertions) {
+    Resolve(from.set, from.set_size, BeforeByte(from.context, label), _resolved,
+            _resolved_index, _stack);
+    set = _resolved;
   }
-  uint8_t lo = 1;
-  uint8_t hi = 0;
-  for (size_t label = 0; label <= kMaxLabel; ++label) {
-    const auto* target = next[_bytemap[label]].load(std::memory_order_relaxed);
-    if (target->dead) {
-      continue;
-    }
-    if (lo > hi) {
-      lo = static_cast<uint8_t>(label);
-    }
-    hi = static_cast<uint8_t>(label);
-    if (target == row) {
-      row->loop.Add(static_cast<byte_type>(label));
+  _queue.clear();
+  for (const int id : set) {
+    auto* ip = Inst(id);
+    if (ip->opcode() == re2::kInstByteRange && ip->Matches(label)) {
+      AddToQueue(_queue, _index, _stack, Out(id, ip), 0);
     }
   }
-  row->lo = lo;
-  row->hi = hi;
-  row->built.store(true, std::memory_order_release);
+  return InternLocked(_queue, AfterByte(label));
 }
 
 RegexpAcceptor::State RegexpAcceptor::InternLocked(std::span<const int> queue,
@@ -1467,11 +1401,8 @@ RegexpAcceptor::State RegexpAcceptor::InternLocked(std::span<const int> queue,
   _canon.push_back(static_cast<int>(context));
   const std::string_view key{reinterpret_cast<const char*>(_canon.data()),
                              _canon.size() * sizeof(int)};
-  if (_dfa_mem + RowBytes(size) > _max_dfa_mem) {
-    const auto known = _rows.find(key);
-    return known == _rows.end() ? _unknown : known->second;
-  }
-  const auto make = [&] {
+  const size_t extra = key.size();
+  return Intern(_rows, key, extra, [&] {
     bool accept = match;
     if (pending != 0) {
       Resolve(_canon.data(), static_cast<uint32_t>(size), AtEnd(context),
@@ -1479,17 +1410,17 @@ RegexpAcceptor::State RegexpAcceptor::InternLocked(std::span<const int> queue,
       accept = absl::c_any_of(
         _queue, [&](int id) { return Inst(id)->opcode() == re2::kInstMatch; });
     }
-    Row* row = AllocateLocked(size);
-    auto* set = const_cast<int*>(row->set);
+    Row* row = NewRow(extra);
+    auto* set = reinterpret_cast<int*>(row->Next() + _classes);
     absl::c_copy(_canon, set);
+    row->set = set;
     row->set_size = static_cast<uint32_t>(size);
     row->context = context;
     row->assertions = pending != 0;
     row->accept = accept;
     return std::pair{
       std::string_view{reinterpret_cast<const char*>(set), key.size()}, row};
-  };
-  return containers::FindOrMake(_rows, key, make)->second;
+  });
 }
 
 void RegexpAcceptor::Resolve(const int* set, uint32_t size, uint32_t satisfied,
@@ -1499,33 +1430,6 @@ void RegexpAcceptor::Resolve(const int* set, uint32_t size, uint32_t satisfied,
   for (uint32_t i = 0; i != size; ++i) {
     AddToQueue(queue, index, stack, set[i], satisfied);
   }
-}
-
-size_t RegexpAcceptor::RowBytes(size_t set_size) const noexcept {
-  const size_t bytes = sizeof(Row) +
-                       size_t{_classes} * sizeof(std::atomic<const Row*>) +
-                       (set_size + 1) * sizeof(int);
-  return (bytes + alignof(Row) - 1) & ~(alignof(Row) - 1);
-}
-
-RegexpAcceptor::Row* RegexpAcceptor::AllocateLocked(size_t set_size) const {
-  const size_t bytes = RowBytes(set_size);
-  if (_chunk_used + bytes > _chunk_size) {
-    _chunk_size = std::max(kChunkBytes, bytes);
-    _chunks.emplace_back(std::make_unique<std::byte[]>(_chunk_size));
-    _chunk_used = 0;
-    _arena_bytes += _chunk_size;
-  }
-  auto* memory = _chunks.back().get() + _chunk_used;
-  _chunk_used += bytes;
-  _dfa_mem += bytes;
-  auto* row = new (memory) Row{};
-  auto* next = row->Next();
-  for (uint32_t c = 0; c != _classes; ++c) {
-    new (next + c) std::atomic<const Row*>{nullptr};
-  }
-  row->set = reinterpret_cast<const int*>(next + _classes);
-  return row;
 }
 
 void RegexpAcceptor::AddToQueue(std::vector<int>& queue,
@@ -1573,7 +1477,7 @@ void RegexpAcceptor::AddToQueue(std::vector<int>& queue,
 size_t RegexpAcceptor::MemoryUsage() const {
   absl::MutexLock lock{&_mutex};
   size_t bytes =
-    sizeof(*this) + _lower.capacity() + _arena_bytes +
+    sizeof(*this) + _lower.capacity() + _arena.Memory() +
     _rows.capacity() * (sizeof(std::string_view) + sizeof(Row*)) +
     _index.capacity() * sizeof(uint32_t) +
     (_queue.capacity() + _stack.capacity() + _canon.capacity()) * sizeof(int);

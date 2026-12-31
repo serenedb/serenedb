@@ -274,7 +274,6 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
                                      const WindowNaiveGlobalState& gsink,
                                      const DataChunk& bounds, Vector& result,
                                      idx_t count, idx_t row_idx) {
-  const auto& aggr = gsink.aggr;
   auto& filter_mask = gsink.filter_mask;
 
   auto pdata = FlatVector::GetDataMutable<data_ptr_t>(statep);

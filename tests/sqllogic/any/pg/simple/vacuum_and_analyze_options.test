@@ -54,6 +54,14 @@ statement ok
 ANALYZE (SKIP_LOCKED, VERBOSE false, BUFFER_USAGE_LIMIT 0) vao_a, vao_b;
 
 
+statement ok
+VACUUM (FREEZE, DISABLE_PAGE_SKIPPING) vao_a;
+
+
+statement ok
+VACUUM FREEZE ANALYZE vao_a;
+
+
 statement error
 VACUUM vao_a, vao_missing;
 ----

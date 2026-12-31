@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/parquet/column_writer.hpp"
 
 namespace duckdb {
@@ -62,6 +64,72 @@ class ListColumnWriter : public ColumnWriter {
  protected:
   ColumnWriter& GetChildWriter();
   void ResizeLevels(ListColumnWriterState& state, idx_t count) const;
+
+  template<bool NULLS_HAVE_CHILDREN, typename LENGTH>
+  void PrepareLevels(ListColumnWriterState& state, ColumnWriterState* parent,
+                     const ValidityMask& validity, idx_t count,
+                     idx_t child_levels, LENGTH&& length_of) const {
+    const idx_t vcount =
+      parent ? parent->definition_levels.size() - state.parent_index : count;
+    idx_t level_index = state.definition_levels.size();
+    ResizeLevels(state, level_index + vcount + child_levels);
+    auto* const definition_levels = state.definition_levels.data();
+    auto* const repetition_levels = state.repetition_levels.data();
+    auto* const is_empty = state.is_empty.data();
+    idx_t vector_index = 0;
+    const auto write_undefined = [&](auto level) {
+      if constexpr (NULLS_HAVE_CHILDREN) {
+        const idx_t length = length_of(vector_index);
+        std::fill_n(definition_levels + level_index, length, level);
+        level_index += length;
+      } else {
+        definition_levels[level_index] = level;
+        is_empty[level_index++] = true;
+      }
+    };
+    for (idx_t i = 0; i < vcount; i++) {
+      const idx_t parent_index = state.parent_index + i;
+      if (parent && !parent->is_empty.empty() &&
+          parent->is_empty[parent_index]) {
+        definition_levels[level_index] =
+          parent->definition_levels[parent_index];
+        repetition_levels[level_index] =
+          parent->repetition_levels[parent_index];
+        is_empty[level_index++] = true;
+        continue;
+      }
+      repetition_levels[level_index] =
+        parent && !parent->repetition_levels.empty()
+          ? parent->repetition_levels[parent_index]
+          : MaxRepeat();
+      if (parent &&
+          parent->definition_levels[parent_index] != PARQUET_DEFINE_VALID) {
+        write_undefined(parent->definition_levels[parent_index]);
+      } else if (validity.RowIsValid(vector_index)) {
+        state.num_values++;
+        const idx_t length = length_of(vector_index);
+        if (length == 0) {
+          definition_levels[level_index] = MaxDefine();
+          is_empty[level_index++] = true;
+        }
+        level_index += length;
+      } else {
+        if (!can_have_nulls) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+            ERR_MSG("Parquet writer: a REQUIRED column (a map key, or a field "
+                    "FIELD_IDS marks as not nullable) is not allowed to "
+                    "contain NULL values"));
+        }
+        state.own_null_count++;
+        state.num_values++;
+        write_undefined(MaxDefine() - 1);
+      }
+      vector_index++;
+    }
+    state.parent_index += vcount;
+    ResizeLevels(state, level_index);
+  }
 };
 
 }  // namespace duckdb

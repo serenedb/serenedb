@@ -54,6 +54,7 @@ SQLStatement:
     - CopyStatement
     - CopyVariations
     - CopySelect
+    - CopyChanges
     - CopyFile
     - CopyFromDatabase
     - CopyTable
@@ -77,6 +78,7 @@ SQLStatement:
     - PrepareStatement
     - ResetStatement
     - SelectStatement
+    - SetConstraintsStatement
     - SetStatement
     - VariableAssignment
     - TransactionStatement
@@ -88,6 +90,19 @@ SQLStatement:
     - UseStatement
     - VacuumStatement
     - ReindexStatement
+    - ClusterStatement
+    - DeclareCursorStatement
+    - FetchStatement
+    - CloseCursorStatement
+    - LockStatement
+
+ReindexStatement:
+  type: "std::unique_ptr<ReindexStatement>"
+  rules:
+    - ReindexTarget
+    - ReindexRelation
+    - ReindexSchema
+    - ReindexDatabase
 
 SelectStatement:
   type: "std::unique_ptr<SelectStatement>"
@@ -290,6 +305,7 @@ TableActionClause:
     - DropConstraint
     - EnableTrigger
     - RenameColumn
+    - AlterConstraint
     - RenameConstraint
     - ResetOptions
     - ResetPartitionedBy
@@ -307,6 +323,13 @@ TableActionClause:
     - SetDefault
     - SetNotNull
     - ValidateTableConstraint
+    - AddIdentity
+    - DropIdentity
+    - SetIdentity
+    - IdentitySetting
+    - SetIdentityKind
+    - SetIdentityOption
+    - IdentityRestart
 
 FunctionBodyClause:
   type: "FunctionBodyClause"
@@ -443,6 +466,7 @@ Expression:
     - TableFunctionCall
     - ExplainOptionValue
     - ExplainBooleanKeyword
+    - ExplainKeywordValue
     - ColumnDefaultExpr
     - SingleExpression
     - BaseExpression
@@ -465,6 +489,7 @@ Expression:
     - IsTest
     - IsLiteral
     - IsDocument
+    - IsNormalized
     - NotNull
     - NotNullKeyword
     - NotNullOperator
@@ -711,6 +736,9 @@ TableRef:
 BaseTableRef:
   type: "std::unique_ptr<BaseTableRef>"
   rules:
+    - RelationExpr
+    - OnlyTableInParens
+    - OnlyTable
     - BaseTableName
     - UnqualifiedBaseTableName
     - SchemaReservedTable
@@ -719,7 +747,13 @@ BaseTableRef:
     - TargetOptAlias
     - InsertTarget
     - TruncateTarget
+
+SelectIntoClause:
+  type: "std::unique_ptr<CreateTableInfo>"
+  rules:
     - SelectIntoClause
+    - SelectIntoTemporary
+    - SelectIntoTable
 
 ExpressionList:
   type: "std::vector<std::unique_ptr<ParsedExpression>>"
@@ -1176,6 +1210,14 @@ AlterServerOption:
     - PlainServerOption
     - SetServerOption
 
+ParsedIdentity:
+  type: "ParsedIdentity"
+  rules:
+    - IdentityOptions
+    - IdentityOption
+    - IdentitySequenceName
+    - IdentitySequenceOption
+
 SequenceOptions:
   type: "SequenceOptions"
   rules:
@@ -1193,8 +1235,8 @@ SequenceOptions:
     - SeqStartWith
     - SequenceOption
 
-AlterSequenceClause:
-  type: "AlterSequenceClause"
+SequenceChange:
+  type: "SequenceChange"
   rules:
     - AlterSequenceOption
     - AlterSequenceSetting
@@ -1250,6 +1292,14 @@ TableElement:
     - CreateTableColumnElement
     - CreateTableColumnDefinition
     - CreateTableConstraint
+    - CreateTableLike
+
+LikeOption:
+  type: "LikeOption"
+  rules:
+    - LikeOption
+    - IncludedPart
+    - ExcludedPart
 
 ColumnWithClauses:
   type: "ColumnWithClauses"
@@ -1276,6 +1326,7 @@ ColumnClause:
     - DomainConstraint
     - NamedDomainConstraint
     - DomainConstraintElement
+    - IdentityConstraint
 
 String:
   type: "std::string"
@@ -1294,6 +1345,7 @@ String:
     - AlterGroupAction
     - MacroOrFunction
     - MemberOptionName
+    - NormalForm
     - PasswordEncryption
     - PrivilegeKeyword
     - PublicationChange
@@ -1334,6 +1386,7 @@ String:
     - AnyOperatorLiteral
     - Term
     - ZoneSign
+    - FetchFrom
     - Factor
     - ExponentOperator
     - PrefixOperator
@@ -1364,7 +1417,10 @@ String:
     - OptVerbose
     - UpdateSetColumnTarget
     - ReindexKind
+    - ReindexDatabaseKind
     - ReindexConcurrently
+    - LockMode
+    - LockModeWord
 
 Bool:
   type: "bool"
@@ -1406,6 +1462,13 @@ Bool:
     - PersistentKeyword
     - TemporaryKeyword
     - OptionBool
+    - ForReadOnly
+    - CursorHold
+    - WithHold
+    - WithoutHold
+    - FetchOrMove
+    - FetchKeyword
+    - MoveKeyword
     - CopyDatabaseFlag
     - SchemaOrData
     - CopySchema
@@ -1430,15 +1493,10 @@ Bool:
     - DropBehavior
     - CascadeDropBehavior
     - RestrictDropBehavior
-    - TruncateOnly
     - TruncateStar
     - TruncateIdentityClause
     - TruncateRestart
     - TruncateContinue
-    - OverridingClause
-    - OverridingKind
-    - OverridingSystem
-    - OverridingUser
     - AnyOrAll
     - SubqueryAny
     - SubqueryAll
@@ -1478,10 +1536,16 @@ Bool:
     - RunningSemantics
     - FinalSemantics
     - QuantifierReluctant
+    - IdentityKind
+    - IdentityAlways
+    - IdentityByDefault
 
 Int64:
   type: "int64_t"
   rules:
+    - FetchAmount
+    - FetchAll
+    - FetchCount
     - ArrayBounds
     - ArrayKeywordWithBounds
     - SquareBracketsArray
@@ -1542,6 +1606,17 @@ ConstraintCheckMode:
     - ConstraintTiming
     - ImmediateConstraint
     - DeferredConstraint
+    - ConstraintAttributes
+    - ConstraintsTime
+
+ConstraintAttribute:
+  type: "ConstraintAttribute"
+  rules:
+    - ConstraintAttribute
+    - DeferrableAttribute
+    - NotDeferrableAttribute
+    - InitiallyDeferred
+    - InitiallyImmediate
 
 TriggerTiming:
   type: "TriggerTiming"
@@ -1633,6 +1708,8 @@ OrderTypeValue:
     - NearestDistance
     - NearestSimilarity
     - DescOrAsc
+    - OrderDirection
+    - OrderUsing
 
 OrderByNullTypeValue:
   type: "OrderByNullType"
@@ -1661,6 +1738,14 @@ DiscardTarget:
     - DiscardPlans
     - DiscardSequences
     - DiscardTemp
+
+InsertOverriding:
+  type: "InsertOverriding"
+  rules:
+    - OverridingClause
+    - OverridingKind
+    - OverridingSystem
+    - OverridingUser
 
 InsertColumnOrder:
   type: "InsertColumnOrder"
@@ -1774,9 +1859,42 @@ BinaryExpressionTail:
     - MultiplicativeExpressionTail
     - ExponentiationExpressionTail
 
+CursorOption:
+  type: "CursorOption"
+  rules:
+    - CursorOption
+    - CursorBinary
+    - CursorInsensitive
+    - CursorAsensitive
+    - CursorNoScroll
+    - CursorScroll
+
+FetchArguments:
+  type: "FetchArguments"
+  rules:
+    - FetchArguments
+    - FetchWithTarget
+    - FetchNextRow
+
+FetchTarget:
+  type: "FetchTarget"
+  rules:
+    - FetchTarget
+    - FetchNext
+    - FetchPrior
+    - FetchFirst
+    - FetchLast
+    - FetchAbsolute
+    - FetchRelative
+    - FetchForward
+    - FetchBackward
+    - FetchRows
+
 IdentifierType:
   type: "Identifier"
   rules:
+    - CloseTarget
+    - CloseAll
     - AnalyzeKeyword
     - ColId
     - ColIdOrString
@@ -1905,6 +2023,9 @@ overrides:
   PartitionOptions: "std::vector<SharedExpression>"
   SortedOptions: "std::vector<ParsedSortKey>"
   DefaultPrivInSchema: "std::vector<QualifiedName>"
+  ConstraintsToSet: "std::vector<QualifiedName>"
+  AllConstraints: "std::vector<QualifiedName>"
+  NamedConstraints: "std::vector<QualifiedName>"
   MemberOptionList: "std::vector<MemberOptionClause>"
   ServerOptions: "std::vector<ServerOption>"
   OrderByExpression: "OrderByNode"

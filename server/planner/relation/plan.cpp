@@ -122,6 +122,7 @@ std::vector<RelationColumn> TableColumns(
       .oid = column.oid,
       .storage = column.storage,
       .in_row = stored ? in_row++ : RelationColumn::kNotInRow,
+      .identity = column.identity,
       .generated = column.IsGenerated(),
       .not_null = required.Has(column.oid),
     });
@@ -156,7 +157,7 @@ RelationKey KeyOf(const catalog::TableDefinition& table,
   RelationKey key{
     .constraint = constraint.oid,
     .primary = constraint.type == catalog::Constraint::Type::Primary,
-    .deferred = constraint.IsDeferred(),
+    .deferrable = constraint.IsDeferrable(),
   };
   key.columns.reserve(constraint.columns.size());
   for (const auto column : constraint.columns) {
@@ -288,7 +289,8 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
   if (insert.action_type == duckdb::OnConflictAction::THROW) {
     auto& result = planner.Make<SereneDBSearchInsert>(
       table, RowRules{context, scope, table}, std::move(insert.types),
-      insert.estimated_cardinality, insert.return_chunk, order);
+      insert.estimated_cardinality, insert.return_chunk, order,
+      insert.row_id_handling);
     irs::utils::downCast<SereneDBSearchInsert>(result).Return(insert);
     result.children.emplace_back(child);
     ShareScanPayloads(child);
@@ -310,7 +312,8 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                        : RowRules{context, scope, table};
   auto& result = planner.Make<SereneDBSearchUpsert>(
     table, std::move(rules), std::move(insert.types),
-    insert.estimated_cardinality, insert.return_chunk, order, replace, in_place,
+    insert.estimated_cardinality, insert.return_chunk, order,
+    insert.row_id_handling, replace, in_place,
     std::move(insert.conflict_target), std::move(patched));
   irs::utils::downCast<SereneDBSearchInsert>(result).Return(insert);
   result.children.emplace_back(child);
@@ -393,11 +396,23 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
   result->action_type = action.action_type;
   result->condition = std::move(action.condition);
   result->on_conflict_update = action.on_conflict_update;
+  result->shared = std::move(action.shared);
   const auto cast_to = [&](std::unique_ptr<duckdb::Expression>& value,
                            duckdb::idx_t in_row) {
     value = duckdb::BoundCastExpression::AddCastToType(
       context, std::move(value), *row_types[in_row]);
   };
+  const auto carry =
+    [&](std::vector<std::unique_ptr<duckdb::Expression>> columns) {
+      if (!result->shared.empty()) {
+        for (auto& column : columns) {
+          auto carried = std::make_unique<duckdb::BoundReferenceExpression>(
+            column->GetReturnType(), result->shared.size());
+          result->shared.push_back(std::exchange(column, std::move(carried)));
+        }
+      }
+      result->expressions.append_range(std::views::as_rvalue(columns));
+    };
   const auto plan = [&](duckdb::LogicalWrite& write,
                         duckdb::PhysicalOperator& source) {
     write.return_chunk = merge.return_chunk;
@@ -425,16 +440,16 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
             value->GetReturnType(), result->expressions.size()));
         result->expressions.push_back(std::move(value));
       }
-      for (auto& column : PassedReferences(merge)) {
+      for (size_t i = 0; i != merge.passed.size(); ++i) {
         update.expressions.push_back(
           std::make_unique<duckdb::BoundReferenceExpression>(
-            column->GetReturnType(), result->expressions.size()));
-        result->expressions.push_back(std::move(column));
+            merge.passed[i], result->expressions.size() + i));
       }
-      result->expressions.append_range(
-        std::views::as_rvalue(RowIdReferences(merge, input)));
+      carry(PassedReferences(merge));
+      carry(RowIdReferences(merge, input));
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
       update.columns = std::move(action.columns);
+      update.row_id_handling = merge.row_id_handling;
       update.update_is_del_and_insert = action.update_is_del_and_insert;
       update.update_column_count = action.update_column_count;
       plan(update, source);
@@ -445,6 +460,7 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
       duckdb::LogicalDelete del{merge.relation, merge.scope,
                                 duckdb::TableIndex{0}};
       del.expressions = RowIdReferences(merge, input);
+      del.row_id_handling = merge.row_id_handling;
       del.return_columns.reserve(merge.delete_return_columns.size());
       for (const auto column : merge.delete_return_columns) {
         if (column == duckdb::DConstants::INVALID_INDEX) {
@@ -467,12 +483,12 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
                 action.columns.empty() ? i : action.columns[i].index);
       }
       result->expressions = std::move(action.expressions);
-      absl::c_move(PassedReferences(merge),
-                   std::back_inserter(result->expressions));
+      carry(PassedReferences(merge));
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
       duckdb::LogicalInsert insert{merge.relation, merge.scope,
                                    duckdb::TableIndex{0}};
       insert.columns = std::move(action.columns);
+      insert.row_id_handling = merge.row_id_handling;
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
         irs::utils::downCast<SereneDBSearchInsert>(*result->op)
@@ -771,6 +787,17 @@ ConflictReplace ReplaceOnConflict(
                        return ExactKeyType(table.columns[column].type);
                      }),
   };
+}
+
+std::unique_ptr<const search::RowsRemovedByStatement> RemovedRowsOf(
+  duckdb::ClientContext& context, catalog::Oid table) {
+  if (table == 0) {
+    return nullptr;
+  }
+  auto& connection = ConnectionContext::Get(context);
+  auto store = std::static_pointer_cast<search::Store>(
+    connection.View().Get(table).running);
+  return connection.Transaction().Writes().RemovedByStatement(context, *store);
 }
 
 std::unique_ptr<duckdb::RowIdSet> MatchedRowsOf(

@@ -298,6 +298,12 @@
         "name": "returning_names",
         "type": "ReturningNames",
         "default": "ReturningNames()"
+      },
+      {
+        "id": 210,
+        "name": "overriding",
+        "type": "InsertOverriding",
+        "default": "InsertOverriding::NONE"
       }
     ],
     "text": [
@@ -324,6 +330,7 @@
       "alias",
       "default_values",
       "column_order",
+      "overriding",
       {
         "name": "qualified_name",
         "type": "QualifiedName",

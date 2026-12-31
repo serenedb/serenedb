@@ -14,10 +14,10 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statement parses, and not all underlying functionality is implemented. Among the statements that fail to parse are:
 
-- `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`
+- `SAVEPOINT`
 - `SELECT ... FOR UPDATE` and `FETCH FIRST ... WITH TIES`
 - `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
-- `CREATE UNLOGGED TABLE` and identity columns
+- `CREATE UNLOGGED TABLE`
 - `DO`
 
 SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY`, `UNLISTEN` and `CREATE PUBLICATION` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
@@ -35,11 +35,13 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | DROP TABLE              | Yes           |     |
 | Default Values          | Yes           |   |
 | GENERATED               | Yes           |  |
+| Identity Columns        | Yes           | `GENERATED ... AS IDENTITY` with its options, `OVERRIDING` and the forms of `ALTER TABLE`; see [Identity Columns](../sql/statements/create-table.md#identity-columns) |
 | Check Constraints       | Yes           |   |
 | Not-Null Constraints    | Yes           |   |
 | Unique Constraints      | Yes           |   |
 | Primary Keys            | Yes           |   |
 | Foreign Keys            | Yes           | Enforced; referential actions such as `ON DELETE CASCADE` are not supported |
+| Deferrable Constraints  | Yes           | [`DEFERRABLE`, `INITIALLY DEFERRED`](../sql/constraints.md#deferred-checking) and `SET CONSTRAINTS` for primary keys, unique constraints and foreign keys |
 | Named Constraints       | Yes           |  |
 | Exclusion Constraints   | No            | `EXCLUDE` in `CREATE TABLE` or `ALTER TABLE ... ADD CONSTRAINT` is a syntax error |
 | System Columns          | Partial       | Every table has `tableoid`, `ctid`, `xmin`, `xmax`, `cmin` and `cmax`. `ctid` identifies a row and orders rows by their position, but its block and offset don't name storage pages, and the row a `ctid` names can move after an `UPDATE`, a commit, a compaction or an index build (see [Row IDs](../sql/select/index.md#row-ids)). `xmin`, `xmax`, `cmin` and `cmax` are always `0`. |
@@ -53,6 +55,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | ADD CHECK          | Yes           |                                                              |
 | ADD CONSTRAINT     | Yes           | `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY` constraints; `NOT VALID` for `CHECK` and `FOREIGN KEY` |
 | ADD FOREIGN KEY    | Yes           |  |
+| ALTER CONSTRAINT   | Yes           | When a foreign key is checked |
 | VALIDATE CONSTRAINT | Yes          |  |
 | DROP CONSTRAINT    | Yes           |                                                              |
 | ALTER COLUMN       | Yes           | `TYPE`, `SET`/`DROP DEFAULT` and `SET`/`DROP NOT NULL` |
@@ -97,7 +100,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | CREATE SCHEMA              | Partial       | [`CREATE SCHEMA`](../sql/statements/create-schema.md) takes no `CREATE` or `GRANT` statements after the name; it adds `OR REPLACE` |
 | DROP SCHEMA                | Yes           |      |
 | search_path                | Yes           |              |
-| Table Inheritance          | No            |                                                                |
+| Table Inheritance          | No            | `ONLY` before a table name is accepted: there are no child tables that it could leave out |
 | Table Partitioning         | No            |                                                                |
 | Foreign Data Wrappers      | Partial       | Built-in wrappers for [`CREATE SERVER`](../sql/statements/create-server.md), with `GRANT USAGE ON FOREIGN DATA WRAPPER`; no `CREATE FOREIGN DATA WRAPPER`, user mappings or foreign tables |
 | Views                      | Partial       | [Views](../sql/statements/create-view.md) are read-only, so `WITH CHECK OPTION` is not supported; a view with `SELECT *` also returns the columns the table gets later |
@@ -107,7 +110,10 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Custom Types               | Yes           |                                                 |
 | Triggers                   | Partial       | The body of `CREATE TRIGGER` is one `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, which reads the row through `NEW` and `OLD` and the statement's rows through `REFERENCING NEW TABLE` and `OLD TABLE`; `EXECUTE FUNCTION`, `INSTEAD OF` and triggers on views are not supported. A table has either `FOR EACH ROW` or `FOR EACH STATEMENT` triggers for an event, not both. `FOR EACH ROW` triggers are `AFTER INSERT` or `AFTER DELETE`, on tables without generated columns. Their body can't be an `UPDATE`, and a statement that fires them can't be a `MERGE` or have `ON CONFLICT` or `RETURNING`. `INSERT ... ON CONFLICT DO UPDATE` fires the statement triggers of `INSERT` and of `UPDATE`, and `MERGE` those of its actions. Transition tables don't work with `DO UPDATE` and with a `MERGE` that has several kinds of actions, and `OLD TABLE` not with an `UPDATE` of a `MERGE`. The body of an `AFTER ... FOR EACH STATEMENT` trigger reads its table as it was before the statement, where PostgreSQL's sees the rows the statement wrote; its transition tables hold them. |
 | Prepared Statements        | Yes           |                                                 |
+| Cursors                    | Yes           | [`DECLARE`, `FETCH`, `MOVE` and `CLOSE`](../sql/statements/cursors.md) in every direction and `WITH HOLD`; a cursor needs `SCROLL` to go back once it has returned rows, and `WHERE CURRENT OF` is not supported |
 | Advisory Locks             | No            |                                                 |
+| LOCK TABLE                 | Partial       | `LOCK TABLE ... IN ACCESS SHARE MODE` in a `REPEATABLE READ` transaction, as [`pg_dump`](../../operate/backup.md#pg_dump) runs it: the transaction reads the tables as they were when it began, whatever other sessions drop or alter. The other modes are not supported, because [a transaction never waits for another one](#conflicts-are-errors-not-waits) |
+| CLUSTER                    | No            | A table keeps no order by an index. [`CREATE TABLE ... SORTED BY`](../sql/statements/create-table.md) keeps its rows in the order of a key |
 
 ## Data Manipulation
 | Feature      | Support State | Details        |
@@ -122,6 +128,9 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | COPY TO      | Yes           |      |
 | ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions and the predicate of a partial index; `ON CONFLICT ON CONSTRAINT` is not supported. The condition after a target has to contain the predicate of an index as it is written |
 
+<a id="exploiting-functional-dependencies-for-group-by"></a>
+<a id="group-by-and-primary-keys"></a>
+
 ## Queries
 | Feature                    | Support State | Details        |
 |----------------------------|---------------|----------------|
@@ -134,7 +143,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Column Definition Lists    | No            |                |
 | Lateral Subqueries         | Yes           |                |
 | User-Specified Aliases     | Yes           |                |
-| GROUP BY                   | Yes           |  |
+| GROUP BY                   | Yes           | With the [primary key](../sql/select/index.md#group-by-and-primary-keys) of a table in it, the other columns of the table can be read too |
 | HAVING                     | Yes           |  |
 | GROUPING SETS              | Yes           |                |
 | CUBE                       | Yes           |                |
@@ -273,7 +282,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | lpad                | Yes           |                                                            |
 | ltrim               | Yes           | Same as `btrim`                                            |
 | normalize           | Yes           |                                                            |
-| is_normalized       | Yes           | The syntax `x IS NORMALIZED` is not supported              |
+| is_normalized       | Yes           |                                                            |
 | octet_length        | Yes           |                                                            |
 | overlay             | Yes           |                                                            |
 | position            | Yes           |                                                            |
@@ -370,15 +379,15 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 |---------------------------|---------------|-----------------------------------------------------|
 | LIKE                      | Yes           |                                                     |
 | SIMILAR TO                | Yes           |                                                     |
-| regexp_count              | Partial       | The `flags` argument is not supported               |
-| regexp_instr              | Partial       | The `endoption`, `flags` and `subexpr` arguments are not supported |
+| regexp_count              | Yes           |                                                     |
+| regexp_instr              | Yes           |                                                     |
 | regexp_like               | Yes           |                                                     |
-| regexp_match              | Partial       | The `flags` argument is not supported               |
+| regexp_match              | Yes           |                                                     |
 | regexp_matches            | Partial       | Returns `BOOLEAN`, as `regexp_like` does             |
-| regexp_replace            | Partial       | The `start` and `N` arguments are not supported      |
+| regexp_replace            | Yes           |                                                     |
 | regexp_split_to_array     | Yes           |                                                     |
 | regexp_split_to_table     | Yes           |                          |
-| regexp_substr             | Partial       | The `flags` and `subexpr` arguments are not supported |
+| regexp_substr             | Yes           |                                                     |
 
 #### Data Type Formatting
 | Feature       | Support State | Details                |
@@ -399,10 +408,10 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | clock_timestamp        | Yes           |                          |
 | pg_sleep_for           | Yes           | Also `pg_sleep_until`    |
 | current_date           | Yes           |                          |
-| current_time           | Partial       | A precision is not accepted: `current_time(2)` fails |
+| current_time           | Yes           |                          |
 | current_timestamp      | Yes           |                          |
-| date_add               | Partial       | possible with +. The form with a time zone, `date_add(timestamptz, interval, text)`, is missing |
-| date_bin               | Partial       | `timestamp` only: no `timestamptz` form |
+| date_add               | Yes           | Also possible with +     |
+| date_bin               | Yes           |                          |
 | date_part              | Yes           | Returns `bigint` for every part but `epoch` and `julian`, where PostgreSQL returns `double precision`: `second` is whole seconds, so `date_part('second', TIMESTAMP '2020-01-01 12:00:00.5')` is `0`, not `0.5` |
 | date_subtract          | Yes           |                          |
 | date_trunc             | Yes           |                          |
@@ -411,7 +420,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | justify_days           | Yes           |                          |
 | justify_hours          | Yes           |                          |
 | justify_interval       | Yes           |                          |
-| localtime              | Partial       | A precision is not accepted: `localtime(1)` fails |
+| localtime              | Yes           |                          |
 | localtimestamp         | Yes           |                          |
 | make_date              | Yes           | The year 0 is 1 BC, where PostgreSQL gives an error |
 | make_interval          | Yes           |                          |
@@ -826,7 +835,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_get_function_sqlbody            | Yes           | The body of a function made with `RETURN` or `BEGIN ATOMIC`; `NULL` for a macro and a body given as a string, which `prosrc` shows |
 | pg_get_partkeydef                  | Yes           | Always `NULL`, as is `pg_get_partition_constraintdef`: there are no partitioned tables |
 | pg_get_statisticsobjdef            | Yes           | Always `NULL`, as are `pg_get_statisticsobjdef_columns` and `pg_get_statisticsobjdef_expressions`: there are no extended statistics |
-| pg_get_serial_sequence             | Yes           | The sequence that belongs to the column: one made with `SERIAL`, or with `OWNED BY` |
+| pg_get_serial_sequence             | Yes           | The sequence that belongs to the column: one made with `SERIAL` or `GENERATED ... AS IDENTITY`, or with `OWNED BY` |
 | pg_get_replica_identity_index      | Yes           | The index of the table's primary key; `NULL` for a table without one |
 | format_type                        | Yes           | Prints type modifiers, for example `numeric(10,2)`, `character varying(50)` and `timestamp(3) without time zone` |
 | to_regclass                        | Yes           | Also `to_regtype`, `to_regtypemod`, `to_regproc`, `to_regprocedure`, `to_regnamespace`, `to_regrole`, `to_regcollation`, `to_regoper` and `to_regoperator`; they return `NULL` where the cast would fail |
@@ -1082,13 +1091,3 @@ On an attached PostgreSQL, the same `CREATE TABLE` errors because PostgreSQL doe
 SereneDB runs the statement and creates the table successfully, confirmed by the following query:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_012" />
-
-<a id="exploiting-functional-dependencies-for-group-by"></a>
-
-### `GROUP BY` and Primary Keys
-
-PostgreSQL can exploit functional dependencies, such as `i -> j` in the following query, and runs it. SereneDB instead raises the error shown below:
-
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/functional_dependencies/example_013" />
-
-To work around this, add the other attributes or use the [`GROUP BY ALL` clause](../sql/select/index.md#group-by-all).

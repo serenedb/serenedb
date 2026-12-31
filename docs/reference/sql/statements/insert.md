@@ -97,6 +97,10 @@ It's important to note that when using `INSERT INTO ... BY NAME`, the column nam
 
 `BY NAME` takes neither a column list, `VALUES` nor `DEFAULT VALUES`: each of these is an error.
 
+## `OVERRIDING` Clause
+
+`OVERRIDING SYSTEM VALUE` or `OVERRIDING USER VALUE`, after the column list, says what happens to the values given for [identity columns](./create-table.md#identity-columns): they are written, or replaced by numbers from the sequence.
+
 ## `ON CONFLICT` Clause
 
 An `ON CONFLICT` clause can be used to perform a certain action on conflicts that arise from `UNIQUE` or `PRIMARY KEY` constraints.

@@ -33,6 +33,7 @@
 #include "server/execution/dml/table_write.hpp"
 #include "server/execution/index/sink_rows.hpp"
 #include "server/planner/operator/insert.hpp"
+#include "server/planner/operator/row_id_handling.hpp"
 #include "server/storage/keys/conflict_target.hpp"
 #include "server/storage/writes.hpp"
 
@@ -46,7 +47,8 @@ class SereneDBSearchInsert : public TableWrite {
   SereneDBSearchInsert(duckdb::PhysicalPlan& plan, const catalog::Object& table,
                        RowRules rules, std::vector<duckdb::LogicalType> types,
                        duckdb::idx_t estimated_cardinality, bool return_chunk,
-                       InsertOrder order);
+                       InsertOrder order,
+                       duckdb::RowIdHandling row_id_handling);
 
   std::string GetName() const override { return "INSERT"; }
 
@@ -77,6 +79,7 @@ class SereneDBSearchInsert : public TableWrite {
 
  protected:
   search::KeyConflict _conflict = search::KeyConflict::Unique;
+  const duckdb::RowIdHandling _row_id_handling;
   const RowRules _rules;
   size_t _passed = 0;
 };
@@ -86,7 +89,8 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
   SereneDBSearchUpsert(duckdb::PhysicalPlan& plan, const catalog::Object& table,
                        RowRules rules, std::vector<duckdb::LogicalType> types,
                        duckdb::idx_t estimated_cardinality, bool return_chunk,
-                       InsertOrder order, bool replace, bool in_place,
+                       InsertOrder order, duckdb::RowIdHandling row_id_handling,
+                       bool replace, bool in_place,
                        search::ConflictTarget target,
                        std::vector<PatchedColumn> patched);
 

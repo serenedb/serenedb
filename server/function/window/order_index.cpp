@@ -271,13 +271,21 @@ std::optional<idx_t> WindowOrderIndex::SelectFrom(const FrameBounds& frame,
   const auto range = wavelet.RangeOf(frame);
   const auto count = range.end - range.begin;
   const bool is_behind = offset > 0;
-  if ((offset == 1 || offset == -1) && count <= kScannedRows) {
-    const auto place = is_behind ? PlaceFrom(range, Place(row) + 1)
-                                 : PlaceBelow(range, Place(row));
-    if (place == DConstants::INVALID_INDEX) {
-      return std::nullopt;
+  if (offset == 1 || offset == -1) {
+    static constexpr idx_t kNearDistance = 8;
+    if (count == counted_count && row_count <= kNearDistance * count) {
+      if (const auto near = SelectNear(Place(row), is_behind)) {
+        return near;
+      }
     }
-    return RowAt(place);
+    if (count <= kScannedRows) {
+      const auto place = is_behind ? PlaceFrom(range, Place(row) + 1)
+                                   : PlaceBelow(range, Place(row));
+      if (place == DConstants::INVALID_INDEX) {
+        return std::nullopt;
+      }
+      return RowAt(place);
+    }
   }
   const auto counted = CountBefore(range, Place(row) + is_behind);
   const auto distance = is_behind ? static_cast<idx_t>(offset)
@@ -289,6 +297,24 @@ std::optional<idx_t> WindowOrderIndex::SelectFrom(const FrameBounds& frame,
   const auto place =
     count == row_count ? n : wavelet.matrix.Select(std::array{range}, 1, n);
   return RowAt(place);
+}
+
+std::optional<idx_t> WindowOrderIndex::SelectNear(const idx_t place,
+                                                  const bool is_behind) const {
+  static constexpr idx_t kNearPlaces = 16;
+  const auto last =
+    std::min(kNearPlaces, is_behind ? row_count - 1 - place : place);
+  const auto& included = wavelet.included;
+  return ResolveIndex([&]<typename E> -> std::optional<idx_t> {
+    const auto* const rows = std::get<Places<E>>(places).rows.get();
+    for (idx_t i = 1; i <= last; ++i) {
+      const idx_t row = rows[is_behind ? place + i : place - i];
+      if (!included.Size() || included.Contains(row)) {
+        return row;
+      }
+    }
+    return std::nullopt;
+  });
 }
 
 idx_t WindowOrderIndex::PlaceFrom(const WindowWavelet::Range& range,

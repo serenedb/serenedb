@@ -272,8 +272,12 @@ PhysicalOperator& PhysicalPlanGenerator::PlanComparisonJoin(
   switch (op.join_type) {
     case JoinType::SEMI:
     case JoinType::ANTI:
-    case JoinType::MARK:
       can_merge = can_merge && op.conditions.size() == 1;
+      break;
+    case JoinType::MARK:
+      can_merge =
+        can_merge && op.conditions.size() == 1 &&
+        op.conditions[0].GetLHS().GetReturnType().id() != LogicalTypeId::UNION;
       break;
     case JoinType::RIGHT_ANTI:
     case JoinType::RIGHT_SEMI:

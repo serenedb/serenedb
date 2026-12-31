@@ -123,6 +123,13 @@ bool Serves(std::string_view scope, std::string_view path) {
 
 }  // namespace
 
+void AddTextOptions(duckdb::named_parameter_type_map_t& parameters,
+                    std::span<const std::string_view> names) {
+  for (const auto name : names) {
+    parameters.emplace(name, duckdb::LogicalType::VARCHAR);
+  }
+}
+
 std::optional<size_t> MatchedLength(std::span<const std::string> scope,
                                     std::string_view path) {
   if (scope.empty()) {

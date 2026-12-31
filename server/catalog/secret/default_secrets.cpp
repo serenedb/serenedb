@@ -47,8 +47,7 @@ const char* FromEnvironment(const char* name) {
 template<bool Environment>
 std::unique_ptr<KeyValueSecret> Create(ClientContext& context,
                                        CreateSecretInput& input) {
-  auto secret = std::make_unique<KeyValueSecret>(input.scope, input.type,
-                                                 input.provider, input.name);
+  auto secret = std::make_unique<KeyValueSecret>(input);
   for (const auto* option : kProxyOptions) {
     secret->TrySetValue(option, input);
     if constexpr (Environment) {

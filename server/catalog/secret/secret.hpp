@@ -50,6 +50,9 @@ struct SecretProvider {
   duckdb::named_parameter_type_map_t parameters;
 };
 
+void AddTextOptions(duckdb::named_parameter_type_map_t& parameters,
+                    std::span<const std::string_view> names);
+
 struct SecretTypeDefinition : Definition {
   static constexpr auto kKind = Kind::SecretType;
 

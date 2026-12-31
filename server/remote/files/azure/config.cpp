@@ -46,9 +46,6 @@ constexpr std::string_view kDevelopmentKey =
   "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/"
   "K1SZFPTOtr/KBHBeksoGMGw==";
 
-constexpr const char* kPrefixes[] = {"azure://", "az://", "abfss://",
-                                     "abfs://"};
-
 [[noreturn]] void Malformed(std::string_view url) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -215,7 +212,7 @@ void Apply(const duckdb::KeyValueSecret& secret, const Url& url,
 
 Url Url::Parse(std::string_view url) {
   bool known = false;
-  for (const auto* prefix : kPrefixes) {
+  for (const auto prefix : kPrefixes) {
     known = known || absl::StartsWith(url, prefix);
   }
   if (!known) {

@@ -24,8 +24,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdlib>
-#include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -50,6 +50,8 @@
 
 namespace irs::httpfs {
 namespace {
+
+using sdb::catalog::AddTextOptions;
 
 constexpr const char* kPlainOptions[] = {
   "key_id",
@@ -76,24 +78,27 @@ int64_t NowMs() {
     duckdb::Timestamp::GetCurrentTimestamp());
 }
 
-std::vector<std::string> DefaultScope(std::string_view type) {
+std::span<const std::string_view> DefaultScope(std::string_view type) {
+  static constexpr std::string_view kS3[] = {"s3://", "s3n://", "s3a://"};
+  static constexpr std::string_view kR2[] = {"r2://"};
+  static constexpr std::string_view kGcs[] = {"gcs://", "gs://", "gcss://"};
+  static constexpr std::string_view kEverything[] = {""};
   if (type == "s3") {
-    return {"s3://", "s3n://", "s3a://"};
+    return kS3;
   }
   if (type == "r2") {
-    return {"r2://"};
+    return kR2;
   }
   if (type == "gcs") {
-    return {"gcs://", "gs://", "gcss://"};
+    return kGcs;
   }
-  return {""};
+  return kEverything;
 }
 
 std::unique_ptr<duckdb::KeyValueSecret> MakeSecret(
   const duckdb::CreateSecretInput& input) {
-  auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    input.scope.empty() ? DefaultScope(input.type) : input.scope, input.type,
-    input.provider, input.name);
+  auto secret =
+    std::make_unique<duckdb::KeyValueSecret>(input, DefaultScope(input.type));
   secret->redact_keys = {"secret",    "session_token", "bearer_token",
                          "sse_c_key", "refresh_info",  "http_proxy_password"};
   for (const auto* option : kPlainOptions) {
@@ -310,8 +315,7 @@ std::string Required(const duckdb::CreateSecretInput& input,
 
 std::unique_ptr<duckdb::KeyValueSecret> CreateGoogle(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
-  auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    input.scope, input.type, input.provider, input.name);
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(input);
   secret->redact_keys = {"access_token", "service_account_key_path"};
   auto& values = secret->secret_map;
   if (input.provider == "service_account") {
@@ -331,9 +335,8 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateGoogle(
 
 std::unique_ptr<duckdb::KeyValueSecret> TokenSecret(
   const duckdb::CreateSecretInput& input, std::string token) {
-  auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    input.scope.empty() ? std::vector<std::string>{"hf://"} : input.scope,
-    input.type, input.provider, input.name);
+  static constexpr std::string_view kScope[] = {"hf://"};
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(input, kScope);
   secret->secret_map["token"] = std::move(token);
   secret->redact_keys = {"token"};
   return secret;
@@ -386,28 +389,22 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateHfFromChain(
     input, FirstLine(cloud::HomePath(".cache/huggingface/token")).value_or(""));
 }
 
-void AddText(duckdb::named_parameter_type_map_t& parameters,
-             std::initializer_list<const char*> names) {
-  for (const auto* name : names) {
-    parameters.emplace(name, duckdb::LogicalType::VARCHAR);
-  }
-}
-
 duckdb::named_parameter_type_map_t RequestParameters(std::string_view type) {
   duckdb::named_parameter_type_map_t parameters{
     {"use_ssl", duckdb::LogicalType::BOOLEAN},
     {"url_compatibility_mode", duckdb::LogicalType::BOOLEAN},
     {"requester_pays", duckdb::LogicalType::BOOLEAN},
   };
-  AddText(parameters, {"key_id", "secret", "region", "session_token",
-                       "endpoint", "url_style", "kms_key_id", "http_proxy",
-                       "http_proxy_password", "http_proxy_username"});
+  AddTextOptions(parameters, {"key_id", "secret", "region", "session_token",
+                              "endpoint", "url_style", "kms_key_id",
+                              "http_proxy", "http_proxy_password",
+                              "http_proxy_username"});
   if (type == "s3") {
-    AddText(parameters, {"sse_c_key"});
+    AddTextOptions(parameters, {"sse_c_key"});
   } else if (type == "r2") {
-    AddText(parameters, {"account_id"});
+    AddTextOptions(parameters, {"account_id"});
   } else if (type == "gcs") {
-    AddText(parameters, {"user_project"});
+    AddTextOptions(parameters, {"user_project"});
   }
   return parameters;
 }
@@ -420,16 +417,16 @@ std::vector<sdb::catalog::SecretProvider> RequestProviders(
   config.emplace("verify_ssl", duckdb::LogicalType::BOOLEAN);
   config.emplace("extra_http_headers", text_map);
   config.emplace("refresh_info", text_map);
-  AddText(config, {"refresh"});
+  AddTextOptions(config, {"refresh"});
 
   auto chain = RequestParameters(type);
   const bool google = type == "gcs";
   if (google) {
-    AddText(config, {"bearer_token"});
+    AddTextOptions(config, {"bearer_token"});
   } else {
-    AddText(chain,
-            {"refresh", "chain", "profile", "validation", "assume_role_arn",
-             "external_id", "web_identity_token_file", "session_name"});
+    AddTextOptions(chain, {"refresh", "chain", "profile", "validation",
+                           "assume_role_arn", "external_id",
+                           "web_identity_token_file", "session_name"});
   }
   return {
     {"config", &CreateFromConfig, std::move(config)},
@@ -441,11 +438,12 @@ std::vector<sdb::catalog::SecretProvider> RequestProviders(
 
 std::vector<sdb::catalog::SecretProvider> GoogleProviders() {
   duckdb::named_parameter_type_map_t chain;
-  AddText(chain, {"project_id"});
+  AddTextOptions(chain, {"project_id"});
   auto account = chain;
-  AddText(account, {"service_account_key_path", "service_account_email"});
+  AddTextOptions(account,
+                 {"service_account_key_path", "service_account_email"});
   auto token = chain;
-  AddText(token, {"access_token"});
+  AddTextOptions(token, {"access_token"});
   return {
     {"credential_chain", &CreateGoogle, std::move(chain)},
     {"service_account", &CreateGoogle, std::move(account)},
@@ -455,7 +453,7 @@ std::vector<sdb::catalog::SecretProvider> GoogleProviders() {
 
 std::vector<sdb::catalog::SecretProvider> HfProviders() {
   duckdb::named_parameter_type_map_t config;
-  AddText(config, {"token"});
+  AddTextOptions(config, {"token"});
   return {
     {"config", &CreateHfFromConfig, std::move(config)},
     {"credential_chain", &CreateHfFromChain, {}},

@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -42,6 +43,7 @@
 #include "server/formats/copy/from.hpp"
 #include "server/formats/copy/from_batches.hpp"
 #include "server/formats/copy/options.hpp"
+#include "server/formats/copy/rows_writer.hpp"
 #include "server/formats/copy/to_file.hpp"
 #include "server/formats/csv/copy.hpp"
 #include "server/formats/multi_file/table_function.hpp"
@@ -70,14 +72,13 @@ irs::pg::SerializationContext BinaryCopyContext(
   return ctx;
 }
 
-class PgBinaryCopyBindData final : public sdb::connector::PgCopyRowsBindData {
+class PgBinaryCopyBindData final : public duckdb::CopyRowsBindData {
  public:
   PgBinaryCopyBindData(std::vector<duckdb::LogicalType> types,
-                       std::optional<int64_t> compression_level)
-    : _sql_types{std::move(types)}, _compression_level{compression_level} {}
-
-  std::optional<int64_t> CompressionLevel() const final {
-    return _compression_level;
+                       std::optional<int64_t> level)
+    : _sql_types{std::move(types)} {
+    compression_level = level;
+    desired_batch_size = kPgCopyBatchSize;
   }
 
   std::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
@@ -90,9 +91,7 @@ class PgBinaryCopyBindData final : public sdb::connector::PgCopyRowsBindData {
   }
 
   void WriteHeader(duckdb::ClientContext&, message::Buffer& out) const final {
-    message::Writer writer{out};
-    writer.Write(irs::pg::kPgCopyHeader);
-    writer.Commit(false);
+    message::Append(out, irs::pg::kPgCopyHeader);
   }
 
   void WriteTrailer(bool, message::Buffer& out) const final {
@@ -104,7 +103,6 @@ class PgBinaryCopyBindData final : public sdb::connector::PgCopyRowsBindData {
 
  private:
   std::vector<duckdb::LogicalType> _sql_types;
-  std::optional<int64_t> _compression_level;
 };
 
 std::unique_ptr<duckdb::FunctionData> BindCopyTo(

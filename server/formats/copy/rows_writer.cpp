@@ -178,22 +178,16 @@ std::unique_ptr<GlobalFunctionData> InitGlobal(ClientContext& context,
                                                const std::string& file_path) {
   auto& bind = downCast<CopyRowsBindData>(bind_data);
   auto g = std::make_unique<CopyRowsGlobal>();
-  g->encoding = bind.Encoding();
-  const auto separator = bind.RowSeparator();
-  const std::span<const data_t> separator_bytes(
-    const_data_ptr_cast(separator.data()), separator.size());
+  g->encoding = bind.encoding;
+  const std::span<const data_t> separator(
+    const_data_ptr_cast(bind.row_separator.data()), bind.row_separator.size());
   g->file = std::make_unique<CopyFileWriter>(
-    context, file_path, bind.Compression(),
-    Join(g->encoding, {&separator_bytes, 1}), bind.CompressionLevel());
+    context, file_path, bind.compression, Join(g->encoding, {&separator, 1}),
+    bind.compression_level);
   g->strip = separator.size();
   message::Buffer header{BUFFER_CHUNK_MIN, BUFFER_CHUNK_MAX};
   bind.WriteHeader(context, header);
   WriteFrame(*g, header);
-  bind.WriteHeaderRows(context, header);
-  CopyRowsBatch header_rows;
-  std::unique_ptr<PieceCompressor> compressor;
-  Prepare(*g, compressor, header.ReleaseChain(), 0, 0, header_rows);
-  Write(*g, header_rows);
   return std::move(g);
 }
 
@@ -259,7 +253,7 @@ std::unique_ptr<PreparedBatchData> PrepareBatch(
   std::unique_ptr<ColumnDataCollection> collection) {
   auto& g = downCast<CopyRowsGlobal>(gstate);
   auto& bind = downCast<CopyRowsBindData>(bind_data);
-  if (bind.WholeDocument()) {
+  if (bind.whole_document) {
     auto batch = std::make_unique<CopyRowsBatch>();
     batch->document = std::move(collection);
     return std::move(batch);
@@ -300,7 +294,7 @@ void FlushBatch(ClientContext& context, FunctionData& bind_data,
 }
 
 optional_idx DesiredBatchSize(ClientContext&, FunctionData& bind_data) {
-  return downCast<CopyRowsBindData>(bind_data).DesiredBatchSize();
+  return downCast<CopyRowsBindData>(bind_data).desired_batch_size;
 }
 
 }  // namespace

@@ -532,9 +532,7 @@ struct WriteAvroBindData final : public CopyRowsBindData {
   void WriteHeader(ClientContext&, message::Buffer& out) const final {
     std::string header;
     AvroWriteHeader(metadata, sync, header);
-    message::Writer writer(out);
-    writer.Write(header);
-    writer.Commit(false);
+    message::Append(out, header);
   }
 
  public:

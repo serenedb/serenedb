@@ -1,0 +1,46 @@
+control substitution on
+
+statement count 4
+COPY (
+    SELECT * FROM (VALUES (1, 'Pudge', 'mid', 1), (2, 'Chinchopa', 'mid', 42),
+                        (3, 'Lion', 'mid', 0), (4, 'Rubick', 'mid', 322)) t(slot, hero, lane, bounty)
+) TO '${__TEST_DIR__}/draft1.json' (FORMAT json, ARRAY false);
+
+statement count 3
+COPY (
+    SELECT * FROM (VALUES (5, 'Wisp', 'mid', 0.5), (6, 'Riki', 'mid', 1.75),
+                        (7, 'Dazzle', 'safe', 3.5)) t(slot, hero, lane, bounty)
+) TO '${__TEST_DIR__}/draft2.json' (FORMAT json, ARRAY false);
+
+statement ok
+CREATE VIEW draft AS
+SELECT * FROM read_ndjson('${__TEST_DIR__}/draft*.json', union_by_name = true);
+
+statement ok
+CREATE INDEX draft_idx ON draft USING inverted(slot, lane);
+
+query
+EXPLAIN (FORMAT json)
+SELECT slot, hero, bounty FROM draft_idx WHERE lane = 'mid' AND bounty > 1.5 ORDER BY slot;
+----
+QUERY PLAN
+<slt:ignore>"Index": "draft_idx"<slt:ignore>"Lookup": "glob json"<slt:ignore>"Column Filter": "(bounty > 1.5)"<slt:ignore>
+
+query
+SELECT slot, hero, bounty FROM draft_idx WHERE lane = 'mid' AND bounty > 1.5 ORDER BY slot;
+----
+slot	hero	bounty
+2	Chinchopa	42
+4	Rubick	322
+6	Riki	1.75
+
+query
+SELECT slot, hero FROM draft_idx
+WHERE lane = 'mid' AND (bounty < 1.5 OR bounty >= 321.5)
+ORDER BY slot;
+----
+slot	hero
+1	Pudge
+3	Lion
+4	Rubick
+5	Wisp

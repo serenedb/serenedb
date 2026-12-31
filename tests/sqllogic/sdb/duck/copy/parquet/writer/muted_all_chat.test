@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+SET threads = 2;
+
+statement ok
+SET SESSION async_threads = 0;
+
+statement count 32771
+COPY (
+    SELECT i AS tick, repeat(CASE WHEN i % 2 = 0 THEN 'Pudge' ELSE 'Chinchopa' END, (i % 7) + 1) AS shout
+    FROM range(32771) t(i) ORDER BY i
+) TO '${__TEST_DIR__}/all_chat.parquet' (FORMAT parquet, ROW_GROUP_SIZE 6144, PRESERVE_ORDER true);
+
+query
+WITH replay AS (
+    COPY (SELECT tick, shout FROM read_parquet('${__TEST_DIR__}/all_chat.parquet'))
+    TO '${__TEST_DIR__}/replay.parquet'
+    (FORMAT parquet, PRESERVE_ORDER true, ROW_GROUP_SIZE 4096, ROW_GROUP_SIZE_BYTES '96 KiB', RETURN_FILES)
+)
+SELECT "Count" AS messages, len("Files") AS clips, "Files"[1] = '${__TEST_DIR__}/replay.parquet' AS published FROM replay;
+----
+messages	clips	published
+32771	1	t
+
+query
+SELECT count(*) AS messages, count(*) FILTER (WHERE file_row_number <> tick) AS out_of_order,
+       count(*) FILTER (WHERE shout <> repeat(CASE WHEN tick % 2 = 0 THEN 'Pudge' ELSE 'Chinchopa' END,
+                                              (tick % 7) + 1)) AS garbled
+FROM read_parquet('${__TEST_DIR__}/replay.parquet', file_row_number = true);
+----
+messages	out_of_order	garbled
+32771	0	0
+
+query
+WITH muted AS (
+    COPY (SELECT tick, shout FROM read_parquet('${__TEST_DIR__}/all_chat.parquet') WHERE tick < 3)
+    TO '${__TEST_DIR__}/replay.parquet' (FORMAT parquet, PRESERVE_ORDER false, USE_TMP_FILE true, RETURN_FILES)
+)
+SELECT "Count" AS messages, "Files"[1] = '${__TEST_DIR__}/replay.parquet' AS published FROM muted;
+----
+messages	published
+3	t
+
+query
+SELECT tick, shout FROM read_parquet('${__TEST_DIR__}/replay.parquet') ORDER BY tick;
+----
+tick	shout
+0	Pudge
+1	ChinchopaChinchopa
+2	PudgePudgePudge

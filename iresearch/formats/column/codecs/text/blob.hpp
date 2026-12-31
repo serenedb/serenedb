@@ -50,6 +50,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -149,10 +150,7 @@ class FrameSpans {
     }
     size_t last = 0;
     for (size_t j = 0; j < count; ++j) {
-      const auto i =
-        1 + static_cast<size_t>((static_cast<double>(j) + offset(j)) *
-                                static_cast<double>(rest) /
-                                static_cast<double>(count));
+      const auto i = 1 + (j * rest + offset(j, rest)) / count;
       if (i != last) {
         last = i;
         visit(i);
@@ -232,8 +230,8 @@ class CompressionState {
     });
   }
 
-  IRS_FORCE_INLINE void Compress(
-    uint32_t code, std::span<const duckdb::string_t* const> values) {
+  IRS_FORCE_INLINE void Compress(uint32_t code,
+                                 std::span<const duckdb::string_t> values) {
     if constexpr (kShape == Shape::Dictionary) {
       _rows.AddCode(code, values, [](const duckdb::string_t&, uint32_t) {});
     } else {
@@ -449,7 +447,7 @@ class CompressionState {
     uint64_t sampled_trained = 0;
     uint64_t sampled_first = 0;
     _spans.Sample(
-      1, [](size_t) { return 0.5; },
+      1, [](size_t, size_t rest) { return rest / 2; },
       [&](size_t i) {
         const auto raw = Slice(i);
         sampled_raw += raw.size();
@@ -541,7 +539,8 @@ class SizeEstimator {
       uint64_t sampled_raw = 0;
       uint64_t sampled = 0;
       spans.Sample(
-        kSampleFrames, [](size_t j) { return Jitter(j); },
+        kSampleFrames,
+        [](size_t j, size_t rest) { return ScatteredPlace(j + 1, rest); },
         [&](size_t i) {
           const auto raw = frame(i);
           sampled_raw += raw.size();
@@ -562,14 +561,6 @@ class SizeEstimator {
   }
 
  private:
-  static double Jitter(uint64_t stratum) noexcept {
-    uint64_t z = stratum + 1;
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-    z ^= z >> 31;
-    return static_cast<double>(z >> 11) * 0x1.0p-53;
-  }
-
   std::string_view Assemble(const Profile& p, size_t first, size_t end) {
     _frame.clear();
     ConcatEntries(p, first, end, _frame);
@@ -684,7 +675,7 @@ class TrialSizes final : public State {
     const auto& distinct = _values.distinct;
     p.values = distinct;
     const auto add = [&](uint32_t code) {
-      const auto size = static_cast<uint32_t>(distinct[code - 1]->GetSize());
+      const auto size = static_cast<uint32_t>(distinct[code - 1].GetSize());
       p.raw += size;
       p.max_len = std::max(p.max_len, size);
     };
@@ -727,7 +718,7 @@ class TrialSizes final : public State {
     std::vector<duckdb::string_t> entries;
     entries.reserve(arrival.codes.size());
     for (const auto code : arrival.codes) {
-      entries.emplace_back(*_values.distinct[code - 1]);
+      entries.emplace_back(_values.distinct[code - 1]);
     }
     SortScratch scratch;
     SortEntries(entries, scratch);

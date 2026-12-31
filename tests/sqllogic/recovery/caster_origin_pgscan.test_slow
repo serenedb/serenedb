@@ -1,0 +1,85 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS lobby (TYPE postgres);
+
+statement ok
+CALL postgres_execute('lobby', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH lobby;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS radiant (TYPE postgres);
+
+statement ok
+CALL postgres_execute('radiant', 'CREATE TABLE commentary (id INTEGER PRIMARY KEY, caster TEXT)');
+
+statement ok
+CALL postgres_execute('radiant', 'CREATE PUBLICATION live_feed FOR TABLE commentary');
+
+statement ok
+CALL postgres_execute('radiant', 'SELECT pg_replication_origin_create(''dire_feed'')');
+
+statement ok
+CREATE TABLE commentary (id INTEGER PRIMARY KEY, caster TEXT);
+
+statement ok
+CREATE SUBSCRIPTION caster_feed CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}'
+PUBLICATION live_feed WITH (copy_data = false, origin = 'any');
+
+control substitution off
+
+statement ok
+CALL postgres_execute('radiant', $sql$
+  DO $$ BEGIN
+    PERFORM pg_replication_origin_session_setup('dire_feed');
+    PERFORM pg_replication_origin_xact_setup('0/322', clock_timestamp());
+    INSERT INTO commentary VALUES (1, 'Chinchopa');
+    COMMIT;
+    PERFORM pg_replication_origin_session_reset();
+  END $$
+$sql$, use_transaction = false);
+
+query ok retry 120 backoff 250ms
+SELECT id, caster FROM commentary ORDER BY id;
+----
+id	caster
+1	Chinchopa
+
+statement ok
+ALTER SUBSCRIPTION caster_feed DISABLE;
+
+statement ok
+ALTER SUBSCRIPTION caster_feed SET (origin = 'none');
+
+statement ok
+CALL postgres_execute('radiant', $sql$
+  DO $$ BEGIN
+    PERFORM pg_replication_origin_session_setup('dire_feed');
+    PERFORM pg_replication_origin_xact_setup('0/420', clock_timestamp());
+    INSERT INTO commentary VALUES (2, 'pord weather');
+    COMMIT;
+    PERFORM pg_replication_origin_session_reset();
+    INSERT INTO commentary VALUES (3, 'Pudge');
+  END $$
+$sql$, use_transaction = false);
+
+statement ok
+ALTER SUBSCRIPTION caster_feed ENABLE;
+
+query ok retry 120 backoff 250ms
+SELECT id, caster FROM commentary ORDER BY id;
+----
+id	caster
+1	Chinchopa
+3	Pudge
+
+statement ok
+DROP SUBSCRIPTION caster_feed;
+
+statement ok
+CALL postgres_execute('radiant', 'SELECT pg_replication_origin_drop(''dire_feed'')');
+
+statement ok
+DETACH radiant;

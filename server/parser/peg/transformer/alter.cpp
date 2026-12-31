@@ -345,7 +345,7 @@ TableActionClause PEGTransformerFactory::TransformAddColumn(
     if (!column.constraints.empty()) {
       refuse("constraints");
     }
-    if (column.column.serial) {
+    if (column.column.serial || column.column.identity) {
       refuse("a sequence");
     }
     if (column.column.compression != CompressionType::COMPRESSION_AUTO) {
@@ -430,6 +430,56 @@ TableActionClause PEGTransformerFactory::TransformDropNotNull(
   return AlterTableInfo::SetNotNull{.not_null = false};
 }
 
+TableActionClause PEGTransformerFactory::TransformAddIdentity(
+  PEGTransformer& transformer, ColumnClause identity) {
+  return AlterTableInfo::AddIdentity{
+    .identity = std::get<ParsedIdentity>(std::move(identity))};
+}
+
+TableActionClause PEGTransformerFactory::TransformSetIdentity(
+  PEGTransformer& transformer, std::vector<TableActionClause> settings) {
+  AlterTableInfo::SetIdentity merged;
+  for (const auto& clause : settings) {
+    const auto& setting = std::get<AlterTableInfo::SetIdentity>(clause.action);
+    if (setting.kind) {
+      if (merged.kind) {
+        ThrowRedundantOptions();
+      }
+      merged.kind = setting.kind;
+    }
+    Merge(merged.change, setting.change);
+  }
+  return merged;
+}
+
+TableActionClause PEGTransformerFactory::TransformSetIdentityKind(
+  PEGTransformer& transformer, const bool& always) {
+  return AlterTableInfo::SetIdentity{
+    .kind =
+      always ? ParsedIdentity::Kind::Always : ParsedIdentity::Kind::ByDefault};
+}
+
+TableActionClause PEGTransformerFactory::TransformSetIdentityOption(
+  PEGTransformer& transformer, const SequenceOptions& option) {
+  if (option.type || option.owned_by) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("sequence option \"", option.type ? "as" : "owned_by",
+              "\" not supported here"));
+  }
+  return AlterTableInfo::SetIdentity{.change = {.options = option}};
+}
+
+TableActionClause PEGTransformerFactory::TransformIdentityRestart(
+  PEGTransformer& transformer, const SequenceChange& restart) {
+  return AlterTableInfo::SetIdentity{.change = restart};
+}
+
+TableActionClause PEGTransformerFactory::TransformDropIdentity(
+  PEGTransformer& transformer, const std::optional<bool>& if_exists) {
+  return AlterTableInfo::DropIdentity{.if_exists = if_exists.value_or(false)};
+}
+
 TableActionClause PEGTransformerFactory::TransformAlterType(
   PEGTransformer& transformer, const bool& set_data,
   const std::optional<LogicalType>& type, std::optional<ColumnClause> collation,
@@ -491,6 +541,13 @@ TableActionClause PEGTransformerFactory::TransformDropConstraint(
   return AlterTableInfo::DropConstraint{.name = name,
                                         .if_exists = if_exists.value_or(false),
                                         .cascade = cascade.value_or(false)};
+}
+
+TableActionClause PEGTransformerFactory::TransformAlterConstraint(
+  PEGTransformer& transformer, const Identifier& name,
+  const ConstraintCheckMode& check_mode) {
+  return AlterTableInfo::AlterConstraint{.name = name,
+                                         .check_mode = check_mode};
 }
 
 TableActionClause PEGTransformerFactory::TransformRenameConstraint(
@@ -582,37 +639,24 @@ Identifier PEGTransformerFactory::TransformAllTriggers(
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterSequenceStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
-  const QualifiedName& name, const std::vector<AlterSequenceClause>& clauses) {
+  const QualifiedName& name, const std::vector<SequenceChange>& clauses) {
   auto info = std::make_unique<AlterSequenceInfo>();
   info->target = TargetOf(ObjectType::Sequence, if_exists, name);
-  SequenceOptions options;
   for (const auto& clause : clauses) {
-    if (!clause.restart) {
-      Merge(options, clause.options);
-      continue;
-    }
-    if (std::exchange(info->restart, true)) {
-      ThrowRedundantOptions();
-    }
-    info->restart_with = clause.restart_with;
+    Merge(info->change, clause);
   }
-  info->owned_by = std::move(options.owned_by);
   return info;
 }
 
-AlterSequenceClause PEGTransformerFactory::TransformAlterSequenceSetting(
+SequenceChange PEGTransformerFactory::TransformAlterSequenceSetting(
   PEGTransformer& transformer, const SequenceOptions& option) {
-  if (!option.owned_by) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("ALTER SEQUENCE option not yet supported"));
-  }
   return {.options = option};
 }
 
-AlterSequenceClause PEGTransformerFactory::TransformSeqRestart(
+SequenceChange PEGTransformerFactory::TransformSeqRestart(
   PEGTransformer& transformer,
   std::optional<std::unique_ptr<ParsedExpression>> value) {
-  AlterSequenceClause clause{.restart = true};
+  SequenceChange clause{.restart = true};
   if (value) {
     clause.restart_with = IntegerOf(**value);
   }

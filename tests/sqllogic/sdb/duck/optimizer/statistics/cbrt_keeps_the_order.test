@@ -1,0 +1,56 @@
+show-column-names false
+
+# description: cbrt is rounded correctly, so it keeps the order of its arguments and filters on it can skip rows by their bounds
+
+query
+SELECT count(*) FROM range(1, 200001) t(i) WHERE cbrt((i * i * i)::DOUBLE) <> i OR cbrt(-(i * i * i)::DOUBLE) <> -i;
+----
+0
+
+# Neighbours in the order of all doubles, over three binades and at both ends of the range
+query
+SELECT count(*), count(*) FILTER (WHERE cbrt(x) > cbrt(nextafter(x, 'infinity'::DOUBLE)))
+FROM (SELECT (1 + i * 7 / 300000.0::DOUBLE) * pow(2::DOUBLE, e) AS x FROM range(300000) t(i), (VALUES (0), (-1050), (-1021), (-700), (699), (1020)) p(e)) s;
+----
+1800000	0
+
+query
+SELECT cbrt(0::DOUBLE), cbrt('-0'::DOUBLE), cbrt('infinity'::DOUBLE), cbrt('-infinity'::DOUBLE), cbrt('nan'::DOUBLE), cbrt(2::DOUBLE), cbrt(1e-300::DOUBLE), cbrt(-1000::DOUBLE), cbrt(5e-324::DOUBLE), cbrt(1.7976931348623157e308::DOUBLE), cbrt(NULL::DOUBLE);
+----
+0	-0	Infinity	-Infinity	NaN	1.2599210498948732	1e-100	-10	1.7031839360032603e-108	5.643803094122362e+102	NULL
+
+statement ok
+CREATE TABLE t(x DOUBLE);
+
+statement ok
+INSERT INTO t VALUES (9.999999999999996), (9.999999999999998), (10.000000000000002);
+
+query
+SELECT s.min = cbrt(9.999999999999996::DOUBLE), s.max = cbrt(10.000000000000002::DOUBLE) FROM (SELECT stats(cbrt(x)) s FROM t LIMIT 1);
+----
+t	t
+
+statement ok
+CREATE TABLE c AS SELECT cbrt(x) c FROM t;
+
+query
+SELECT (SELECT count(*) FROM t WHERE cbrt(x) > cbrt(9.999999999999996::DOUBLE)) = (SELECT count(*) FROM c WHERE c > cbrt(9.999999999999996::DOUBLE)), (SELECT count(*) FROM t WHERE cbrt(x) >= cbrt(10.000000000000002::DOUBLE)) = (SELECT count(*) FROM c WHERE c >= cbrt(10.000000000000002::DOUBLE));
+----
+t	t
+
+statement ok
+CREATE TABLE g AS SELECT x FROM t, range(40960) UNION ALL SELECT 1000;
+
+query
+SELECT (SELECT count(DISTINCT x) FROM g WHERE cbrt(x) > cbrt(9.999999999999996::DOUBLE)) = (SELECT count(*) + 1 FROM c WHERE c > cbrt(9.999999999999996::DOUBLE)), (SELECT count(*) FROM g WHERE cbrt(x) > 9.5);
+----
+t	1
+
+# No row can pass, which the bounds tell
+statement ok
+SET explain_output_format = 'CLI';
+
+query
+EXPLAIN SELECT x FROM g WHERE cbrt(x) > 10.5;
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*

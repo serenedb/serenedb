@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+CREATE TYPE team_ping AS ENUM (
+    SELECT 'Pudge ' || i FROM range(66052) t(i) ORDER BY i
+);
+
+statement ok
+COPY (
+    SELECT i AS tick,
+           CASE WHEN i = 7 THEN NULL
+                WHEN i < 7 THEN 'Pudge 66051'
+                ELSE 'Pudge ' || (i - 8 + 65534)
+           END::team_ping AS hero
+    FROM range(13) t(i) ORDER BY i
+) TO '${__TEST_DIR__}/spammed.parquet' (FORMAT parquet);
+
+query
+SELECT hero, min(tick) AS first_ping, count(*) AS pings
+FROM read_parquet('${__TEST_DIR__}/spammed.parquet')
+GROUP BY hero ORDER BY first_ping;
+----
+hero	first_ping	pings
+Pudge 66051	0	7
+NULL	7	1
+Pudge 65534	8	1
+Pudge 65535	9	1
+Pudge 65536	10	1
+Pudge 65537	11	1
+Pudge 65538	12	1
+
+query
+SELECT tick, hero FROM read_parquet('${__TEST_DIR__}/spammed.parquet')
+WHERE hero IN ('Pudge 65535', 'Pudge 65536') ORDER BY tick;
+----
+tick	hero
+9	Pudge 65535
+10	Pudge 65536

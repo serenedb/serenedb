@@ -150,17 +150,18 @@ struct HoistedInputRefs {
   const std::string& Hoist(const ColumnRefExpression& colref) {
     // length prefixed, so a dot inside a quoted identifier cannot read as a
     // component boundary
-    auto key = absl::StrJoin(
+    const auto number = columns.size();
+    const auto [entry, is_new] = columns.try_emplace(absl::StrJoin(
       colref.ColumnNames(), "", [](std::string* out, const Identifier& name) {
         const auto& identifier = name.GetIdentifierName();
         absl::StrAppend(out, identifier.size(), ":", identifier);
-      });
-    auto entry = columns.find(key);
-    if (entry != columns.end()) {
-      return entry->second;
+      }));
+    auto& column = entry->second;
+    if (!is_new) {
+      return column;
     }
     auto hoisted = colref.Copy();
-    auto column = names.Reserve(absl::StrCat("__mr_ref_", columns.size()));
+    column = names.Reserve(absl::StrCat("__mr_ref_", number));
     // a reference the input itself answers reads the row pattern input, and so
     // every row of the match; one it does not is the surrounding query's, and
     // the same value on all of them
@@ -170,7 +171,7 @@ struct HoistedInputRefs {
     }
     hoisted->SetAlias(Identifier(column));
     select_list.push_back(std::move(hoisted));
-    return columns.emplace(std::move(key), std::move(column)).first->second;
+    return column;
   }
 
   GeneratedNames& names;
@@ -372,13 +373,11 @@ static void RemapToProjection(std::unique_ptr<Expression>& expr,
         colref.Binding().table_index == inputs.match_number_index) {
       return;
     }
-    auto entry = input_columns.find(colref.Binding());
-    if (entry == input_columns.end()) {
-      auto column =
+    const auto [entry, is_new] = input_columns.try_emplace(
+      colref.Binding(), inputs.projection.select_list.size());
+    if (is_new) {
+      expr =
         inputs.ProjectAs(expr->Copy(), inputs.generated.Reserve("__mr_read"));
-      input_columns[colref.Binding()] =
-        inputs.projection.select_list.size() - 1;
-      expr = std::move(column);
       return;
     }
     expr = std::make_unique<BoundColumnRefExpression>(
@@ -414,14 +413,13 @@ static void RejectMatcherFields(const Expression& expr,
 static idx_t AddMatcherInput(const std::unique_ptr<Expression>& column,
                              std::vector<std::unique_ptr<Expression>>& children,
                              expression_map_t<idx_t>& child_index) {
-  auto entry = child_index.find(*column);
-  if (entry != child_index.end()) {
-    return entry->second;
+  const auto [entry, is_new] =
+    child_index.try_emplace(ExpressionKey(*column), children.size());
+  if (is_new) {
+    children.push_back(column->Copy());
+    entry->first.PointTo(*children.back());
   }
-  const auto index = children.size();
-  children.push_back(column->Copy());
-  child_index[*children.back()] = index;
-  return index;
+  return entry->second;
 }
 
 //! Point a condition's column references at the columns the matcher is handed
@@ -593,7 +591,8 @@ BuildMeasureSymbols(
   // variable does
   irs::containers::FlatHashSet<std::string> union_names;
   for (auto& subset : subsets) {
-    if (measure_symbols.find(subset.name) != measure_symbols.end()) {
+    const auto [symbols, is_new] = measure_symbols.try_emplace(subset.name);
+    if (!is_new) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
                       ERR_MSG("SUBSET name \"", subset.name,
                               "\" is already a pattern variable"));
@@ -617,7 +616,7 @@ BuildMeasureSymbols(
       members.push_back(entry->second[0]);
     }
     union_names.insert(subset.name);
-    measure_symbols[subset.name] = std::move(members);
+    symbols->second = std::move(members);
   }
   return measure_symbols;
 }
@@ -1056,7 +1055,7 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(
   for (auto& expr : config.defines_expression_list) {
     auto define_name = expr->GetAlias().GetIdentifierName();
     D_ASSERT(!define_name.empty());
-    if (pattern_symbols.find(define_name) != pattern_symbols.end()) {
+    if (!pattern_symbols.insert(define_name).second) {
       // a symbol stands for one condition, so a second one for the same symbol
       // has nowhere to go
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
@@ -1078,7 +1077,6 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(
     std::unique_ptr<ParsedExpression> condition =
       std::make_unique<CastExpression>(LogicalType::BOOLEAN, std::move(expr));
     conditions.push_back(condition_binder.Bind(condition));
-    pattern_symbols.insert(define_name);
     define_symbols.push_back(MatchRecognizeDefineColumn(define_name));
   }
 

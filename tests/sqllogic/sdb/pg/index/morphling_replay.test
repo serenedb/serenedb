@@ -1,0 +1,56 @@
+statement ok
+CREATE TABLE duels(hero TEXT, slots INTEGER[4], tips DECIMAL(6,2)[4]);
+
+statement count 1
+INSERT INTO duels VALUES ('Pudge', [1, 1, 3, 5], [1, 2, 4, 8]);
+
+statement ok
+CREATE UNIQUE INDEX same_replay ON duels (
+    (list_aggregate(slots, 'bitstring_agg', 1, 5)),
+    (list_aggregate(slots, 'quantile_disc', [0.25, 0.50])[2]),
+    (list_aggregate(tips, 'quantile_cont', 0.25)),
+    (list_aggregate(tips, 'quantile_cont', [0.25, 0.75])[2])
+) WHERE list_aggregate(tips, 'median') >= 3 AND list_aggregate(slots, 'quantile_disc', 1) = 5;
+
+statement count 5
+INSERT INTO duels VALUES
+    ('Morphling', [3, 1, 5, 1], [4, 1, 8, 2]),
+    ('Rubick', [3, 1, 5, 3], [4, 1, 8, 2]),
+    ('Chinchopa', [3, 1, 5, 1], [4, 1, 9, 2]),
+    ('Meepo', [3, 1, 5, 1], [4, 2, 8, 2]),
+    ('Lion', [4, 1, 5, 1], [4, 1, 8, 2]),
+    ('Riki', [3, 1, 5, 1], [3, 1, 11, 2])
+ON CONFLICT DO NOTHING;
+
+query
+SELECT hero, list_aggregate(slots, 'bitstring_agg', 1, 5) AS picked,
+       list_aggregate(slots, 'quantile_disc', [0.25, 0.50])[2] AS second_pick,
+       list_aggregate(tips, 'median') AS middle,
+       list_aggregate(tips, 'quantile_cont', [0.25, 0.75]) AS quartiles
+FROM duels ORDER BY hero;
+----
+hero	picked	second_pick	middle	quartiles
+Chinchopa	10101	1	3.00	{1.75,5.25}
+Lion	10011	1	3.00	{1.75,5.00}
+Meepo	10101	1	3.00	{2.00,5.00}
+Pudge	10101	1	3.00	{1.75,5.00}
+Riki	10101	1	2.50	{1.75,5.00}
+Rubick	10101	3	3.00	{1.75,5.00}
+
+statement count 1
+UPDATE duels SET tips = [1, 1, 1, 1] WHERE hero = 'Pudge';
+
+statement count 1
+INSERT INTO duels VALUES ('Morphling', [3, 1, 5, 1], [4, 1, 8, 2]) ON CONFLICT DO NOTHING;
+
+query
+SELECT hero FROM duels ORDER BY hero;
+----
+hero
+Chinchopa
+Lion
+Meepo
+Morphling
+Pudge
+Riki
+Rubick

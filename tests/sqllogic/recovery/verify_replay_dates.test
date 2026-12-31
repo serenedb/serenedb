@@ -1,0 +1,34 @@
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE replays(hero TEXT, seen TEXT, tick INT);
+
+statement count 4
+INSERT INTO replays VALUES
+    ('Pudge', '2024-06-01 03:22 UTC', 1),
+    ('Püdgé', '01/06/2024 05:22 Europe/Berlin', 2),
+    ('Chinchopa', '2024-06-01 06:22 Europe/Berlin', 3),
+    ('Riki', '29/02/2024 04:22 Europe/Berlin', 4);
+
+query
+SELECT hero,
+       try_strptime(seen, ['%Y-%m-%d %H:%M %Z', '%d/%m/%Y %H:%M %Z']) AS eu,
+       try_strptime(seen, ['%Y-%m-%d %H:%M %Z', '%m/%d/%Y %H:%M %Z']) AS us,
+       date_part(['month', 'day'], eu).month || '/' || date_part(['month', 'day'], eu).day AS eu_date,
+       date_part(['month', 'day'], us).month || '/' || date_part(['month', 'day'], us).day AS us_date,
+       collate_noaccent(hero) = collate_noaccent('Pudge') AS is_pudge,
+       collate_noaccent(hero) = collate_noaccent('Chinchopa') AS is_chinchopa
+FROM replays ORDER BY tick;
+----
+hero	eu	us	eu_date	us_date	is_pudge	is_chinchopa
+Pudge	2024-06-01 03:22:00+00	2024-06-01 03:22:00+00	6/1	6/1	t	f
+Püdgé	2024-06-01 03:22:00+00	2024-01-06 04:22:00+00	6/1	1/6	t	f
+Chinchopa	2024-06-01 04:22:00+00	2024-06-01 04:22:00+00	6/1	6/1	f	t
+Riki	2024-02-29 03:22:00+00	NULL	2/29	NULL	f	f
+
+statement ok
+RESET debug_verification;

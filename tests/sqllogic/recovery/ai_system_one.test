@@ -1,0 +1,289 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+CREATE SECRET replay_judge (TYPE typesafe, base_url '${url}');
+
+statement ok
+SET sdb_ai_system_one_default_secret = 'replay_judge';
+
+statement ok
+SET sdb_ai_max_retries = 0;
+
+statement ok
+PREPARE reply AS COPY (
+    SELECT encode(json_object('/v1/systemone', $1::JSON, '/v1/chat/completions', $1::JSON)::VARCHAR)
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE reply('{"answers":{
+    "hook":{"noul":0.25},
+    "blame":{"choice":"weather","probabilities":{"weather":0.75,"ping":0.25},"confidence":0.75},
+    "mmr":{"score":1.5,"probabilities":{"0":0,"1":0.5,"2":0.5},"confidence":0.5}
+}}');
+
+query
+SELECT r.hook, r.blame.choice AS excuse, r.blame.probabilities[1].probability AS ping,
+       r.mmr.score AS score, r.mmr.probabilities[1].value AS low,
+       r.mmr.probabilities[2].value AS mid, r.mmr.probabilities[3].value AS high
+FROM (
+    SELECT ai_system_one('Pudge missed Chinchopa', questions := '{
+        "hook":{"instructions":"Did the hook land?","criteria":{"true":"hit","false":"miss"}},
+        "blame":{"type":"Choice","instructions":"Pick an excuse","criteria":{"ping":null,"weather":"pord"}},
+        "mmr":{"type":"score","instructions":{"question":"Rate the play"},"criteria":[0,{"label":"mid"},{"rank":"immortal"}]}
+    }'::JSON) AS r
+) replay;
+----
+hook	excuse	ping	score	low	mid	high
+0.25	weather	0.25	1.5	0	mid	{"rank":"immortal"}
+
+query
+SELECT r.hook, r.mmr.score AS score, r.mmr.probabilities[2].value AS mid
+FROM (
+    SELECT ai_system_one('Chinchopa juked', questions := {
+        hook: {type: NULL, instructions: 'Did Pudge land it?', criteria: NULL},
+        mmr: {type: 'score', instructions: 'Rate the play', criteria: [
+            {label: 'feed', description: '0/10'}, {label: 'mid', description: NULL},
+            {label: 'carry', description: 'solo win'}]}
+    }) AS r
+) replay;
+----
+hook	score	mid
+0.25	1.5	mid
+
+statement ok
+EXECUTE reply('{"answers":{"r0":{"noul":0.25},"r1":{"noul":0.75}}}');
+
+query
+SELECT id, ai_system_one(hero, 'Will they dodge?', batch_size := 2) AS dodge
+FROM (VALUES (1, 'Pudge'), (2, NULL), (3, 'Chinchopa'), (4, 'Pudge')) draft(id, hero)
+ORDER BY id;
+----
+id	dodge
+1	0.25
+2	NULL
+3	0.75
+4	0.25
+
+statement error
+SELECT ai_system_one('Pudge', questions := {hook: NULL});
+----
+db error: ERROR: ai_system_one: question "hook" must be a STRUCT(type, instructions, criteria)
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := {hook: 'miss'});
+----
+db error: ERROR: ai_system_one: question "hook" must be a STRUCT(type, instructions, criteria)
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := {hook: {instructions: 'Hit?', ping: 999}});
+----
+db error: ERROR: ai_system_one: question "hook" has unknown field "ping" (type, instructions or criteria)
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{}');
+----
+db error: ERROR: ai_system_one: "questions" must not be empty
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := $$ {"bad\q":{"instructions":"Hit?"}} $$);
+----
+db error: ERROR: ai_system_one: "questions" must be a STRUCT or a JSON object
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{"hook":false}');
+----
+db error: ERROR: ai_system_one: question "hook" must be a JSON object
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{"hook":{"type":42,"instructions":"Hit?"}}');
+----
+db error: ERROR: ai_system_one: question "hook" has a non-string type
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{"hook":{"instructions":null}}');
+----
+db error: ERROR: ai_system_one: requires instructions
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{"hook":{"instructions":"   "}}');
+----
+db error: ERROR: ai_system_one: requires instructions
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{"mmr":{"type":"score","instructions":"Rate","criteria":[0 322]}}');
+----
+db error: ERROR: ai_system_one: question "mmr": score criteria must be a JSON array
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{"blame":{"type":"choice","instructions":"Pick","criteria":{"ping":1 "weather":2}}}');
+----
+db error: ERROR: ai_system_one: question "blame": choice criteria must be a JSON object
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{"mmr":{"type":"score","instructions":"Rate","criteria":{"low":1}}}');
+----
+db error: ERROR: ai_system_one: question "mmr": score criteria must be a JSON array
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{"blame":{"type":"choice","instructions":"Pick","criteria":["lag","pord weather"]}}');
+----
+db error: ERROR: ai_system_one: question "blame": choice criteria must be a JSON object
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := $$ {"blame":{"type":"choice","instructions":"Pick","criteria":{"bad\q":1}}} $$);
+----
+db error: ERROR: ai_system_one: question "blame": choice criteria must be a JSON object
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{"hook":{"instructions":"Hit?","criteria":{"true":1,"maybe":0}}}');
+----
+db error: ERROR: ai_system_one: Noul criteria require exactly the labels "true" and "false"
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := '{"hook":{"instructions":"Hit?"},"HOOK":{"instructions":"Miss?"}}');
+----
+db error: ERROR: ai_system_one: question "HOOK" is defined twice
+
+
+statement ok
+EXECUTE reply('{}');
+
+statement error
+SELECT ai_system_one('Pudge', 'Hit?');
+----
+db error: ERROR: ai_system_one: response has no "answers": {}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"answers":{}}');
+
+statement error
+SELECT ai_system_one('Pudge', questions := {hook: {instructions: 'Hit?'}});
+----
+db error: ERROR: ai_system_one: response has no answer "hook": {"answers": {}}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"answers":{"answer":{"noul":"copium"}}}');
+
+statement error
+SELECT ai_system_one('Pudge', 'Hit?');
+----
+db error: ERROR: ai_system_one: answer "answer" has no numeric "noul": {"answers": {"answer": {"noul": "copium"}}}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"answers":{"answer":{"choice":"lag"}}}');
+
+statement error
+SELECT ai_system_one('Pudge', 'Pick an excuse', choice := ['lag', 'pord weather']);
+----
+db error: ERROR: ai_system_one: answer "answer" has no "probabilities": {"answers": {"answer": {"choice": "lag"}}}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"answers":{"answer":{"confidence":1,"probabilities":{}}}}');
+
+statement error
+SELECT ai_system_one('Pudge', 'Pick an excuse', choice := ['lag', 'pord weather']);
+----
+db error: ERROR: ai_system_one: answer "answer" has no "choice": {"answers": {"answer": {"confidence": 1, "probabilities": {}}}}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"answers":{"answer":{"choice":"team","confidence":1,"probabilities":{}}}}');
+
+statement error
+SELECT ai_system_one('Pudge', 'Pick an excuse', choice := ['lag', 'pord weather']);
+----
+db error: ERROR: ai_system_one: answer "answer" chose "team", which is not a criterion: {"answers": {"answer": {"choice": "team", "confidence": 1, "probabilities": {}}}}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+SET sdb_ai_throw_on_error = false;
+
+query
+SELECT ai_system_one('Pudge', 'Pick an excuse', choice := ['lag', 'pord weather']) IS NULL AS bad_pick;
+----
+bad_pick
+t
+
+statement ok
+RESET sdb_ai_throw_on_error;
+
+statement ok
+CREATE SECRET caster (TYPE openai, base_url '${url}', model 'chinchopa');
+
+statement ok
+EXECUTE reply('{"choices":[]}');
+
+statement error
+SELECT ai_generate('Cast the replay', secret_name := 'caster');
+----
+db error: ERROR: ai_generate: chat completion response has no 'choices': {"choices": []}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"choices":[{"finish_reason":"tool_calls"}]}');
+
+statement error
+SELECT ai_generate('Cast the replay', secret_name := 'caster');
+----
+db error: ERROR: ai_generate: model stopped to call a tool (finish_reason 'tool_calls') instead of answering
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"choices":[{"finish_reason":"function_call"}]}');
+
+statement error
+SELECT ai_generate('Cast the replay', secret_name := 'caster');
+----
+db error: ERROR: ai_generate: model stopped to call a tool (finish_reason 'function_call') instead of answering
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+DROP SECRET caster;
+
+statement ok
+RESET sdb_ai_system_one_default_secret;
+
+statement ok
+DROP SECRET replay_judge;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

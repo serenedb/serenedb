@@ -305,8 +305,12 @@ class Value {
   //! Return a copy of this value
   Value Copy() const { return Value(*this); }
 
-  //! Hashes the Value
-  hash_t Hash() const;
+  template<typename H>
+  friend H AbslHashValue(H state, const Value& value) {
+    value.HashTo(absl::HashState::Create(&state));
+    return state;
+  }
+  void HashTo(absl::HashState state) const;
   //! Convert this value to a string
   std::string ToString() const;
   //! Convert this value to a SQL-parseable string
@@ -439,13 +443,9 @@ class Value {
   template<typename T>
   T GetOtherValue() const;
   const std::vector<Value>& Children(PhysicalType type) const;
-};
 
-// Abseil hash support: delegates to Value::Hash(). Found via ADL.
-template<typename H>
-H AbslHashValue(H h, const Value& v) {
-  return H::combine(std::move(h), v.Hash());
-}
+  absl::HashState HashDataTo(absl::HashState state) const;
+};
 
 //===--------------------------------------------------------------------===//
 // Type-specific getters
@@ -520,6 +520,9 @@ struct TypeValue {
 struct VariantValue {
   //! Convert a (non-null) VARIANT-typed Value back to a plain Value
   static Value GetValue(const Value& variant_val);
+  //! What decides whether two (non-null) VARIANT-typed Values are equal and
+  //! which one comes first (see VariantKeyEncoder)
+  static std::string GetKey(const Value& variant_val);
 };
 
 //! Return the internal integral value for any type that is stored as an

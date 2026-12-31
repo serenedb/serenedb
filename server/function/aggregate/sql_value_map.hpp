@@ -11,21 +11,17 @@
 
 #pragma once
 
+#include <absl/hash/hash.h>
+
 #include <map>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/operator/comparison.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
 //! Container policies that match DuckDB comparison semantics, including NaN
 //! equality and ordering.
-template<typename T>
-struct SQLValueHashFunction {
-  hash_t operator()(const T& value) const { return duckdb::Hash(value); }
-};
-
 template<typename T>
 struct SQLValueEquality {
   bool operator()(const T& left, const T& right) const {
@@ -42,8 +38,7 @@ struct SQLValueLessThan {
 
 template<typename KEY, typename VALUE>
 using sql_value_map_t =
-  irs::containers::FlatHashMap<KEY, VALUE, SQLValueHashFunction<KEY>,
-                               SQLValueEquality<KEY>>;
+  irs::TrackedFlatHashMap<KEY, VALUE, absl::Hash<KEY>, SQLValueEquality<KEY>>;
 
 template<typename KEY, typename VALUE>
 using sql_value_ordered_map_t = std::map<KEY, VALUE, SQLValueLessThan<KEY>>;

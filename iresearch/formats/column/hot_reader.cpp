@@ -33,6 +33,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -154,19 +155,19 @@ duckdb::BaseStatistics HotChunkStats::Get(const duckdb::LogicalType& type,
   if (chunk.count != STANDARD_VECTOR_SIZE) {
     return FlatChunkStatistics(type, chunk);
   }
-  const auto [it, fresh] =
-    _full.try_emplace(chunk.data.GetBufferRef().get(),
-                      duckdb::BaseStatistics::CreateUnknown(type));
-  if (fresh) {
-    it->second = FlatChunkStatistics(type, chunk);
+  auto& full = _full[chunk.data.GetBufferRef().get()];
+  if (!full) {
+    full = FlatChunkStatistics(type, chunk);
   }
-  return it->second.Copy();
+  return full->Copy();
 }
 
 void HotChunkStats::Seed(const WriteChunk& chunk,
                          const duckdb::BaseStatistics& stats) {
   SDB_ASSERT(chunk.count == STANDARD_VECTOR_SIZE);
-  _full.try_emplace(chunk.data.GetBufferRef().get(), stats.Copy());
+  if (auto& full = _full[chunk.data.GetBufferRef().get()]; !full) {
+    full = stats.Copy();
+  }
 }
 
 void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
@@ -380,6 +381,12 @@ HotColumnReader::HotColumnReader(
   _row_count = rows;
   if (DataBlocks().empty()) {
     _stats = duckdb::BaseStatistics::CreateUnknown(_type).ToUnique();
+    if (_stats->GetStatsType() == duckdb::StatisticsType::STRUCT_STATS) {
+      for (size_t i = 0; i < _children.size(); ++i) {
+        duckdb::StructStats::SetChildStats(*_stats, i,
+                                           _children[i]->MergedStatistics());
+      }
+    }
   }
 }
 

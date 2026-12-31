@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
 #include <absl/strings/str_cat.h>
 
@@ -43,6 +44,8 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -81,6 +84,7 @@
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/string.hpp"
 #include "tests/iresearch/formats/column/column_filter.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
@@ -1402,6 +1406,118 @@ TEST_F(ColCodecsTest, NamedCodecSealsEverySegment) {
                           checkpoint);
     EXPECT_GT(segments, 1u);
     EXPECT_EQ(rows, 20000u);
+  }
+}
+
+class ColTextValuesTest
+  : public ColCodecsTest,
+    public ::testing::WithParamInterface<std::tuple<bool, uint64_t>> {};
+
+INSTANTIATE_TEST_SUITE_P(
+  Rows, ColTextValuesTest,
+  ::testing::Combine(::testing::Bool(), ::testing::Values(1'000, 10'000)),
+  [](const auto& info) {
+    return absl::StrCat(std::get<1>(info.param),
+                        std::get<0>(info.param) ? "WithNulls" : "WithoutNulls");
+  });
+
+TEST_P(ColTextValuesTest, EveryRowGetsTheCodeOfItsText) {
+  const auto [has_nulls, rows] = GetParam();
+  tests::WriteScratch scratch{TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
+  const auto flush = [](const irs::codecs::Codec&, duckdb::BaseStatistics,
+                        uint64_t, std::string_view, std::string_view) {};
+  const auto text_or_null = [](const std::optional<std::string>& text) {
+    return text ? duckdb::Value{*text}
+                : duckdb::Value{duckdb::LogicalType::VARCHAR};
+  };
+  constexpr auto kRuns = std::to_array<std::pair<uint64_t, uint64_t>>(
+    {{1, 200}, {2, 200}, {127, 200}, {300, 200}, {1, 3000}, {2, 1'000'000}});
+  constexpr auto kPieces =
+    std::to_array<std::pair<uint64_t, bool>>({{1, false},
+                                              {127, false},
+                                              {128, false},
+                                              {129, false},
+                                              {2048, false},
+                                              {100, true},
+                                              {2048, true}});
+  for (const auto& [run, different] : kRuns) {
+    std::mt19937_64 random{run};
+    std::vector<std::optional<std::string>> texts(rows);
+    std::string current;
+    uint64_t bytes = 0;
+    uint64_t nulls = 0;
+    for (uint64_t row = 0; row < rows; ++row) {
+      if (row % run == 0) {
+        const auto number = random() % different;
+        current = absl::StrCat(
+          number % 3 == 0 ? "" : "longer than twelve bytes ", number);
+      }
+      if (has_nulls && random() % 7 == 0) {
+        ++nulls;
+      } else {
+        bytes += current.size();
+        texts[row] = current;
+      }
+    }
+    absl::flat_hash_map<std::optional<std::string>, uint32_t> places;
+    for (const auto& text : texts) {
+      places.try_emplace(text, places.size());
+    }
+    duckdb::Vector shared{duckdb::LogicalType::VARCHAR, places.size()};
+    duckdb::FlatVector::SetSize(shared, places.size());
+    for (const auto& [text, place] : places) {
+      shared.SetValue(place, text_or_null(text));
+    }
+    for (const auto& [piece, is_shared] : kPieces) {
+      SCOPED_TRACE(absl::StrCat("runs of ", run, " of ", different,
+                                " texts, pieces of ", piece, ", shared ",
+                                is_shared));
+      std::vector<irs::WriteChunk> chunks;
+      for (uint64_t at = 0; at < rows; at += piece) {
+        const auto count = std::min(piece, rows - at);
+        if (is_shared) {
+          duckdb::SelectionVector sel{count};
+          for (uint64_t i = 0; i < count; ++i) {
+            sel.set_index(i, places.at(texts[at + i]));
+          }
+          chunks.emplace_back(duckdb::Vector{shared, sel, count}, count);
+          continue;
+        }
+        duckdb::Vector vector{duckdb::LogicalType::VARCHAR, count};
+        duckdb::FlatVector::SetSize(vector, count);
+        for (uint64_t i = 0; i < count; ++i) {
+          vector.SetValue(i, text_or_null(texts[at + i]));
+        }
+        chunks.emplace_back(std::move(vector), count);
+      }
+      irs::codecs::ColumnTuning tuning;
+      irs::codecs::ColumnDataCheckpointData checkpoint{
+        .type = duckdb::LogicalType::VARCHAR,
+        .ctx = &ctx,
+        .flush = flush,
+        .tuning = tuning,
+        .rows = {chunks, rows},
+      };
+      const auto& values = checkpoint.Get<irs::codecs::text::Values>();
+      EXPECT_EQ(values.null_count, nulls);
+      EXPECT_EQ(values.raw, bytes);
+      ASSERT_EQ(values.codes.size(), rows);
+      for (uint64_t row = 0; row < rows; ++row) {
+        const auto code = values.codes[row];
+        if (!texts[row]) {
+          ASSERT_EQ(code, 0u) << row;
+          continue;
+        }
+        ASSERT_GE(code, 1u) << row;
+        ASSERT_LE(code, values.distinct.size()) << row;
+        ASSERT_EQ(values.distinct[code - 1].AsView(), *texts[row]) << row;
+      }
+      absl::flat_hash_set<std::string_view> distinct;
+      for (const auto& text : values.distinct) {
+        EXPECT_TRUE(distinct.insert(text.AsView()).second) << text.AsView();
+      }
+    }
   }
 }
 

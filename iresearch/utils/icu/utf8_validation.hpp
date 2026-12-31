@@ -39,7 +39,7 @@ enum class Utf8Validation : uint8_t {
   IGNORE_UTF8 = 3,
 };
 
-Utf8Validation ParseUtf8Validation(const std::string& value);
+Utf8Validation ParseUtf8Validation(std::string_view value);
 
 const ByteSet& NonAsciiBytes();
 

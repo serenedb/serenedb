@@ -433,6 +433,28 @@ TEST(OwningStringMapTest, FailedInsertionReturnsTheCopiedKey) {
   EXPECT_EQ(0, budget.Used());
 }
 
+TEST(OwningStringMapTest, AKeyThatCannotBeCopiedIsNotInserted) {
+  struct Full final : duckdb::AllocatorBase {
+    duckdb::data_ptr_t AllocateData(duckdb::idx_t) final {
+      throw std::bad_alloc();
+    }
+    void FreeData(duckdb::data_ptr_t, duckdb::idx_t) final {}
+  };
+  Full full;
+  duckdb::Allocator allocator;
+  const duckdb::string_t key{"a key longer than the inline capacity"};
+  const auto check = [&](auto&& map) {
+    EXPECT_THROW((void)map.GetOrCreate(key, full), std::bad_alloc);
+    EXPECT_TRUE(map.empty());
+    EXPECT_EQ(0, map.GetOrCreate(key, allocator));
+    EXPECT_NE(key.GetData(), map.begin()->first.GetData());
+    EXPECT_EQ(key, map.begin()->first);
+    EXPECT_EQ(1, map.size());
+  };
+  check(duckdb::OwningStringMap<int>{allocator});
+  check(duckdb::OrderedOwningStringMap<int>{allocator});
+}
+
 TEST(AllocatorTest, ZeroSizeReallocationKeepsTheOriginalBufferOnFailure) {
   SharedBudget budget;
   duckdb::Allocator counted{&budget};

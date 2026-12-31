@@ -177,13 +177,13 @@ TEST(TermViewTest, CaseConvertTermViewAsciiMatchesAbsl) {
         }
         const auto view = MakeTermView(std::string_view{s.data(), size});
 
-        absl::ascii_internal::AsciiStrToLower(folded.data(), s.data(), size);
+        absl::ascii_internal::AsciiStrToLower(folded.data(), {s.data(), size});
         duckdb::string_t lower_ref{folded.data(), size};
         auto ours = analysis::casing::CaseConvertTermViewAscii<true>(view);
         ASSERT_EQ(0, std::memcmp(&ours, &lower_ref, sizeof ours))
           << "size=" << size << " at=" << at << " c=" << c;
 
-        absl::ascii_internal::AsciiStrToUpper(folded.data(), s.data(), size);
+        absl::ascii_internal::AsciiStrToUpper(folded.data(), {s.data(), size});
         duckdb::string_t upper_ref{folded.data(), size};
         ours = analysis::casing::CaseConvertTermViewAscii<false>(view);
         ASSERT_EQ(0, std::memcmp(&ours, &upper_ref, sizeof ours))

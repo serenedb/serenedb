@@ -1,0 +1,68 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1::BIGINT, 'Pudge'), (2, NULL), (3, 'Chinchopa')) t(id, kind))
+TO '${__TEST_DIR__}/draft.parquet' (FIELD_IDS {id: 1, kind: 2});
+
+statement ok
+COPY (
+  SELECT encode(json_object('/v1/namespaces/db/tables/events/plan', json_object(
+    'status', 'completed', 'file-scan-tasks', json_array(json_object(
+      'data-file', json_object('content', 'data', 'file-path', filename, 'file-format', 'parquet',
+        'spec-id', 0, 'partition', json_array(), 'record-count', 3, 'file-size-in-bytes', size)
+    ))
+  ))::VARCHAR) FROM read_blob('${__TEST_DIR__}/draft.parquet')
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS plans (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+SET disabled_optimizers = 'join_order,statistics_propagation,partitioned_execution';
+
+query
+SELECT sum(id) AS missing_mid FROM plans.db.events WHERE kind IS NULL;
+----
+missing_mid
+2
+
+statement ok
+SET VARIABLE missing = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/request.json'));
+
+query
+SELECT sum(id) AS picked FROM plans.db.events WHERE kind IS NOT NULL;
+----
+picked
+4
+
+query
+SELECT pick, body -> 'filter' ->> 'type' AS op, body -> 'filter' ->> 'term' AS field
+FROM (
+  SELECT 'missing' AS pick, getvariable('missing') AS body
+  UNION ALL
+  SELECT 'picked', content::JSON FROM read_text('${__TEST_DIR__}/request.json')
+) q ORDER BY pick;
+----
+pick	op	field
+missing	is-null	kind
+picked	not-null	kind
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+DETACH plans;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

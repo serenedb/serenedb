@@ -46,6 +46,8 @@ struct JSONScanData : public TableFunctionData {
   ~JSONScanData() override;
 
   void InitializeFormats();
+  void SetKeys(const std::vector<Identifier>& names,
+               const std::vector<LogicalType>& types);
 
  public:
   //! JSON reader options
@@ -75,6 +77,7 @@ struct JSONScanData : public TableFunctionData {
   bool has_unseen_files = false;
   //! Whether the structure describes every record of the files it comes from
   bool saw_every_record = false;
+  bool names_differ_only_in_case = false;
   //! The detected structure - only set when "keep_structure" is set and the
   //! schema was auto-detected
   std::shared_ptr<const JSONStructureNode> structure;

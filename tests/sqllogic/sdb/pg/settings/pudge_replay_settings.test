@@ -1,0 +1,91 @@
+statement ok
+SET GLOBAL disabled_compression_methods = ' rle, fsst ';
+
+query
+SHOW disabled_compression_methods;
+----
+disabled_compression_methods
+RLE,FSST
+
+statement error
+SET GLOBAL disabled_compression_methods = 'auto';
+----
+db error: ERROR: Compression method auto cannot be disabled
+
+
+statement error
+SET GLOBAL disabled_compression_methods = 'constant';
+----
+db error: ERROR: Compression method constant cannot be disabled
+
+
+statement error
+SET GLOBAL disabled_compression_methods = 'empty';
+----
+db error: ERROR: Compression method empty cannot be disabled
+
+
+query
+SHOW disabled_compression_methods;
+----
+disabled_compression_methods
+RLE,FSST
+
+statement ok
+SET GLOBAL disabled_compression_methods = 'rle, NoNe';
+
+query
+SELECT current_setting('disabled_compression_methods') = '' AS all_enabled;
+----
+all_enabled
+t
+
+statement ok
+SET GLOBAL external_file_cache_spill_size = '322MiB';
+
+query
+SHOW external_file_cache_spill_size;
+----
+external_file_cache_spill_size
+322.0 MiB
+
+statement ok
+SET GLOBAL external_file_cache_spill_size = '0';
+
+query
+SHOW external_file_cache_spill_size;
+----
+external_file_cache_spill_size
+0 bytes
+
+statement ok
+SET GLOBAL external_file_cache_spill_size = 'max_temp_directory_size';
+
+query
+SHOW external_file_cache_spill_size;
+----
+external_file_cache_spill_size
+max_temp_directory_size
+
+statement ok
+SET SESSION profiling_renderer_settings = MAP {'operator_casing': 'upper', 'max_extra_lines': '322'};
+
+query
+SHOW profiling_renderer_settings;
+----
+profiling_renderer_settings
+{max_extra_lines=322, operator_casing=upper}
+
+statement ok
+RESET profiling_renderer_settings;
+
+statement error
+SET SESSION home_directory = 's3://radiant/pudge/';
+----
+db error: ERROR: Cannot set the home directory to a remote path
+
+
+statement error
+SET SESSION ordered_aggregate_threshold = 0;
+----
+db error: ERROR: Invalid option for PRAGMA ordered_aggregate_threshold, value must be positive

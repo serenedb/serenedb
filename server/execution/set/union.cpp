@@ -20,14 +20,12 @@ namespace duckdb {
 
 PhysicalUnion::PhysicalUnion(
   PhysicalPlan& physical_plan, std::vector<LogicalType> types_p,
-  const ArenaLinkedList<std::reference_wrapper<PhysicalOperator>>& children_p,
+  std::span<const std::reference_wrapper<PhysicalOperator>> children_p,
   idx_t estimated_cardinality, bool allow_out_of_order)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::UNION,
                      std::move(types_p), estimated_cardinality),
     allow_out_of_order(allow_out_of_order) {
-  for (auto& child : children_p) {
-    children.push_back(child);
-  }
+  children.append_range(children_p);
 }
 
 //===--------------------------------------------------------------------===//

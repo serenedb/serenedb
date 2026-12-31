@@ -22,6 +22,7 @@
 
 #include <utility>
 
+#include "iresearch/utils/containers/equal_for.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -33,17 +34,19 @@ template<
   typename K, typename V,
   typename Hash =
     typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultHash,
-  typename Eq =
-    typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultEq>
+  typename Eq = containers::EqualFor<
+    Hash,
+    typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultEq>>
 using TrackedFlatHashMap =
   containers::FlatHashMap<K, V, Hash, Eq,
                           TrackedAllocator<std::pair<const K, V>>>;
 
-template<typename T,
-         typename Hash =
-           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultHash,
-         typename Eq =
-           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultEq>
+template<
+  typename T,
+  typename Hash =
+    typename absl::container_internal::FlatHashSetPolicy<T>::DefaultHash,
+  typename Eq = containers::EqualFor<
+    Hash, typename absl::container_internal::FlatHashSetPolicy<T>::DefaultEq>>
 using TrackedFlatHashSet =
   containers::FlatHashSet<T, Hash, Eq, TrackedAllocator<T>>;
 
@@ -51,8 +54,9 @@ template<
   typename K, typename V,
   typename Hash =
     typename absl::container_internal::NodeHashMapPolicy<K, V>::DefaultHash,
-  typename Eq =
-    typename absl::container_internal::NodeHashMapPolicy<K, V>::DefaultEq>
+  typename Eq = containers::EqualFor<
+    Hash,
+    typename absl::container_internal::NodeHashMapPolicy<K, V>::DefaultEq>>
 using TrackedNodeHashMap =
   containers::NodeHashMap<K, V, Hash, Eq,
                           TrackedAllocator<std::pair<const K, V>>>;

@@ -114,7 +114,7 @@ ArrowFile::ArrowFile(ClientContext& context, const OpenFileInfo& file)
   // A remote footer carries the schema, so reading it first skips the start of
   // the file
   const bool has_footer = reader.TryReadFooter();
-  factory->GetFileSchema(schema_root);
+  factory->GetSchema(schema_root.arrow_schema);
   DeduplicateChildNames(schema_root.arrow_schema);
   ArrowTableFunction::PopulateArrowTableSchema(arrow_table,
                                                schema_root.arrow_schema);
@@ -307,12 +307,12 @@ class ArrowFile::BlockScanFactory : public ArrowScanFactory {
     : scan(scan), lstate(lstate) {}
 
   void GetSchema(ArrowSchema& schema) override {
-    ArrowSchemaCopy(*(&scan.schema_root.arrow_schema), *(&schema));
+    ArrowSchemaCopy(scan.schema_root.arrow_schema, schema);
   }
 
   std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(
-    ArrowStreamParameters&) override {
-    // PrepareScan already gave the reader the projection these parameters carry
+    std::span<const idx_t>) override {
+    // PrepareScan already gave the reader these columns
     auto out = std::make_unique<ArrowArrayStreamWrapper>();
     if (!scan.claims.empty() && scan.claims[lstate.claim_index].shared) {
       auto& scan_ref = scan;
@@ -344,9 +344,8 @@ void ArrowFile::InitializeScanData(ArrowFileLocalState& lstate,
     std::make_unique<ArrowScanFunctionData>(std::move(producer));
   // A memberwise copy shares the release pointer, so a second scan would free
   // it twice
-  ArrowSchemaCopy(
-    *(&schema_root.arrow_schema),
-    *(&lstate.local_arrow_function_data->schema_root.arrow_schema));
+  ArrowSchemaCopy(schema_root.arrow_schema,
+                  lstate.local_arrow_function_data->schema_root.arrow_schema);
   lstate.local_arrow_function_data->arrow_table = arrow_table;
   lstate.local_arrow_function_data->evaluate_filters = true;
   // Global column indexes and projection ids do not address this file's schema
@@ -374,14 +373,10 @@ void ArrowFile::InitializeScanData(ArrowFileLocalState& lstate,
 
 void ArrowFile::ProjectColumns(const ArrowFileLocalState& lstate,
                                IPCFileStreamReader& reader) {
-  std::vector<idx_t> projection;
-  for (const auto column_id : lstate.init_input->column_ids) {
-    if (!IsVirtualColumn(column_id)) {
-      projection.push_back(column_id);
-    }
-  }
-  if (!projection.empty()) {
-    reader.SetColumnProjection(projection);
+  const auto columns =
+    ArrowTableFunction::StoredColumns(lstate.init_input->column_ids);
+  if (!columns.empty()) {
+    reader.SetColumnProjection(columns);
   }
 }
 

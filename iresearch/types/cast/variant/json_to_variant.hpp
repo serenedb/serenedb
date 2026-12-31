@@ -19,11 +19,11 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/variant/utils.hpp"
-#include "iresearch/utils/containers/string_map_set.hpp"
-#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/containers/row_keys.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -38,28 +38,16 @@ struct JSONObjectMembers {
     const JSONNode* value;
   };
 
-  static constexpr idx_t MAX_SCANNED_SIZE = 16;
-
  public:
   void Push(const JSONNode& obj) {
     const auto begin = members.size();
-    const auto scanned = obj.size <= MAX_SCANNED_SIZE;
-    if (!scanned) {
-      positions.clear();
-      positions.reserve(obj.size);
-    }
+    keys.Start(obj.size);
     for (auto& key : obj.Keys()) {
       const Member member{string_t(key.GetString()), &key + 1};
-      auto position = begin;
-      if (scanned) {
-        while (position < members.size() &&
-               members[position].key != member.key) {
-          position++;
-        }
-      } else {
-        position =
-          positions.try_emplace(member.key, members.size()).first->second;
-      }
+      const auto position =
+        begin + keys.NumberOf(
+                  member.key, members.size() - begin,
+                  [&](size_t number) { return members[begin + number].key; });
       if (position == members.size()) {
         members.push_back(member);
       } else {
@@ -70,7 +58,7 @@ struct JSONObjectMembers {
 
  public:
   irs::TrackedVector<Member> members;
-  irs::TrackedFlatHashMap<string_t, idx_t, StringHash> positions;
+  irs::containers::RowKeys<string_t> keys;
 };
 
 //! Traversal state of an ARRAY or OBJECT whose children are still being

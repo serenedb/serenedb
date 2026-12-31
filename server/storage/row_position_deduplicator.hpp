@@ -42,6 +42,7 @@ class RowPositionDeduplicator {
   RowPositionDeduplicator& operator=(const RowPositionDeduplicator&) = delete;
 
   duckdb::idx_t Register(duckdb::DataChunk& chunk, duckdb::idx_t rowid);
+  void Register(uint32_t segment, irs::doc_id_t doc);
 
   irs::DocRemovalBuilder Positions() &&;
 

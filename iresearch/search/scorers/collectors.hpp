@@ -37,7 +37,6 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/stats_arena.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
@@ -58,24 +57,28 @@ struct FieldCollector {
   uint64_t total_term_freq = 0;
 };
 
-struct TermHash {
-  using is_transparent = void;
-
-  size_t operator()(bytes_view term) const noexcept {
-    return absl::HashOf(term);
-  }
-};
-
-struct TermEq {
-  using is_transparent = void;
-
-  bool operator()(bytes_view lhs, bytes_view rhs) const noexcept {
-    return lhs == rhs;
-  }
-};
-
 template<typename T>
-using TermMap = irs::TrackedFlatHashMap<TrackedBytes, T, TermHash, TermEq>;
+using TermMap =
+  TrackedFlatHashMap<TrackedBytes, T,
+                     absl::TransparentHash<TrackedBytes, bytes_view>>;
+
+//! The only table of `count` that isn't empty, or nullptr
+template<typename TableOf>
+auto OnlyFilled(size_t count, const TableOf& table_of)
+  -> decltype(&table_of(size_t{0})) {
+  decltype(&table_of(size_t{0})) only = nullptr;
+  for (size_t i = 0; i != count; ++i) {
+    const auto& table = table_of(i);
+    if (table.empty()) {
+      continue;
+    }
+    if (only) {
+      return nullptr;
+    }
+    only = &table;
+  }
+  return only;
+}
 
 struct TermCollector {
   void Collect(const PostingMeta& meta) noexcept {
@@ -99,7 +102,7 @@ inline void Accumulate(TermCollector& into,
   into.total_term_freq += from.total_term_freq;
 }
 
-struct alignas(ABSL_CACHELINE_SIZE) CounterBlock {
+struct ABSL_CACHELINE_ALIGNED CounterBlock {
   static constexpr size_t kTerms =
     (ABSL_CACHELINE_SIZE - sizeof(FieldCollector)) / sizeof(TermCollector);
 

@@ -312,7 +312,8 @@ TEST(SqlExportPlanSourcesTest, TableRowNumberSQLExportRetainsStreamEffects) {
     .Query(
       "SET GLOBAL threads=1; SET max_streaming_buffer_size='1b'; "
       "SET SESSION preserve_insertion_order=true; "
-      "CREATE TEMP TABLE stream_numbers AS SELECT i FROM range(10000)t(i); "
+      "CREATE TEMP TABLE stream_numbers WITH (compaction_interval = 0) "
+      "AS SELECT i FROM range(10000)t(i); "
       "DELETE FROM stream_numbers WHERE i%5=1")
     ->ThrowIfError();
   enum class Route {

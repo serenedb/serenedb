@@ -92,8 +92,7 @@ class BlockCopyStore {
     Node* older = nullptr;
     Node* newer = nullptr;
   };
-  using Entries =
-    irs::TrackedNodeHashMap<BlockCopyName, Entry, BlockCopyNameHash>;
+  using Entries = irs::TrackedNodeHashMap<BlockCopyName, Entry>;
 
   std::string PathOf(const BlockCopyName& name) const;
   void AppendUnheld(Entry::Node& node);

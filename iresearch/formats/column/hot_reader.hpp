@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -48,7 +49,7 @@ class HotChunkStats final {
                      duckdb::DistinctStatistics& out);
 
  private:
-  TrackedFlatHashMap<const void*, duckdb::BaseStatistics> _full;
+  TrackedNodeHashMap<const void*, std::optional<duckdb::BaseStatistics>> _full;
   TrackedNodeHashMap<const void*, duckdb::DistinctStatistics> _full_distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };

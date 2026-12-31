@@ -45,9 +45,7 @@ struct SharedObjectCache::Slot {
 
 struct SharedObjectCache::Registry {
   absl::Mutex lock;
-  irs::TrackedNodeHashMap<object_cache::Key, Slot, object_cache::KeyHash,
-                          object_cache::KeyEqual>
-    slots;
+  irs::TrackedNodeHashMap<object_cache::Key, Slot, object_cache::KeyHash> slots;
 };
 
 //! Deleter of an interned entry: destroys the payload, releases its buffer pool
@@ -80,8 +78,7 @@ SharedObjectCache::SharedObjectCache()
 std::shared_ptr<ObjectCacheEntry> SharedObjectCache::ClaimSlot(
   object_cache::KeyView lookup) {
   const absl::MutexLock guard(&registry->lock);
-  auto* slot =
-    &registry->slots.try_emplace(object_cache::Key{lookup}).first->second;
+  auto* slot = &registry->slots.try_emplace(lookup).first->second;
   while (true) {
     if (auto live = slot->value.lock()) {
       return live;

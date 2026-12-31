@@ -73,10 +73,7 @@
 
 namespace {
 
-void DropCachedBlocks(duckdb::ExternalFileCache& cache) {
-  cache.SetEnabled(false);
-  cache.SetEnabled(true);
-}
+using tests::DropCachedBlocks;
 
 std::string Root() {
   static std::atomic<uint64_t> count{0};

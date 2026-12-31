@@ -85,11 +85,12 @@ class Unseen {
   }
 
   const Rows& Of(uint64_t id) {
-    if (const auto it = _rows.find(id); it != _rows.end()) {
-      return it->second;
+    const auto [it, is_new] = _rows.try_emplace(id);
+    auto& rows = it->second;
+    if (is_new) {
+      rows = Find(id);
     }
-    auto rows = Find(id);
-    return _rows.emplace(id, std::move(rows)).first->second;
+    return rows;
   }
 
  private:

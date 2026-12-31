@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -41,7 +43,7 @@ struct SharedCounter {
   void Add(int64_t delta, idx_t slot) noexcept;
   idx_t Get(bool flush) const noexcept;
 
-  struct alignas(64) Slot {
+  struct ABSL_CACHELINE_ALIGNED Slot {
     std::atomic<int64_t> delta{0};
   };
   mutable std::atomic<int64_t> total{0};

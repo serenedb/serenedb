@@ -25,16 +25,16 @@ CREATE TABLE child(i INTEGER REFERENCES parent);
 db error: ERROR: cannot use a deferrable primary key for referenced table "parent"
 
 
-statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
+statement error ON CONFLICT does not support deferrable unique constraints
 INSERT INTO parent VALUES (1, 1) ON CONFLICT (i) DO NOTHING;
 
-statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
+statement error ON CONFLICT does not support deferrable unique constraints
 INSERT INTO parent VALUES (1, 1) ON CONFLICT (j) DO NOTHING;
 
-statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
+statement error ON CONFLICT does not support deferrable unique constraints
 INSERT OR IGNORE INTO parent VALUES (1, 1);
 
-statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
+statement error ON CONFLICT does not support deferrable unique constraints
 INSERT OR REPLACE INTO parent VALUES (1, 1);
 
 statement ok
@@ -44,7 +44,7 @@ statement ok
 INSERT INTO mixed VALUES (1, 1);
 
 # without a conflict target, the deferred constraint would be a conflict target
-statement error DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets
+statement error ON CONFLICT does not support deferrable unique constraints
 INSERT INTO mixed VALUES (2, 1) ON CONFLICT DO NOTHING;
 
 statement ok

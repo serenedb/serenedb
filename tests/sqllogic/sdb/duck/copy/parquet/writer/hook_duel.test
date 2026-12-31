@@ -1,0 +1,43 @@
+control substitution on
+
+statement ok
+SET threads = 2;
+
+statement ok
+SET SESSION async_threads = 0;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement count 131073
+COPY (SELECT i AS tick, 'Pudge' AS hero FROM range(131073) t(i) ORDER BY i)
+TO '${__TEST_DIR__}/meat_hook.parquet' (FORMAT parquet, ROW_GROUP_SIZE 16384);
+
+statement count 16385
+COPY (SELECT i AS tick, 'Chinchopa' AS hero FROM range(131073, 147458) t(i) ORDER BY i)
+TO '${__TEST_DIR__}/counter_hook.parquet' (FORMAT parquet, ROW_GROUP_SIZE 16384);
+
+query
+WITH replay AS (
+    COPY (
+        SELECT tick, hero FROM read_parquet(['${__TEST_DIR__}/meat_hook.parquet', '${__TEST_DIR__}/counter_hook.parquet'])
+        WHERE tick % 4 <> 3
+    ) TO '${__TEST_DIR__}/duel.parquet'
+    (FORMAT parquet, PRESERVE_ORDER true, ROW_GROUP_SIZE 5120, ROW_GROUP_SIZE_BYTES '192 KiB', RETURN_STATS)
+)
+SELECT filename = '${__TEST_DIR__}/duel.parquet' AS published, "count" AS hits,
+       extra_info['row_group_count']::INT > 1 AS split, file_size_bytes > footer_size_bytes AS has_data
+FROM replay;
+----
+published	hits	split	has_data
+t	110594	t	t
+
+query
+SELECT hero, count(*) AS hits, min(file_row_number) AS start_row,
+       bool_and(tick - tick // 4 = file_row_number) AS in_order
+FROM read_parquet('${__TEST_DIR__}/duel.parquet', file_row_number = true)
+GROUP BY hero ORDER BY start_row;
+----
+hero	hits	start_row	in_order
+Pudge	98305	0	t
+Chinchopa	12289	98305	t

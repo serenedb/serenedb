@@ -27,6 +27,7 @@
 
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sort/select.hpp"
@@ -372,7 +373,6 @@ double RowBins::RowsPerGroup(TupleDataCollection& data) {
   const auto pieces = whole ? chunk_count : std::min(PIECES, chunk_count);
   sampled_hashes.assign(
     std::bit_ceil(2 * std::min(row_count, PIECES * PIECE_ROWS)), 0);
-  const auto mask = sampled_hashes.size() - 1;
   idx_t sample_rows = 0;
   idx_t sample_groups = 0;
   random.SetSeed(row_count);
@@ -393,12 +393,12 @@ double RowBins::RowsPerGroup(TupleDataCollection& data) {
       for (idx_t i = begin; i < begin + count; i++) {
         const auto hash = Load<hash_t>(rows[i] + hash_offset);
         const auto key = hash | 1;
-        auto slot = hash & mask;
-        while (sampled_hashes[slot] != 0 && sampled_hashes[slot] != key) {
-          slot = (slot + 1) & mask;
-        }
-        sample_groups += sampled_hashes[slot] == 0;
-        sampled_hashes[slot] = key;
+        auto& slot = sampled_hashes[irs::ProbeSlots(
+          sampled_hashes.size(), hash, [&](size_t at) {
+            return sampled_hashes[at] == 0 || sampled_hashes[at] == key;
+          })];
+        sample_groups += slot == 0;
+        slot = key;
       }
       sample_rows += count;
     } while (iterator.Next());

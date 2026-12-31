@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <optional>
@@ -75,17 +76,7 @@ decltype(auto) VisitElementType(const LogicalType& type, Visit&& visit) {
 
 template<typename T>
 using ElementSet =
-  irs::TrackedFlatHashSet<T, SQLValueHashFunction<T>, SQLValueEquality<T>>;
-
-template<typename Table>
-void EmptyFor(Table& table, size_t elements) {
-  if (table.capacity() / 16 > elements) {
-    table.clear();
-  } else {
-    table.erase(table.begin(), table.end());
-  }
-  table.reserve(elements);
-}
+  irs::TrackedFlatHashSet<T, absl::Hash<T>, SQLValueEquality<T>>;
 
 template<typename T>
 inline constexpr size_t kFewElements =

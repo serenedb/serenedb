@@ -567,7 +567,7 @@ std::string MarkdownCopyFunction::DetectAlignment(const LogicalType& type) {
   if (type.IsNumeric()) {
     return "right";
   }
-  return type.id() == LogicalTypeId::BOOLEAN ? "center" : "left";
+  return type.id() == LogicalTypeId::BOOLEAN ? "center" : "none";
 }
 
 std::string MarkdownCopyFunction::RenderTableHeader(

@@ -47,6 +47,7 @@
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/distance/string/units.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -688,25 +689,24 @@ struct ParserContext {
         continue;
       }
       const auto next = word[++i];
-      if (next != 'u' || i + 4 >= word.size()) {
-        out += static_cast<irs::byte_type>(next);
-        continue;
-      }
-      uint32_t code = 0;
-      size_t digits = 0;
-      for (; digits != 4; ++digits) {
-        const auto digit = word[i + 1 + digits];
-        if (!absl::IsHexDigit(digit)) {
-          break;
-        }
-        code = code * 16 + static_cast<uint32_t>(absl::HexDigitValue(digit));
-      }
-      if (digits != 4) {
+      auto code =
+        next == 'u' ? irs::ReadHexDigits(word.substr(i + 1), 4) : std::nullopt;
+      if (!code) {
         out += static_cast<irs::byte_type>(next);
         continue;
       }
       i += 4;
-      irs::utf8_utils::AppendChar32(out, code);
+      if (irs::utf8_utils::IsHighSurrogate(*code) &&
+          word.substr(i + 1).starts_with("\\u")) {
+        const auto low = irs::ReadHexDigits(word.substr(i + 3), 4);
+        if (low && irs::utf8_utils::IsLowSurrogate(*low)) {
+          code = irs::utf8_utils::JoinSurrogates(*code, *low);
+          i += 6;
+        }
+      }
+      irs::utf8_utils::AppendChar32(out, irs::utf8_utils::IsSurrogate(*code)
+                                           ? irs::utf8_utils::kReplacementChar32
+                                           : *code);
     }
     return out;
   }

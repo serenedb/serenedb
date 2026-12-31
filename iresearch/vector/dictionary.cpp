@@ -81,21 +81,16 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceWithCache(
   idx_t count) {
   // dictionary vector: need to merge dictionaries
   // check if we have a cached entry
-  auto target_data = sel_vector.data();
-  auto cache_entry = cache.cache.find(target_data);
-  std::shared_ptr<VectorBuffer> result;
-  if (cache_entry != cache.cache.end()) {
+  auto& cached = cache.cache[sel_vector.data()];
+  if (cached) {
     // cached entry exists: use the cached selection vector with our dictionary
     // entry
-    auto& cached_dict = downCast<DictionaryBuffer>(*cache_entry->second);
-    result = std::make_shared<DictionaryBuffer>(cached_dict.GetSelVector(),
-                                                count, entry);
-  } else {
-    // no cached entry - perform the slice and store the result
-    result = Slice(type, sel, count);
-    cache.cache[target_data] = result;
+    return std::make_shared<DictionaryBuffer>(
+      downCast<DictionaryBuffer>(*cached).GetSelVector(), count, entry);
   }
-  return result;
+  // no cached entry - perform the slice and store the result
+  cached = Slice(type, sel, count);
+  return cached;
 }
 
 std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(

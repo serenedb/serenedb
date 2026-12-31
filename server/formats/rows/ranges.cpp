@@ -1375,7 +1375,8 @@ RowRangeReader::RowRangeReader(RowRanges& ranges_p)
     lexer(*ranges_p.lexer),
     dialect(ranges_p.lexer->Dialect()),
     columns(ranges_p.lexer->Columns()),
-    window(ranges_p) {}
+    window(ranges_p),
+    taken(window) {}
 
 void RowRangeReader::Start(idx_t range_p, bool extract_p, bool release_p,
                            bool validate_count_utf8_p) {
@@ -1406,7 +1407,7 @@ bool RowIntake::Park(TableFunctionInput& input) {
 }
 
 RowTurn RowIntake::Take(idx_t want, optional_ptr<TableFunctionInput> input) {
-  if (stage == Stage::RESERVED && !Read(range, want)) {
+  if (stage == Stage::RESERVED && !Read(want)) {
     return RowTurn::ENDED;
   }
   return Claim(input);
@@ -1414,20 +1415,18 @@ RowTurn RowIntake::Take(idx_t want, optional_ptr<TableFunctionInput> input) {
 
 RowTurn RowIntake::TakeViews(idx_t want, std::vector<RowView>& views,
                              optional_ptr<TableFunctionInput> input) {
-  if (stage == Stage::RESERVED && !ReadViews(range, want, views)) {
+  if (stage == Stage::RESERVED && !ReadViews(want, views)) {
     return RowTurn::ENDED;
   }
   return ClaimTurn(input);
 }
 
 bool RowIntake::Read(
-  idx_t range_p, idx_t want,
-  const std::function<void(const std::vector<RowView>&)>& read) {
-  range = range_p;
+  idx_t want, const std::function<void(const std::vector<RowView>&)>& read) {
   auto& ranges = window.ranges;
   if (ranges.source.Viewable()) {
     window.DropParts();
-    if (!ReadViews(range, want, read_views)) {
+    if (!ReadViews(want, read_views)) {
       return false;
     }
     if (read) {
@@ -1491,9 +1490,7 @@ RowTurn RowIntake::Claim(optional_ptr<TableFunctionInput> input) {
   return RowTurn::TAKEN;
 }
 
-bool RowIntake::ReadViews(idx_t range_p, idx_t want,
-                          std::vector<RowView>& views) {
-  range = range_p;
+bool RowIntake::ReadViews(idx_t want, std::vector<RowView>& views) {
   auto& ranges = window.ranges;
   if (!ClaimRead()) {
     return false;
@@ -1574,27 +1571,19 @@ bool RowRangeReader::ReadIntake(idx_t range_p, bool extract_p, bool release_p,
   force_extract = false;
   recover_pending = false;
   cut_ready = false;
-  taken.emplace(window);
-  const auto prepare = [this](const std::vector<RowView>& views) {
-    PrepareCut(views, taken->from, taken->read_to, taken->idle);
-  };
-  if (!taken->Read(range, ranges.range_bytes, prepare)) {
-    taken.reset();
-    return false;
-  }
-  return true;
+  taken.Reserve(range);
+  return taken.Read(ranges.range_bytes,
+                    [this](const std::vector<RowView>& views) {
+                      PrepareCut(views, taken.from, taken.read_to, taken.idle);
+                    });
 }
 
 RowTurn RowRangeReader::ClaimIntake(optional_ptr<TableFunctionInput> input) {
-  const auto turn = taken->Claim(input);
+  const auto turn = taken.Claim(input);
   if (turn != RowTurn::TAKEN) {
-    if (turn == RowTurn::ENDED) {
-      taken.reset();
-    }
     return turn;
   }
-  absl::Cleanup done = [this] { taken.reset(); };
-  const auto& claim = taken->claim;
+  const auto& claim = taken.claim;
   lex_start = claim.begin;
   origin = claim.origin;
   line_end = claim.line_end;
@@ -1608,9 +1597,9 @@ RowTurn RowRangeReader::ClaimIntake(optional_ptr<TableFunctionInput> input) {
   idx_t cut_line_end = DConstants::INVALID_INDEX;
   if (window.Parted()) {
     lex_stop =
-      CutParts(search, taken->idle, taken->from, cut_origin, cut_line_end);
+      CutParts(search, taken.idle, taken.from, cut_origin, cut_line_end);
   } else {
-    lex_stop = CutIntake(search, taken->idle);
+    lex_stop = CutIntake(search, taken.idle);
     if (lex_stop != DConstants::INVALID_INDEX) {
       cut_origin = ranges.Origin(*window.bytes, lex_stop);
       cut_line_end =
@@ -1618,12 +1607,12 @@ RowTurn RowRangeReader::ClaimIntake(optional_ptr<TableFunctionInput> input) {
     }
   }
   if (lex_stop == DConstants::INVALID_INDEX) {
-    taken->CarryOn(search);
+    taken.CarryOn(search);
     FinishEmpty();
     return RowTurn::TAKEN;
   }
   D_ASSERT(lex_stop > lex_start);
-  taken->Cut(lex_stop, cut_origin, cut_line_end);
+  taken.Cut(lex_stop, cut_origin, cut_line_end);
   StartPass(true);
   return RowTurn::TAKEN;
 }

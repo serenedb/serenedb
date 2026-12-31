@@ -1,0 +1,89 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode(json('{
+  "/v1/namespaces/db/tables":{"metadata":{
+    "format-version":2, "table-uuid":"11111111-2222-3333-4444-555555555555",
+    "location":"${__TEST_DIR__}/draft", "last-sequence-number":0, "last-updated-ms":1, "last-column-id":2,
+    "current-schema-id":0, "schemas":[{"type":"struct","schema-id":0,"fields":[
+      {"id":1,"name":"id","required":false,"type":"int"},
+      {"id":2,"name":"hero","required":false,"type":"string"}
+    ]}],
+    "partition-specs":[{"spec-id":0,"fields":[]}], "default-spec-id":0, "last-partition-id":999,
+    "sort-orders":[{"order-id":0,"fields":[]}], "default-sort-order-id":0
+  }}
+}')::VARCHAR)) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS dire (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none',
+  STAGE_CREATE_TABLES true, REMOVE_FILES_ON_DELETE true);
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TABLE dire.db.draft (id INTEGER, hero VARCHAR);
+
+statement count 2
+INSERT INTO dire.db.draft VALUES (1, 'Pudge'), (2, 'Chinchopa');
+
+query
+SELECT hero FROM dire.db.draft ORDER BY id;
+----
+hero
+Pudge
+Chinchopa
+
+statement error
+DROP SCHEMA dire.db;
+----
+db error: ERROR: cannot drop schema db because other objects depend on it
+HINT: Drop its tables and views first.
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TABLE dire.db.draft (id INTEGER, hero VARCHAR);
+
+statement count 1
+INSERT INTO dire.db.draft VALUES (322, 'Roshan');
+
+query
+SELECT count(*) > 0 AS staged FROM glob('${__TEST_DIR__}/draft/**/*.parquet');
+----
+staged
+t
+
+statement ok
+DROP TABLE dire.db.draft;
+
+statement ok
+COMMIT;
+
+query
+SELECT count(*) AS orphaned FROM glob('${__TEST_DIR__}/draft/**/*.parquet');
+----
+orphaned
+0
+
+statement ok
+DETACH dire;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

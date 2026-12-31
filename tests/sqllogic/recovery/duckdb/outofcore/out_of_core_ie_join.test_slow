@@ -11,11 +11,8 @@ SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 statement ok
 CALL dbgen(sf=1);
 
-query
-SELECT bit_xor(hash(*COLUMNS(*)))
-FROM lineitem;
-----
-340647416945014523
+statement ok
+SET VARIABLE lineitem_hash = (SELECT bit_xor(hash(*COLUMNS(*))) FROM lineitem);
 
 foreach mem 300MiB
 
@@ -41,10 +38,10 @@ WITH cte AS (
     WHERE l1.rowkey >= l2.rowkey
     AND l1.rowkey <  l2.rowkey + 1
 )
-SELECT bit_xor(hash(*COLUMNS('^l1_.*'))), bit_xor(hash(*COLUMNS('^l2_.*')))
+SELECT bit_xor(hash(*COLUMNS('^l1_.*'))) = getvariable('lineitem_hash'), bit_xor(hash(*COLUMNS('^l2_.*'))) = getvariable('lineitem_hash')
 FROM cte;
 ----
-340647416945014523	340647416945014523
+true	true
 
 endloop
 

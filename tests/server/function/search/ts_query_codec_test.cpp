@@ -120,7 +120,8 @@ duckdb::Value FullStruct(const duckdb::Value& scorer) {
 }
 
 TEST(ts_query_codec_test, all_seven_children_decode) {
-  const auto parts = TryGetTSQueryParts(FullStruct(duckdb::Value("bm25(1.2)")));
+  const auto value = FullStruct(duckdb::Value("bm25(1.2)"));
+  const auto parts = TryGetTSQueryParts(value);
   ASSERT_TRUE(parts.has_value());
   EXPECT_EQ("fox", parts->text);
   EXPECT_EQ("en", parts->tokenizer);
@@ -132,9 +133,11 @@ TEST(ts_query_codec_test, all_seven_children_decode) {
 }
 
 TEST(ts_query_codec_test, null_and_empty_scorer_both_decode_to_empty) {
-  const auto null_scorer =
-    TryGetTSQueryParts(FullStruct(duckdb::Value{duckdb::LogicalType::VARCHAR}));
-  const auto empty_scorer = TryGetTSQueryParts(FullStruct(duckdb::Value("")));
+  const auto null_value =
+    FullStruct(duckdb::Value{duckdb::LogicalType::VARCHAR});
+  const auto empty_value = FullStruct(duckdb::Value(""));
+  const auto null_scorer = TryGetTSQueryParts(null_value);
+  const auto empty_scorer = TryGetTSQueryParts(empty_value);
   ASSERT_TRUE(null_scorer.has_value());
   ASSERT_TRUE(empty_scorer.has_value());
   EXPECT_TRUE(null_scorer->scorer.empty());
@@ -146,8 +149,9 @@ TEST(ts_query_codec_test, a_struct_missing_trailing_children_keeps_defaults) {
   children.emplace_back("fox");
   children.emplace_back("en");
   children.emplace_back(duckdb::Value::FLOAT(2.0f));
-  const auto parts = TryGetTSQueryParts(
-    duckdb::Value::STRUCT(TruncatedTSQueryType(3), std::move(children)));
+  const auto value =
+    duckdb::Value::STRUCT(TruncatedTSQueryType(3), std::move(children));
+  const auto parts = TryGetTSQueryParts(value);
   ASSERT_TRUE(parts.has_value());
   EXPECT_EQ("fox", parts->text);
   EXPECT_FLOAT_EQ(2.0f, parts->boost);

@@ -36,20 +36,13 @@ std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
   return bound;
 }
 
-bool HasEncodingOption(const duckdb::CopyInfo& info) {
-  const auto encoding = [](const auto& option) {
-    return option.first == "encoding";
+bool WritesToWire(const duckdb::CopyInfo& info) {
+  const auto written = [](const auto& option) {
+    const auto known = duckdb::FindCsvOption(option.first);
+    return known && (known->uses & duckdb::CsvOption::WIRE) != 0;
   };
-  return absl::c_any_of(info.parsed_options, encoding) ||
-         absl::c_any_of(info.options, encoding);
-}
-
-bool HasForeignCopyOption(const duckdb::CopyInfo& info) {
-  const auto foreign = [](const auto& option) {
-    return !duckdb::IsCopyFormatOption(option.first);
-  };
-  return absl::c_any_of(info.parsed_options, foreign) ||
-         absl::c_any_of(info.options, foreign);
+  return absl::c_all_of(info.parsed_options, written) &&
+         absl::c_all_of(info.options, written);
 }
 
 }  // namespace sdb::connector

@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE runes(hero TEXT, gold INT);
+
+statement count 3
+INSERT INTO runes VALUES ('Pudge', 300), ('Pudge', 100), ('Chinchopa', 42);
+
+statement ok
+CREATE MACRO rune_bonus() AS 11;
+
+statement ok
+CREATE MACRO stack_runes(gold) AS stack_runes.gold + rune_bonus() + rune_bonus();
+
+statement ok
+CREATE VIEW payouts AS
+SELECT hero, stack_runes(gold) AS payout, rune_bonus() AS single, rune_bonus() * 2 AS double_pickup
+FROM runes;
+
+statement ok
+CREATE FUNCTION best_pickup(hero TEXT) RETURNS INT LANGUAGE sql AS $$
+    SELECT payout FROM payouts p
+    WHERE p.hero = best_pickup.hero
+    QUALIFY row_number() OVER (ORDER BY payout DESC) = 1
+$$;
+
+query
+SELECT best_pickup('Pudge') AS mid, best_pickup('Chinchopa') AS support, best_pickup('Riki') AS invisible;
+----
+mid	support	invisible
+322	64	NULL
+
+statement ok
+CREATE OR REPLACE MACRO rune_bonus() AS 50;
+
+query
+SELECT hero, payout, single, double_pickup FROM payouts ORDER BY hero, payout;
+----
+hero	payout	single	double_pickup
+Chinchopa	142	50	100
+Pudge	200	50	100
+Pudge	400	50	100
+
+query
+SELECT best_pickup('Pudge') AS mid, stack_runes(0) AS double_pickup;
+----
+mid	double_pickup
+400	100

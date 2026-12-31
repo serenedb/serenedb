@@ -62,8 +62,9 @@ class BoundSubqueryExpression : public Expression {
   ExpressionType& ComparisonTypeMutable() { return comparison_type; }
   bool HasSubquery() const override { return true; }
   bool IsScalar() const override { return false; }
-  bool IsFoldable() const override { return false; }
-  using Expression::IsVolatile;
+  bool IsNodeVolatile() const override {
+    return subquery.plan && subquery.plan->HasVolatileExpressions();
+  }
   std::string ToString() const override { return "SUBQUERY"; }
 
   bool Equals(const BaseExpression& other) const override;
@@ -71,11 +72,6 @@ class BoundSubqueryExpression : public Expression {
   std::unique_ptr<Expression> Copy() const override;
 
   bool PropagatesNullValues() const override;
-
- protected:
-  bool IsNodeVolatile() const override {
-    return subquery.plan && subquery.plan->HasVolatileExpressions();
-  }
 
  private:
   //! The binder used to bind the subquery node

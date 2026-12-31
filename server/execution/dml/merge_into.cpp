@@ -11,13 +11,18 @@
 
 #include "server/execution/dml/merge_into.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+
+#include <optional>
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/catalog/transaction.hpp"
 #include "server/execution/dml/row_id_deduplicator.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/pipeline/broadcast_exchange.hpp"
@@ -30,6 +35,8 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/relation/plan.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/storage/writes.hpp"
 
 namespace duckdb {
 
@@ -383,10 +390,19 @@ class MergeIntoLocalState : public LocalSinkState {
 class MergeIntoGlobalState : public GlobalSinkState {
  public:
   MergeIntoGlobalState(ClientContext& context, const PhysicalMergeInto& op)
-    : op(op),
+    : context(context),
+      op(op),
       matched_rows(
         sdb::connector::MatchedRowsOf(context, op.table, GetRowIdTypes(op))) {
     merged_count = 0;
+    if (absl::c_any_of(op.actions, [](const auto& action) {
+          return action->action_type == MergeActionType::MERGE_DELETE;
+        })) {
+      sdb::ConnectionContext::Get(context)
+        .Transaction()
+        .Writes()
+        .CheckKeysAtEnd(op.table);
+    }
     for (auto& action : op.actions) {
       std::shared_ptr<PipelineBroadcastExchange> exchange;
       if (action->source) {
@@ -422,6 +438,20 @@ class MergeIntoGlobalState : public GlobalSinkState {
                                     input_types.end());
   }
 
+  const sdb::search::RowsRemovedByStatement* RemovedRows() const {
+    return removed_rows
+      .Get([&] -> std::unique_ptr<const sdb::search::RowsRemovedByStatement> {
+        if (absl::c_none_of(op.actions, [](const auto& action) {
+              return action->on_conflict_update;
+            })) {
+          return nullptr;
+        }
+        return sdb::connector::RemovedRowsOf(context, op.table);
+      })
+      .get();
+  }
+
+  ClientContext& context;
   const PhysicalMergeInto& op;
   //! The exchange of every action - NULL for actions that have no operator to
   //! push data into
@@ -430,6 +460,8 @@ class MergeIntoGlobalState : public GlobalSinkState {
   //! Target row-ids already matched by a WHEN MATCHED modifying action, to
   //! detect a second action on a row.
   std::unique_ptr<RowIdSet> matched_rows;
+  irs::Lazy<std::unique_ptr<const sdb::search::RowsRemovedByStatement>>
+    removed_rows;
 
   //! Record the matched target rows; throw if any row was already matched
   //! (cardinality violation). A distinct count below the input count means a
@@ -543,58 +575,61 @@ idx_t PhysicalMergeInto::GetIndex(MergeActionCondition condition) const {
                   ERR_MSG("Unsupported match action condition"));
 }
 
-void PhysicalMergeInto::ComputeMatches(MergeIntoLocalState& local_state,
+void PhysicalMergeInto::ComputeMatches(const MergeIntoGlobalState& global_state,
+                                       MergeIntoLocalState& local_state,
                                        DataChunk& chunk) const {
   auto& match_results = local_state.match_results;
-
-  // for each row, figure out if we have generated a match or not
   auto& matched = match_results[0];
   auto& not_matched = match_results[1];
   auto& not_matched_by_source = match_results[2];
-
-  matched.count = 0;
+  const auto rows = chunk.size();
+  matched.count = rows;
   not_matched.count = 0;
   not_matched_by_source.count = 0;
 
   // The first row-ID component is also the target-presence marker and must be
   // non-NULL for target rows.
-  auto row_id_validity = chunk.data[row_id_index].Validity();
+  const auto targets = chunk.data[row_id_index].Validity();
+  std::optional<VectorValidityIterator> sources;
   if (source_marker.IsValid()) {
-    // source marker - check both row id and source marker
-    auto source_marker_validity =
-      chunk.data[source_marker.GetIndex()].Validity();
-    for (idx_t i = 0; i < chunk.size(); i++) {
-      if (!source_marker_validity.IsValid(i)) {
-        // source marker is NULL - no source match
-        not_matched_by_source.sel.set_index(not_matched_by_source.count++, i);
-      } else if (!row_id_validity.IsValid(i)) {
-        // target marker is NULL - no target match
-        not_matched.sel.set_index(not_matched.count++, i);
-      } else {
-        // match
-        matched.sel.set_index(matched.count++, i);
-      }
+    sources = chunk.data[source_marker.GetIndex()].Validity();
+  }
+  const auto* removed = global_state.RemovedRows();
+  std::optional<VectorIterator<int64_t>> row_ids;
+  if (removed) {
+    row_ids = chunk.data[row_id_index].Values<int64_t>();
+  }
+  if (removed || targets.CanHaveNull() || (sources && sources->CanHaveNull())) {
+    idx_t both = 0;
+    idx_t only_source = 0;
+    idx_t only_target = 0;
+    for (idx_t i = 0; i < rows; ++i) {
+      const bool has_source = !sources || sources->IsValid(i);
+      const bool has_target =
+        targets.IsValid(i) &&
+        !(removed && removed->Contains(row_ids->GetValueUnsafe(i)));
+      matched.sel.set_index(both, i);
+      not_matched.sel.set_index(only_source, i);
+      not_matched_by_source.sel.set_index(only_target, i);
+      both += has_source && has_target;
+      only_source += has_source && !has_target;
+      only_target += !has_source;
     }
-  } else {
-    // no source marker - only check row-ids
-    for (idx_t i = 0; i < chunk.size(); i++) {
-      if (row_id_validity.IsValid(i)) {
-        // match
-        matched.sel.set_index(matched.count++, i);
-      } else {
-        // no match
-        not_matched.sel.set_index(not_matched.count++, i);
-      }
-    }
+    matched.count = both;
+    not_matched.count = only_source;
+    not_matched_by_source.count = only_target;
   }
 
-  // reset and slice chunks
   for (auto& match : match_results) {
     if (match.count == 0) {
       continue;
     }
     match.chunk->Reset();
-    match.chunk->Slice(chunk, match.sel, match.count);
+    if (match.count == rows) {
+      match.chunk->Reference(chunk);
+    } else {
+      match.chunk->Slice(chunk, match.sel, match.count);
+    }
   }
 }
 
@@ -614,7 +649,7 @@ SinkResultType PhysicalMergeInto::Sink(ExecutionContext& context,
   if (!computed_matches) {
     // we haven't figured out which rows have which types of matches - compute
     // them
-    ComputeMatches(local_state, chunk);
+    ComputeMatches(global_state, local_state, chunk);
 
     // set up the state so we can prepare sinking into the relevant operators
     computed_matches = true;

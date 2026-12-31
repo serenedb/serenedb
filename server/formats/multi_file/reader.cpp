@@ -1124,38 +1124,34 @@ bool MultiFileReader::CanSkipFileFromFilters(
 
 void MultiFileReader::PruneReaders(MultiFileBindData& data,
                                    MultiFileList& file_list) {
-  irs::containers::FlatHashSet<std::string> file_set;
-
-  // Avoid materializing the file list if there's nothing to prune
-  if (!data.initial_reader && data.union_readers.empty()) {
-    return;
-  }
-
-  for (const auto& file : file_list.Files()) {
-    file_set.insert(file.path);
-  }
-
+  // The files of the readers that are not in the list
+  irs::containers::FlatHashSet<std::string> unlisted;
   if (data.initial_reader) {
-    // check if the initial reader should still be read
-    auto entry = file_set.find(data.initial_reader->GetFileName());
-    if (entry == file_set.end()) {
-      data.initial_reader.reset();
+    unlisted.insert(data.initial_reader->GetFileName());
+  }
+  for (const auto& reader : data.union_readers) {
+    if (reader) {
+      unlisted.insert(reader->GetFileName());
     }
   }
-  for (idx_t r = 0; r < data.union_readers.size(); r++) {
-    if (!data.union_readers[r]) {
-      data.union_readers.erase(data.union_readers.begin() + r);
-      r--;
-      continue;
-    }
-    // check if the union reader should still be read or not
-    auto entry = file_set.find(data.union_readers[r]->GetFileName());
-    if (entry == file_set.end()) {
-      data.union_readers.erase(data.union_readers.begin() + r);
-      r--;
-      continue;
+  // Avoid materializing the file list if there's nothing to prune
+  if (!unlisted.empty()) {
+    for (const auto& file : file_list.Files()) {
+      unlisted.erase(file.path);
+      if (unlisted.empty()) {
+        break;
+      }
     }
   }
+
+  // check which readers should still be read
+  const auto is_pruned = [&](const auto& reader) {
+    return !reader || unlisted.contains(reader->GetFileName());
+  };
+  if (is_pruned(data.initial_reader)) {
+    data.initial_reader.reset();
+  }
+  std::erase_if(data.union_readers, is_pruned);
 }
 
 FileGlobInput MultiFileReader::GetGlobInput(
@@ -1221,16 +1217,11 @@ bool MultiFileOptions::DetectHivePartitions(MultiFileList& files,
           break;
         }
       }
-      auto entry = detected_types.find(name);
-      if (entry == detected_types.end()) {
-        // type was not yet detected - insert it
-        detected_types.emplace(name, std::move(detected_type));
-      } else {
-        // type was already detected - check if the type matches
-        // if not promote to VARCHAR
-        if (entry->second != detected_type) {
-          entry->second = LogicalType::VARCHAR;
-        }
+      const auto [entry, is_new] =
+        detected_types.try_emplace(name, std::move(detected_type));
+      // another type was detected before - promote to VARCHAR
+      if (!is_new && entry->second != detected_type) {
+        entry->second = LogicalType::VARCHAR;
       }
     }
   }
@@ -1280,8 +1271,7 @@ void MultiFileOptions::FindHiveTypes(
         ERR_MSG("Unknown hive_type: ", SQLQuotedIdentifier::ToString(written),
                 " does not appear to be a partition"));
     }
-    if (!found.try_emplace(Identifier{partition.name}, std::move(type))
-           .second) {
+    if (!found.try_emplace(partition.name, std::move(type)).second) {
       ThrowListedTwice(partition.name, "HIVE_TYPES");
     }
   }

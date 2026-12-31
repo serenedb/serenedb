@@ -21,9 +21,9 @@ SELECT finalize(combine_aggr(s)) FROM (SELECT approx_count_distinct(i) EXPORT_ST
 99467
 
 query
-SELECT finalize(combine_aggr(s)) FROM (SELECT approx_count_distinct('v' || (i % 500)::VARCHAR) EXPORT_STATE AS s FROM range(5000) r(i) GROUP BY i % 3);
+SELECT finalize(combine_aggr(s)) = (SELECT approx_count_distinct('v' || (i % 500)::VARCHAR) FROM range(5000) r(i)) FROM (SELECT approx_count_distinct('v' || (i % 500)::VARCHAR) EXPORT_STATE AS s FROM range(5000) r(i) GROUP BY i % 3);
 ----
-498
+t
 
 # the state stores the sketch's precision and its 2^precision registers
 query

@@ -1,0 +1,64 @@
+statement ok
+CREATE TABLE skill_builds (id INT PRIMARY KEY, hero TEXT, spells FLOAT[8][]);
+
+statement ok
+CREATE INDEX draft_idx ON skill_builds USING inverted (
+  id, spells hnsw (metric = 'ip', quant = 'pq', pq_m = 8)
+) INCLUDE (hero);
+
+statement count 300
+INSERT INTO skill_builds
+SELECT i, CASE i WHEN 1 THEN 'Pudge' WHEN 2 THEN 'Chinchopa' WHEN 3 THEN 'Rubick' ELSE 'creep' END,
+  CASE i
+    WHEN 1 THEN [[6,0,0,0,0,0,0,1], [0,5,0,0,0,0,0,1]]
+    WHEN 2 THEN [[4,4,0,0,0,0,0,1]]
+    WHEN 3 THEN [[3,0,0,0,0,0,0,1]]
+    WHEN 300 THEN [[0,NULL,0,0,0,0,0,1]]
+    ELSE [[-i,-1,0,0,0,0,0,1]]
+  END::FLOAT[8][]
+FROM range(1, 301) t(i);
+
+statement ok
+CREATE MACRO hook_and_rot() AS [[1,0,0,0,0,0,0,1], [0,1,0,0,0,0,0,1]]::FLOAT[8][];
+
+statement ok
+VACUUM (FLUSH_TABLE) skill_builds;
+
+query error
+SELECT hero FROM draft_idx ORDER BY maxsim(spells, hook_and_rot()) DESC LIMIT 3;
+----
+db error: ERROR: maxsim: left argument can not contain NULL values
+
+
+statement ok
+SET sdb_hnsw_ef_search = 512;
+
+statement ok
+SET sdb_maxsim_overfetch = 128;
+
+query
+SELECT hero, maxsim(spells, hook_and_rot()) AS points
+FROM draft_idx WHERE id < 300 ORDER BY points DESC LIMIT 3;
+----
+hero	points
+Pudge	13
+Chinchopa	10
+Rubick	5
+
+statement count 2
+DELETE FROM skill_builds WHERE id IN (1, 300);
+
+query
+EXPLAIN (FORMAT json)
+SELECT hero FROM draft_idx ORDER BY maxsim(spells, hook_and_rot()) DESC LIMIT 2;
+----
+QUERY PLAN
+<slt:ignore>"Index": "draft_idx"<slt:ignore>"Score": "maxsim(spells, FLOAT[8][])"<slt:ignore>"Top": "2"<slt:ignore>
+
+query
+SELECT hero, maxsim(spells, hook_and_rot()) AS points
+FROM draft_idx ORDER BY points DESC LIMIT 2;
+----
+hero	points
+Chinchopa	10
+Rubick	5

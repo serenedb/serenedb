@@ -53,20 +53,20 @@ std::string Formats(std::initializer_list<uint16_t> codes) {
 
 TEST(NetworkPgBindDecoder, EmptyArrayConsumesOnlyTheCount) {
   std::string payload = Formats({});
-  std::string_view cursor = payload;
+  irs::pg::WireReader cursor{payload};
   EXPECT_TRUE(ParseBindFormats(cursor).empty());
-  EXPECT_TRUE(cursor.empty());
+  EXPECT_TRUE(cursor.Rest().empty());
 }
 
 TEST(NetworkPgBindDecoder, TextAndBinaryCodes) {
   std::string payload = Formats({0, 1, 0});
-  std::string_view cursor = payload;
+  irs::pg::WireReader cursor{payload};
   const auto formats = ParseBindFormats(cursor);
   ASSERT_EQ(formats.size(), 3u);
   EXPECT_EQ(formats[0], irs::pg::VarFormat::Text);
   EXPECT_EQ(formats[1], irs::pg::VarFormat::Binary);
   EXPECT_EQ(formats[2], irs::pg::VarFormat::Text);
-  EXPECT_TRUE(cursor.empty());
+  EXPECT_TRUE(cursor.Rest().empty());
 }
 
 TEST(NetworkPgBindDecoder, AdvancesCursorPastArrayOnly) {
@@ -75,20 +75,20 @@ TEST(NetworkPgBindDecoder, AdvancesCursorPastArrayOnly) {
   std::string payload = Formats({1});
   const std::string tail = Formats({0});
   payload += tail;
-  std::string_view cursor = payload;
+  irs::pg::WireReader cursor{payload};
   const auto input = ParseBindFormats(cursor);
   ASSERT_EQ(input.size(), 1u);
   EXPECT_EQ(input[0], irs::pg::VarFormat::Binary);
-  EXPECT_EQ(cursor, tail);
+  EXPECT_EQ(cursor.Rest(), tail);
   const auto output = ParseBindFormats(cursor);
   ASSERT_EQ(output.size(), 1u);
   EXPECT_EQ(output[0], irs::pg::VarFormat::Text);
-  EXPECT_TRUE(cursor.empty());
+  EXPECT_TRUE(cursor.Rest().empty());
 }
 
 TEST(NetworkPgBindDecoder, RejectsTruncatedCount) {
   std::string payload(1, '\0');  // one byte; the count needs two
-  std::string_view cursor = payload;
+  irs::pg::WireReader cursor{payload};
   EXPECT_ANY_THROW(ParseBindFormats(cursor));
 }
 
@@ -96,12 +96,12 @@ TEST(NetworkPgBindDecoder, RejectsTruncatedCodes) {
   std::string payload;
   AppendU16(payload, 2);  // claims two codes
   AppendU16(payload, 0);  // but only one is present
-  std::string_view cursor = payload;
+  irs::pg::WireReader cursor{payload};
   EXPECT_ANY_THROW(ParseBindFormats(cursor));
 }
 
 TEST(NetworkPgBindDecoder, RejectsOutOfRangeCode) {
   std::string payload = Formats({2});  // only 0 (text) and 1 (binary) are valid
-  std::string_view cursor = payload;
+  irs::pg::WireReader cursor{payload};
   EXPECT_ANY_THROW(ParseBindFormats(cursor));
 }

@@ -65,7 +65,7 @@ bool IPCStreamReader::GetNextBatch(ArrowArray* out) {
 }
 
 void IPCStreamReader::SetColumnProjection(
-  const std::vector<idx_t>& column_indexes) {
+  std::span<const idx_t> column_indexes) {
   if (column_indexes.empty()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -80,14 +80,14 @@ void IPCStreamReader::SetColumnProjection(
     ArrowSchemaCopy(*base_schema->children[column_indexes[i]],
                     *schema->children[i]);
   }
-  projected_columns = column_indexes;
+  projected_columns.assign_range(column_indexes);
   projected_schema = std::move(schema);
 }
 
 idx_t IPCStreamReader::DecodeMetadata() {
   // A stream written before Arrow 0.15 has no continuation token: its prefix is
   // the size alone
-  if (message_prefix.continuation_token != kContinuationToken) {
+  if (message_prefix.continuation_token != ARROW_IPC_CONTINUATION) {
     const auto size = static_cast<int32_t>(message_prefix.continuation_token);
     if (size < 0) {
       THROW_SQL_ERROR(
@@ -107,9 +107,10 @@ idx_t IPCStreamReader::DecodeMetadata() {
 }
 
 bool IPCStreamReader::DecodeHeaderBuffer(const_data_ptr_t header, idx_t size) {
-  const idx_t prefix = message_prefix.continuation_token == kContinuationToken
-                         ? sizeof(message_prefix)
-                         : sizeof(uint32_t);
+  const idx_t prefix =
+    message_prefix.continuation_token == ARROW_IPC_CONTINUATION
+      ? sizeof(message_prefix)
+      : sizeof(uint32_t);
   header_size_bytes = size;
   if (size <= prefix) {
     finished = true;

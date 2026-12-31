@@ -219,6 +219,14 @@ bool Has(const Seen& seen, std::string_view header) {
   return absl::StrContains(seen.head, absl::StrCat("\r\n", header, "\r\n"));
 }
 
+constexpr std::string_view kAssumedRole =
+  "<AssumeRoleResponse><AssumeRoleResult><Credentials>"
+  "<AccessKeyId>key-assumed</AccessKeyId>"
+  "<SecretAccessKey>secret-assumed</SecretAccessKey>"
+  "<SessionToken>token-assumed</SessionToken>"
+  "<Expiration>2099-01-01T00:00:00Z</Expiration>"
+  "</Credentials></AssumeRoleResult></AssumeRoleResponse>";
+
 TEST(HttpfsTest, ReadsHuggingFaceFromAnotherHub) {
   tests::Environment env;
   env.Unset("HF_ENDPOINT");
@@ -827,13 +835,7 @@ TEST(HttpfsTest, AssumesRolesThroughTheProxyAndAsksTheContainerDirectly) {
   env.Set("AWS_SECRET_ACCESS_KEY", "secret-env");
   env.Set("AWS_ENDPOINT_URL_STS", "http://sts.invalid");
   Objects proxy;
-  proxy.Add("http://sts.invalid/",
-            "<AssumeRoleResponse><AssumeRoleResult><Credentials>"
-            "<AccessKeyId>key-assumed</AccessKeyId>"
-            "<SecretAccessKey>secret-assumed</SecretAccessKey>"
-            "<SessionToken>token-assumed</SessionToken>"
-            "<Expiration>2099-01-01T00:00:00Z</Expiration>"
-            "</Credentials></AssumeRoleResult></AssumeRoleResponse>");
+  proxy.Add("http://sts.invalid/", std::string{kAssumedRole});
   proxy.Add("http://files.invalid/bucket/data.txt", "assumed");
   std::atomic<int> asked = 0;
   Server container{[&](const std::string& head, const std::string&) {
@@ -875,6 +877,42 @@ TEST(HttpfsTest, AssumesRolesThroughTheProxyAndAsksTheContainerDirectly) {
     EXPECT_EQ(requests[i].target, "http://files.invalid/bucket/data.txt");
     EXPECT_TRUE(absl::StrContains(requests[i].head, "Credential=key-assumed/"));
   }
+}
+
+TEST(HttpfsTest, AssumesTheRoleOfAnUnvalidatedSecretAtItsFirstUse) {
+  tests::Environment env;
+  env.Set("AWS_ACCESS_KEY_ID", "key-env");
+  env.Set("AWS_SECRET_ACCESS_KEY", "secret-env");
+  env.Set("AWS_ENDPOINT_URL_STS", "http://sts.invalid");
+  Objects proxy;
+  proxy.Add("http://files.invalid/bucket/data.txt", "assumed");
+  duckdb::Connection connection;
+  Execute(connection, absl::StrCat("SET http_proxy = '", proxy.Url(""), "'"));
+  const auto read_as = [&](std::string_view role) {
+    const auto before = proxy.Requests().size();
+    const auto created = connection.Query(absl::StrCat(
+      "CREATE OR REPLACE SECRET httpfs_unvalidated (TYPE s3, "
+      "PROVIDER credential_chain, CHAIN 'sts', VALIDATION 'none', "
+      "ASSUME_ROLE_ARN 'arn:aws:iam::1:role/",
+      role,
+      "', REGION 'us-east-1', ENDPOINT 'files.invalid', URL_STYLE 'path', "
+      "USE_SSL false, SCOPE 's3://bucket')"));
+    EXPECT_FALSE(created->HasError()) << created->GetError();
+    EXPECT_EQ(proxy.Requests().size(), before);
+    return Execute(connection,
+                   "SELECT content FROM read_text('s3://bucket/data.txt')");
+  };
+  const auto refused = read_as("refused");
+  proxy.Add("http://sts.invalid/", std::string{kAssumedRole});
+  const auto read = read_as("accepted");
+  Execute(connection, "RESET http_proxy");
+  Execute(connection, "DROP SECRET httpfs_unvalidated");
+  EXPECT_TRUE(absl::StrContains(
+    refused, "AssumeRole for arn:aws:iam::1:role/refused failed"))
+    << refused;
+  EXPECT_EQ(read, "assumed\t\n");
+  EXPECT_TRUE(
+    absl::StrContains(proxy.Requests().back().head, "Credential=key-assumed/"));
 }
 
 }  // namespace

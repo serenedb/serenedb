@@ -1,0 +1,66 @@
+control substitution on
+
+statement ok
+CREATE DOMAIN serial_code AS int CONSTRAINT required_code NOT NULL CONSTRAINT positive CHECK (VALUE > 0);
+
+statement ok
+ALTER DOMAIN serial_code ADD CONSTRAINT small CHECK (VALUE < 100) NOT VALID;
+
+statement ok
+COMMENT ON CONSTRAINT required_code ON DOMAIN serial_code IS 'a code is required';
+
+statement ok
+COMMENT ON CONSTRAINT positive ON DOMAIN serial_code IS 'positive codes only';
+
+statement ok
+COMMENT ON CONSTRAINT small ON DOMAIN serial_code IS 'two digits at most';
+
+statement ok
+ALTER DOMAIN serial_code RENAME CONSTRAINT required_code TO "Code required";
+
+query
+SELECT conname, convalidated, obj_description(oid, 'pg_constraint') AS description
+FROM pg_constraint WHERE contypid = 'serial_code'::regtype ORDER BY conname;
+----
+conname	convalidated	description
+Code required	t	a code is required
+positive	t	positive codes only
+small	f	two digits at most
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/domain_comments';
+
+statement ok
+DROP DOMAIN serial_code;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/domain_comments';
+
+query
+SELECT conname, convalidated, obj_description(oid, 'pg_constraint') AS description
+FROM pg_constraint WHERE contypid = 'serial_code'::regtype ORDER BY conname;
+----
+conname	convalidated	description
+Code required	t	a code is required
+positive	t	positive codes only
+small	f	two digits at most
+
+statement error
+SELECT NULL::serial_code;
+----
+db error: ERROR: domain serial_code does not allow null values
+
+
+statement ok
+ALTER DOMAIN serial_code DROP CONSTRAINT "Code required";
+
+query
+SELECT NULL::serial_code AS code;
+----
+code
+NULL
+
+statement error
+SELECT 100::serial_code;
+----
+db error: ERROR: value for domain serial_code violates check constraint "small"

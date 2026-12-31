@@ -979,14 +979,17 @@ Store::Merge::Merge(std::shared_ptr<Store> owner, MergeOrigin origin,
   auto& store = *_store;
   SDB_PARK_ONCE_ON_FAILURE("search_compaction_before_selection");
   try {
-    _cold = store.ColdView();
-    const auto before = store.CurrentLayout();
-    _claim = store._claims.Select(
-      policy, _cold->Segments(), MergeInputsMax(*before),
-      [&](size_t i) { return before->Complete(_cold->entries[i]->holds); });
-    if (_claim.Empty()) {
-      return;
-    }
+    do {
+      _claim = {};
+      _cold = store.ColdView();
+      const auto before = store.CurrentLayout();
+      _claim = store._claims.Select(
+        policy, _cold->Segments(), MergeInputsMax(*before),
+        [&](size_t i) { return before->Complete(_cold->entries[i]->holds); });
+      if (_claim.Empty()) {
+        return;
+      }
+    } while (!store.Holds(_claim.Segments()));
     SDB_PARK_ONCE_ON_FAILURE("pause_irs_compaction_registered");
     _layout = store.CurrentLayout();
     _views.reserve(_claim.Segments().size());
@@ -1214,6 +1217,18 @@ void Store::AwaitMerges(duckdb::ClientContext& context) {
     [this] { return _merges.load(std::memory_order_acquire) == 0; });
 }
 
+bool Store::Holds(std::span<const irs::SegmentView* const> segments) const {
+  irs::containers::FlatHashSet<uint64_t> ids;
+  ids.reserve(segments.size());
+  for (const auto* segment : segments) {
+    ids.insert(segment->Id());
+  }
+  const auto held = absl::c_count_if(State()->entries, [&](const auto& entry) {
+    return ids.contains(entry->Id());
+  });
+  return static_cast<size_t>(held) == ids.size();
+}
+
 std::optional<StaleSegments> Store::ClaimStale(duckdb::ClientContext& context,
                                                uint64_t bytes_max) {
   for (;;) {
@@ -1233,7 +1248,11 @@ std::optional<StaleSegments> Store::ClaimStale(duckdb::ClientContext& context,
     if (live == 0) {
       return std::nullopt;
     }
+    SDB_PARK_ONCE_ON_FAILURE("pause_search_backfill_before_claim");
     if (auto claim = _claims.Take(segments, bytes_max, stale); !claim.Empty()) {
+      if (!Holds(claim.Segments())) {
+        continue;
+      }
       return StaleSegments{
         .version = std::move(version),
         .layout = CurrentLayout(),

@@ -655,7 +655,7 @@ struct ShellState {
   void HighlightSQL(std::string& sql);
   // Print a complete SQL statement directly to the output, applying syntax
   // highlighting when appropriate
-  void PrintSQL(const std::string& sql);
+  void PrintSQL(std::string sql);
   std::string ReadFileContents(FILE* f);
   std::string ReadFileContents(const std::string& filename);
 };

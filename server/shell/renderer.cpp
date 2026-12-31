@@ -14,11 +14,14 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
 #include <algorithm>
 #include <cstring>
 #include <span>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/types/name/quoting.hpp"
@@ -69,33 +72,15 @@ void PrintStream::RenderAlignedValue(std::string_view text, idx_t width,
   }
 }
 
-void PrintStream::PrintSQL(const std::string& sql) {
-  if (!SupportsHighlight()) {
+void PrintStream::PrintSQL(std::string sql) {
+  if (SupportsHighlight()) {
+    state.PrintSQL(std::move(sql));
+  } else {
     // the output stream does not support highlighting (e.g. width measuring /
     // redirected output)
     Print(sql);
-    return;
   }
-  std::string highlighted = sql;
-  // HighlightSQL is a no-op when highlighting is disabled or output is not a
-  // console
-  state.HighlightSQL(highlighted);
-  Print(highlighted);
 }
-
-// A PrintStream that captures all output into a string instead of writing it
-// out. Used to build a complete SQL statement so it can be highlighted as a
-// whole before printing.
-struct StringPrintStream : public PrintStream {
-  explicit StringPrintStream(ShellState& state) : PrintStream(state) {}
-
-  void Print(std::string_view text) override { result += text; }
-  void SetBinaryMode() override {}
-  void SetTextMode() override {}
-  bool SupportsHighlight() override { return false; }
-
-  std::string result;
-};
 
 //===--------------------------------------------------------------------===//
 // ShellRenderer
@@ -1411,78 +1396,64 @@ class ModeInsertRenderer : public RowRenderer {
     automatic_pager = false;
   }
 
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {
+    insert_into = absl::StrCat("INSERT INTO ", state.zDestTable);
+    if (show_header) {
+      absl::StrAppend(&insert_into, "(",
+                      absl::StrJoin(result.column_names, ",",
+                                    duckdb::SQLIdentifierFormatter{}),
+                      ")");
+    }
+    insert_into += " VALUES(";
+  }
+
   void RenderRow(PrintStream& out, ResultMetadata& result,
                  RowData& row) override {
-    auto& data = row.data;
-    auto& types = result.types;
-    auto& col_names = result.column_names;
-    auto& is_null = row.is_null;
-
-    // build the full INSERT statement into a buffer so it can be highlighted as
-    // a whole
-    StringPrintStream buffer(state);
-    buffer.Print("INSERT INTO ");
-    buffer.Print(state.zDestTable);
-    if (show_header) {
-      buffer.Print("(");
-      for (idx_t i = 0; i < col_names.size(); i++) {
-        if (i > 0) {
-          buffer.Print(",");
-        }
-        buffer.OutputQuotedIdentifier(col_names[i]);
+    // build the full INSERT statement so it can be highlighted as a whole
+    std::string sql = insert_into;
+    for (idx_t i = 0; i < row.data.size(); i++) {
+      if (i > 0) {
+        sql += ',';
       }
-      buffer.Print(")");
-    }
-    for (idx_t i = 0; i < data.size(); i++) {
-      buffer.Print(i > 0 ? "," : " VALUES(");
-      if (is_null[i]) {
-        buffer.Print("NULL");
-      } else if (types[i].IsNumeric()) {
-        buffer.Print(data[i].AsView());
-      } else if (state.ShellHasFlag(ShellFlags::SHFLG_Newlines)) {
-        buffer.OutputQuotedString(data[i].AsView());
+      const auto text = row.data[i].AsView();
+      if (row.is_null[i]) {
+        sql += "NULL";
+      } else if (result.types[i].IsNumeric()) {
+        sql += text;
       } else {
-        buffer.Print(EscapeNewlines(data[i].AsView()));
+        AppendText(sql, text);
       }
     }
-    buffer.Print(");\n");
-    out.PrintSQL(buffer.result);
+    sql += ");\n";
+    out.PrintSQL(std::move(sql));
   }
 
-  std::string EscapeNewlines(std::string_view str) {
-    bool needs_concat = false;
-    for (auto c : str) {
-      if (c == '\n' || c == '\r' || c == '\0') {
-        needs_concat = true;
-        break;
-      }
+ private:
+  void AppendText(std::string& sql, std::string_view text) {
+    idx_t from = 0;
+    idx_t at = state.ShellHasFlag(ShellFlags::SHFLG_Newlines)
+                 ? text.size()
+                 : chr_bytes.Find(text, 0);
+    const bool concat = at < text.size();
+    if (concat) {
+      sql += "concat(";
     }
-    std::string res = needs_concat ? "concat('" : "'";
-    for (auto c : str) {
-      switch (c) {
-        case '\n':
-        case '\r':
-        case '\0':
-          // newline - finish the current string literal and write the newline
-          // with a chr function
-          absl::StrAppend(&res, "', chr(",
-                          c == '\n'   ? "10"
-                          : c == '\r' ? "13"
-                                      : "0",
-                          "), '");
-          break;
-        case '\'':
-          // escape the quote
-          res += "''";
-          break;
-        default:
-          res += c;
-          break;
-      }
+    while (at < text.size()) {
+      // newline - finish the current string literal and write the newline with a
+      // chr function
+      duckdb::AppendQuoted(&sql, text.substr(from, at - from), '\'');
+      absl::StrAppend(&sql, ", chr(", static_cast<int>(text[at]), "), ");
+      from = at + 1;
+      at = chr_bytes.Find(text, from);
     }
-    res += needs_concat ? "')" : "'";
-    return res;
+    duckdb::AppendQuoted(&sql, text.substr(from), '\'');
+    if (concat) {
+      sql += ')';
+    }
   }
+
+  const duckdb::ByteSet chr_bytes{std::string_view{"\n\r\0", 3}};
+  std::string insert_into;
 };
 
 //===--------------------------------------------------------------------===//

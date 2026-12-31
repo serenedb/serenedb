@@ -2882,12 +2882,11 @@ void ShellState::HighlightSQL(std::string& sql) {
   sql = std::move(highlighted);
 }
 
-void ShellState::PrintSQL(const std::string& sql) {
-  std::string highlighted = sql;
+void ShellState::PrintSQL(std::string sql) {
   // HighlightSQL is a no-op when highlighting is disabled or output is not a
   // console
-  HighlightSQL(highlighted);
-  Print(highlighted);
+  HighlightSQL(sql);
+  Print(sql);
 }
 
 std::string ShellState::ReadFileContents(FILE* f) {

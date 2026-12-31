@@ -93,17 +93,11 @@ struct PrintStream {
 
   // Print a complete SQL statement, applying syntax highlighting when the
   // output stream supports it
-  void PrintSQL(const std::string& sql);
+  void PrintSQL(std::string sql);
 
   void RenderAlignedValue(std::string_view text, idx_t width,
                           TextAlignment alignment = TextAlignment::CENTER);
   void PrintDashes(idx_t N) { Print(std::string(N, '-')); }
-  void OutputQuotedIdentifier(const std::string& str) {
-    Print(SQLIdentifier::ToString(str));
-  }
-  void OutputQuotedString(std::string_view str) {
-    Print(SQLString::ToString(str));
-  }
 
  public:
   ShellState& state;

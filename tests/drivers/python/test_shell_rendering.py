@@ -100,6 +100,22 @@ def test_mode_insert_table(shell):
     result = test.run()
     result.check_stderr("TABLE argument can only be used with .mode insert")
 
+def test_mode_insert_statements(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".mode insert my_table")
+        .statement("SELECT 1 AS id, 'it''s' AS \"Name\", 'a' || chr(10) || 'b''c' || chr(13) AS s, NULL AS n, '' AS e")
+        .statement(".headers off")
+        .statement("SELECT 2.5 AS x, true AS b, chr(10) AS s")
+    )
+
+    result = test.run()
+    result.check_stdout([
+        "INSERT INTO my_table(id,\"Name\",s,n,e) "
+        "VALUES(1,'it''s',concat('a', chr(10), 'b''c', chr(13), ''),NULL,'');",
+        "INSERT INTO my_table VALUES(2.5,'true',concat('', chr(10), ''));",
+    ])
+
 def test_mode_box_newline(shell):
     test = (
         ShellTest(shell)

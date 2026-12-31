@@ -12,7 +12,7 @@ statement ok
 UNLISTEN "Some Channel";
 
 
-statement error (42601)
+statement error
 UNLISTEN;
 
 

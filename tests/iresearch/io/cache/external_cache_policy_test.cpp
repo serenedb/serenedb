@@ -369,6 +369,9 @@ TEST_F(ExternalCachePolicyTest, SequentialPositionSurvivesDisabling) {
   auto handle = CachedFile::Open(
     *tracking_fs, MakeTestOpenFileInfo(test_file.Path()), flags, nullptr);
   ASSERT_EQ(ReadSequential(*handle, block_size), first_block);
+  for (idx_t i = 0; i < 3000 && CountCachedBlocks(cache) != 2; i++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
   ASSERT_EQ(CountCachedBlocks(cache), 2);
 
   cache.SetEnabled(false);

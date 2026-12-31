@@ -1810,7 +1810,7 @@ static void KeepWithinLimit(ClientContext& context,
 }
 
 static bool ExpectsManyRows(const RadixHTGlobalSinkState& gstate,
-                            const RadixHTLocalSinkState& lstate) {
+                            const GroupedAggregateHashTable& ht) {
   static constexpr idx_t TABLES_PER_PARTITION = 3;
   static constexpr idx_t TABLES_PER_THREAD = 2;
   const auto knows_rows = gstate.likely_rows == gstate.input_rows;
@@ -1819,16 +1819,15 @@ static bool ExpectsManyRows(const RadixHTGlobalSinkState& gstate,
     return false;
   }
   const auto& config = gstate.config;
-  const auto kept_part = static_cast<double>(lstate.ht->Count()) /
-                         (lstate.OfferedRows() - lstate.offered_before);
+  const auto kept_part = static_cast<double>(ht.GetMaterializedCount()) /
+                         static_cast<double>(ht.GetSinkCount());
   const auto partitions =
     RadixPartitioning::NumberOfPartitions(config.GetRadixBits());
   const auto many_rows = std::max(
     TABLES_PER_PARTITION * partitions * config.sink_capacity,
     TABLES_PER_THREAD * gstate.number_of_threads *
       GroupedAggregateHashTable::ResizeThreshold(config.sink_capacity));
-  return gstate.input_rows * std::min(1., kept_part) >
-         static_cast<double>(many_rows);
+  return gstate.input_rows * kept_part > static_cast<double>(many_rows);
 }
 
 void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
@@ -1864,6 +1863,8 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
       width = ht.GetPartitionedData().SizeInBytes() / rows;
     }
     config.RaiseRadixBits(width);
+  } else if (ExpectsManyRows(gstate, ht)) {
+    config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);
   }
 
   const auto global_radix_bits = config.GetRadixBits();
@@ -1957,9 +1958,6 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     if (is_full && !grows && gstate.lookups_may_rest &&
         ht.Capacity() == gstate.config.sink_capacity) {
       AdaptLookups(gstate, lstate);
-    }
-    if (is_full && ExpectsManyRows(gstate, lstate)) {
-      gstate.config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);
     }
     // 'Reset' the HT without taking its data, we can just keep appending to the
     // same collection This only works because we never resize the HT We don't

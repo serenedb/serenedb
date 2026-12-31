@@ -82,6 +82,78 @@ statement ok
 DROP TABLE rep_window_rows
 
 statement ok
+CREATE TABLE rep_segments (
+  a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, d TEXT, f INTEGER
+) WITH (compaction_interval = 0)
+
+statement ok
+CREATE TABLE rep_segment_rows (
+  a INTEGER USING COMPRESSION uncompressed, b INTEGER USING COMPRESSION uncompressed,
+  d TEXT USING COMPRESSION uncompressed, f INTEGER USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0)
+
+foreach length 1 2 1 1 60 1 90 2 60 90
+
+foreach table rep_segments rep_segment_rows
+
+statement count 7000
+INSERT INTO ${table}
+SELECT i // ${length} * 7919 % 10007, i // (${length} + 1), 'text ' || i % 30, i * 71 % 7001 FROM generate_series(0, 6999) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+endloop
+
+foreach part (a,b) a b d (d,b)
+
+foreach rows TRUE f<3500 f<70 a<200 (a<200)AND(f%3=0)
+
+query
+WITH reference AS (SELECT DISTINCT ${part} AS v FROM rep_segment_rows WHERE ${rows}),
+  scanned AS (SELECT DISTINCT ${part} AS v FROM rep_segments WHERE ${rows})
+SELECT (SELECT count(*) FROM (FROM scanned EXCEPT ALL FROM reference)) AS strange,
+  (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM scanned)) AS missing
+----
+strange	missing
+0	0
+
+endloop
+
+endloop
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT DISTINCT d FROM rep_segments
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=70000, rows=30) Projections: __internal_decompress_string(#0)
+      HASH_GROUP_BY (est=70000, rows=30) Groups: #0
+        PROJECTION (est=70000, rows=300) Projections: __internal_compress_string_ubigint(d)
+          TABLE_SCAN (est=70000, rows=300) Table: rep_segments; Projections: d
+            Index Filter Prepare: Segments: 10 of 10
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT max(a + b) FROM rep_segments
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: max(#0)
+      PROJECTION (est=70000, rows=45981) Projections: (a + b)
+        TABLE_SCAN (est=70000, rows=45981) Table: rep_segments; Projections: a, b
+          Index Filter Prepare: Segments: 10 of 10
+
+statement ok
+DROP TABLE rep_segments
+
+statement ok
+DROP TABLE rep_segment_rows
+
+statement ok
 CREATE TEXT SEARCH DICTIONARY rep_windows_en AS split_text(case := 'lower') WITH (frequency, position)
 
 statement ok

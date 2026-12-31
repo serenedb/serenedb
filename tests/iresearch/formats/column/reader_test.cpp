@@ -3724,8 +3724,9 @@ void CheckWindowsOfRuns(const RunsColumn<T>& runs) {
         last_run_is_live = true;
       }
     }
-    window.Keep(every_row ? nullptr : live.data());
-    ASSERT_TRUE(!every_row || window.RunsPay());
+    irs::RunWork work;
+    window.Keep(every_row ? nullptr : live.data(), work);
+    ASSERT_TRUE(!every_row || work.Pays());
     size_t given = 0;
     while (!window.Take(0) &&
            window.Take(rng() % 2 == 0 ? STANDARD_VECTOR_SIZE : 100)) {

@@ -61,9 +61,30 @@ struct DistinctState {
   std::unique_ptr<ColumnChanges> changes;
 };
 
+struct RunWork {
+  static constexpr uint64_t kChangeCost = 18;
+  static constexpr uint64_t kKeptRowCost = 38;
+  static constexpr uint64_t kPlainRowCost = 5;
+  static constexpr uint64_t kPlainLiveRowCost = 160;
+  static constexpr uint64_t kPlainLiveCostPerRow = 30;
+  static constexpr uint64_t kHeadStart = 56;
+
+  bool Pays() const noexcept {
+    const auto windows = kChangeCost * changes + kKeptRowCost * kept;
+    const auto plain =
+      kPlainRowCost * rows +
+      std::min(kPlainLiveRowCost * live, kPlainLiveCostPerRow * rows);
+    return windows <= plain + kHeadStart;
+  }
+
+  uint64_t rows = 0;
+  uint64_t live = 0;
+  uint64_t changes = 0;
+  uint64_t kept = 0;
+};
+
 class RunWindow {
   static constexpr uint32_t kBits = BitsRequired<uint64_t>();
-  static constexpr uint64_t kRowsPerLiveRow = 32;
   static constexpr uint32_t kListedRows = 4;
   static constexpr uint32_t kListPad = 8;
 
@@ -104,9 +125,7 @@ class RunWindow {
     }
   }
 
-  bool RunsPay() const noexcept { return _runs_pay; }
-
-  void Keep(const uint64_t* live = nullptr) noexcept {
+  void Keep(const uint64_t* live, RunWork& work) noexcept {
     const auto last = static_cast<uint32_t>(_end - _begin) - 1;
     if (_filled == 0) {
       _filled = Words();
@@ -122,13 +141,20 @@ class RunWindow {
     SetBit(last_word, last % kBits);
     _ends[0] &= HeadMask(_row - _begin);
     _leaves_out = false;
-    const auto rows = _end - _row;
-    const auto live_rows = live ? Narrow(live) : rows;
+    if (live) {
+      work.changes += CountBits(_ends.data(), _words);
+      work.live += Narrow(live);
+    }
     for (size_t word = 0; word != _words; ++word) {
       _before[word + 1] = _before[word] + std::popcount(_ends[word]);
     }
-    _runs_pay = 8 * _before[_words] <= 5 * live_rows + 8 &&
-                kRowsPerLiveRow * live_rows >= rows;
+    const auto kept = _before[_words];
+    if (live) {
+      work.kept += kept;
+    } else {
+      const auto rows = _end - _row;
+      work = {.rows = rows, .live = rows, .changes = kept, .kept = kept};
+    }
     if ((last_word >> last % kBits & 1) == 0) {
       _next = _end;
     }
@@ -215,7 +241,6 @@ class RunWindow {
   size_t _words = 0;
   size_t _from = 0;
   size_t _to = 0;
-  bool _runs_pay = false;
   bool _leaves_out = false;
   uint32_t _listed = 0;
   WindowBits _ends;

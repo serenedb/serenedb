@@ -71,6 +71,7 @@ namespace {
 
 auto CountWaiter(std::atomic<uint32_t>& waiters) {
   waiters.fetch_add(1, std::memory_order_relaxed);
+  irs::MergeAdmission::WakeParked();
   return absl::Cleanup{
     [&] { waiters.fetch_sub(1, std::memory_order_relaxed); }};
 }

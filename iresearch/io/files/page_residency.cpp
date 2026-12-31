@@ -44,7 +44,7 @@ using Clock = std::chrono::steady_clock;
 
 constexpr Clock::duration kRecently = std::chrono::seconds{1};
 
-constinit std::atomic<Clock::time_point> gLastRead{Clock::time_point{}};
+constinit std::atomic<Clock::time_point> gLastRead;
 
 bool ReadWithin(Clock::duration time) noexcept {
   return Clock::now() - gLastRead.load(std::memory_order_relaxed) < time;

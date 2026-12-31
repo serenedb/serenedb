@@ -29,7 +29,12 @@ struct VariantShreddingState {
                         VariantTypes::Set supported = ~VariantTypes::Set{0});
 
  public:
-  bool ValueIsShredded(PlainVariantNode value) const;
+  bool ValueIsShredded(PlainVariantNode value) const {
+    const auto type_id = value.GetTypeId();
+    return (variant_types & VariantTypes::SetOf(type_id)) &&
+           (type_id != VariantLogicalType::DECIMAL ||
+            DecimalIsShredded(value.GetDecimal()));
+  }
   void SetShredded(uint32_t row, uint32_t values_index, uint32_t result_idx);
 
  public:
@@ -46,6 +51,9 @@ struct VariantShreddingState {
   SelectionVector result_sel;
   //! The amount of rows that are shredded on
   idx_t count = 0;
+
+ private:
+  bool DecimalIsShredded(VariantDecimalData decimal) const;
 };
 
 struct VariantShredding {

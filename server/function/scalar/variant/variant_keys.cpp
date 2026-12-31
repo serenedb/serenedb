@@ -30,9 +30,9 @@ static void WriteKeysResult(
   }
 
   auto keys_writer = list_writer.WriteDynamicList();
-  for (const auto& entry :
-       node->GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC)) {
-    keys_writer.WriteElement().WriteValue(entry.key);
+  const SortedVariantObject children(node->GetObjectChildren());
+  for (const auto& child : children.Keys()) {
+    keys_writer.WriteElement().WriteValue(child.key);
   }
 }
 

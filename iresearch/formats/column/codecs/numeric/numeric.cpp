@@ -1248,10 +1248,10 @@ void RunValues(const ColumnSegment&, ColumnScanState& state,
 }
 
 template<typename R>
-Scanned ScanDistinct(const ColumnSegment& segment, ColumnScanState& state,
-                     uint64_t rows, idx_t most,
-                     duckdb::TableFilterState* filter_state,
-                     duckdb::Vector& result) {
+DistinctScan ScanDistinct(const ColumnSegment& segment, ColumnScanState& state,
+                          uint64_t rows, idx_t most,
+                          duckdb::TableFilterState* filter_state,
+                          duckdb::Vector& result) {
   constexpr bool kHasRuns = requires(R& frames) { frames.RunsAt(0); };
   auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
   if (rows != segment.count || (kHasRuns && filter_state)) {

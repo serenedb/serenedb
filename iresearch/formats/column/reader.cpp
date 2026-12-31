@@ -925,13 +925,13 @@ bool ColumnReader::HoldsOneValue(size_t block) const noexcept {
           m.codec->type == duckdb::CompressionType::COMPRESSION_CONSTANT);
 }
 
-std::optional<codecs::Scanned> ColumnReader::ScanDistinct(
+std::optional<codecs::DistinctScan> ColumnReader::ScanDistinct(
   ScanState& s, uint64_t row, uint64_t end, duckdb::idx_t most,
   duckdb::TableFilterState* filter_state, duckdb::Vector& result) const {
   const auto window = Locate(row, s.window);
   const auto& function = Functions(window.block, s.column);
   const auto& stats = _segments[window.block].statistics;
-  codecs::Scanned scanned;
+  codecs::DistinctScan scanned;
   bool adds_null = !stats.CanHaveNoNull();
   if (adds_null) {
     scanned.rows = end - row;
@@ -978,12 +978,11 @@ std::optional<codecs::Scanned> ColumnReader::ScanDistinct(
   return scanned;
 }
 
-codecs::Scanned ColumnReader::ScanRuns(ScanState& s, uint64_t row, uint64_t end,
-                                       duckdb::idx_t most,
-                                       duckdb::TableFilterState* filter_state,
-                                       duckdb::Vector& result) const {
+codecs::DistinctScan ColumnReader::ScanRuns(
+  ScanState& s, uint64_t row, uint64_t end, duckdb::idx_t most,
+  duckdb::TableFilterState* filter_state, duckdb::Vector& result) const {
   const auto begin = row;
-  codecs::Scanned scanned;
+  codecs::DistinctScan scanned;
   while (scanned.values != most && row != end) {
     if (const auto live = SeekRun(s, row, filter_state); live != row) {
       row = std::min(live, end);

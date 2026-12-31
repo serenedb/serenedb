@@ -1293,9 +1293,9 @@ struct DictionaryScan final : SegmentScanState {
     list_size = static_cast<uint32_t>(accepted.size());
   }
 
-  Scanned ScanDistinct(ColumnScanState& state, uint64_t rows, idx_t most,
-                       duckdb::TableFilterState* filter_state,
-                       duckdb::Vector& result) {
+  DistinctScan ScanDistinct(ColumnScanState& state, uint64_t rows, idx_t most,
+                            duckdb::TableFilterState* filter_state,
+                            duckdb::Vector& result) {
     if (rows != dictionary.Strings().entries.header.row_count) {
       return {};
     }

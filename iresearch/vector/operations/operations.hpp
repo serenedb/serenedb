@@ -116,6 +116,8 @@ struct VectorOperations {
                        const Vector& right, idx_t count);
   static RowMask MatchDistinct(ExpressionType comparison, const Vector& left,
                                const Vector& right, idx_t count);
+  static bool IsSameValue(const Vector& left, idx_t left_row,
+                          const Vector& right, idx_t right_row);
 
   static bool CanBlend(const LogicalType& type);
   static void Blend(const Vector& source, const RowMask& rows, Vector& target);

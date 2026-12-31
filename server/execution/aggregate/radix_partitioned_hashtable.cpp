@@ -1064,7 +1064,9 @@ static bool MostlyUnique(const RadixHTGlobalSinkState& gstate,
   const auto& ht = *lstate.ht;
   const auto unique_count = std::min(
     ht.GetHLLUpperBound(), ht.GetMaterializedCount() - lstate.rested_rows);
-  const auto keys = gstate.pruning ? ht.GetLookupCount() : ht.GetSinkCount();
+  const auto keys = gstate.pruning || gstate.lookups_may_rest
+                      ? ht.GetLookupCount()
+                      : ht.GetSinkCount();
   return MostlyUnique(gstate, unique_count, keys - lstate.rested_rows);
 }
 
@@ -1293,7 +1295,7 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
                        RadixHTLocalSinkState& lstate) {
   static constexpr double MOST_GROUPS = 1 << 21;
   static constexpr double MOST_KNOWN_GROUPS = 0.99 * MOST_GROUPS;
-  static constexpr double LEAST_SEEN_PART = 0.25;
+  static constexpr double LEAST_SEEN_PART = 0.05;
   static constexpr idx_t SPARE_SHARE = 8;
   static constexpr double SAVED_BYTES_PER_SLOT = 11;
   static constexpr double MOST_CHANGE = 1.25;

@@ -835,15 +835,6 @@ struct XmlAgg {
     Append(state, unary_input.input.allocator, input.AsView());
   }
 
-  template<typename Input, typename State, typename Op>
-  static void ConstantOperation(State& state, const Input& input,
-                                duckdb::AggregateUnaryInput& unary_input,
-                                duckdb::idx_t count) {
-    for (duckdb::idx_t i = 0; i < count; ++i) {
-      Operation<Input, State, Op>(state, input, unary_input);
-    }
-  }
-
   template<typename State, typename Op>
   static void Combine(const State& source, State& target,
                       duckdb::AggregateInputData& input) {

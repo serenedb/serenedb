@@ -141,13 +141,17 @@ PivotColumnEntry PivotColumnEntry::Copy() const {
 //===--------------------------------------------------------------------===//
 void PivotRef::VerifyPivots(const Deserializer& deserializer) const {
   const bool unpivots = aggregates.empty();
+  const auto is_written = [&](const Value& value) {
+    return !deserializer.IsText() ||
+           (value.type() == LogicalType::VARCHAR && !value.IsNull());
+  };
   const auto fits = [&](const PivotColumn& column) {
     return column.pivot_expressions.empty() == unpivots &&
            column.unpivot_names.size() == unpivots &&
            absl::c_all_of(column.entries, [&](const PivotColumnEntry& entry) {
              return entry.expr ? entry.values.empty()
-                               : !unpivots && !deserializer.IsText() &&
-                                   !entry.values.empty();
+                               : !unpivots && !entry.values.empty() &&
+                                   absl::c_all_of(entry.values, is_written);
            });
   };
   if (!absl::c_all_of(pivots, fits) ||

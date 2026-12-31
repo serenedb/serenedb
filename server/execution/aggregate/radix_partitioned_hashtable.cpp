@@ -828,10 +828,6 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   std::unique_ptr<GroupedAggregateHashTable> ht;
   bool may_divide = false;
   bool divided = false;
-  bool outgrows_cache = false;
-  double new_part = 1;
-  double groups_before = 0;
-  double lookups_before = 0;
   //! Chunk with group columns
   DataChunk group_chunk;
   SelectionVector valid_sel;
@@ -987,10 +983,6 @@ void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
   new_part_before_growth = 0;
   may_divide = gstate.MayDivideGroups();
   divided = false;
-  outgrows_cache = false;
-  new_part = 1;
-  groups_before = 0;
-  lookups_before = 0;
   adapted = gstate.config.GrowsTables();
   ht->KeepLookups(adapted);
   if (!adapted) {
@@ -1907,51 +1899,15 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
                    : TupleDataPinProperties::UNPIN_AFTER_DONE);
 }
 
-static double GroupsToExpect(RadixHTLocalSinkState& lstate) {
-  static constexpr double LEAST_FOUND_PART = 1. / 256;
-  static constexpr double REMEMBERED_PART = 1. / 2;
-  const auto& ht = *lstate.ht;
-  const auto groups = static_cast<double>(ht.Count());
-  const auto lookups =
-    static_cast<double>(ht.GetLookupCount() + ht.GetKnownCount());
-  const auto added = groups - std::exchange(lstate.groups_before, groups);
-  const auto asked = lookups - std::exchange(lstate.lookups_before, lookups);
-  const auto new_now = asked == 0 ? lstate.new_part : added / asked;
-  lstate.new_part += std::min(1., asked / (REMEMBERED_PART * lookups)) *
-                     (new_now - lstate.new_part);
-  if (lookups - groups < LEAST_FOUND_PART * lookups) {
-    return groups;
-  }
-  return groups /
-         std::max(1 - std::min(new_now, lstate.new_part), LEAST_FOUND_PART);
-}
-
-static bool OutgrowsCache(const RadixHTGlobalSinkState& gstate,
-                          RadixHTLocalSinkState& lstate) {
-  const auto& ht = *lstate.ht;
-  const auto groups = GroupsToExpect(lstate);
-  const auto slots = GroupedAggregateHashTable::GetCapacityForCount(
-    LossyNumericCast<idx_t>(groups));
-  const auto row_bytes =
-    static_cast<double>(ht.GetPartitionedData().SizeInBytes()) /
-    static_cast<double>(ht.Count());
-  const auto outgrows =
-    groups * row_bytes + static_cast<double>(slots * sizeof(ht_entry_t)) >
-    static_cast<double>(gstate.SureCacheBytes());
-  return std::exchange(lstate.outgrows_cache, outgrows) && outgrows;
-}
-
 static bool DividingPays(const RadixHTGlobalSinkState& gstate,
-                         RadixHTLocalSinkState& lstate) {
-  const auto groups = lstate.ht->Count();
+                         const RadixHTLocalSinkState& lstate) {
+  const auto& ht = *lstate.ht;
   if (!lstate.may_divide || gstate.external || gstate.any_combined ||
-      groups < GroupedAggregateHashTable::ResizeThreshold(
-                 RadixHTConfig::PARTITIONED_CAPACITY) ||
-      !OutgrowsCache(gstate, lstate)) {
+      TableSize(gstate, ht, 0) <= gstate.SureCacheBytes()) {
     return false;
   }
-  const auto rows_to_come = RowsToCome(gstate, *lstate.ht);
-  return rows_to_come < 0 || rows_to_come >= static_cast<double>(groups);
+  const auto rows_to_come = RowsToCome(gstate, ht);
+  return rows_to_come < 0 || rows_to_come >= static_cast<double>(ht.Count());
 }
 
 static void DivideGroups(ClientContext& context, RadixHTGlobalSinkState& gstate,

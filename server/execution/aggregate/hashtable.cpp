@@ -748,7 +748,6 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
     }
     dict_state.resolved_count += unique_count;
   }
-  known_count += count - unique_count;
   auto& new_dictionary_pointers = dict_state.new_dictionary_pointers;
   idx_t new_group_count = 0;
   if (unique_count > 0) {
@@ -2247,7 +2246,6 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   count = 0;
   sink_count = 0;
   lookup_count = 0;
-  known_count = 0;
   skip_lookups = false;
   keeps_new_rows = false;
   enable_hll = false;

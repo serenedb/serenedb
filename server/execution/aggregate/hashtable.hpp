@@ -355,7 +355,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! Get the total number of tuples sunk into this HT
   idx_t GetSinkCount() const { return sink_count; }
   idx_t GetLookupCount() const { return lookup_count; }
-  idx_t GetKnownCount() const { return known_count; }
   //! Get the total number of tuples materialized currently in this HT
   idx_t GetMaterializedCount() const { return partitioned_data->Count(); }
   void SkipLookups(bool skip = true) { skip_lookups = skip; }
@@ -467,7 +466,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! How many tuples went into this HT (before de-duplication)
   idx_t sink_count;
   idx_t lookup_count = 0;
-  idx_t known_count = 0;
   //! If true, we just append, skipping HT lookups
   bool skip_lookups;
   bool keeps_lookups = false;

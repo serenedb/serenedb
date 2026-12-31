@@ -63,25 +63,6 @@ bool ConvertValues(duckdb::Vector& source, duckdb::Vector& result,
   return converted;
 }
 
-template<typename Convert>
-bool ConvertRows(duckdb::Vector& result, duckdb::idx_t count,
-                 duckdb::CastParameters& parameters, Convert&& convert) {
-  bool converted = true;
-  std::optional<irs::pg::SqlErrorData> error;
-  for (duckdb::idx_t row = 0; row < count; ++row) {
-    if (convert(row, error)) {
-      continue;
-    }
-    if (error) {
-      InputError(std::move(*error), parameters);
-      error.reset();
-      converted = false;
-    }
-    duckdb::FlatVector::SetNull(result, row, true);
-  }
-  return converted;
-}
-
 template<typename T, auto Parse>
 bool TextInputCast(duckdb::Vector& source, duckdb::Vector& result,
                    duckdb::idx_t count, duckdb::CastParameters& parameters) {

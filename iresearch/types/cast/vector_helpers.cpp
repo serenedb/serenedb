@@ -106,7 +106,7 @@ static string_t HandleString(Vector& vec, std::string_view text) {
   return UnescapePart<RESPECT_SCOPES>(vec, text);
 }
 
-bool NestedTextParts::Set(idx_t idx, std::string_view text) {
+IRS_FORCE_INLINE bool NestedTextParts::Set(idx_t idx, std::string_view text) {
   if (IsNull(text)) {
     SetNull(idx);
     return false;

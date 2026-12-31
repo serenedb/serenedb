@@ -46,21 +46,22 @@ bool TextToMultirange(duckdb::Vector& source, duckdb::Vector& result,
   std::vector<duckdb::list_entry_t> entries(count);
   std::vector<std::string_view> texts;
   std::vector<std::string_view> row_texts;
+  bool converted = true;
   const auto inputs = source.Values<duckdb::string_t>();
-  bool converted =
-    ConvertRows(result, count, parameters, [&](duckdb::idx_t row, auto& error) {
-      const auto text = inputs[row];
-      if (!text.IsValid()) {
-        return false;
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    const auto text = inputs[row];
+    if (text.IsValid()) {
+      auto error = SplitMultirange(text.GetValue().AsView(), row_texts);
+      if (!error) {
+        entries[row] = {texts.size(), row_texts.size()};
+        texts.append_range(row_texts);
+        continue;
       }
-      error = SplitMultirange(text.GetValue().AsView(), row_texts);
-      if (error) {
-        return false;
-      }
-      entries[row] = {texts.size(), row_texts.size()};
-      texts.append_range(row_texts);
-      return true;
-    });
+      InputError(std::move(*error), parameters);
+      converted = false;
+    }
+    duckdb::FlatVector::SetNull(result, row, true);
+  }
   const auto range_count = texts.size();
   duckdb::Vector range_text{duckdb::LogicalType::VARCHAR, range_count};
   duckdb::Vector parsed{Traits::Type(), range_count};
@@ -175,23 +176,29 @@ bool StorageToMultirange(duckdb::Vector& source, duckdb::Vector& result,
                          duckdb::CastParameters& parameters) {
   duckdb::RecursiveUnifiedVectorFormat multiranges;
   duckdb::Vector::RecursiveToUnifiedFormat(source, multiranges);
-  return ConvertRows(
-    result, count, parameters, [&](duckdb::idx_t row, auto& error) {
-      const auto index = multiranges.unified.sel->get_index(row);
-      if (!HasAllRanges(multiranges, index)) {
-        return false;
-      }
+  bool converted = true;
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    const auto index = multiranges.unified.sel->get_index(row);
+    if (HasAllRanges(multiranges, index)) {
       auto ranges =
         ReadMultirange<typename Traits::Element>(multiranges, index);
+      std::optional<irs::pg::SqlErrorData> error;
       for (auto& range : ranges) {
         error = MakeRange<Traits>(range);
         if (error) {
-          return false;
+          break;
         }
       }
-      StoreValue(result, row, Normalize<Traits>(std::move(ranges)));
-      return true;
-    });
+      if (!error) {
+        StoreValue(result, row, Normalize<Traits>(std::move(ranges)));
+        continue;
+      }
+      InputError(std::move(*error), parameters);
+      converted = false;
+    }
+    duckdb::FlatVector::SetNull(result, row, true);
+  }
+  return converted;
 }
 
 template<typename T>

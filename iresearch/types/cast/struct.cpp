@@ -189,11 +189,15 @@ static bool StructToVarcharCast(Vector& source, Vector& result, idx_t count,
     rows.Write(children.size(), [&](auto& text) IRS_FORCE_INLINE {
       text.Raw(NAMED ? "{" : "(");
       for (idx_t c = 0; c < children.size(); c++) {
-        text.Next();
+        if (c > 0) {
+          text.Raw(", ");
+        }
         if constexpr (NAMED) {
           text.Raw(names[c]);
         }
-        text.Value(cast_data.child_texts[c], children[c][row]);
+        const auto child = children[c][row];
+        text.Value(c, cast_data.child_texts[c], child.IsValid(),
+                   child.GetValueUnsafe());
       }
       if (!NAMED && children.size() == 1) {
         // a single-element tuple needs a trailing comma to round-trip: "(x,)"

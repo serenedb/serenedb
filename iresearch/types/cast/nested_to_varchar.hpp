@@ -11,18 +11,16 @@
 
 #pragma once
 
-#include <absl/container/inlined_vector.h>
-
 #include <bit>
 #include <cstring>
+#include <iterator>
+#include <memory>
 #include <string_view>
-#include <utility>
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -40,16 +38,10 @@ class NestedTextLength {
 
   IRS_FORCE_INLINE void Raw(std::string_view text) { _length += text.size(); }
 
-  IRS_FORCE_INLINE void Next() {
-    if (std::exchange(_separated, true)) {
-      Raw(", ");
-    }
-  }
-
-  template<typename ENTRY>
-  IRS_FORCE_INLINE void Value(const NestedChildText& text, const ENTRY& value) {
-    if (value.IsValid()) {
-      _length += text.length(value.GetValue(), *_needs_quotes++);
+  IRS_FORCE_INLINE void Value(idx_t idx, const NestedChildText& text,
+                              bool valid, const string_t& value) {
+    if (valid) {
+      _length += text.length(value, _needs_quotes[idx]);
     } else {
       Raw("NULL");
     }
@@ -60,7 +52,6 @@ class NestedTextLength {
  private:
   bool* _needs_quotes;
   idx_t _length = 0;
-  bool _separated = false;
 };
 
 class NestedTextWriter {
@@ -73,16 +64,10 @@ class NestedTextWriter {
     _out += text.size();
   }
 
-  IRS_FORCE_INLINE void Next() {
-    if (std::exchange(_separated, true)) {
-      Raw(", ");
-    }
-  }
-
-  template<typename ENTRY>
-  IRS_FORCE_INLINE void Value(const NestedChildText& text, const ENTRY& value) {
-    if (value.IsValid()) {
-      _out += text.write(_out, value.GetValue(), *_needs_quotes++);
+  IRS_FORCE_INLINE void Value(idx_t idx, const NestedChildText& text,
+                              bool valid, const string_t& value) {
+    if (valid) {
+      _out += text.write(_out, value, _needs_quotes[idx]);
     } else {
       Raw("NULL");
     }
@@ -93,26 +78,27 @@ class NestedTextWriter {
  private:
   char* _out;
   const bool* _needs_quotes;
-  bool _separated = false;
 };
 
 class NestedTextRows {
  public:
   NestedTextRows(Vector& result, idx_t count)
     : _rows(FlatVector::Writer<string_t>(result, count)) {}
+  NestedTextRows(NestedTextRows&&) = delete;
 
   void WriteNull() { _rows.WriteNull(); }
 
   template<typename WALK>
   IRS_FORCE_INLINE void Write(idx_t max_values, WALK&& walk) {
-    if (max_values > _needs_quotes.size()) [[unlikely]] {
-      _needs_quotes.resize(std::bit_ceil(max_values));
+    if (max_values > _capacity) [[unlikely]] {
+      _capacity = std::bit_ceil(max_values);
+      _many = std::make_unique_for_overwrite<bool[]>(_capacity);
+      _needs_quotes = _many.get();
     }
-    bool* const needs_quotes = _needs_quotes.data();
-    NestedTextLength length(needs_quotes);
+    NestedTextLength length(_needs_quotes);
     walk(length);
     auto& text = _rows.WriteEmptyString(length.Length());
-    NestedTextWriter writer(text.GetDataWriteable(), needs_quotes);
+    NestedTextWriter writer(text.GetDataWriteable(), _needs_quotes);
     walk(writer);
     SDB_ASSERT(writer.End() == text.GetData() + length.Length());
     text.Finalize();
@@ -120,7 +106,10 @@ class NestedTextRows {
 
  private:
   VectorWriter<string_t> _rows;
-  absl::InlinedVector<bool, 16, irs::DefaultInitAllocator<bool>> _needs_quotes;
+  bool* _needs_quotes = _few;
+  idx_t _capacity = std::size(_few);
+  std::unique_ptr<bool[]> _many;
+  bool _few[16];
 };
 
 struct StructBoundCastData;

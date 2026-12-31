@@ -109,21 +109,24 @@ template<typename T, auto Parse>
 bool TextToVector(duckdb::Vector& source, duckdb::Vector& result,
                   duckdb::idx_t count, duckdb::CastParameters& parameters) {
   std::vector<T> values;
-  return ConvertValues<duckdb::string_t, duckdb::list_entry_t>(
-    source, result, count, parameters,
-    [&](const duckdb::string_t& text, duckdb::list_entry_t& list) {
-      auto error = Parse(text.AsView(), values);
-      if (!error) {
-        const auto offset = duckdb::ListVector::GetListSize(result);
-        duckdb::ListVector::Reserve(result, offset + values.size());
-        absl::c_copy(values, duckdb::FlatVector::GetDataMutable<T>(
-                               duckdb::ListVector::GetChildMutable(result)) +
-                               offset);
-        duckdb::ListVector::SetListSize(result, offset + values.size());
-        list = {offset, values.size()};
+  bool converted = true;
+  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::list_entry_t>(
+    source, result, count,
+    [&](duckdb::string_t raw) -> std::optional<duckdb::list_entry_t> {
+      if (auto error = Parse(raw.AsView(), values)) {
+        InputError(std::move(*error), parameters);
+        converted = false;
+        return std::nullopt;
       }
-      return error;
+      const auto offset = duckdb::ListVector::GetListSize(result);
+      duckdb::ListVector::Reserve(result, offset + values.size());
+      absl::c_copy(values, duckdb::FlatVector::GetDataMutable<T>(
+                             duckdb::ListVector::GetChildMutable(result)) +
+                             offset);
+      duckdb::ListVector::SetListSize(result, offset + values.size());
+      return duckdb::list_entry_t{offset, values.size()};
     });
+  return converted;
 }
 
 template<typename T>

@@ -47,33 +47,47 @@ static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
   // since map's physical type is a list, the ListCast can be utilized
   ListCast::ListToListCast(source, varchar_map, count, parameters);
 
-  const auto maps = varchar_map.Values<list_entry_t>();
-  const auto entries = ListVector::GetChild(varchar_map).Validity();
-  const auto keys = MapVector::GetKeys(varchar_map).Values<string_t>();
-  const auto values = MapVector::GetValues(varchar_map).Values<string_t>();
+  varchar_map.Flatten();
+  auto& keys = MapVector::GetKeys(varchar_map);
+  auto& values = MapVector::GetValues(varchar_map);
+  keys.Flatten();
+  values.Flatten();
+  const auto& validity = FlatVector::Validity(varchar_map);
+  const auto& entry_validity =
+    FlatVector::Validity(ListVector::GetChild(varchar_map));
+  const auto& key_validity = FlatVector::Validity(keys);
+  const auto& value_validity = FlatVector::Validity(values);
+  const auto* const lists = FlatVector::GetData<list_entry_t>(varchar_map);
+  const auto* const key_texts = FlatVector::GetData<string_t>(keys);
+  const auto* const value_texts = FlatVector::GetData<string_t>(values);
   const auto& child_texts =
     downCast<ChildCastData>(*parameters.cast_data).child_texts;
+  const auto key_text = child_texts[0];
+  const auto value_text = child_texts[1];
 
   NestedTextRows rows(result, count);
   for (idx_t row = 0; row < count; row++) {
-    const auto map = maps[row];
-    if (!map.IsValid()) {
+    if (!validity.RowIsValid(row)) {
       rows.WriteNull();
       continue;
     }
-    const auto list = map.GetValue();
+    const auto list = lists[row];
     rows.Write(2 * list.length, [&](auto& text) IRS_FORCE_INLINE {
       text.Raw("{");
-      for (auto idx = list.offset; idx < list.offset + list.length; idx++) {
-        text.Next();
-        if (!entries.IsValid(idx)) {
+      for (idx_t i = 0; i < list.length; i++) {
+        if (i > 0) {
+          text.Raw(", ");
+        }
+        const auto idx = list.offset + i;
+        if (!entry_validity.RowIsValid(idx)) {
           text.Raw("NULL");
-        } else if (const auto key = keys[idx]; !key.IsValid()) {
+        } else if (!key_validity.RowIsValid(idx)) {
           text.Raw("invalid");
         } else {
-          text.Value(child_texts[0], key);
+          text.Value(2 * i, key_text, true, key_texts[idx]);
           text.Raw("=");
-          text.Value(child_texts[1], values[idx]);
+          text.Value(2 * i + 1, value_text, value_validity.RowIsValid(idx),
+                     value_texts[idx]);
         }
       }
       text.Raw("}");

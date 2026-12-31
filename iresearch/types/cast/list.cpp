@@ -158,9 +158,13 @@ void ListCast::WriteText(const Vector& elements,
     }
     rows.Write(list.GetValue().length, [&](auto& text) IRS_FORCE_INLINE {
       text.Raw("[");
+      idx_t idx = 0;
       for (const auto element : list.GetChildValues()) {
-        text.Next();
-        text.Value(child_text, element);
+        if (idx > 0) {
+          text.Raw(", ");
+        }
+        text.Value(idx++, child_text, element.IsValid(),
+                   element.GetValueUnsafe());
       }
       text.Raw("]");
     });

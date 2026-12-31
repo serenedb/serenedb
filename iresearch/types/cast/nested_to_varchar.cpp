@@ -140,8 +140,9 @@ bool QuotedChildCast(Vector& source, Vector& result, idx_t count,
       continue;
     }
     const auto child_text = child_texts.Of(row);
-    rows.Write(
-      1, [&](auto& text) IRS_FORCE_INLINE { text.Value(child_text, value); });
+    rows.Write(1, [&](auto& text) IRS_FORCE_INLINE {
+      text.Value(0, child_text, true, value.GetValue());
+    });
   }
   return all_ok;
 }

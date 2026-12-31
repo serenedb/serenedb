@@ -137,20 +137,22 @@ bool StorageToRange(duckdb::Vector& source, duckdb::Vector& result,
                     duckdb::idx_t count, duckdb::CastParameters& parameters) {
   duckdb::RecursiveUnifiedVectorFormat ranges;
   duckdb::Vector::RecursiveToUnifiedFormat(source, ranges);
-  return ConvertRows(
-    result, count, parameters, [&](duckdb::idx_t row, auto& error) {
-      const auto index = ranges.unified.sel->get_index(row);
-      if (!HasAllFields(ranges, index)) {
-        return false;
-      }
+  bool converted = true;
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    const auto index = ranges.unified.sel->get_index(row);
+    if (HasAllFields(ranges, index)) {
       auto range = ReadRange<typename Traits::Element>(ranges, index);
-      error = MakeRange<Traits>(range);
-      if (error) {
-        return false;
+      auto error = MakeRange<Traits>(range);
+      if (!error) {
+        StoreValue(result, row, range);
+        continue;
       }
-      StoreValue(result, row, range);
-      return true;
-    });
+      InputError(std::move(*error), parameters);
+      converted = false;
+    }
+    duckdb::FlatVector::SetNull(result, row, true);
+  }
+  return converted;
 }
 
 template<typename Traits>

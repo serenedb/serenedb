@@ -847,7 +847,7 @@ bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::Vector lower_text{duckdb::LogicalType::VARCHAR, count};
   duckdb::Vector upper_text{duckdb::LogicalType::VARCHAR, count};
   std::vector<uint8_t> flags(count);
-  bool converted;
+  bool converted = true;
   {
     auto lowers =
       duckdb::FlatVector::Writer<duckdb::string_t>(lower_text, count);
@@ -863,22 +863,23 @@ bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
     };
     ParsedRange range;
     const auto texts = source.Values<duckdb::string_t>();
-    converted = ConvertRows(
-      result, count, parameters, [&](duckdb::idx_t row, auto& error) {
-        const auto text = texts[row];
-        if (text.IsValid()) {
-          error = ParseRange(text.GetValue().AsView(), range);
+    for (duckdb::idx_t row = 0; row < count; ++row) {
+      const auto text = texts[row];
+      if (text.IsValid()) {
+        auto error = ParseRange(text.GetValue().AsView(), range);
+        if (!error) {
+          flags[row] = range.flags;
+          write(lowers, range, kRangeLowerInfinite, range.lower);
+          write(uppers, range, kRangeUpperInfinite, range.upper);
+          continue;
         }
-        if (!text.IsValid() || error) {
-          lowers.WriteNull();
-          uppers.WriteNull();
-          return false;
-        }
-        flags[row] = range.flags;
-        write(lowers, range, kRangeLowerInfinite, range.lower);
-        write(uppers, range, kRangeUpperInfinite, range.upper);
-        return true;
-      });
+        InputError(std::move(*error), parameters);
+        converted = false;
+      }
+      duckdb::FlatVector::SetNull(result, row, true);
+      lowers.WriteNull();
+      uppers.WriteNull();
+    }
   }
   const auto& element = ElementType(result.GetType());
   duckdb::Vector lower_values{element, count};
@@ -887,29 +888,30 @@ bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
   converted &= CastElements(upper_text, upper_values, count, parameters);
   const ScalarArg<T> lowers{lower_values};
   const ScalarArg<T> uppers{upper_values};
-  converted &=
-    ConvertRows(result, count, parameters, [&](duckdb::idx_t row, auto& error) {
-      if (duckdb::FlatVector::IsNull(result, row)) {
-        return false;
-      }
-      const auto lower = lowers[row];
-      const auto upper = uppers[row];
-      const auto failed = [&](const auto& value, uint8_t infinite) {
-        return !(flags[row] & (kRangeEmpty | infinite)) && !value;
-      };
-      if (failed(lower, kRangeLowerInfinite) ||
-          failed(upper, kRangeUpperInfinite)) {
-        return false;
-      }
-      auto range =
-        FromFlags<T>(flags[row], lower.value_or(T{}), upper.value_or(T{}));
-      error = MakeRange<Traits>(range);
-      if (error) {
-        return false;
-      }
-      StoreValue(result, row, range);
-      return true;
-    });
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    if (duckdb::FlatVector::IsNull(result, row)) {
+      continue;
+    }
+    const auto lower = lowers[row];
+    const auto upper = uppers[row];
+    const auto failed = [&](const auto& value, uint8_t infinite) {
+      return !(flags[row] & (kRangeEmpty | infinite)) && !value;
+    };
+    if (failed(lower, kRangeLowerInfinite) ||
+        failed(upper, kRangeUpperInfinite)) {
+      duckdb::FlatVector::SetNull(result, row, true);
+      continue;
+    }
+    auto range =
+      FromFlags<T>(flags[row], lower.value_or(T{}), upper.value_or(T{}));
+    if (auto error = MakeRange<Traits>(range)) {
+      InputError(std::move(*error), parameters);
+      converted = false;
+      duckdb::FlatVector::SetNull(result, row, true);
+      continue;
+    }
+    StoreValue(result, row, range);
+  }
   return converted;
 }
 

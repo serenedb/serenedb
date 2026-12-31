@@ -684,47 +684,32 @@ const hash_t* TextHashes(Column& column, const sel_t* rows, idx_t begin,
   return out;
 }
 
-void StoreHashes(const Column& column, const sel_t* rows, idx_t begin,
-                 idx_t count, const hash_t* hashes) {
-  auto* const kept = column.kept;
-  const auto* validity = column.validity;
-  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
-    ForEachRow(column, rows, begin, count,
-               [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
-                 if (!kNulls || IsValid(validity, row)) {
-                   std::atomic_ref{kept[row]}.store(hashes[i],
-                                                    std::memory_order_relaxed);
-                 }
-               });
-  });
-}
-
 const hash_t* KeptHashes(Column& column, const sel_t* rows, idx_t begin,
                          idx_t count, hash_t* out) {
   auto* const kept = column.kept;
   const auto load = [&](idx_t from, idx_t size) IRS_FORCE_INLINE {
-    idx_t unknown = 0;
+    bool known = true;
     ForEachRow(
       column, rows, from, size, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
         out[i] = std::atomic_ref{kept[row]}.load(std::memory_order_relaxed);
-        unknown += out[i] == 0;
+        known &= out[i] != 0;
       });
-    return unknown;
+    return known;
   };
-  const bool are_new = load(begin + count - 1, 1) != 0;
-  const auto unknown = are_new ? count : load(begin, count);
-  if (unknown > count / 2) {
-    TextHashes(column, rows, begin, count, out);
-    StoreHashes(column, rows, begin, count, out);
-    return out;
+  if (load(begin + count - 1, 1) && load(begin, count)) {
+    return WithNulls(column, rows, begin, count, out);
   }
-  for (idx_t i = 0; unknown != 0 && i < count; ++i) {
-    if (out[i] == 0) {
-      TextHashes(column, rows, begin + i, 1, out + i);
-      StoreHashes(column, rows, begin + i, 1, out + i);
-    }
-  }
-  return WithNulls(column, rows, begin, count, out);
+  TextHashes(column, rows, begin, count, out);
+  const auto* validity = column.validity;
+  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+    ForEachRow(
+      column, rows, begin, count, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+        if (!kNulls || IsValid(validity, row)) {
+          std::atomic_ref{kept[row]}.store(out[i], std::memory_order_relaxed);
+        }
+      });
+  });
+  return out;
 }
 
 void LoadInto(Load load, Column& column, const sel_t* rows, idx_t begin,

@@ -47,8 +47,8 @@ void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator>& op) {
         tables.right);
       if ((left_side == JoinSide::LEFT && right_side == JoinSide::RIGHT) ||
           (left_side == JoinSide::RIGHT && right_side == JoinSide::LEFT)) {
-        auto& condition = conditions.emplace_back(
-          JoinCondition::FromComparison(*expression));
+        auto& condition =
+          conditions.emplace_back(JoinCondition::FromComparison(*expression));
         if (left_side == JoinSide::RIGHT) {
           condition.Swap();
         }

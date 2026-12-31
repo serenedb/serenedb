@@ -599,8 +599,8 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(
   }
 
   auto cte_ref_index = optimizer.binder.GenerateTableIndex();
-  auto names = LogicalCTERef::GenerateColumnNames("__aggregate_reuse",
-                                                  cte.column_count);
+  auto names =
+    LogicalCTERef::GenerateColumnNames("__aggregate_reuse", cte.column_count);
   std::vector<LogicalType> types(
     producer_op.types.begin(),
     producer_op.types.begin() +

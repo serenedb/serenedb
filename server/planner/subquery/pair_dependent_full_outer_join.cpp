@@ -225,10 +225,11 @@ static void AddMarkerCondition(std::vector<JoinCondition>& conditions,
 
 class PairDependentFullOuterJoinBuilder {
  public:
-  PairDependentFullOuterJoinBuilder(
-    Binder& binder, std::unique_ptr<Expression> condition,
-    std::unique_ptr<LogicalOperator> left,
-    std::unique_ptr<LogicalOperator> right, const JoinTables& tables)
+  PairDependentFullOuterJoinBuilder(Binder& binder,
+                                    std::unique_ptr<Expression> condition,
+                                    std::unique_ptr<LogicalOperator> left,
+                                    std::unique_ptr<LogicalOperator> right,
+                                    const JoinTables& tables)
     : binder(binder),
       condition(std::move(condition)),
       left(std::move(left)),
@@ -345,9 +346,8 @@ PairDependentJoinPlan PairDependentFullOuterJoinPlanner::Plan(
   Binder& binder, std::unique_ptr<Expression> condition,
   std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right,
   const JoinTables& tables) {
-  PairDependentFullOuterJoinBuilder builder(binder, std::move(condition),
-                                            std::move(left), std::move(right),
-                                            tables);
+  PairDependentFullOuterJoinBuilder builder(
+    binder, std::move(condition), std::move(left), std::move(right), tables);
   return builder.Build();
 }
 

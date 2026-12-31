@@ -90,10 +90,10 @@ std::unique_ptr<ParsedExpression> NullPercentage(const Identifier& column) {
   auto has_rows = std::make_unique<ComparisonExpression>(
     ExpressionType::COMPARE_GREATERTHAN, Rows(),
     ConstantExpression::FromValue(Value::BIGINT(0)));
-  return Cast(LogicalType::DECIMAL(9, 2),
-              std::make_unique<CaseExpression>(std::move(has_rows),
-                                               std::move(percentage),
-                                               ConstantExpression::Null()));
+  return Cast(
+    LogicalType::DECIMAL(9, 2),
+    std::make_unique<CaseExpression>(std::move(has_rows), std::move(percentage),
+                                     ConstantExpression::Null()));
 }
 
 }  // namespace

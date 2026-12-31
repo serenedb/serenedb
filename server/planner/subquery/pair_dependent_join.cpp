@@ -91,8 +91,8 @@ bool RecursiveDependentJoinPlanner::CanRewritePairDependentJoinCondition(
   if (!join.condition || !SupportsPairDependentRewrite(join.join_type)) {
     return false;
   }
-  return HasPairDependentSubquery(
-    *join.condition, JoinTables{*op.children[0], *op.children[1]});
+  return HasPairDependentSubquery(*join.condition,
+                                  JoinTables{*op.children[0], *op.children[1]});
 }
 
 static std::unique_ptr<LogicalOperator> RestoreJoinOutput(

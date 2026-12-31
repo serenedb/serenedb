@@ -130,10 +130,10 @@ static bool IsCanonicalComparisonJoin(const LogicalOperator& plan) {
       if (!condition.IsComparison()) {
         continue;
       }
-      auto left_side = JoinSide::GetCurrentJoinSide(
-        condition.GetLHS(), tables.left, tables.right);
-      auto right_side = JoinSide::GetCurrentJoinSide(
-        condition.GetRHS(), tables.left, tables.right);
+      auto left_side = JoinSide::GetCurrentJoinSide(condition.GetLHS(),
+                                                    tables.left, tables.right);
+      auto right_side = JoinSide::GetCurrentJoinSide(condition.GetRHS(),
+                                                     tables.left, tables.right);
       // A condition side can be independent of both children, for example a
       // constant or an outer reference. It is non-canonical only when it
       // requires the opposite child or both children.

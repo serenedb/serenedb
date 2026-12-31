@@ -69,8 +69,8 @@ static std::unique_ptr<ParsedExpression> OnlyWhenMatched(
   const std::string& state, std::unique_ptr<ParsedExpression> value) {
   auto in_match = std::make_unique<OperatorExpression>(
     ExpressionType::OPERATOR_NOT, CreateStructExtract(state, "is_empty"));
-  return std::make_unique<CaseExpression>(
-    std::move(in_match), std::move(value), ConstantExpression::Null());
+  return std::make_unique<CaseExpression>(std::move(in_match), std::move(value),
+                                          ConstantExpression::Null());
 }
 
 //! struct_pack(v := <value>) is never NULL, which keeps a NULL the value holds

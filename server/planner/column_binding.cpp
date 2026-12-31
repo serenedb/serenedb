@@ -69,9 +69,8 @@ void RebindColumns(LogicalOperator& op,
     return;
   }
   LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](std::unique_ptr<Expression>* expr) {
-      RebindColumns(*expr, bindings);
-    });
+    op,
+    [&](std::unique_ptr<Expression>* expr) { RebindColumns(*expr, bindings); });
 }
 
 void CollectColumns(const Expression& expr, column_binding_set_t& columns) {

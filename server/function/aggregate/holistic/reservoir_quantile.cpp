@@ -375,25 +375,11 @@ AggregateFunction GetReservoirQuantileListAggregateFunction(
     });
 }
 
-double CheckReservoirQuantile(const Value& quantile_val) {
-  if (quantile_val.IsNull()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-      ERR_MSG("RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL"));
-  }
-  auto quantile = quantile_val.GetValue<double>();
-  if (Value::IsNan(quantile)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("RESERVOIR_QUANTILE parameter cannot be NaN"));
-  }
-  if (quantile < 0 || quantile > 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG(
-        "RESERVOIR_QUANTILE can only take parameters in the range [0, 1]"));
-  }
-  return quantile;
-}
+constexpr PercentileErrors kReservoirQuantileErrors{
+  .null = "RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL",
+  .nan = "RESERVOIR_QUANTILE parameter cannot be NaN",
+  .range = "RESERVOIR_QUANTILE can only take parameters in the range [0, 1]",
+};
 
 //! Binds the quantile parameter and the sample size into the bind data. They
 //! stay part of the expression tree, and the aggregate is handed them along
@@ -401,15 +387,7 @@ double CheckReservoirQuantile(const Value& quantile_val) {
 //! argument
 std::unique_ptr<FunctionData> BindReservoirQuantile(
   BindAggregateFunctionInput& input) {
-  const auto quantile_val = input.GetNonNullConstant(1);
-  std::vector<double> quantiles;
-  if (quantile_val.type().id() != LogicalTypeId::LIST) {
-    quantiles.push_back(CheckReservoirQuantile(quantile_val));
-  } else {
-    for (const auto& element_val : ListValue::GetChildren(quantile_val)) {
-      quantiles.push_back(CheckReservoirQuantile(element_val));
-    }
-  }
+  auto quantiles = ReadPercentiles(input, 0, kReservoirQuantileErrors);
 
   auto sample_size_val = input.GetNonNullConstant(2);
   auto sample_size = sample_size_val.GetValue<int32_t>();
@@ -420,7 +398,7 @@ std::unique_ptr<FunctionData> BindReservoirQuantile(
   }
 
   return std::make_unique<ReservoirQuantileBindData>(
-    quantiles, NumericCast<idx_t>(sample_size));
+    std::move(quantiles), NumericCast<idx_t>(sample_size));
 }
 
 static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(

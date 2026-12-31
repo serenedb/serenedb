@@ -31,6 +31,7 @@
 #include "iresearch/vector/list.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
+#include "server/function/aggregate/quantile_helpers.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "t_digest.hpp"
 
@@ -106,9 +107,6 @@ bool ApproxQuantileCoding::Decode(const double& source, timestamp_t& target) {
 
 struct ApproximateQuantileBindData : public FunctionData {
   ApproximateQuantileBindData() {}
-  explicit ApproximateQuantileBindData(float quantile_p)
-    : quantiles(1, quantile_p) {}
-
   explicit ApproximateQuantileBindData(std::vector<float> quantiles_p)
     : quantiles(std::move(quantiles_p)) {}
 
@@ -489,46 +487,19 @@ AggregateFunction GetApproxQuantileImplementation(const LogicalType& type,
     type.InternalType(), make);
 }
 
-float CheckApproxQuantile(const Value& quantile_val) {
-  if (quantile_val.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG("APPROXIMATE QUANTILE parameter cannot be NULL"));
-  }
-  auto quantile = quantile_val.GetValue<float>();
-  if (Value::IsNan(quantile)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("APPROXIMATE QUANTILE parameter cannot be NaN"));
-  }
-  if (quantile < 0 || quantile > 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("APPROXIMATE QUANTILE can only take parameters in range [0, 1]"));
-  }
-
-  return quantile;
-}
+constexpr PercentileErrors kApproxQuantileErrors{
+  .null = "APPROXIMATE QUANTILE parameter cannot be NULL",
+  .nan = "APPROXIMATE QUANTILE parameter cannot be NaN",
+  .range = "APPROXIMATE QUANTILE can only take parameters in range [0, 1]",
+};
 
 //! Binds the quantile parameter into the bind data. It stays part of the
 //! expression tree, and the aggregate is handed it along with the input - the
 //! update callbacks only consume the leading input argument
 std::unique_ptr<FunctionData> BindApproxQuantile(
   BindAggregateFunctionInput& input) {
-  auto quantile_val = input.GetNonNullConstant(1);
-
-  std::vector<float> quantiles;
-  switch (quantile_val.type().id()) {
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::ARRAY:
-      for (const auto& element_val : ListOrArrayChildren(quantile_val)) {
-        quantiles.push_back(CheckApproxQuantile(element_val));
-      }
-      break;
-    default:
-      quantiles.push_back(CheckApproxQuantile(quantile_val));
-      break;
-  }
-
-  return std::make_unique<ApproximateQuantileBindData>(quantiles);
+  return std::make_unique<ApproximateQuantileBindData>(std::vector<float>{
+    std::from_range, ReadPercentiles(input, 0, kApproxQuantileErrors)});
 }
 
 //! Specialises the (stub) DECIMAL function to the implementation over the

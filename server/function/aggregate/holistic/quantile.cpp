@@ -692,6 +692,35 @@ AggregateFunction GetContinuousQuantileList(const LogicalType& type) {
 //===--------------------------------------------------------------------===//
 // Quantile binding
 //===--------------------------------------------------------------------===//
+std::vector<double> ReadPercentiles(const BindAggregateFunctionInput& input,
+                                    const double least,
+                                    const PercentileErrors& errors) {
+  const auto argument = input.GetNonNullConstant(1);
+  const std::span<const Value> values =
+    argument.type().id() == LogicalTypeId::LIST
+      ? std::span{ListValue::GetChildren(argument)}
+      : std::span{&argument, 1};
+  std::vector<double> percentiles;
+  percentiles.reserve(values.size());
+  for (const auto& value : values) {
+    if (value.IsNull()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG(errors.null));
+    }
+    const auto percentile = value.GetValue<double>();
+    if (Value::IsNan(percentile)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG(errors.nan));
+    }
+    if (percentile < least || percentile > 1) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG(errors.range));
+    }
+    percentiles.push_back(percentile);
+  }
+  return percentiles;
+}
+
 static Value CheckQuantile(const Value& quantile_val) {
   if (quantile_val.IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),

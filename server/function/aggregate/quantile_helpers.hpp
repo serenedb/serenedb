@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/types/powers_of_ten.hpp"
@@ -23,6 +24,16 @@
 #include "server/function/aggregate/holistic/functions.hpp"
 
 namespace duckdb {
+
+struct PercentileErrors {
+  std::string_view null;
+  std::string_view nan;
+  std::string_view range;
+};
+
+std::vector<double> ReadPercentiles(const BindAggregateFunctionInput& input,
+                                    double least,
+                                    const PercentileErrors& errors);
 
 inline std::vector<idx_t> PercentileOrder(std::span<const double> percentiles) {
   auto order = irs::Indexes<idx_t>(percentiles.size());

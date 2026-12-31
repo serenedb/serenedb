@@ -14,6 +14,8 @@
 #include <array>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
+#include <type_traits>
+#include <utility>
 
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/name/quoting.hpp"
@@ -22,9 +24,11 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -42,6 +46,23 @@
 namespace duckdb {
 namespace {
 
+constexpr bool IsTimePart(DatePartSpecifier part) {
+  switch (part) {
+    case DatePartSpecifier::MICROSECONDS:
+    case DatePartSpecifier::MILLISECONDS:
+    case DatePartSpecifier::SECOND:
+    case DatePartSpecifier::MINUTE:
+    case DatePartSpecifier::HOUR:
+    case DatePartSpecifier::EPOCH:
+    case DatePartSpecifier::TIMEZONE:
+    case DatePartSpecifier::TIMEZONE_HOUR:
+    case DatePartSpecifier::TIMEZONE_MINUTE:
+      return true;
+    default:
+      return false;
+  }
+}
+
 DatePartSpecifier GetDateTypePartSpecifier(const std::string& specifier,
                                            const LogicalType& type) {
   const auto part = GetDatePartSpecifier(specifier);
@@ -56,19 +77,8 @@ DatePartSpecifier GetDateTypePartSpecifier(const std::string& specifier,
     case LogicalType::TIME:
     case LogicalType::TIME_NS:
     case LogicalType::TIME_TZ:
-      switch (part) {
-        case DatePartSpecifier::MICROSECONDS:
-        case DatePartSpecifier::MILLISECONDS:
-        case DatePartSpecifier::SECOND:
-        case DatePartSpecifier::MINUTE:
-        case DatePartSpecifier::HOUR:
-        case DatePartSpecifier::EPOCH:
-        case DatePartSpecifier::TIMEZONE:
-        case DatePartSpecifier::TIMEZONE_HOUR:
-        case DatePartSpecifier::TIMEZONE_MINUTE:
-          return part;
-        default:
-          break;
+      if (IsTimePart(part)) {
+        return part;
       }
       break;
     case LogicalType::INTERVAL:
@@ -2296,89 +2306,57 @@ void DatePart::StructOperator::Operation(
   }
 }
 
-template<typename T>
-int64_t ExtractElement(DatePartSpecifier type, T element) {
-  switch (type) {
-    case DatePartSpecifier::YEAR:
-      return DatePart::YearOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::MONTH:
-      return DatePart::MonthOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::DAY:
-      return DatePart::DayOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::DECADE:
-      return DatePart::DecadeOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::CENTURY:
-      return DatePart::CenturyOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::MILLENNIUM:
-      return DatePart::MillenniumOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::QUARTER:
-      return DatePart::QuarterOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::DOW:
-      return DatePart::DayOfWeekOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::ISODOW:
-      return DatePart::ISODayOfWeekOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::DOY:
-      return DatePart::DayOfYearOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::WEEK:
-      return DatePart::WeekOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::ISOYEAR:
-      return DatePart::ISOYearOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::YEARWEEK:
-      return DatePart::YearWeekOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::MICROSECONDS:
-      return DatePart::MicrosecondsOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::MILLISECONDS:
-      return DatePart::MillisecondsOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::SECOND:
-      return DatePart::SecondsOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::MINUTE:
-      return DatePart::MinutesOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::HOUR:
-      return DatePart::HoursOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::ERA:
-      return DatePart::EraOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::TIMEZONE:
-      return DatePart::TimezoneOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::TIMEZONE_HOUR:
-      return DatePart::TimezoneHourOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::TIMEZONE_MINUTE:
-      return DatePart::TimezoneMinuteOperator::template Operation<T, int64_t>(
-        element);
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Specifier type not implemented for DATEPART"));
-  }
-}
+using DatePartOperators = irs::TypeAxis<
+  irs::TypeEntry<DatePartSpecifier::YEAR, DatePart::YearOperator>,
+  irs::TypeEntry<DatePartSpecifier::MONTH, DatePart::MonthOperator>,
+  irs::TypeEntry<DatePartSpecifier::DAY, DatePart::DayOperator>,
+  irs::TypeEntry<DatePartSpecifier::DECADE, DatePart::DecadeOperator>,
+  irs::TypeEntry<DatePartSpecifier::CENTURY, DatePart::CenturyOperator>,
+  irs::TypeEntry<DatePartSpecifier::MILLENNIUM, DatePart::MillenniumOperator>,
+  irs::TypeEntry<DatePartSpecifier::QUARTER, DatePart::QuarterOperator>,
+  irs::TypeEntry<DatePartSpecifier::DOW, DatePart::DayOfWeekOperator>,
+  irs::TypeEntry<DatePartSpecifier::ISODOW, DatePart::ISODayOfWeekOperator>,
+  irs::TypeEntry<DatePartSpecifier::DOY, DatePart::DayOfYearOperator>,
+  irs::TypeEntry<DatePartSpecifier::WEEK, DatePart::WeekOperator>,
+  irs::TypeEntry<DatePartSpecifier::ISOYEAR, DatePart::ISOYearOperator>,
+  irs::TypeEntry<DatePartSpecifier::YEARWEEK, DatePart::YearWeekOperator>,
+  irs::TypeEntry<DatePartSpecifier::MICROSECONDS,
+                 DatePart::MicrosecondsOperator>,
+  irs::TypeEntry<DatePartSpecifier::MILLISECONDS,
+                 DatePart::MillisecondsOperator>,
+  irs::TypeEntry<DatePartSpecifier::SECOND, DatePart::SecondsOperator>,
+  irs::TypeEntry<DatePartSpecifier::MINUTE, DatePart::MinutesOperator>,
+  irs::TypeEntry<DatePartSpecifier::HOUR, DatePart::HoursOperator>,
+  irs::TypeEntry<DatePartSpecifier::ERA, DatePart::EraOperator>,
+  irs::TypeEntry<DatePartSpecifier::TIMEZONE, DatePart::TimezoneOperator>,
+  irs::TypeEntry<DatePartSpecifier::TIMEZONE_HOUR,
+                 DatePart::TimezoneHourOperator>,
+  irs::TypeEntry<DatePartSpecifier::TIMEZONE_MINUTE,
+                 DatePart::TimezoneMinuteOperator>,
+  irs::TypeEntry<DatePartSpecifier::EPOCH, DatePart::EpochOperator>,
+  irs::TypeEntry<DatePartSpecifier::JULIAN_DAY, DatePart::JulianDayOperator>>;
 
-template<typename T>
-double ExtractDoubleElement(DatePartSpecifier type, T element) {
-  switch (type) {
-    case DatePartSpecifier::EPOCH:
-      return DatePart::EpochOperator::template Operation<T, double>(element);
-    case DatePartSpecifier::JULIAN_DAY:
-      return DatePart::JulianDayOperator::template Operation<T, double>(
-        element);
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Specifier type not implemented for DATEPART"));
-  }
+template<DatePartSpecifier PART>
+using DatePartResult =
+  std::conditional_t<IsBigintDatepart(PART), int64_t, double>;
+
+template<typename FUNC>
+IRS_FORCE_INLINE inline auto ResolvePart(DatePartSpecifier part, FUNC&& func) {
+  using Result = decltype(func.template operator()<DatePart::YearOperator,
+                                                   DatePartSpecifier::YEAR>());
+  return irs::ResolveOr<DatePartOperators>(part, func, [] -> Result {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Specifier type not implemented for DATEPART"));
+  });
 }
 
 template<typename T>
 double ExtractPart(DatePartSpecifier part_code, T element) {
-  if (IsBigintDatepart(part_code)) {
-    return ExtractElement<T>(part_code, element);
-  }
-  return ExtractDoubleElement<T>(part_code, element);
+  return ResolvePart(
+    part_code, [&]<typename OP, DatePartSpecifier PART> IRS_FORCE_INLINE {
+      return static_cast<double>(
+        OP::template Operation<T, DatePartResult<PART>>(element));
+    });
 }
 
 template<typename T>
@@ -2398,212 +2376,62 @@ void DatePartFunction(DataChunk& args, ExpressionState& state, Vector& result) {
     });
 }
 
-template<typename RESULT_TYPE, typename OP>
-scalar_function_t DatePartUnaryCallback(LogicalTypeId type) {
-  scalar_function_t result = nullptr;
+struct PartCallbacks {
+  scalar_function_t function;
+  function_statistics_t statistics;
+};
+
+template<typename OP, DatePartSpecifier PART>
+PartCallbacks CallbacksOf(LogicalTypeId type) {
+  using RESULT_TYPE = DatePartResult<PART>;
+  const auto of = []<typename T> -> PartCallbacks {
+    return {
+      DatePart::UnaryFunction<T, RESULT_TYPE, OP>,
+      OP::template PropagateStatistics<T>,
+    };
+  };
+  if constexpr (IsTimePart(PART)) {
+    switch (type) {
+      case LogicalType::TIME:
+        return of.template operator()<dtime_t>();
+      case LogicalType::TIME_NS:
+        return of.template operator()<dtime_ns_t>();
+      case LogicalType::TIME_TZ:
+        return of.template operator()<dtime_tz_t>();
+      default:
+        break;
+    }
+  }
   switch (type) {
     case LogicalType::TIMESTAMP:
     case LogicalType::TIMESTAMP_S:
     case LogicalType::TIMESTAMP_MS:
     case LogicalType::TIMESTAMP_NS:
-      result = DatePart::UnaryFunction<timestamp_t, RESULT_TYPE, OP>;
-      break;
+      return of.template operator()<timestamp_t>();
     case LogicalType::TIMESTAMP_TZ:
-      if constexpr (std::is_same_v<OP, DatePart::EpochOperator>) {
-        result = DatePart::UnaryFunction<timestamp_t, RESULT_TYPE, OP>;
+      if constexpr (PART == DatePartSpecifier::EPOCH) {
+        return of.template operator()<timestamp_t>();
       } else {
-        result = DatePart::ZonedFunction<RESULT_TYPE, OP>;
-      }
-      break;
-    case LogicalType::DATE:
-      result = DatePart::UnaryFunction<date_t, RESULT_TYPE, OP>;
-      break;
-    case LogicalType::INTERVAL:
-      result = DatePart::UnaryFunction<interval_t, RESULT_TYPE, OP>;
-      break;
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unsupported temporal type for DATE_PART"));
-  }
-  return result;
-}
-
-template<typename RESULT_TYPE, typename OP>
-scalar_function_t TimePartUnaryCallback(LogicalTypeId type) {
-  switch (type) {
-    case LogicalType::TIME:
-      return DatePart::UnaryFunction<dtime_t, RESULT_TYPE, OP>;
-    case LogicalType::TIME_NS:
-      return DatePart::UnaryFunction<dtime_ns_t, RESULT_TYPE, OP>;
-    case LogicalType::TIME_TZ:
-      return DatePart::UnaryFunction<dtime_tz_t, RESULT_TYPE, OP>;
-    default:
-      return DatePartUnaryCallback<RESULT_TYPE, OP>(type);
-  }
-}
-
-scalar_function_t DatePartUnaryCallback(DatePartSpecifier part_code,
-                                        LogicalTypeId type) {
-  switch (part_code) {
-    case DatePartSpecifier::YEAR:
-      return DatePartUnaryCallback<int64_t, DatePart::YearOperator>(type);
-    case DatePartSpecifier::MONTH:
-      return DatePartUnaryCallback<int64_t, DatePart::MonthOperator>(type);
-    case DatePartSpecifier::DAY:
-      return DatePartUnaryCallback<int64_t, DatePart::DayOperator>(type);
-    case DatePartSpecifier::DECADE:
-      return DatePartUnaryCallback<int64_t, DatePart::DecadeOperator>(type);
-    case DatePartSpecifier::CENTURY:
-      return DatePartUnaryCallback<int64_t, DatePart::CenturyOperator>(type);
-    case DatePartSpecifier::MILLENNIUM:
-      return DatePartUnaryCallback<int64_t, DatePart::MillenniumOperator>(type);
-    case DatePartSpecifier::QUARTER:
-      return DatePartUnaryCallback<int64_t, DatePart::QuarterOperator>(type);
-    case DatePartSpecifier::DOW:
-      return DatePartUnaryCallback<int64_t, DatePart::DayOfWeekOperator>(type);
-    case DatePartSpecifier::ISODOW:
-      return DatePartUnaryCallback<int64_t, DatePart::ISODayOfWeekOperator>(
-        type);
-    case DatePartSpecifier::DOY:
-      return DatePartUnaryCallback<int64_t, DatePart::DayOfYearOperator>(type);
-    case DatePartSpecifier::WEEK:
-      return DatePartUnaryCallback<int64_t, DatePart::WeekOperator>(type);
-    case DatePartSpecifier::ISOYEAR:
-      return DatePartUnaryCallback<int64_t, DatePart::ISOYearOperator>(type);
-    case DatePartSpecifier::YEARWEEK:
-      return DatePartUnaryCallback<int64_t, DatePart::YearWeekOperator>(type);
-    case DatePartSpecifier::MICROSECONDS:
-      return TimePartUnaryCallback<int64_t, DatePart::MicrosecondsOperator>(
-        type);
-    case DatePartSpecifier::MILLISECONDS:
-      return TimePartUnaryCallback<int64_t, DatePart::MillisecondsOperator>(
-        type);
-    case DatePartSpecifier::SECOND:
-      return TimePartUnaryCallback<int64_t, DatePart::SecondsOperator>(type);
-    case DatePartSpecifier::MINUTE:
-      return TimePartUnaryCallback<int64_t, DatePart::MinutesOperator>(type);
-    case DatePartSpecifier::HOUR:
-      return TimePartUnaryCallback<int64_t, DatePart::HoursOperator>(type);
-    case DatePartSpecifier::ERA:
-      return DatePartUnaryCallback<int64_t, DatePart::EraOperator>(type);
-    case DatePartSpecifier::TIMEZONE:
-      return TimePartUnaryCallback<int64_t, DatePart::TimezoneOperator>(type);
-    case DatePartSpecifier::TIMEZONE_HOUR:
-      return TimePartUnaryCallback<int64_t, DatePart::TimezoneHourOperator>(
-        type);
-    case DatePartSpecifier::TIMEZONE_MINUTE:
-      return TimePartUnaryCallback<int64_t, DatePart::TimezoneMinuteOperator>(
-        type);
-    case DatePartSpecifier::JULIAN_DAY:
-      return DatePartUnaryCallback<double, DatePart::JulianDayOperator>(type);
-    case DatePartSpecifier::EPOCH:
-      return TimePartUnaryCallback<double, DatePart::EpochOperator>(type);
-    case DatePartSpecifier::INVALID:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Specifier type not implemented for DATEPART"));
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INTERNAL_ERROR),
-    ERR_MSG("Unrecognized DatePartSpecifier in DatePartUnaryCallback"));
-}
-
-template<typename OP>
-function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
-  switch (type) {
-    case LogicalType::TIMESTAMP:
-    case LogicalType::TIMESTAMP_S:
-    case LogicalType::TIMESTAMP_MS:
-    case LogicalType::TIMESTAMP_NS:
-      return OP::template PropagateStatistics<timestamp_t>;
-    case LogicalType::TIMESTAMP_TZ:
-      if constexpr (std::is_same_v<OP, DatePart::EpochOperator>) {
-        return OP::template PropagateStatistics<timestamp_t>;
-      } else {
-        return DatePart::PropagateZonedStatistics<OP>;
+        return {
+          DatePart::ZonedFunction<RESULT_TYPE, OP>,
+          DatePart::PropagateZonedStatistics<OP>,
+        };
       }
     case LogicalType::DATE:
-      return OP::template PropagateStatistics<date_t>;
+      return of.template operator()<date_t>();
     case LogicalType::INTERVAL:
       // Interval part statistics are not supported.
-      return nullptr;
+      return {DatePart::UnaryFunction<interval_t, RESULT_TYPE, OP>, nullptr};
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unsupported temporal type for DATE_PART"));
   }
 }
 
-template<typename OP>
-function_statistics_t TimePartUnaryStatistics(LogicalTypeId type) {
-  switch (type) {
-    case LogicalType::TIME:
-      return OP::template PropagateStatistics<dtime_t>;
-    case LogicalType::TIME_NS:
-      return OP::template PropagateStatistics<dtime_ns_t>;
-    case LogicalType::TIME_TZ:
-      return OP::template PropagateStatistics<dtime_tz_t>;
-    default:
-      return DatePartUnaryStatistics<OP>(type);
-  }
-}
-
-function_statistics_t DatePartUnaryStatistics(DatePartSpecifier part_code,
-                                              LogicalTypeId type) {
-  switch (part_code) {
-    case DatePartSpecifier::YEAR:
-      return DatePartUnaryStatistics<DatePart::YearOperator>(type);
-    case DatePartSpecifier::MONTH:
-      return DatePartUnaryStatistics<DatePart::MonthOperator>(type);
-    case DatePartSpecifier::DAY:
-      return DatePartUnaryStatistics<DatePart::DayOperator>(type);
-    case DatePartSpecifier::DECADE:
-      return DatePartUnaryStatistics<DatePart::DecadeOperator>(type);
-    case DatePartSpecifier::CENTURY:
-      return DatePartUnaryStatistics<DatePart::CenturyOperator>(type);
-    case DatePartSpecifier::MILLENNIUM:
-      return DatePartUnaryStatistics<DatePart::MillenniumOperator>(type);
-    case DatePartSpecifier::QUARTER:
-      return DatePartUnaryStatistics<DatePart::QuarterOperator>(type);
-    case DatePartSpecifier::DOW:
-      return DatePartUnaryStatistics<DatePart::DayOfWeekOperator>(type);
-    case DatePartSpecifier::ISODOW:
-      return DatePartUnaryStatistics<DatePart::ISODayOfWeekOperator>(type);
-    case DatePartSpecifier::DOY:
-      return DatePartUnaryStatistics<DatePart::DayOfYearOperator>(type);
-    case DatePartSpecifier::WEEK:
-      return DatePartUnaryStatistics<DatePart::WeekOperator>(type);
-    case DatePartSpecifier::ISOYEAR:
-      return DatePartUnaryStatistics<DatePart::ISOYearOperator>(type);
-    case DatePartSpecifier::YEARWEEK:
-      return DatePartUnaryStatistics<DatePart::YearWeekOperator>(type);
-    case DatePartSpecifier::MICROSECONDS:
-      return TimePartUnaryStatistics<DatePart::MicrosecondsOperator>(type);
-    case DatePartSpecifier::MILLISECONDS:
-      return TimePartUnaryStatistics<DatePart::MillisecondsOperator>(type);
-    case DatePartSpecifier::SECOND:
-      return TimePartUnaryStatistics<DatePart::SecondsOperator>(type);
-    case DatePartSpecifier::MINUTE:
-      return TimePartUnaryStatistics<DatePart::MinutesOperator>(type);
-    case DatePartSpecifier::HOUR:
-      return TimePartUnaryStatistics<DatePart::HoursOperator>(type);
-    case DatePartSpecifier::ERA:
-      return DatePartUnaryStatistics<DatePart::EraOperator>(type);
-    case DatePartSpecifier::TIMEZONE:
-      return TimePartUnaryStatistics<DatePart::TimezoneOperator>(type);
-    case DatePartSpecifier::TIMEZONE_HOUR:
-      return TimePartUnaryStatistics<DatePart::TimezoneHourOperator>(type);
-    case DatePartSpecifier::TIMEZONE_MINUTE:
-      return TimePartUnaryStatistics<DatePart::TimezoneMinuteOperator>(type);
-    case DatePartSpecifier::JULIAN_DAY:
-      return DatePartUnaryStatistics<DatePart::JulianDayOperator>(type);
-    case DatePartSpecifier::EPOCH:
-      return TimePartUnaryStatistics<DatePart::EpochOperator>(type);
-    case DatePartSpecifier::INVALID:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Specifier type not implemented for DATEPART"));
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INTERNAL_ERROR),
-    ERR_MSG("Unrecognized DatePartSpecifier in DatePartUnaryStatistics"));
+PartCallbacks FindPartCallbacks(DatePartSpecifier part, LogicalTypeId type) {
+  return ResolvePart(part, [type]<typename OP, DatePartSpecifier PART> {
+    return CallbacksOf<OP, PART>(type);
+  });
 }
 
 std::unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput& input) {
@@ -2627,9 +2455,9 @@ std::unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput& input) {
   } else {
     bound_function.SetReturnType(LogicalType::DOUBLE);
   }
-  bound_function.SetFunctionCallback(DatePartUnaryCallback(part_code, type));
-  bound_function.SetStatisticsCallback(
-    DatePartUnaryStatistics(part_code, type));
+  auto callbacks = FindPartCallbacks(part_code, type);
+  bound_function.SetFunctionCallback(std::move(callbacks.function));
+  bound_function.SetStatisticsCallback(callbacks.statistics);
 
   return nullptr;
 }
@@ -2925,7 +2753,7 @@ void SetNonDecreasingExceptInterval(ScalarFunctionSet& functions) {
 }  // namespace
 
 scalar_function_t ZonedDatePart::Function(DatePartSpecifier part) {
-  return DatePartUnaryCallback(part, LogicalTypeId::TIMESTAMP_TZ);
+  return FindPartCallbacks(part, LogicalTypeId::TIMESTAMP_TZ).function;
 }
 
 scalar_function_t ZonedDatePart::LastDayFunction() {
@@ -2941,7 +2769,7 @@ scalar_function_t ZonedDatePart::DayNameFunction() {
 }
 
 function_statistics_t ZonedDatePart::Statistics(DatePartSpecifier part) {
-  return DatePartUnaryStatistics(part, LogicalTypeId::TIMESTAMP_TZ);
+  return FindPartCallbacks(part, LogicalTypeId::TIMESTAMP_TZ).statistics;
 }
 
 double ZonedDatePart::Extract(DatePartSpecifier part, timestamp_tz_t instant,

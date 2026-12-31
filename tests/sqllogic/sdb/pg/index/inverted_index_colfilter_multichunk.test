@@ -17,9 +17,17 @@ CREATE TABLE cf (id INT PRIMARY KEY, body VARCHAR, g INT, payload VARCHAR);
 
 
 statement ok
+SET threads = 1;
+
+
+statement ok
 INSERT INTO cf
 SELECT i, CASE WHEN i % 2 = 0 THEN 'alpha' ELSE 'gamma' END, i, 'p' || i
 FROM generate_series(1, 5000) t(i);
+
+
+statement ok
+RESET threads;
 
 
 # `body @@ 'alpha'` matches even ids; g and payload are INCLUDE-only (no posting

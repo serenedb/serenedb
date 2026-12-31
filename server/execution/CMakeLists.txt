@@ -105,9 +105,7 @@ sdb_unity_sources(
     collection/column_data_collection.cpp
     collection/column_data_collection_segment.cpp
     collection/column_data_consumer.cpp
-    collection/partitioned_column_data.cpp
     collection/partitioned_tuple_data.cpp
-    collection/radix_partitioning.cpp
     collection/row_matcher.cpp
     collection/row_operations.cpp
     collection/tuple_data_allocator.cpp
@@ -201,6 +199,7 @@ sdb_unity_sources(
     join/perfect_hash_join_table.cpp
     join/piecewise_merge_join.cpp
     join/positional_join.cpp
+    join/probe_spill.cpp
     join/range_join.cpp
     join/recursive_cte_key_join.cpp
 )

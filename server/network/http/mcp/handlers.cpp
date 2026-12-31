@@ -151,13 +151,14 @@ struct RpcRequest {
 // --- JSON-RPC envelopes ------------------------------------------------------
 
 std::string Error(const RpcId& id, RpcCode code, std::string message) {
-  return ToJson(ErrorResponse{
+  return utils::ToJson(ErrorResponse{
     .id = id, .error = {std::to_underlying(code), std::move(message)}});
 }
 
 template<typename R>
 std::string Result(const RpcId& id, R result) {
-  return ToJson(ResultResponse<R>{.id = id, .result = std::move(result)});
+  return utils::ToJson(
+    ResultResponse<R>{.id = id, .result = std::move(result)});
 }
 
 // --- initialize --------------------------------------------------------------

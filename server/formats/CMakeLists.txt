@@ -113,6 +113,7 @@ sdb_unity_sources(
     arrow/appender.cpp
     arrow/array_scan_state.cpp
     arrow/extension.cpp
+    arrow/format.cpp
     arrow/from_arrow.cpp
     arrow/geoarrow.cpp
     arrow/scan.cpp
@@ -219,7 +220,6 @@ sdb_unity_sources(
     parquet/writer/array.cpp
     parquet/writer/boolean.cpp
     parquet/writer/convert_variant.cpp
-    parquet/writer/decimal.cpp
     parquet/writer/enum.cpp
     parquet/writer/list.cpp
     parquet/writer/primitive.cpp

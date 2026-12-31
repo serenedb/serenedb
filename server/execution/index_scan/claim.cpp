@@ -978,8 +978,10 @@ void BuildRowGroupChecks(const ScanGlobalState& g, uint32_t seg,
                          irs::ColFilterStateCache& states,
                          RowGroupChecks& checks) {
   const auto& col_reader = g.reader[seg];
-  if (const auto* known = g.KnownEmpty(seg, active); known && (*known)->Any()) {
-    checks.known_empty = known->get();
+  if (g.recall.Active()) {
+    checks.scan = &g;
+    checks.seg = seg;
+    checks.filters = active;
   }
   for (const auto& spec : active) {
     if (spec.is_score || spec.row_gather || !spec.row_fields.empty()) {
@@ -1042,12 +1044,12 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
 
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end) {
-  return !(checks.known_empty && checks.known_empty->Hold(begin, end)) &&
-         absl::c_none_of(std::span<RowGroupCheck>{checks.columns},
+  return absl::c_none_of(std::span<RowGroupCheck>{checks.columns},
                          [&](RowGroupCheck& check) {
                            return RowGroupDead(check, begin, end);
                          }) &&
-         !MultiColumnDead(context, checks, begin, end);
+         !MultiColumnDead(context, checks, begin, end) &&
+         !checks.KnownEmpty(begin, end);
 }
 
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {

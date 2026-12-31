@@ -699,15 +699,21 @@ struct RowGroupCheck {
 struct RowGroupChecks {
   std::vector<RowGroupCheck> columns;
   std::vector<MultiColumnCheck> multi;
-  const irs::EmptyRows* known_empty = nullptr;
+  const ScanGlobalState* scan = nullptr;
+  uint32_t seg = 0;
+  std::span<const irs::ColFilterSpec> filters;
 
   void Clear() noexcept {
     columns.clear();
     multi.clear();
-    known_empty = nullptr;
+    scan = nullptr;
   }
   bool Empty() const noexcept {
-    return columns.empty() && multi.empty() && !known_empty;
+    return columns.empty() && multi.empty() && !scan;
+  }
+  bool KnownEmpty(uint64_t begin, uint64_t end) const {
+    const auto* known = scan ? scan->KnownEmpty(seg, filters) : nullptr;
+    return known && (*known)->Hold(begin, end);
   }
 };
 

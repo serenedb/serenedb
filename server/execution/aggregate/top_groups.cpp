@@ -188,27 +188,24 @@ void TopGroups::StartTrial(duckdb::ClientContext& context, size_t places,
 }
 
 void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
-                      size_t read_rows, double unread_share) {
+                      size_t read_rows) {
   if (_sampler->Leave(place, read_rows)) {
     _counts_first.store(
-      PaysToCount(_sampler->Summarize(_rows, _limit), unread_share,
+      PaysToCount(_sampler->Summarize(_rows, _limit),
                   duckdb::TaskScheduler::QueryThreads(context)),
       std::memory_order_relaxed);
     _sampler.reset();
   }
 }
 
-bool TopGroups::PaysToCount(const KeySample& sample, double unread_share,
-                            size_t threads) const {
+bool TopGroups::PaysToCount(const KeySample& sample, size_t threads) const {
   SDB_IF_FAILURE("group_keys_counted_first") { return sample.rows > 0; }
   static constexpr double kRowsPerGrouped = 6;
   static constexpr double kRowsPerThread = 300000;
-  const double grouping =
-    sample.rows +
+  const double saved =
     (kRowsPerGrouped + static_cast<double>(_aggregates)) * sample.rare_keys;
-  const double counting =
-    2 * sample.rows + kRowsPerGrouped * sample.rows_of_winners;
-  return (unread_share * grouping - counting) * sample.rows_of_table >
+  const double spent = sample.rows + kRowsPerGrouped * sample.rows_of_winners;
+  return (saved - spent) * sample.rows_of_table >
          kRowsPerThread * static_cast<double>(threads) * sample.rows;
 }
 

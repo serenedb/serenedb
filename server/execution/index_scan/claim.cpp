@@ -959,7 +959,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 }
 
 bool ClaimFirstUnit(ScanGlobalState& g, ScanLocalState& l) {
-  const auto first = g.claims_of_trial.fetch_add(1, std::memory_order_relaxed);
+  const auto first = g.next_first_unit.fetch_add(1, std::memory_order_relaxed);
   if (first >= g.first_units.size()) {
     return false;
   }
@@ -1184,9 +1184,7 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
 
 void LeaveFirstUnit(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   const auto first = *std::exchange(l.first_unit, std::nullopt);
-  const double claimed = g.claims_of_trial.load(std::memory_order_relaxed);
-  g.trial->Leave(*g.client_context, first, row - l.unit.rows.begin,
-                 std::max(1 - claimed / g.units.Size(), 0.0));
+  g.trial->Leave(*g.client_context, first, row - l.unit.rows.begin);
 }
 
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {

@@ -14,8 +14,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
 
+#include <algorithm>
 #include <optional>
 #include <ranges>
+#include <span>
+#include <vector>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -197,20 +200,33 @@ bool JSONTransform::CastValues(Vector& source, Vector& result,
   return success;
 }
 
+// The formats in the order that decides how a text is read: a year of two
+// digits comes before one of four, as %Y reads 97 too, and among the formats
+// that differ only in the order of day, month and year those that read every
+// sampled text come first.
+static absl::InlinedVector<const JSONDateFormat*, 16> InOrder(
+  const std::vector<JSONDateFormat>& candidates, uint32_t fitting_formats) {
+  absl::InlinedVector<const JSONDateFormat*, 16> formats;
+  formats.reserve(candidates.size());
+  for (const auto& candidate : std::views::reverse(candidates)) {
+    formats.push_back(&candidate);
+  }
+  const auto fits = [&](const JSONDateFormat& format) {
+    return (format.shown_by & fitting_formats) != 0;
+  };
+  absl::c_stable_sort(formats, [&](const auto* a, const auto* b) {
+    return a->group == b->group ? fits(*a) > fits(*b) : a->group > b->group;
+  });
+  return formats;
+}
+
 template<typename T>
 static bool FormatStrings(const Vector& string_vector, Vector& result,
                           const idx_t count, const uint32_t fitting_formats,
                           JSONTransformOptions& options) {
-  const auto& candidates =
-    options.date_format_map->GetFormats(result.GetType().id());
-  absl::InlinedVector<const JSONDateFormat*, 16> formats;
-  for (const bool fits : {true, false}) {
-    for (const auto& candidate : std::views::reverse(candidates)) {
-      if (((candidate.bit & fitting_formats) != 0) == fits) {
-        formats.push_back(&candidate);
-      }
-    }
-  }
+  const auto formats =
+    InOrder(options.date_format_map->GetFormats(result.GetType().id()),
+            fitting_formats);
   const auto strings = FlatVector::GetData<string_t>(string_vector);
   const auto& validity = FlatVector::Validity(string_vector);
   T value;
@@ -220,48 +236,48 @@ static bool FormatStrings(const Vector& string_vector, Vector& result,
     });
   };
 
-  auto first = formats.begin();
+  // The texts that look like the first one are read a vector at a time
+  auto typical = absl::c_find_if(formats, [&](const auto* format) {
+    return (format->bit & fitting_formats) != 0;
+  });
   for (idx_t row = 0; row < count; row++) {
     if (validity.RowIsValid(row)) {
       if (const auto found = find_for(strings[row]); found != formats.end()) {
-        first = found;
+        typical = found;
         break;
       }
     }
   }
-
-  bool success;
-  const auto read = [&](const JSONDateFormat& chosen) {
-    bool one_order = true;
-    success = true;
-    irs::civil::ReadVector<T>(
-      string_vector, count, result, chosen.format.Plans(),
-      [&](const string_t& text, idx_t row) -> std::optional<T> {
-        if (chosen.format.TryParse(text.AsView(), value)) {
-          return value;
-        }
-        if (const auto other = find_for(text); other != formats.end()) {
-          one_order &= (*other)->group != chosen.group;
-          return value;
-        }
-        if (success && options.strict_cast) {
-          options.object_index = row;
-          chosen.format.TryParse(text.AsView(), value, &options.error_message);
-          success = false;
-        }
-        return std::nullopt;
-      });
-    return one_order;
+  if (typical == formats.end()) {
+    typical = formats.begin();
+  }
+  const auto other_group = [&](const auto* format) {
+    return format->group != (*typical)->group;
   };
-  if (read(**first)) {
-    return success;
-  }
-  for (auto next = first + 1; next != formats.end(); ++next) {
-    if ((*next)->group == (*first)->group && read(**next)) {
-      return success;
-    }
-  }
-  read(**first);
+  const auto begin = std::find_if_not(formats.begin(), typical, other_group);
+  const std::span<const JSONDateFormat* const> alike{
+    begin, std::find_if(typical, formats.end(), other_group)};
+
+  const auto& first = alike.front()->format;
+  bool success = true;
+  irs::civil::ReadVector<T>(
+    string_vector, count, result, first.Plans(),
+    [&](const string_t& text, idx_t row) -> std::optional<T> {
+      if (absl::c_any_of(alike.subspan(1),
+                         [&](const auto* format) {
+                           return format->format.Plans().Read(text.AsView(),
+                                                              value);
+                         }) ||
+          find_for(text) != formats.end()) {
+        return value;
+      }
+      if (success && options.strict_cast) {
+        options.object_index = row;
+        first.TryParse(text.AsView(), value, &options.error_message);
+        success = false;
+      }
+      return std::nullopt;
+    });
   return success;
 }
 

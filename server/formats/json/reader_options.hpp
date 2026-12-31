@@ -12,6 +12,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_replace.h>
 
 #include <memory>
 #include <optional>
@@ -34,6 +35,9 @@ struct JSONDateFormat {
   StrpTimeFormat format;
   idx_t group = 0;
   uint32_t bit = 0;
+  //! The formats with this order of day, month and year: %Y reads the years
+  //! that %y reads, so the same format with %Y shows the order too
+  uint32_t shown_by = 0;
   idx_t fitting_leaves = 0;
 };
 
@@ -58,7 +62,7 @@ struct DateFormatMap {
       return;
     }
     for (auto& candidate : found->second) {
-      candidate.fitting_leaves += (fitting_formats & candidate.bit) != 0;
+      candidate.fitting_leaves += (fitting_formats & candidate.shown_by) != 0;
     }
   }
 
@@ -83,6 +87,13 @@ struct DateFormatMap {
     auto& candidate = formats.emplace_back();
     candidate.group = group;
     candidate.bit = bit;
+    candidate.shown_by = bit;
+    for (const auto& format : formats) {
+      if (format_string ==
+          absl::StrReplaceAll(format.format.format_specifier, {{"%Y", "%y"}})) {
+        candidate.shown_by |= format.bit;
+      }
+    }
     const auto error =
       StrpTimeFormat::ParseFormatSpecifier(format_string, candidate.format);
     if (!error.empty()) {

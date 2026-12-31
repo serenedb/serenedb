@@ -1,0 +1,18 @@
+statement error
+SELECT * FROM read_csv('http://127.0.0.1:1/x.csv?part=1&X-Amz-Credential=test-key&X-Amz-Signature=test-signature');
+----
+db error: ERROR: Failed to connect to 127.0.0.1 port 1: Connection refused for HTTP HEAD to 'http://127.0.0.1:1/x.csv?part=1&X-Amz-Credential=REDACTED&X-Amz-Signature=REDACTED'
+
+
+statement ok
+SET azure_storage_connection_string = 'BlobEndpoint=http://127.0.0.1:1/devstoreaccount1;SharedAccessSignature=sv=2022-11-02&sig=test-signature';
+
+
+statement error
+SELECT * FROM read_csv('az://c/f.csv');
+----
+db error: ERROR: Failed to connect to 127.0.0.1 port 1: Connection refused for HTTP HEAD to 'http://127.0.0.1:1/devstoreaccount1/c/f.csv?sv=2022-11-02&sig=REDACTED'
+
+
+statement ok
+RESET azure_storage_connection_string;

@@ -9,10 +9,10 @@ a	b	c	d	e
 
 # Nine digits are a type of their own, as for timestamp(9)
 query
-SELECT pg_typeof('03:04:05'::time(6)) AS micros, pg_typeof('03:04:05'::time(9)) AS nanos, '03:04:05.123456789'::time(9) AS value;
+SELECT typeof('03:04:05'::time(6)) AS micros, typeof('03:04:05'::time(9)) AS nanos, '03:04:05.123456789'::time(9)::text AS value;
 ----
 micros	nanos	value
-time without time zone	time_ns	03:04:05.123456789
+TIME	TIME_NS	03:04:05.123456789
 
 
 statement error

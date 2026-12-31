@@ -62,12 +62,14 @@ struct TypedTokenStage : TokenStage {
     template<TokenLayout L, EmitTag... Rest>
     IRS_FORCE_INLINE void Emit(const duckdb::string_t& value, const char* data,
                                uint32_t size, Rest...) {
-      if (size > duckdb::string_t::INLINE_LENGTH && data == value.GetData() &&
-          size == value.GetSize()) {
-        Emit<L>(value);
+      if (size <= duckdb::string_t::INLINE_LENGTH) {
+        *_slot = MakeTermView(data, size, data + size);
+      } else if (data == value.GetData() && size == value.GetSize()) {
+        *_slot = value;
       } else {
-        Emit<L>(data, size, data + size);
+        *_slot = CopyTerm(*_arena, data, size);
       }
+      _emitted = true;
     }
 
     template<TokenLayout L, EmitTag... Rest>

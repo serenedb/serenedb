@@ -22,6 +22,7 @@
 
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -34,7 +35,7 @@ namespace duckdb {
 namespace {
 
 struct Header {
-  GeometryType type;
+  uint32_t type;
   uint32_t vertex_size;
 };
 
@@ -44,10 +45,7 @@ Header ReadHeader(BinaryReader& reader) {
                     ERR_MSG("Only little-endian WKB is supported"));
   }
   const WKBTypeCode type_code(reader.Read<uint32_t>());
-  return Header{
-    static_cast<GeometryType>(type_code.type_id),
-    GetDimensions(type_code.GetVertexType()),
-  };
+  return Header{type_code.type_id, GetDimensions(type_code.GetVertexType())};
 }
 
 BoostPoint ReadVertex(BinaryReader& reader, const uint32_t vertex_size) {
@@ -100,22 +98,22 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
   const auto header = ReadHeader(reader);
 
   switch (header.type) {
-    case GeometryType::POINT: {
+    case std::to_underlying(GeometryType::POINT): {
       out.emplace_back(ReadVertex(reader, header.vertex_size));
     } break;
-    case GeometryType::LINESTRING: {
+    case std::to_underlying(GeometryType::LINESTRING): {
       BoostLinestring line;
       ReadRing(reader, header.vertex_size, line);
       out.emplace_back(std::move(line));
     } break;
-    case GeometryType::POLYGON: {
+    case std::to_underlying(GeometryType::POLYGON): {
       // WKB does not pin ring orientation, but the Boost model does, so every
       // ring is normalised on the way in.
       auto poly = ReadPolygon(reader, header.vertex_size);
       bg::correct(poly);
       out.emplace_back(std::move(poly));
     } break;
-    case GeometryType::MULTIPOINT: {
+    case std::to_underlying(GeometryType::MULTIPOINT): {
       BoostMultiPoint multi;
       const auto part_count = reader.Read<uint32_t>();
       multi.reserve(part_count);
@@ -128,7 +126,7 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
       }
       out.emplace_back(std::move(multi));
     } break;
-    case GeometryType::MULTILINESTRING: {
+    case std::to_underlying(GeometryType::MULTILINESTRING): {
       BoostMultiLinestring multi;
       const auto part_count = reader.Read<uint32_t>();
       multi.reserve(part_count);
@@ -141,7 +139,7 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
       }
       out.emplace_back(std::move(multi));
     } break;
-    case GeometryType::MULTIPOLYGON: {
+    case std::to_underlying(GeometryType::MULTIPOLYGON): {
       BoostMultiPolygon multi;
       const auto part_count = reader.Read<uint32_t>();
       multi.reserve(part_count);
@@ -155,7 +153,7 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
       bg::correct(multi);
       out.emplace_back(std::move(multi));
     } break;
-    case GeometryType::GEOMETRYCOLLECTION: {
+    case std::to_underlying(GeometryType::GEOMETRYCOLLECTION): {
       ReadCollectionParts(reader, out);
     } break;
     default:
@@ -240,7 +238,8 @@ BoostGeometry BoostSerde::Deserialize(const char* buffer,
                                       const size_t buffer_size) {
   BinaryReader peek(buffer, buffer_size);
   const bool is_collection =
-    ReadHeader(peek).type == GeometryType::GEOMETRYCOLLECTION;
+    ReadHeader(peek).type ==
+    std::to_underlying(GeometryType::GEOMETRYCOLLECTION);
 
   BinaryReader reader(buffer, buffer_size);
   std::vector<BoostSingle> parts;

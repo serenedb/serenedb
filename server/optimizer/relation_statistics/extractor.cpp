@@ -21,26 +21,20 @@ namespace duckdb {
 optional_ptr<const RelationStats> RelationStatsExtractor::Extract(
   LogicalOperator& op) {
   StackDepth::Check();
-  auto cache_entry = cache.find(op);
-  if (cache_entry != cache.end()) {
-    return cache_entry->second;
+  const auto [entry, is_new] = known.try_emplace(op);
+  auto& stats = entry->second;
+  if (is_new) {
+    auto result = ExtractInternal(op);
+    if (result && result->stats_initialized &&
+        result->MatchesBindings(op.GetColumnBindings())) {
+      result->Verify(op.GetColumnBindings());
+      stats = std::move(*result);
+    }
   }
-  if (failed_operators.find(op) != failed_operators.end() ||
-      !active_operators.insert(op).second) {
+  if (!stats.stats_initialized) {
     return nullptr;
   }
-
-  extracted_operator_count++;
-  auto result = ExtractInternal(op);
-  active_operators.erase(op);
-  if (!result || !result->stats_initialized ||
-      !result->MatchesBindings(op.GetColumnBindings())) {
-    failed_operators.insert(op);
-    return nullptr;
-  }
-  result->Verify(op.GetColumnBindings());
-  auto inserted = cache.emplace(op, std::move(*result));
-  return inserted.first->second;
+  return stats;
 }
 
 std::optional<RelationStats> RelationStatsExtractor::ExtractInternal(

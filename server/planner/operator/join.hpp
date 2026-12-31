@@ -60,7 +60,6 @@ class LogicalJoin : public LogicalOperator {
     return GetDerivedColumnBindings();
   }
   std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
 
  protected:
   void ResolveTypes() override;

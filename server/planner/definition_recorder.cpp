@@ -21,6 +21,7 @@
 #include "server/planner/definition_recorder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -36,6 +37,7 @@
 #include "server/catalog/definition/tree.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/static_strings.hpp"
+#include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
@@ -45,6 +47,7 @@
 #include "server/parser/expression/window.hpp"
 #include "server/parser/info/write.hpp"
 #include "server/parser/keyword_reference.hpp"
+#include "server/parser/marked_name.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node/insert.hpp"
@@ -109,6 +112,24 @@ void NumberTree(DefinitionRecorder& recorder, Tree& tree) {
     }
   };
   VisitTree(tree, TreeVisitor{expression, relation, query});
+}
+
+void WriteCast(std::unique_ptr<ParsedExpression>& node) {
+  if (node->GetExpressionClass() != ExpressionClass::FUNCTION) {
+    return;
+  }
+  auto& call = downCast<FunctionExpression>(*node);
+  if (call.reference.builtin != sdb::catalog::Kind::Type) {
+    return;
+  }
+  auto type = std::make_unique<TypeExpression>(
+    call.GetQualifiedName(), std::vector<std::unique_ptr<ParsedExpression>>{});
+  type->reference = std::move(call.reference);
+  auto cast = std::make_unique<CastExpression>(
+    std::move(type),
+    std::move(call.GetArgumentsMutable().front().GetExpressionMutable()));
+  cast->SetAlias(call.GetAlias());
+  node = std::move(cast);
 }
 
 template<typename Tree>
@@ -222,9 +243,8 @@ void DefinitionRecorder::Found(uint32_t node,
 void DefinitionRecorder::Refer(uint32_t node, Reference reference,
                                const sdb::catalog::Object& object) {
   auto& answer = _answers[node];
-  answer.builtin_schema = reference.builtin == sdb::catalog::Kind::None
-                            ? std::string_view{}
-                            : SchemaOfBuiltin(object);
+  answer.builtin =
+    reference.builtin == sdb::catalog::Kind::None ? nullptr : &object;
   answer.reference = std::move(reference);
 }
 
@@ -238,6 +258,7 @@ void DefinitionRecorder::Found(uint32_t node, Reference reference,
     answer.read.assign(seen.columns.size(), false);
   }
   seen.complete = answer.seen.complete;
+  seen.grouped_key = answer.seen.grouped_key;
   answer.seen = std::move(seen);
 }
 
@@ -272,6 +293,10 @@ void DefinitionRecorder::Read(uint32_t node, uint32_t column) {
   if (auto& read = _answers[node].read; column < read.size()) {
     read[column] = true;
   }
+}
+
+void DefinitionRecorder::GroupedBy(uint32_t node, sdb::catalog::Oid key) {
+  _answers[node].seen.grouped_key = key;
 }
 
 void DefinitionRecorder::ReadVirtual(uint32_t node, std::string_view name,
@@ -331,6 +356,9 @@ void DefinitionRecorder::StarOfValue(uint32_t node, const LogicalType& row,
 
 void DefinitionRecorder::Name(uint32_t node, uint32_t parts_after,
                               Identifier name) {
+  if (name.StartsWith(kRepeatedColumn)) {
+    name = name.GetIdentifierName().substr(kRepeatedColumn.size());
+  }
   auto& names = _answers[node].names;
   const auto known = absl::c_find_if(names, [&](const PartName& other) {
     return other.parts_after == parts_after;
@@ -404,6 +432,7 @@ SeenRelation DefinitionRecorder::SeenOf(uint32_t node) const {
     .schema = answer.seen.schema,
     .name = answer.seen.name,
     .complete = answer.seen.complete,
+    .grouped_key = answer.seen.grouped_key,
   };
   for (size_t i = 0; i < answer.read.size(); ++i) {
     if (answer.read[i]) {
@@ -420,7 +449,7 @@ void DefinitionRecorder::Share() {
   const auto take = [&](Answer& to, const Answer& from) {
     if (!to.reference && !to.in_tree && (from.reference || from.in_tree)) {
       to.reference = from.reference;
-      to.builtin_schema = from.builtin_schema;
+      to.builtin = from.builtin;
       to.in_tree = from.in_tree;
       to.seen = from.seen;
       to.read = from.read;
@@ -573,10 +602,15 @@ void DefinitionRecorder::WriteStars(
 template<typename Node>
 void DefinitionRecorder::TakeReference(Node& node, Answer& answer) {
   node.reference = std::move(answer.reference);
-  if (node.reference.builtin != sdb::catalog::Kind::None) {
-    auto name = node.GetQualifiedName().name;
+  if (answer.builtin) {
+    const std::string_view found = answer.builtin->header.name;
+    std::string name{node.GetQualifiedName().name.GetIdentifierName()};
+    if (absl::EndsWithIgnoreCase(name, found)) {
+      name.replace(name.size() - found.size(), found.size(), found);
+    }
     node.SetQualifiedName(
-      QualifiedName{Identifier{answer.builtin_schema}, std::move(name)});
+      QualifiedName{Identifier{SchemaOfBuiltin(*answer.builtin)},
+                    Identifier{std::move(name)}});
   }
 }
 
@@ -636,11 +670,13 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
                             ? answer.reference.oid
                             : answer.row_fields.front().column;
       literal.named_builtin = answer.reference.builtin;
-      if (!answer.builtin_schema.empty()) {
+      if (const auto schema = answer.builtin ? SchemaOfBuiltin(*answer.builtin)
+                                             : std::string_view{};
+          !schema.empty()) {
         const auto name = QualifiedName::TryParse(
           std::string_view{literal.text}.substr(0, EndOfName(literal.text)));
         if (name && !name->IsQualified()) {
-          literal.text = absl::StrCat(answer.builtin_schema, ".", literal.text);
+          literal.text = absl::StrCat(schema, ".", literal.text);
         }
       }
       break;
@@ -815,10 +851,11 @@ void DefinitionRecorder::WriteInto(Tree& tree) {
     WriteNode(node);
   };
   const auto query = [&](QueryNode& node) { WriteNode(node); };
-  const auto fields = [&](std::unique_ptr<ParsedExpression>& node) {
+  const auto replace = [&](std::unique_ptr<ParsedExpression>& node) {
     WriteFields(node);
+    WriteCast(node);
   };
-  VisitTree(tree, ReplacingTreeVisitor{{expression, relation, query}, fields});
+  VisitTree(tree, ReplacingTreeVisitor{{expression, relation, query}, replace});
 }
 
 void DefinitionRecorder::Write(ParsedExpression& tree) {

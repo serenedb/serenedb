@@ -55,6 +55,7 @@
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/catalog/version.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/parser/qualified_name.hpp"
 
 using sdb::catalog::AclMode;
@@ -332,9 +333,8 @@ int64_t SizeBytes(std::string_view text) {
     cursor = SkipDigits(text, cursor);
     if (cursor != digits) {
       if (spaced) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                        ERR_MSG("invalid input syntax for type numeric: \"",
-                                text.substr(start, cursor - start), "\""));
+        irs::ThrowSqlError(irs::pg::InvalidSyntax(
+          "numeric", text.substr(start, cursor - start)));
       }
       for (const auto digit : text.substr(digits, cursor - digits)) {
         number.exponent = number.exponent * 10 + (digit - '0');

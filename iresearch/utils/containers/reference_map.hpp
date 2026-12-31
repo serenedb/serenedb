@@ -11,38 +11,46 @@
 
 #pragma once
 
-#include <vector>
+#include <concepts>
+#include <functional>
+#include <utility>
 
-#include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
 template<typename T>
-struct ReferenceHashFunction {
-  uint64_t operator()(const std::reference_wrapper<T>& ref) const {
-    return std::hash<void*>()((void*)&ref.get());
-  }
-};
+class AddressKey {
+ public:
+  AddressKey(T& object) noexcept : object(&object) {}
+  template<typename U>
+    requires std::convertible_to<U*, T*>
+  AddressKey(std::reference_wrapper<U> reference) noexcept
+    : object(&reference.get()) {}
 
-template<typename T>
-struct ReferenceEquality {
-  bool operator()(const std::reference_wrapper<T>& a,
-                  const std::reference_wrapper<T>& b) const {
-    return &a.get() == &b.get();
+  T& get() const noexcept { return *object; }
+  operator T&() const noexcept { return *object; }
+
+  bool operator==(const AddressKey& other) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const AddressKey& key) {
+    return H::combine(std::move(state), key.object);
   }
+
+ private:
+  T* object;
 };
 
 template<typename T, typename TGT>
-using reference_map_t =
-  irs::containers::FlatHashMap<std::reference_wrapper<T>, TGT,
-                               ReferenceHashFunction<T>, ReferenceEquality<T>>;
+using reference_map_t = irs::containers::FlatHashMap<AddressKey<T>, TGT>;
+
+//! For what a recursive call adds to while an element of it is being filled
+template<typename T, typename TGT>
+using reference_memo_t = irs::containers::NodeHashMap<AddressKey<T>, TGT>;
 
 template<typename T>
-using reference_set_t =
-  irs::containers::FlatHashSet<std::reference_wrapper<T>,
-                               ReferenceHashFunction<T>, ReferenceEquality<T>>;
+using reference_set_t = irs::containers::FlatHashSet<AddressKey<T>>;
 
 }  // namespace duckdb

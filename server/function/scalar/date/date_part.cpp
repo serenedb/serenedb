@@ -50,6 +50,12 @@
 namespace duckdb {
 namespace {
 
+template<int64_t UNIT>
+int64_t FloorRemainder(int64_t value) {
+  const auto remainder = value % UNIT;
+  return remainder < 0 ? remainder + UNIT : remainder;
+}
+
 constexpr bool IsTimePart(DatePartSpecifier part) {
   switch (part) {
     case DatePartSpecifier::MICROSECONDS:
@@ -292,9 +298,9 @@ struct DatePart {
                             Vector& result) {
     D_ASSERT(input.ColumnCount() >= 1);
     if constexpr (TemporalCast::IS_TIME<TA> || std::is_same_v<TA, interval_t>) {
-      UnaryExecutor::Execute<TA, TR>(
-        input.data.back(), result,
-        [](TA value) { return Extract<OP, TR>(value); });
+      UnaryExecutor::Execute<TA, TR>(input.data.back(), result, [](TA value) {
+        return Extract<OP, TR>(value);
+      });
     } else {
       using IOP = PartOperator<OP>;
       std::nullptr_t no_data = nullptr;
@@ -778,7 +784,7 @@ struct DatePart {
     static int64_t Of(date_t) { return 0; }
     static int64_t Of(timestamp_t input) {
       D_ASSERT(input.IsFinite());
-      return DateTrunc::FloorMod(input.value, Interval::MICROS_PER_MINUTE);
+      return FloorRemainder<Interval::MICROS_PER_MINUTE>(input.value);
     }
     static int64_t Of(interval_t input) {
       return input.micros % Interval::MICROS_PER_MINUTE;
@@ -833,7 +839,7 @@ struct DatePart {
     static int64_t Of(date_t) { return 0; }
     static int64_t Of(timestamp_t input) {
       D_ASSERT(input.IsFinite());
-      return DateTrunc::FloorMod(input.value, Interval::MICROS_PER_HOUR) /
+      return FloorRemainder<Interval::MICROS_PER_HOUR>(input.value) /
              Interval::MICROS_PER_MINUTE;
     }
     static int64_t Of(interval_t input) {
@@ -858,7 +864,7 @@ struct DatePart {
     static int64_t Of(date_t) { return 0; }
     static int64_t Of(timestamp_t input) {
       D_ASSERT(input.IsFinite());
-      return DateTrunc::FloorMod(input.value, Interval::MICROS_PER_DAY) /
+      return FloorRemainder<Interval::MICROS_PER_DAY>(input.value) /
              Interval::MICROS_PER_HOUR;
     }
     static int64_t Of(interval_t input) {
@@ -1550,8 +1556,9 @@ using DatePartResult =
 
 template<typename FUNC>
 IRS_FORCE_INLINE inline auto ResolvePart(DatePartSpecifier part, FUNC&& func) {
-  using Result = decltype(func.template operator()<DatePart::YearOperator,
-                                                   DatePartSpecifier::YEAR>());
+  using Result =
+    decltype(func.template
+             operator()<DatePart::YearOperator, DatePartSpecifier::YEAR>());
   return irs::ResolveOr<DatePartOperators>(part, func, [] -> Result {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Specifier type not implemented for DATEPART"));
@@ -1560,11 +1567,11 @@ IRS_FORCE_INLINE inline auto ResolvePart(DatePartSpecifier part, FUNC&& func) {
 
 template<typename T>
 double ExtractPart(DatePartSpecifier part_code, T element) {
-  return ResolvePart(
-    part_code, [&]<typename OP, DatePartSpecifier PART> IRS_FORCE_INLINE {
-      return static_cast<double>(
-        DatePart::Extract<OP, DatePartResult<PART>>(element));
-    });
+  return ResolvePart(part_code,
+                     [&]<typename OP, DatePartSpecifier PART> IRS_FORCE_INLINE {
+                       return static_cast<double>(
+                         DatePart::Extract<OP, DatePartResult<PART>>(element));
+                     });
 }
 
 template<typename T>
@@ -2224,8 +2231,8 @@ ScalarFunctionSet MonthNameFun::GetFunctions() {
 }
 
 ScalarFunctionSet DayNameFun::GetFunctions() {
-  auto dayname = GetPartFunctions<DayTypes, DayNameOperator, string_t>(
-    LogicalType::VARCHAR);
+  auto dayname =
+    GetPartFunctions<DayTypes, DayNameOperator, string_t>(LogicalType::VARCHAR);
   dayname.ApplyToFunctions([](ScalarFunction& function) {
     function.SetBucketRewriteCallback(DayNameBucketRewrite);
   });

@@ -46,14 +46,10 @@
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/vector/cache.hpp"
-#include "server/function/builtin/loader.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/result/query_result.hpp"
-#include "server/session/result/query_result_stream.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/struct.hpp"
 
 namespace {
-
-using enum duckdb::CompressionType;
 
 uint64_t Rows() {
   static const uint64_t rows = [] {
@@ -88,12 +84,18 @@ constexpr Layout kLayouts[] = {
 };
 
 enum class Arm : uint8_t {
-  Auto,
-  Plain,
-  Roaring,
+  Leaf,
+  Struct,
 };
 
-constexpr const char* kArmNames[] = {"auto", "plain", "roaring"};
+constexpr const char* kArmNames[] = {"leaf", "struct"};
+
+const duckdb::LogicalType& TypeOf(Arm arm) {
+  static const duckdb::LogicalType kLeaf = duckdb::LogicalType::INTEGER;
+  static const auto kStruct =
+    duckdb::LogicalType::STRUCT({{"value", duckdb::LogicalType::INTEGER}});
+  return arm == Arm::Leaf ? kLeaf : kStruct;
+}
 
 uint64_t Mix(uint64_t x) {
   x += 0x9E3779B97F4A7C15ULL;
@@ -110,30 +112,16 @@ void FillBatch(duckdb::Vector& vec, const Layout& layout, uint64_t base,
                uint64_t take) {
   auto& validity = duckdb::FlatVector::ValidityMutable(vec);
   validity.Reset(STANDARD_VECTOR_SIZE);
-  auto* d = duckdb::FlatVector::GetDataMutable<int32_t>(vec);
+  auto& values = vec.GetType().InternalType() == duckdb::PhysicalType::STRUCT
+                   ? duckdb::StructVector::GetEntries(vec)[0]
+                   : vec;
+  auto* d = duckdb::FlatVector::GetDataMutable<int32_t>(values);
   for (uint64_t k = 0; k < take; ++k) {
     d[k] = static_cast<int32_t>(base + k);
     if (IsNull(layout, base + k)) {
       validity.SetInvalid(k);
     }
   }
-}
-
-void Check(const std::unique_ptr<duckdb::QueryResult>& r) {
-  if (r->HasError()) {
-    std::fprintf(stderr, "validity_codecs: %s\n", r->GetError().c_str());
-    std::abort();
-  }
-}
-
-void SetArm(Arm arm) {
-  duckdb::Connection con;
-  Check(con.Query(arm == Arm::Plain
-                    ? "SET GLOBAL disabled_compression_methods = 'roaring'"
-                    : "RESET GLOBAL disabled_compression_methods"));
-  Check(con.Query(arm == Arm::Roaring
-                    ? "SET GLOBAL force_compression = 'roaring'"
-                    : "RESET GLOBAL force_compression"));
 }
 
 const std::filesystem::path& SegRoot() {
@@ -151,16 +139,14 @@ struct Built {
   uint64_t data_bytes = 0;
   uint64_t validity_bytes = 0;
   uint64_t validity_blocks = 0;
-  uint64_t roaring_blocks = 0;
 };
 
-const std::vector<duckdb::Vector>& Batches(size_t layout) {
-  static std::map<size_t, std::vector<duckdb::Vector>> cache;
-  auto& batches = cache[layout];
+const std::vector<duckdb::Vector>& Batches(size_t layout, Arm arm) {
+  static std::map<std::pair<size_t, Arm>, std::vector<duckdb::Vector>> cache;
+  auto& batches = cache[{layout, arm}];
   if (batches.empty()) {
     for (uint64_t pos = 0; pos < Rows(); pos += STANDARD_VECTOR_SIZE) {
-      auto& vec = batches.emplace_back(duckdb::LogicalType::INTEGER,
-                                       STANDARD_VECTOR_SIZE);
+      auto& vec = batches.emplace_back(TypeOf(arm), STANDARD_VECTOR_SIZE);
       FillBatch(vec, kLayouts[layout], pos,
                 std::min<uint64_t>(Rows() - pos, STANDARD_VECTOR_SIZE));
     }
@@ -168,12 +154,11 @@ const std::vector<duckdb::Vector>& Batches(size_t layout) {
   return batches;
 }
 
-Built Build(irs::FileTracker& tracker, size_t layout,
+Built Build(irs::FileTracker& tracker, size_t layout, Arm arm,
             irs::SegmentMeta* meta = nullptr) {
-  const auto& batches = Batches(layout);
-  irs::ColWriter w{tracker, irs::WriteTier::Merge};
-  auto& cw = w.OpenColumn(kField, duckdb::LogicalType::INTEGER,
-                          {.compression = COMPRESSION_UNCOMPRESSED});
+  const auto& batches = Batches(layout, arm);
+  irs::ColWriter w{tracker};
+  auto& cw = w.OpenColumn(kField, TypeOf(arm));
   uint64_t pos = 0;
   for (const auto& vec : batches) {
     const auto take = std::min<uint64_t>(Rows() - pos, STANDARD_VECTOR_SIZE);
@@ -184,14 +169,14 @@ Built Build(irs::FileTracker& tracker, size_t layout,
   const auto reader = w.TakeReader();
   const auto* col = reader->Column(kField);
   Built out;
-  for (const auto& block : col->DataBlocks()) {
+  const auto& values = col->Child() ? *col->Child() : *col;
+  for (const auto& block : values.DataBlocks()) {
     out.data_bytes += block.byte_size;
   }
   if (const auto* validity = col->Validity()) {
     for (const auto& block : validity->DataBlocks()) {
       out.validity_bytes += block.byte_size;
       ++out.validity_blocks;
-      out.roaring_blocks += block.codec->type == COMPRESSION_ROARING;
     }
   }
   if (meta) {
@@ -221,10 +206,8 @@ const Seg& GetSeg(size_t layout, Arm arm) {
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root);
     irs::FileTracker tracker{fs, root.string(), kSeg};
-    SetArm(arm);
     irs::SegmentMeta meta;
-    slot->built = Build(tracker, layout, &meta);
-    SetArm(Arm::Auto);
+    slot->built = Build(tracker, layout, arm, &meta);
     slot->reader = std::make_unique<irs::SegmentReader>(
       irs::format_utils::OpenInput(fs, root.string(),
                                    irs::FileName(kSeg, irs::kColFile),
@@ -241,10 +224,10 @@ const Seg& GetSeg(size_t layout, Arm arm) {
 }
 
 void Report(benchmark::State& state, const Built& built) {
+  state.counters["data_bytes"] = static_cast<double>(built.data_bytes);
   state.counters["validity_bytes"] = static_cast<double>(built.validity_bytes);
   state.counters["validity_blocks"] =
     static_cast<double>(built.validity_blocks);
-  state.counters["roaring_blocks"] = static_cast<double>(built.roaring_blocks);
 }
 
 const std::vector<uint64_t>& EveryRow(uint64_t step) {
@@ -267,15 +250,13 @@ struct RowSpan {
 
 void Seal(benchmark::State& state, size_t layout, Arm arm) {
   Built built;
-  Batches(layout);
-  SetArm(arm);
+  Batches(layout, arm);
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    built = Build(tracker, layout);
+    built = Build(tracker, layout, arm);
     benchmark::DoNotOptimize(&fs);
   }
-  SetArm(Arm::Auto);
   Report(state, built);
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations()) *
                           static_cast<int64_t>(Rows()));
@@ -288,8 +269,7 @@ void Scan(benchmark::State& state, size_t layout, Arm arm) {
     state.PauseTiming();
     auto st = seg.col->InitScan(ctx);
     duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                              duckdb::LogicalType::INTEGER,
-                              STANDARD_VECTOR_SIZE};
+                              TypeOf(arm), STANDARD_VECTOR_SIZE};
     duckdb::Vector batch{cache};
     state.ResumeTiming();
     for (uint64_t pos = 0; pos < Rows(); pos += STANDARD_VECTOR_SIZE) {
@@ -312,8 +292,7 @@ void Gather(benchmark::State& state, size_t layout, Arm arm, uint64_t step) {
     state.PauseTiming();
     auto st = seg.col->InitScan(ctx);
     duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
-                              duckdb::LogicalType::INTEGER,
-                              STANDARD_VECTOR_SIZE};
+                              TypeOf(arm), STANDARD_VECTOR_SIZE};
     duckdb::Vector batch{cache};
     state.ResumeTiming();
     for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {
@@ -329,13 +308,13 @@ void Gather(benchmark::State& state, size_t layout, Arm arm, uint64_t step) {
                           static_cast<int64_t>(rows.size()));
 }
 
-void Point(benchmark::State& state, size_t layout, Arm arm) {
-  const auto& seg = GetSeg(layout, arm);
+void Point(benchmark::State& state, size_t layout) {
+  const auto& seg = GetSeg(layout, Arm::Leaf);
   const auto& rows = EveryRow(37);
   for (auto _ : state) {
     state.PauseTiming();
     irs::ColumnReader::PointReader cursor{*seg.reader, *seg.col};
-    duckdb::Vector out{duckdb::LogicalType::INTEGER, 1};
+    duckdb::Vector out{TypeOf(Arm::Leaf), 1};
     state.ResumeTiming();
     for (const auto r : rows) {
       duckdb::FlatVector::ValidityMutable(out).Reset();
@@ -350,7 +329,11 @@ void Point(benchmark::State& state, size_t layout, Arm arm) {
 
 void Register() {
   for (size_t layout = 0; layout < std::size(kLayouts); ++layout) {
-    for (const auto arm : {Arm::Auto, Arm::Plain, Arm::Roaring}) {
+    benchmark::RegisterBenchmark(
+      (std::string{"Point/"} + kLayouts[layout].name + "/leaf").c_str(), Point,
+      layout)
+      ->Unit(benchmark::kMillisecond);
+    for (const auto arm : {Arm::Leaf, Arm::Struct}) {
       const std::string suffix = std::string{"/"} + kLayouts[layout].name +
                                  "/" + kArmNames[static_cast<size_t>(arm)];
       benchmark::RegisterBenchmark(("Seal" + suffix).c_str(), Seal, layout, arm)
@@ -362,9 +345,6 @@ void Register() {
         ->Unit(benchmark::kMillisecond);
       benchmark::RegisterBenchmark(("Gather37" + suffix).c_str(), Gather,
                                    layout, arm, uint64_t{37})
-        ->Unit(benchmark::kMillisecond);
-      benchmark::RegisterBenchmark(("Point" + suffix).c_str(), Point, layout,
-                                   arm)
         ->Unit(benchmark::kMillisecond);
     }
   }

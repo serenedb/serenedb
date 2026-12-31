@@ -29,20 +29,20 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/formats/posting/block_kernels.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
+#include "iresearch/utils/encoding/packed_block.hpp"
 #include "server/formats/parquet/encoding/dbp_decoder.hpp"
 #include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 
 namespace {
 
-namespace numeric = irs::codecs::numeric;
+namespace blocks = irs::bitpack;
 namespace postings = irs::block_codec;
 
 using duckdb::BitpackingPrimitives;
 
-constexpr size_t kValues = 2 * numeric::kBlockValues;
+constexpr size_t kValues = 2 * blocks::kBlockValues;
 constexpr size_t kPage = 4096;
 constexpr size_t kPlacements = 8;
 
@@ -322,10 +322,7 @@ void BmParquetDeltas(benchmark::State& state) {
     static_cast<int64_t>(state.iterations() * kBlocks * kBlock));
 }
 
-template<typename U>
-size_t LaneBlockWords(unsigned width) {
-  return numeric::PackedBytes(width) / sizeof(numeric::LaneWord<U>);
-}
+constexpr size_t kBlocks = kValues / blocks::kBlockValues;
 
 template<typename U>
 U RuntimeBase() {
@@ -335,24 +332,24 @@ U RuntimeBase() {
 }
 
 template<typename U>
-void BmFastLanesUnpack(benchmark::State& state) {
+void BmBlockUnpack(benchmark::State& state) {
   const auto width = static_cast<unsigned>(state.range(0));
-  using Word = numeric::LaneWord<U>;
   auto values = Values<U>(width);
-  const auto block_words = LaneBlockWords<U>(width);
-  constexpr size_t kBlocks = kValues / numeric::kBlockValues;
-  PageBuffer<Word> packed(kBlocks * block_words);
+  const auto block_bytes = blocks::PackedBytes(blocks::kBlockValues, width);
+  PageBuffer<irs::byte_type> packed(kBlocks * block_bytes);
   for (size_t b = 0; b < kBlocks; ++b) {
-    numeric::Pack<U>(width, values.data() + b * numeric::kBlockValues,
-                     packed.data() + b * block_words, U{0});
+    blocks::PackBlock<U>(values.data() + b * blocks::kBlockValues,
+                         blocks::kBlockValues, width, U{0},
+                         packed.data() + b * block_bytes);
   }
   PageBuffer<U> out(kValues);
   const U base = RuntimeBase<U>();
   for (auto _ : state) {
     auto* to = out.Next();
     for (size_t b = 0; b < kBlocks; ++b) {
-      numeric::Unpack<U>(width, packed.data() + b * block_words,
-                         to + b * numeric::kBlockValues, base);
+      blocks::UnpackBlock<U>(packed.data() + b * block_bytes,
+                             blocks::kBlockValues, width, base,
+                             to + b * blocks::kBlockValues);
     }
     benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();
@@ -361,19 +358,46 @@ void BmFastLanesUnpack(benchmark::State& state) {
 }
 
 template<typename U>
-void BmFastLanesPack(benchmark::State& state) {
+void BmBlockPack(benchmark::State& state) {
   const auto width = static_cast<unsigned>(state.range(0));
-  using Word = numeric::LaneWord<U>;
   auto values = Values<U>(width);
-  const auto block_words = LaneBlockWords<U>(width);
-  constexpr size_t kBlocks = kValues / numeric::kBlockValues;
-  PageBuffer<Word> packed(kBlocks * block_words);
+  const auto block_bytes = blocks::PackedBytes(blocks::kBlockValues, width);
+  PageBuffer<irs::byte_type> packed(kBlocks * block_bytes);
   const U base = RuntimeBase<U>();
   for (auto _ : state) {
     auto* to = packed.Next();
     for (size_t b = 0; b < kBlocks; ++b) {
-      numeric::Pack<U>(width, values.data() + b * numeric::kBlockValues,
-                       to + b * block_words, base);
+      blocks::PackBlock<U>(values.data() + b * blocks::kBlockValues,
+                           blocks::kBlockValues, width, base,
+                           to + b * block_bytes);
+    }
+    benchmark::DoNotOptimize(to);
+    benchmark::ClobberMemory();
+  }
+  state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
+}
+
+template<typename U>
+void BmBlockUnpackSteps(benchmark::State& state) {
+  constexpr unsigned kWidth = 5;
+  std::vector<U> values(kValues);
+  for (size_t i = 1; i != kValues; ++i) {
+    values[i] = static_cast<U>(values[i - 1] + 1 + i * 7 % (1U << kWidth));
+  }
+  const auto block_bytes = blocks::PackedBytes(blocks::kBlockValues, kWidth);
+  PageBuffer<irs::byte_type> packed(kBlocks * block_bytes);
+  for (size_t b = 0; b < kBlocks; ++b) {
+    blocks::PackSteps<U>(values.data() + b * blocks::kBlockValues,
+                         blocks::kBlockValues, kWidth, U{1},
+                         packed.data() + b * block_bytes);
+  }
+  PageBuffer<U> out(kValues);
+  for (auto _ : state) {
+    auto* to = out.Next();
+    for (size_t b = 0; b < kBlocks; ++b) {
+      blocks::UnpackSteps<U>(
+        packed.data() + b * block_bytes, blocks::kBlockValues, kWidth,
+        values[b * blocks::kBlockValues], U{1}, to + b * blocks::kBlockValues);
     }
     benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();
@@ -488,19 +512,6 @@ void BmPostingHorizontalPack(benchmark::State& state) {
   BmPostingPack(state, kHorizontalPack[state.range(0)]);
 }
 
-template<typename U>
-void BmNumericPrefixSum(benchmark::State& state) {
-  auto values = Values<U>(16);
-  PageBuffer<U> out(kValues);
-  for (auto _ : state) {
-    benchmark::DoNotOptimize(numeric::WidenPrefixSum<true, U>(
-      reinterpret_cast<const uint8_t*>(values.data()), kValues, sizeof(U), U{0},
-      U{1}, out.Next()));
-    benchmark::ClobberMemory();
-  }
-  state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kValues));
-}
-
 void BmPostingScanDocs(benchmark::State& state) {
   auto gaps = Values<uint32_t>(16);
   PageBuffer<irs::doc_id_t> docs(postings::kBlock);
@@ -551,18 +562,18 @@ BENCHMARK_TEMPLATE(BmStreamPack, uint8_t)->Apply(StreamWidths<uint8_t>);
 BENCHMARK_TEMPLATE(BmStreamPack, uint16_t)->Apply(StreamWidths<uint16_t>);
 BENCHMARK_TEMPLATE(BmStreamPack, uint32_t)->Apply(StreamWidths<uint32_t>);
 BENCHMARK_TEMPLATE(BmStreamPack, uint64_t)->Apply(StreamWidths<uint64_t>);
-BENCHMARK_TEMPLATE(BmFastLanesUnpack, uint8_t)->Apply(StreamWidths<uint8_t>);
-BENCHMARK_TEMPLATE(BmFastLanesUnpack, uint16_t)->Apply(StreamWidths<uint16_t>);
-BENCHMARK_TEMPLATE(BmFastLanesUnpack, uint32_t)->Apply(StreamWidths<uint32_t>);
-BENCHMARK_TEMPLATE(BmFastLanesUnpack, uint64_t)->Apply(StreamWidths<uint64_t>);
-BENCHMARK_TEMPLATE(BmFastLanesPack, uint8_t)->Apply(StreamWidths<uint8_t>);
-BENCHMARK_TEMPLATE(BmFastLanesPack, uint16_t)->Apply(StreamWidths<uint16_t>);
-BENCHMARK_TEMPLATE(BmFastLanesPack, uint32_t)->Apply(StreamWidths<uint32_t>);
-BENCHMARK_TEMPLATE(BmFastLanesPack, uint64_t)->Apply(StreamWidths<uint64_t>);
+BENCHMARK_TEMPLATE(BmBlockUnpack, uint8_t)->Apply(StreamWidths<uint8_t>);
+BENCHMARK_TEMPLATE(BmBlockUnpack, uint16_t)->Apply(StreamWidths<uint16_t>);
+BENCHMARK_TEMPLATE(BmBlockUnpack, uint32_t)->Apply(StreamWidths<uint32_t>);
+BENCHMARK_TEMPLATE(BmBlockUnpack, uint64_t)->Apply(StreamWidths<uint64_t>);
+BENCHMARK_TEMPLATE(BmBlockPack, uint8_t)->Apply(StreamWidths<uint8_t>);
+BENCHMARK_TEMPLATE(BmBlockPack, uint16_t)->Apply(StreamWidths<uint16_t>);
+BENCHMARK_TEMPLATE(BmBlockPack, uint32_t)->Apply(StreamWidths<uint32_t>);
+BENCHMARK_TEMPLATE(BmBlockPack, uint64_t)->Apply(StreamWidths<uint64_t>);
+BENCHMARK_TEMPLATE(BmBlockUnpackSteps, uint32_t);
+BENCHMARK_TEMPLATE(BmBlockUnpackSteps, uint64_t);
 BENCHMARK(BmPostingVerticalUnpack)->Apply(PostingWidths);
 BENCHMARK(BmPostingHorizontalUnpack)->Apply(PostingWidths);
 BENCHMARK(BmPostingVerticalPack)->Apply(PostingWidths);
 BENCHMARK(BmPostingHorizontalPack)->Apply(PostingWidths);
-BENCHMARK_TEMPLATE(BmNumericPrefixSum, uint32_t);
-BENCHMARK_TEMPLATE(BmNumericPrefixSum, uint64_t);
 BENCHMARK(BmPostingScanDocs);

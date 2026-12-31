@@ -81,6 +81,8 @@ struct Written {
   bool aligned = false;
 };
 
+constexpr size_t kLargePart = 4096;
+
 constexpr size_t kMixedSizes[] = {
   1, 7, 63, 1000, 4096, 16 << 10, (16 << 10) + 1, 40000, 70000, 200000,
 };
@@ -147,11 +149,12 @@ void ExpectLaidOut(std::string_view file, uint64_t begin, uint64_t end,
   for (const auto& block : written) {
     ASSERT_LE(at, block.offset);
     const auto gap = block.offset - at;
-    ASSERT_TRUE(gap == 0 || (block.aligned && gap < 8))
+    const uint64_t alignment = block.bytes.size() < kLargePart ? 8 : 64;
+    ASSERT_TRUE(gap == 0 || (block.aligned && gap < alignment))
       << "gap " << gap << " before " << block.offset;
     ASSERT_EQ(std::string(gap, '\0'), file.substr(at, gap));
     if (block.aligned) {
-      ASSERT_EQ(0U, block.offset % 8) << "offset " << block.offset;
+      ASSERT_EQ(0U, block.offset % alignment) << "offset " << block.offset;
     }
     ASSERT_LE(block.offset + block.bytes.size(), end);
     ASSERT_EQ(block.bytes, file.substr(block.offset, block.bytes.size()))
@@ -182,6 +185,26 @@ TEST_P(ColFileWriterTest, AlignedAppendsStartAtMultiplesOfEight) {
   expected.append(7, '\0');
   expected += "xyz";
   EXPECT_EQ(expected, ReadAll(dir()));
+}
+
+TEST_P(ColFileWriterTest, LargeAlignedAppendsStartAtMultiplesOf64) {
+  irs::ColFileWriter file{Creates(dir())};
+  std::string expected;
+  uint64_t block = 0;
+  for (const size_t size :
+       {kLargePart - 1, kLargePart, kLargePart + 1, size_t{5}, kLargePart * 3,
+        irs::ColFileWriter::kChunkSize * 2 + 9, kLargePart}) {
+    const auto bytes = Content(3, block++, size);
+    const std::string_view whole{bytes};
+    const std::string_view parts[] = {whole.substr(0, size / 3),
+                                      whole.substr(size / 3)};
+    const uint64_t alignment = size < kLargePart ? 8 : 64;
+    expected.append(-expected.size() % alignment, '\0');
+    EXPECT_EQ(expected.size(), file.AppendAligned(parts)) << size << " bytes";
+    expected += bytes;
+  }
+  Close(file);
+  EXPECT_TRUE(expected == ReadAll(dir()));
 }
 
 TEST_P(ColFileWriterTest, AppendStringWritesItsLengthFirst) {
@@ -272,12 +295,12 @@ TEST_P(ColFileWriterTest, AnAppendOfManyUnevenPartsKeepsTheirBytesInOrder) {
   EXPECT_EQ(0U, file.Append("abc"));
   std::vector<std::string> contents;
   std::string expected = "abc";
-  expected.append(5, '\0');
+  expected.append(61, '\0');
   for (const auto size : kSizes) {
     expected += contents.emplace_back(Content(2, contents.size(), size));
   }
   const std::vector<std::string_view> parts{contents.begin(), contents.end()};
-  EXPECT_EQ(8U, file.AppendAligned(parts));
+  EXPECT_EQ(64U, file.AppendAligned(parts));
   Close(file);
   EXPECT_TRUE(ReadAll(dir()) == expected);
 }
@@ -409,9 +432,9 @@ TEST(ColFileWriterWriterTest, AnIdleAppendWritesTheBytesQueuedBeforeItsOwn) {
   writer.join();
   const auto last = Content(2, 0, 3 * kChunk);
   const std::string_view parts[] = {last};
-  EXPECT_EQ(2 * kChunk + 16, file.AppendAligned(parts));
+  EXPECT_EQ(2 * kChunk + 64, file.AppendAligned(parts));
   Close(file);
-  EXPECT_TRUE(ReadAll(dir) == first + queued + std::string(3, '\0') + last);
+  EXPECT_TRUE(ReadAll(dir) == first + queued + std::string(51, '\0') + last);
 }
 
 class FunctionTask final : public duckdb::Task {
@@ -821,17 +844,17 @@ TEST(ColFileWriterWriterTest, PartsOffTheChunkGridReachTheFileAsTheyAre) {
   const auto third = Content(1, 2, kBlock);
   EXPECT_EQ(0U, file.Append(head));
   const std::string_view parts[] = {first, second, third};
-  EXPECT_EQ(16U, file.AppendAligned(parts));
+  EXPECT_EQ(64U, file.AppendAligned(parts));
   Close(file);
   EXPECT_EQ((std::vector<std::string>{
               absl::StrCat("commit 0 ", kChunk),
-              absl::StrCat("append ", kChunk, " ", kChunk + 16),
-              absl::StrCat("append ", 2 * kChunk + 16, " ", kBlock),
-              absl::StrCat("append ", 4 * kChunk + 16, " ", kBlock - 16),
-              absl::StrCat("commit ", 6 * kChunk, " 16"),
+              absl::StrCat("append ", kChunk, " ", kChunk + 64),
+              absl::StrCat("append ", 2 * kChunk + 64, " ", kBlock),
+              absl::StrCat("append ", 4 * kChunk + 64, " ", kBlock - 64),
+              absl::StrCat("commit ", 6 * kChunk, " 64"),
             }),
             calls);
-  EXPECT_TRUE(written == head + std::string(6, '\0') + first + second + third);
+  EXPECT_TRUE(written == head + std::string(54, '\0') + first + second + third);
 }
 
 TEST(ColFileWriterWriterTest,

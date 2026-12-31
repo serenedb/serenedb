@@ -36,26 +36,23 @@
 #include <vector>
 
 #include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/index/column_info.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
 
 namespace tests::codecs {
 
 using duckdb::LogicalType;
 using duckdb::Value;
+using tests::kCompressions;
 
 inline constexpr irs::field_id kField = 3;
 inline constexpr std::string_view kSeg = "seg";
 inline constexpr uint32_t kRgSize = 4096;
 inline constexpr uint64_t kRows = 3 * kRgSize + 517;
 inline constexpr uint32_t kLargeGroup = 40000;
-
-inline constexpr std::array kCompressions{
-  irs::Compression::Default,
-  irs::Compression::Compact,
-  irs::Compression::None,
-};
 
 struct Case {
   std::string name;
@@ -83,7 +80,37 @@ inline Value Int(const LogicalType& type, int64_t v) {
   return Value::BIGINT(v).DefaultCastAs(type);
 }
 
+inline Value SomeValue(const LogicalType& type, uint64_t k = 1) {
+  const auto small = static_cast<int64_t>(k % 100);
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::BOOLEAN:
+      return Value::BOOLEAN(k % 2 == 1);
+    case duckdb::LogicalTypeId::DATE:
+      return Value::DATE(duckdb::date_t{static_cast<int32_t>(small)});
+    case duckdb::LogicalTypeId::TIME:
+      return Value::TIME(duckdb::dtime_t{small * 1000000});
+    case duckdb::LogicalTypeId::TIMESTAMP:
+      return Value::TIMESTAMP(duckdb::timestamp_t{small * 1000000});
+    case duckdb::LogicalTypeId::INTERVAL:
+      return Value::INTERVAL(static_cast<int32_t>(small % 12),
+                             static_cast<int32_t>(small % 28), small * 1000);
+    case duckdb::LogicalTypeId::UUID:
+      return Value::UUID(duckdb::hugeint_t{static_cast<int64_t>(Mix(k)), k});
+    case duckdb::LogicalTypeId::VARCHAR:
+      return Value{absl::StrCat("text ", k)};
+    case duckdb::LogicalTypeId::BLOB:
+      return Value::BLOB_RAW(absl::StrCat("bytes ", k));
+    default:
+      return Int(type, small);
+  }
+}
+
 inline Value NearMaximum(const LogicalType& type, uint64_t below) {
+  if (type.id() == duckdb::LogicalTypeId::UHUGEINT) {
+    return Value::UHUGEINT(
+      Value::MaximumValue(type).GetValue<duckdb::uhugeint_t>() -
+      duckdb::uhugeint_t{below});
+  }
   const auto top = Value::MaximumValue(type)
                      .DefaultCastAs(LogicalType::HUGEINT)
                      .GetValue<duckdb::hugeint_t>();
@@ -148,10 +175,10 @@ inline void WriteCase(const tests::IndexDir& dir, const Case& c,
                       const std::vector<Value>& rows,
                       irs::Compression compression) {
   irs::ColWriter w{dir.Tracker(kSeg)};
-  AppendRows(w.OpenColumn(kField, c.type,
-                          {.row_group_size = c.rg_size,
-                           .compression = compression}),
-             c.type, rows);
+  AppendRows(
+    w.OpenColumn(kField, c.type,
+                 {.row_group_size = c.rg_size, .compression = compression}),
+    c.type, rows);
   w.Commit(0);
   dir.Seal(kSeg, *w.TakeReader());
 }
@@ -222,15 +249,13 @@ inline void IntegerCases(const CheckCase& check) {
     check({name("falling steps with nulls"), type, Periodic, [&](uint64_t g) {
              return item(20000 - (g % 2048) * 7 - (g * 31) % 3);
            }});
-    check({name("sorted"), type, All, [&](uint64_t g) {
-             return item(g + (g * 7919) % 2);
-           }});
+    check({name("sorted"), type, All,
+           [&](uint64_t g) { return item(g + (g * 7919) % 2); }});
     check({name("300 values of the whole range"), type, All,
            [&](uint64_t g) { return Wide(type, Mix(g) % 300); }});
-    check({name("other values in every block"), type, Periodic,
-           [&](uint64_t g) {
-             return Wide(type, g / 1024 * 1000 + Mix(g) % 9);
-           }});
+    check(
+      {name("other values in every block"), type, Periodic,
+       [&](uint64_t g) { return Wide(type, g / 1024 * 1000 + Mix(g) % 9); }});
     check({name("multiples"), type, All,
            [&](uint64_t g) { return item(7 + Mix(g) % 60 * 500); }});
   }
@@ -304,8 +329,8 @@ inline void FloatCases(const CheckCase& check) {
     const auto bits = [&](uint64_t offset) {
       return single ? Value::FLOAT(std::bit_cast<float>(
                         static_cast<uint32_t>(0x3f800000 + offset)))
-                    : Value::DOUBLE(std::bit_cast<double>(
-                        0x3ff0000000000000ULL + offset));
+                    : Value::DOUBLE(
+                        std::bit_cast<double>(0x3ff0000000000000ULL + offset));
     };
     for (const auto valid : {All, Periodic, NullRuns}) {
       check({name("decimals"), type, valid, [&](uint64_t g) {
@@ -316,17 +341,16 @@ inline void FloatCases(const CheckCase& check) {
                         ? item(std::sqrt(static_cast<double>(g)) * 1.000001)
                         : item(static_cast<double>(g % 1000) / 10.0);
              }});
-      check({name("a value per block"), type, valid, [&](uint64_t g) {
-               return item(g % 4096 < 2048 ? 2.5 : 3.25);
-             }});
+      check({name("a value per block"), type, valid,
+             [&](uint64_t g) { return item(g % 4096 < 2048 ? 2.5 : 3.25); }});
       check({name("every bit in use"), type, valid, [&](uint64_t g) {
                return item(std::sin(static_cast<double>(g)) * 12345.678901234);
              }});
-      check({name("every bit in use with others"), type, valid,
-             [&](uint64_t g) {
-               return g % 97 == 0 ? item(-1e30 * static_cast<double>(g + 1))
-                                  : item(std::sin(static_cast<double>(g)));
-             }});
+      check(
+        {name("every bit in use with others"), type, valid, [&](uint64_t g) {
+           return g % 97 == 0 ? item(-1e30 * static_cast<double>(g + 1))
+                              : item(std::sin(static_cast<double>(g)));
+         }});
     }
     check({name("close bit patterns"), type, All,
            [&](uint64_t g) { return bits(Mix(g) % 200); }});
@@ -428,10 +452,9 @@ inline void BooleanCases(const CheckCase& check) {
 
 inline void ConstantCases(const CheckCase& check) {
   auto types = IntegerTypes();
-  types.insert(types.end(),
-               {LogicalType::FLOAT, LogicalType::DOUBLE, LogicalType::BOOLEAN,
-                LogicalType::VARCHAR, LogicalType::DATE,
-                LogicalType::DECIMAL(9, 2)});
+  types.insert(types.end(), {LogicalType::FLOAT, LogicalType::DOUBLE,
+                             LogicalType::BOOLEAN, LogicalType::VARCHAR,
+                             LogicalType::DATE, LogicalType::DECIMAL(9, 2)});
   for (const auto& type : types) {
     const auto name = [&](std::string_view shape) {
       return absl::StrCat(type.ToString(), " ", shape);
@@ -520,20 +543,23 @@ inline void TextCases(const CheckCase& check) {
     return g % 5 == 0 ? std::string{}
                       : absl::StrCat(g % 211, "-", filler, Mix(g % 300));
   });
-  text("mostly null", Rare, [](uint64_t g) { return absl::StrCat("v", g % 9); });
+  text("mostly null", Rare,
+       [](uint64_t g) { return absl::StrCat("v", g % 9); });
   text("only empty", Periodic, [](uint64_t) { return std::string{}; });
   text("many values in no order", All, [&](uint64_t g) {
     return absl::StrCat("https://example.org/", Mix(Mix(g) % 3000), "/",
                         std::string_view{filler}.substr(0, 40));
   });
-  text("half of a large dictionary", All,
-       [](uint64_t g) { return absl::StrCat("entry_", g % 9901); },
-       2 * kLargeGroup + 517, kLargeGroup);
-  text("mostly empty", Periodic,
-       [](uint64_t g) {
-         return g % 16 == 3 ? absl::StrCat("value_", g % 997) : std::string{};
-       },
-       2 * kLargeGroup + 517, kLargeGroup);
+  text(
+    "half of a large dictionary", All,
+    [](uint64_t g) { return absl::StrCat("entry_", g % 9901); },
+    2 * kLargeGroup + 517, kLargeGroup);
+  text(
+    "mostly empty", Periodic,
+    [](uint64_t g) {
+      return g % 16 == 3 ? absl::StrCat("value_", g % 997) : std::string{};
+    },
+    2 * kLargeGroup + 517, kLargeGroup);
   text("words of several languages", Periodic, [](uint64_t g) {
     return absl::StrCat("Straße \xD0\x9C\xD0\xB8\xD1\x80 ", Mix(g) % 200,
                         " \xE6\x97\xA5\xE6\x9C\xAC");
@@ -542,6 +568,16 @@ inline void TextCases(const CheckCase& check) {
     return absl::StrCat(std::string_view{filler}.substr(0, 9 + g % 7),
                         Mix(g) % 10);
   });
+  text("the same letter with a number", All, [&](uint64_t g) {
+    return absl::StrCat(std::string(200, static_cast<char>('a' + g % 3)), g);
+  });
+  text(
+    "two thirds in no order", [](uint64_t g) { return Mix(g) % 3 != 0; },
+    [](uint64_t g) { return absl::StrCat("row ", Mix(g) % 5000, " of all"); });
+  text(
+    "a null after every few",
+    [](uint64_t g) { return g % 2048 % (3 + g / 2048) != 1; },
+    [](uint64_t g) { return absl::StrCat("text ", g, " between nulls"); });
   const auto blob = [&](std::string name, std::function<bool(uint64_t)> valid,
                         std::function<std::string(uint64_t)> value) {
     check({std::move(name), LogicalType::BLOB, std::move(valid),
@@ -565,6 +601,125 @@ inline void TextCases(const CheckCase& check) {
   });
 }
 
+inline std::string Digits(uint64_t value, size_t width, uint64_t base,
+                          std::string_view digits) {
+  std::string out(width, digits[0]);
+  for (size_t at = width; at-- != 0; value /= base) {
+    out[at] = digits[value % base];
+  }
+  return out;
+}
+
+inline std::string Decimal(uint64_t value, size_t width) {
+  return Digits(value, width, 10, "0123456789");
+}
+
+inline std::string Hex(uint64_t value, size_t width) {
+  return Digits(value, width, 16, "0123456789abcdef");
+}
+
+inline void ShapedTextCases(const CheckCase& check) {
+  const auto text = [&](std::string name, std::function<bool(uint64_t)> valid,
+                        std::function<std::string(uint64_t)> value) {
+    check({std::move(name), LogicalType::VARCHAR, std::move(valid),
+           [value = std::move(value)](uint64_t g) { return Value{value(g)}; }});
+  };
+  const auto uuid = [](uint64_t g) {
+    return absl::StrCat(Hex(Mix(g), 8), "-", Hex(Mix(g + 1), 4), "-4",
+                        Hex(Mix(g + 2), 3), "-", Hex(Mix(g + 3), 4), "-",
+                        Hex(Mix(g + 4), 12));
+  };
+  const auto order = [](uint64_t g) {
+    return absl::StrCat("order/", Decimal(g * 37, 9), "/line-",
+                        Decimal(Mix(g) % 100, 2), "?ref=", Hex(Mix(g), 16));
+  };
+  text("ids", All, uuid);
+  text("ids with nulls", Periodic, uuid);
+  text("ids that repeat", Periodic,
+       [&](uint64_t g) { return uuid(Mix(g) % 900); });
+  text("ids in upper case", All, [](uint64_t g) {
+    return absl::StrCat("{", Digits(Mix(g), 16, 16, "0123456789ABCDEF"), "}");
+  });
+  text("ids of 32 letters", NullRuns, [](uint64_t g) {
+    return absl::StrCat(
+      Digits(Mix(g), 13, 32, "234567abcdefghijklmnopqrstuvwxyz"),
+      Digits(Mix(g + 1), 7, 32, "234567abcdefghijklmnopqrstuvwxyz"));
+  });
+  text("several numbers in a frame", Periodic, order);
+  text("times", All, [](uint64_t g) {
+    return absl::StrCat(
+      "2026-", Decimal(1 + g / 5000, 2), "-", Decimal(1 + g / 200 % 28, 2), " ",
+      Decimal(g / 60 % 24, 2), ":", Decimal(g % 60, 2), ":",
+      Decimal(Mix(g) % 60, 2), ".", Decimal(Mix(g) % 1000, 3), "+00");
+  });
+  text("nothing but digits", All,
+       [](uint64_t g) { return Decimal(Mix(g), 19); });
+  text("a digit at each end", Periodic, [](uint64_t g) {
+    return absl::StrCat(g % 10, " in the middle ", Mix(g) % 10);
+  });
+  for (const size_t width : {1, 7, 8, 9, 10, 17, 18, 20}) {
+    text(absl::StrCat(width, " digits"), All, [=](uint64_t g) {
+      return absl::StrCat("n", Decimal(Mix(g), width), "n");
+    });
+  }
+  for (const size_t width : {1, 3, 8, 9, 16, 17, 32}) {
+    text(absl::StrCat(width, " digits of sixteen"), All, [=](uint64_t g) {
+      return absl::StrCat(Hex(Mix(g), width / 2),
+                          Hex(Mix(g + 1), width - width / 2));
+    });
+  }
+  for (const size_t width : {1, 5, 6, 7, 12, 13, 26}) {
+    text(absl::StrCat(width, " digits of thirty-two"), All, [=](uint64_t g) {
+      constexpr std::string_view kLetters = "234567abcdefghijklmnopqrstuvwxyz";
+      return absl::StrCat(Digits(Mix(g), width / 2, 32, kLetters), "/",
+                          Digits(Mix(g + 1), width - width / 2, 32, kLetters));
+    });
+  }
+  text("more numbers than a shape may hold", All, [](uint64_t g) {
+    std::string out;
+    for (uint64_t i = 0; i != 20; ++i) {
+      absl::StrAppend(&out, "v", i % 10, "=", Decimal(Mix(g + i), 3), ";");
+    }
+    return out;
+  });
+  text("others that have a shape of their own", Periodic, [&](uint64_t g) {
+    return Mix(g) % 6 != 0       ? order(g)
+           : Mix(g + 5) % 6 != 0 ? uuid(g)
+                                 : absl::StrCat("neither ", g % 700);
+  });
+  text("a dictionary of shapes with others", Periodic, [&](uint64_t g) {
+    const auto k = Mix(g) % 1200;
+    return k % 7 == 0 ? absl::StrCat("order/", k, " was lost") : order(k);
+  });
+  text("a shape with others among them", Periodic, [&](uint64_t g) {
+    return Mix(g) % 9 == 0 ? absl::StrCat("no order at ", g) : order(g);
+  });
+  text("others at the ends of pages", All, [&](uint64_t g) {
+    const auto at = g % 1024;
+    return at == 0 || at == 127 || at == 128 || at == 1023
+             ? absl::StrCat(uuid(g), " and more")
+             : uuid(g);
+  });
+  text("others of the same size", All, [&](uint64_t g) {
+    auto out = order(g);
+    if (g % 100 == 7) {
+      out[Mix(g) % out.size()] = '~';
+    }
+    return out;
+  });
+  text("others that are empty or long", All, [&](uint64_t g) {
+    return g % 50 == 0   ? std::string{}
+           : g % 50 == 1 ? std::string(700, 'l')
+                         : uuid(g);
+  });
+  text("a shape that ends within the row group", All, [&](uint64_t g) {
+    return g % kRgSize < 3500 ? uuid(g) : absl::StrCat("then ", Mix(g));
+  });
+  check({"bytes of one shape", LogicalType::BLOB, Periodic, [&](uint64_t g) {
+           return Value::BLOB_RAW(absl::StrCat("\xFF\x01", uuid(g), "\x80"));
+         }});
+}
+
 inline void OddBlockCases(const CheckCase& check) {
   constexpr uint32_t kUnaligned = 1000;
   static_assert(kUnaligned % 64 != 0);
@@ -584,16 +739,16 @@ inline void OddBlockCases(const CheckCase& check) {
       [=](uint64_t g) { return number((g * 7919) % 1000); });
   odd("texts between blocks of nulls", LogicalType::VARCHAR, every_other,
       [](uint64_t g) { return Value{absl::StrCat("v", g % 211)}; });
-  odd("a column that starts with blocks of nulls", LogicalType::BIGINT,
-      [](uint64_t g) { return g >= 3 * kUnaligned + 17; },
-      [=](uint64_t g) { return number(g % 50); });
+  odd(
+    "a column that starts with blocks of nulls", LogicalType::BIGINT,
+    [](uint64_t g) { return g >= 3 * kUnaligned + 17; },
+    [=](uint64_t g) { return number(g % 50); });
   odd("categories in short groups", LogicalType::VARCHAR, Periodic,
       [](uint64_t g) { return Value{absl::StrCat("category_", g % 50)}; });
-  odd("addresses in short groups", LogicalType::VARCHAR, All,
-      [&](uint64_t g) {
-        return Value{absl::StrCat("https://example.org/", Mix(Mix(g) % 3000),
-                                  "/", filler)};
-      });
+  odd("addresses in short groups", LogicalType::VARCHAR, All, [&](uint64_t g) {
+    return Value{
+      absl::StrCat("https://example.org/", Mix(Mix(g) % 3000), "/", filler)};
+  });
   odd("texts between null runs", LogicalType::VARCHAR, NullRuns,
       [](uint64_t g) { return Value{absl::StrCat("v", g % 211)}; });
   odd("runs in short groups", LogicalType::BIGINT, All,
@@ -614,9 +769,8 @@ inline void LargeGroupCases(const CheckCase& check) {
   const auto number = [](uint64_t v) {
     return Value::BIGINT(static_cast<int64_t>(v));
   };
-  large("one long run", LogicalType::BIGINT, All, [=](uint64_t g) {
-    return number(g < 33000 ? 3 : g / 2 % 50);
-  });
+  large("one long run", LogicalType::BIGINT, All,
+        [=](uint64_t g) { return number(g < 33000 ? 3 : g / 2 % 50); });
   large("a rising counter with gaps", LogicalType::BIGINT, Periodic,
         [=](uint64_t g) { return number(g * 1000 + Mix(g) % 900); });
   large("seconds of days", LogicalType::BIGINT, All, [=](uint64_t g) {
@@ -626,9 +780,8 @@ inline void LargeGroupCases(const CheckCase& check) {
     return Value::INTEGER(
       static_cast<int32_t>(g / 7 * 100 + Mix(g % 7) % 100000));
   });
-  large("skewed", LogicalType::UBIGINT, NullRuns, [](uint64_t g) {
-    return Value::UBIGINT(Mix(g) >> Mix(g + 1) % 64);
-  });
+  large("skewed", LogicalType::UBIGINT, NullRuns,
+        [](uint64_t g) { return Value::UBIGINT(Mix(g) >> Mix(g + 1) % 64); });
   large("ten thousand values", LogicalType::BIGINT, Periodic,
         [=](uint64_t g) { return number(Mix(Mix(g) % 10000) >> 1); });
   large("prices", LogicalType::DOUBLE, Periodic, [](uint64_t g) {

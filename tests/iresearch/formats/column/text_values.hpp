@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -30,9 +32,8 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <vector>
 
-#include "iresearch/formats/column/codecs/dictionary_cache.hpp"
-#include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/read_context.hpp"
@@ -46,8 +47,6 @@
 #include "tests/iresearch/index_dir.hpp"
 
 namespace tests::text {
-
-using enum duckdb::CompressionType;
 
 using Value = std::function<std::optional<std::string>(uint64_t)>;
 
@@ -99,13 +98,13 @@ inline void AppendValues(irs::ColumnWriter& cw, uint64_t rows,
   }
 }
 
-inline void Write(const tests::IndexDir& dir, duckdb::CompressionType codec,
-                  irs::ColCodecParams params, uint64_t rows, uint32_t rg_size,
-                  const Value& value) {
-  irs::ColWriter w{dir.Tracker(kSeg), params.tier};
-  auto& cw = w.OpenColumn(
-    kField, duckdb::LogicalType::VARCHAR,
-    {.row_group_size = rg_size, .compression = codec, .codec_params = params});
+inline void Write(const tests::IndexDir& dir, uint64_t rows, uint32_t rg_size,
+                  const Value& value,
+                  irs::Compression compression = irs::Compression::Default) {
+  irs::ColWriter w{dir.Tracker(kSeg)};
+  auto& cw =
+    w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
+                 {.row_group_size = rg_size, .compression = compression});
   AppendValues(cw, rows, value);
   w.Commit(0);
   dir.Seal(kSeg, *w.TakeReader());
@@ -113,19 +112,6 @@ inline void Write(const tests::IndexDir& dir, duckdb::CompressionType codec,
 
 using Offered = std::function<bool(uint64_t)>;
 using Passes = std::function<bool(const std::optional<std::string>&)>;
-
-inline constexpr duckdb::CompressionType kDictionaryCodecs[] = {
-  COMPRESSION_DICT_LZ4,           COMPRESSION_DICT_ZSTD,
-  COMPRESSION_DICT_FSST,          COMPRESSION_COL_DICT_FSST12,
-  COMPRESSION_COL_DICT_FSST_PLUS, COMPRESSION_COL_DICT_ONPAIR,
-};
-
-inline constexpr duckdb::CompressionType kSortedDictionaryCodecs[] = {
-  COMPRESSION_DICT_FSST,
-  COMPRESSION_COL_DICT_FSST12,
-  COMPRESSION_COL_DICT_FSST_PLUS,
-  COMPRESSION_COL_DICT_ONPAIR,
-};
 
 inline bool EveryRow(uint64_t) { return true; }
 
@@ -199,33 +185,22 @@ inline void ExpectFilterKeeps(irs::SegmentReader& r,
   }
 }
 
-inline std::vector<std::string> CacheKeys(irs::SegmentReader& reader,
-                                          const irs::ColumnReader& col) {
-  const auto cache_id = tests::ColCacheId(reader, col);
-  std::vector<std::string> keys;
-  for (const auto& block : col.DataBlocks()) {
-    keys.push_back(irs::codecs::SegmentCacheKey(cache_id, block.file_offset));
+inline std::vector<std::string> DescribedBlocks(
+  const irs::SegmentReader& reader, const irs::ColumnReader& col) {
+  irs::ReadContext ctx{reader};
+  std::vector<std::string> described;
+  for (size_t block = 0; block != col.DataBlocks().size(); ++block) {
+    const auto segment = col.OpenSegment(block, ctx);
+    segment->function.describe(*segment, described.emplace_back());
   }
-  return keys;
+  return described;
 }
 
-inline std::vector<std::string> SegmentInfo(const tests::IndexDir& dir,
-                                            const std::string& key) {
-  irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
-  const auto* col = r.Column(kField);
-  EXPECT_NE(col, nullptr);
-  std::vector<std::string> values;
-  irs::ReadContext ctx{r};
-  irs::BlockWindow window{};
-  uint64_t row = 0;
-  for (const auto& block : col->DataBlocks()) {
-    window = col->Locate(row, window);
-    auto seg = col->OpenSegment(window.block, ctx);
-    auto info = seg->function.get_segment_info(*seg);
-    values.emplace_back(info[key]);
-    row += block.tuple_count;
-  }
-  return values;
+inline bool EveryBlockIsADictionary(const irs::SegmentReader& reader,
+                                    const irs::ColumnReader& col) {
+  return absl::c_all_of(DescribedBlocks(reader, col), [](const auto& block) {
+    return absl::StrContains(block, "dict");
+  });
 }
 
 }  // namespace tests::text

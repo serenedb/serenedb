@@ -1,6 +1,6 @@
 control substitution on
 
-# description: Which GROUP BY ... ORDER BY count(*) DESC LIMIT may count its keys before it groups: the order is count(*) alone, one table is read, and nothing is left out that could give another value
+# description: Which GROUP BY ... ORDER BY count(*) DESC LIMIT may count its keys before it groups: the order is count(*) alone, the limit plus offset is at most 2048, one table is read, and nothing is left out that could give another value
 
 statement ok
 CREATE TABLE visits (visitor BIGINT, url TEXT, duration INTEGER);
@@ -35,6 +35,22 @@ TOP_N (est=0) Top: 10; Order By: count DESC
     PROJECTION (est=0) Projections: tens, name
       PROJECTION (est=0) Projections: visitor, url
         IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 2000 OFFSET 48;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 2000; Offset: 48; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(); Group Limit: 2048; Top Groups: chosen while reading
+    IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 2000 OFFSET 49;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 2000; Offset: 49; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(); Group Limit: 2049
+    IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
 
 query
 EXPLAIN (FORMAT compact) SELECT visitor, count(*) FROM visits GROUP BY visitor ORDER BY count(*) LIMIT 10;

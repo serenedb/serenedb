@@ -3,6 +3,9 @@ control substitution on
 # description: GROUP BY with ORDER BY count(*) DESC LIMIT over many groups first counts the keys alone and then groups only the rows of the most frequent ones: the answers are those of the plain plan, also with deleted, changed and own rows and row groups of any size, and with a key whose beginning is unlike the rest
 
 statement ok
+SET sdb_faults = 'group_keys_counted_first';
+
+statement ok
 CREATE TABLE visits (i BIGINT, visitor BIGINT, url TEXT, kind INTEGER, duration INTEGER, late BIGINT, site STRUCT(page BIGINT, kind BIGINT)) WITH (row_group_size = 8192);
 
 foreach rows 0,99999 99999,271333 271333,400000
@@ -40,7 +43,7 @@ foreach threads 1 4
 statement ok
 SET threads = ${threads};
 
-foreach size 1 10 3000
+foreach size 1 10 2000
 
 statement ok
 CREATE TEMP TABLE most_frequent AS
@@ -100,3 +103,6 @@ statement ok
 ROLLBACK;
 
 endloop
+
+statement ok
+RESET sdb_faults;

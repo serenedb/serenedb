@@ -671,23 +671,27 @@ std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
 
 static void ChooseFirstUnits(ScanGlobalState& g,
                              duckdb::ClientContext& context) {
-  static constexpr size_t kLeastUnits = 32;
-  static constexpr size_t kUnitsPerPlace = 16;
+  static constexpr size_t kLeastUnits = 8;
+  static constexpr size_t kFewUnits = 32;
+  static constexpr size_t kUnitsPerPlace = 8;
   static constexpr double kGoldenRatio = 0.6180339887498949;
   const size_t units = g.units.Size();
   if (units < kLeastUnits || (g.workers == 1 && g.trial->DependsOnOrder())) {
     g.trial = nullptr;
     return;
   }
-  const size_t places =
-    std::clamp(std::min<size_t>(units / kUnitsPerPlace, g.workers),
-               irs::KeySampler::kLeastPlaces, irs::KeySampler::kMostPlaces);
+  const size_t places = std::clamp<size_t>(
+    g.workers, units < kFewUnits ? 2 : irs::KeySampler::kEnoughPlaces,
+    std::clamp(units / kUnitsPerPlace, irs::KeySampler::kEnoughPlaces,
+               irs::KeySampler::kMostPlaces));
   for (size_t place = 0; place < places; ++place) {
     const double at = (static_cast<double>(place) + 0.5) * kGoldenRatio;
     g.first_units.push_back(static_cast<uint32_t>((at - std::floor(at)) *
                                                   static_cast<double>(units)));
   }
-  g.trial->StartTrial(context, places, g.view.version->LiveDocs(),
+  const size_t rows_in_vain =
+    places > g.workers ? (places - g.workers) * g.rg_size : 0;
+  g.trial->StartTrial(context, places, g.view.version->LiveDocs(), rows_in_vain,
                       g.view.version);
 }
 

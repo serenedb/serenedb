@@ -608,35 +608,13 @@ void PrimitiveColumnWriter::WriteDictionary(
 
 idx_t PrimitiveColumnWriter::FinalizeSchema(
   std::vector<duckdb_parquet::SchemaElement>& schemas) {
-  idx_t schema_idx = schemas.size();
-
-  auto& schema = column_schema;
-  schema.SetSchemaIndex(schema_idx);
-
-  auto& repetition_type = schema.repetition_type;
-  auto& name = schema.name;
-  auto& field_id = schema.field_id;
-  auto& type = schema.type;
-  auto allow_geometry = schema.allow_geometry;
-
-  duckdb_parquet::SchemaElement schema_element;
-  schema_element.type = ParquetWriter::DuckDBTypeToParquetType(
-    type, writer.WriteTimestampAsInt96());
-  schema_element.repetition_type = repetition_type;
-  schema_element.__isset.num_children = false;
-  schema_element.__isset.type = true;
-  schema_element.__isset.repetition_type = true;
-  schema_element.name = writer.KeepString(name);
-  if (field_id.IsValid()) {
-    schema_element.__isset.field_id = true;
-    schema_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
-  }
-  writer.SetSchemaProperties(
-    type, schema_element, allow_geometry, writer.GetContext(),
-    writer.WriteTimestampAsInt96(), writer.TimestampIsAdjustedToUTC());
-  schemas.push_back(schema_element);
-
   D_ASSERT(child_writers.empty());
+  auto& schema_element = AddSchemaElement(schemas);
+  schema_element.__set_type(ParquetWriter::DuckDBTypeToParquetType(
+    Type(), writer.WriteTimestampAsInt96()));
+  writer.SetSchemaProperties(
+    Type(), schema_element, column_schema.allow_geometry, writer.GetContext(),
+    writer.WriteTimestampAsInt96(), writer.TimestampIsAdjustedToUTC());
   return 1;
 }
 

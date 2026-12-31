@@ -13,23 +13,14 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/arrow/scanner/file_scan.hpp"
 #include "server/formats/multi_file/reader.hpp"
+#include "server/formats/multi_file/single_file.hpp"
 
 namespace duckdb::ext_arrow {
 namespace {
 
 struct ReadArrowFileData final : public TableFunctionData {
-  std::shared_ptr<ArrowFile> TakeFile() const {
-    absl::MutexLock guard(file_lock);
-    return std::move(file);
-  }
-
   std::unique_ptr<FunctionData> Copy() const override {
-    auto result = std::make_unique<ReadArrowFileData>();
-    result->path = path;
-    result->estimated_rows = estimated_rows;
-    result->has_footer = has_footer;
-    result->utf8_validation = utf8_validation;
-    return std::move(result);
+    return std::make_unique<ReadArrowFileData>(*this);
   }
 
   bool Equals(const FunctionData& other) const override {
@@ -42,8 +33,7 @@ struct ReadArrowFileData final : public TableFunctionData {
   idx_t estimated_rows = 0;
   bool has_footer = false;
   Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
-  mutable absl::Mutex file_lock;
-  mutable std::shared_ptr<ArrowFile> file;
+  OpenedAtBind<std::shared_ptr<ArrowFile>> file;
 };
 
 struct ReadArrowFileGlobalState final : public GlobalTableFunctionState {
@@ -65,7 +55,7 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(
     TableFunctionFileBindInput::GetUtf8Validation(input);
   std::shared_ptr<ArrowFile> file;
   if (file_input.file_bind_data) {
-    file = downCast<ReadArrowFileData>(*file_input.file_bind_data).TakeFile();
+    file = downCast<ReadArrowFileData>(*file_input.file_bind_data).file.Take();
   }
   if (!file) {
     file = std::make_shared<ArrowFile>(context, result->path);
@@ -74,14 +64,14 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(
   return_types = file->GetTypes();
   result->estimated_rows = file->EstimatedRowCount();
   result->has_footer = file->HasFooter();
-  result->file = std::move(file);
+  result->file.Set(std::move(file));
   return std::move(result);
 }
 
 std::unique_ptr<GlobalTableFunctionState> ReadArrowFileInitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
   auto& data = downCast<ReadArrowFileData>(*input.bind_data);
-  auto file = data.TakeFile();
+  auto file = data.file.Take();
   if (!file) {
     file = std::make_shared<ArrowFile>(context, data.path);
   }

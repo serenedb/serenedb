@@ -22,7 +22,6 @@
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
-#include <absl/synchronization/mutex.h>
 
 #include <cstdint>
 #include <memory>
@@ -46,6 +45,7 @@
 #include "server/formats/copy/rows_writer.hpp"
 #include "server/formats/copy/to_file.hpp"
 #include "server/formats/csv/copy.hpp"
+#include "server/formats/multi_file/single_file.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/formats/values/serialize.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -121,21 +121,10 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
   std::vector<std::string> names;
   duckdb::idx_t file_size = 0;
   bool seekable = false;
-
-  std::unique_ptr<duckdb::ScanFile> TakeFile() const {
-    absl::MutexLock guard{file_lock};
-    return std::move(file);
-  }
+  duckdb::OpenedAtBind<std::unique_ptr<duckdb::ScanFile>> file;
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {
-    auto result = std::make_unique<ReadPgBinaryBindData>();
-    result->info = info;
-    result->source = source;
-    result->types = types;
-    result->names = names;
-    result->file_size = file_size;
-    result->seekable = seekable;
-    return result;
+    return std::make_unique<ReadPgBinaryBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -143,9 +132,6 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
     return info.path == o.info.path && source == o.source && types == o.types &&
            names == o.names;
   }
-
-  mutable absl::Mutex file_lock;
-  mutable std::unique_ptr<duckdb::ScanFile> file;
 };
 
 std::unique_ptr<duckdb::FunctionData> BindRead(
@@ -181,7 +167,7 @@ std::unique_ptr<duckdb::FunctionData> BindRead(
   result->file_size = file->FileSize();
   result->seekable = !file->Stream();
   if (!file_input.schema_only || file->Stream()) {
-    result->file = std::move(file);
+    result->file.Set(std::move(file));
   }
   return result;
 }
@@ -190,7 +176,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& bind =
     irs::utils::downCast<ReadPgBinaryBindData>(*input.bind_data);
-  auto file = bind.TakeFile();
+  auto file = bind.file.Take();
   if (!file) {
     file = OpenCopyFromFile(context, bind.info);
   }

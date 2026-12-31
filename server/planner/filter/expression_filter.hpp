@@ -126,10 +126,6 @@ class ExpressionFilter : public TableFilter {
     std::span<const BaseStatistics> input_stats);
   //! Whether statistics can be propagated through this filter expression
   static bool CanPropagateExpressionStatistics(const Expression& expr);
-  //! Derive statistics for an expression over one or more input columns
-  static std::unique_ptr<BaseStatistics> TryGetExpressionStatistics(
-    ClientContext& context, const Expression& expr,
-    std::span<const BaseStatistics> input_stats);
   //! Check if an expression tree contains an internal function with the given
   //! name
   static bool ContainsInternalFunction(const Expression& expr,

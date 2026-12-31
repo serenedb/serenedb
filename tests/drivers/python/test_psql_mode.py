@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import os
 import fcntl
+import platform
 import pty
 import re
 import select
+import signal
 import struct
 import subprocess
 import tempfile
@@ -1343,18 +1346,19 @@ class _Terminal:
         os.write(self._fd, keys.encode())
         return self.read_until(until)
 
-    def close(self) -> None:
+    def close(self) -> int:
         try:
             os.write(self._fd, b"\x03\x03.quit\r")
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
-                if os.waitpid(self._pid, os.WNOHANG) != (0, 0):
-                    return
+                pid, status = os.waitpid(self._pid, os.WNOHANG)
+                if pid:
+                    return os.waitstatus_to_exitcode(status)
                 if select.select([self._fd], [], [], 0.1)[0]:
                     with contextlib.suppress(OSError):
                         os.read(self._fd, 65536)
             os.kill(self._pid, 9)
-            os.waitpid(self._pid, 0)
+            return os.waitstatus_to_exitcode(os.waitpid(self._pid, 0)[1])
         finally:
             os.close(self._fd)
 
@@ -1666,6 +1670,30 @@ def test_terminal_psql_pager_for_wide_and_long_results(terminal) -> None:
     assert "PAGER_USED" in out
     out = terminal.send("SELECT repeat('y', 300) AS a;\r", until="-[ RECORD 1 ]")
     assert "PAGER_USED" in out
+
+
+def _blocks_ctrl_c(task: Path) -> bool:
+    blocked = re.search(r"^SigBlk:\s*(\w+)$", (task / "status").read_text(), re.M)
+    return bool(int(blocked[1], 16) >> signal.SIGINT - 1 & 1)
+
+
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="a signal goes to a chosen thread on Linux only")
+def test_terminal_quits_after_another_thread_took_ctrl_c(tmp_path: Path) -> None:
+    terminal = _Terminal(tmp_path, 160)
+    try:
+        main = Path(f"/proc/{terminal._pid}/task/{terminal._pid}")
+        name = (main / "comm").read_text()
+        [watcher] = [task for task in main.parent.iterdir()
+                     if task != main and (task / "comm").read_text() == name
+                     and not _blocks_ctrl_c(task)]
+        for _ in range(2):
+            assert ctypes.CDLL(None).tgkill(
+                terminal._pid, int(watcher.name), signal.SIGINT) == 0
+            time.sleep(0.2)
+    finally:
+        exit_code = terminal.close()
+    assert exit_code == 0
 
 
 def test_docs_number_without_a_list_fails() -> None:

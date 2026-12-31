@@ -61,7 +61,11 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/eiw_packed' (FORMAT arrow, COMPRESSION 'zstd', COMPRESSION_LEVEL 3);
 
 
-foreach export quoted encoded packed
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiw_described' (FORMAT arrow, KV_METADATA {'source': 'sensors'}, CHUNK_SIZE 2048, CODEC 'zstd');
+
+
+foreach export quoted encoded packed described
 
 statement ok
 CREATE DATABASE eiw_${export}_${__DATABASE__};

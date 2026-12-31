@@ -504,7 +504,7 @@ std::string TypeText(const Printer& printer, const Object& object) {
     domain.default_value = duckdb::ConstantExpression::Null();
   }
   if (type.domain->not_null) {
-    domain.constraints.emplace_back();
+    domain.constraints.emplace_back().name = type.domain->not_null_name;
   }
   for (const auto& check : type.domain->checks) {
     if (check.validated) {

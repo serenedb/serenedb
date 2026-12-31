@@ -334,7 +334,7 @@ void WindowDistinctSortTree::BuildRuns(
 
       for (auto row = next; row-- > first;) {
         const auto update_idx = std::get<1>(zipped_level[row]);
-        if (!cursor.RowIsVisible(update_idx)) {
+        if (!cursor.state.Contains(update_idx)) {
           // Flush if we have to move the cursor
           flush();
 

@@ -65,28 +65,6 @@ struct RowComparisonData final : public FunctionData {
   ExpressionType type;
 };
 
-void CompareVectors(ExpressionType type, const Vector& left,
-                    const Vector& right, Vector& result) {
-  switch (type) {
-    case ExpressionType::COMPARE_EQUAL:
-      VectorOperations::Equals(left, right, result);
-      break;
-    case ExpressionType::COMPARE_LESSTHAN:
-      VectorOperations::LessThan(left, right, result);
-      break;
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      VectorOperations::LessThanEquals(left, right, result);
-      break;
-    case ExpressionType::COMPARE_GREATERTHAN:
-      VectorOperations::GreaterThan(left, right, result);
-      break;
-    default:
-      D_ASSERT(type == ExpressionType::COMPARE_GREATERTHANOREQUALTO);
-      VectorOperations::GreaterThanEquals(left, right, result);
-      break;
-  }
-}
-
 constexpr idx_t ROW_MASK_WORDS = ValidityMask::STANDARD_ENTRY_COUNT;
 
 bool EvaluatesForFree(const Expression& expr) {
@@ -193,7 +171,7 @@ void ComparePair(RowComparisonState& lstate, ExpressionType type,
                  uint64_t* ordered, uint64_t* equal, uint64_t* valid) {
   auto& ordered_result = lstate.scratch.data[0];
   lstate.scratch.ResetColumn(0);
-  CompareVectors(type, left, right, ordered_result);
+  VectorOperations::Compare(type, left, right, ordered_result);
   PackComparison(ordered_result, count, ordered, valid);
   if (equal) {
     auto& equal_result = lstate.scratch.data[1];
@@ -271,7 +249,7 @@ const Vector& CompareFlat(RowComparisonState& lstate, idx_t column,
                           const Vector& right, idx_t count) {
   auto& compared = lstate.scratch.data[column];
   lstate.scratch.ResetColumn(column);
-  CompareVectors(type, left, right, compared);
+  VectorOperations::Compare(type, left, right, compared);
   if (compared.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     const auto null = ConstantVector::IsNull(compared);
     const auto value = !null && ConstantVector::GetData<bool>(compared)[0];
@@ -301,7 +279,7 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
     executor.ExecuteArgument(state, pair, nullptr, count, left);
     executor.ExecuteArgument(state, width + pair, nullptr, count, right);
     if (pair + 1 == width) {
-      CompareVectors(lstate.type, left, right, result);
+      VectorOperations::Compare(lstate.type, left, right, result);
       return;
     }
     lstate.scratch.ResetColumn(2);
@@ -312,8 +290,8 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
       break;
     }
   }
-  CompareVectors(lstate.strict, args.data[pair], args.data[width + pair],
-                 result);
+  VectorOperations::Compare(lstate.strict, args.data[pair],
+                            args.data[width + pair], result);
   if (result.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     return;
   }

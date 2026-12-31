@@ -78,13 +78,7 @@ bool KeyLook::Add(duckdb::DataChunk& rows) {
   if (const size_t left = _most_rows - _rows; read.size() > left) {
     read.Slice(read, 0, left);
   }
-  auto& keys = _runs.Reduce(read);
-  for (auto& key : keys.data) {
-    if (key.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR) {
-      key.Flatten();
-    }
-  }
-  keys.Hash(_hashes);
+  _runs.Hash(read, _hashes);
   const size_t count = read.size();
   _rows += count;
   if (_hashes.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {

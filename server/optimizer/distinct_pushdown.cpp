@@ -125,7 +125,7 @@ class HintWalk {
  public:
   void Visit(LogicalOperator& op, RowNeeds needs, optional_idx limit = {}) {
     StackDepth::Check();
-    RowNeeds subquery{.repeats = false, .may_lose_rows = true};
+    RowNeeds subquery;
     auto join_type = JoinType::INNER;
     switch (op.type) {
       case LogicalOperatorType::LOGICAL_GET:
@@ -158,6 +158,10 @@ class HintWalk {
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
         join_type = downCast<LogicalJoin>(op).join_type;
         needs.repeats |= join_type == JoinType::SINGLE;
+        subquery = {
+          .repeats = OutputsSide(join_type, 0) && OutputsSide(join_type, 1),
+          .may_lose_rows = true,
+        };
         [[fallthrough]];
       case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
         needs.may_lose_rows = true;

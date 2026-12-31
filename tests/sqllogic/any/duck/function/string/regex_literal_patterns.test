@@ -1,3 +1,5 @@
+control substitution on
+
 show-column-names false
 
 # description: a pattern that is plain text gives the answers RE2 gives for the same pattern in a group

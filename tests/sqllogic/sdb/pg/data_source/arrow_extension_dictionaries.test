@@ -1,0 +1,20 @@
+control substitution on
+
+# An Arrow column whose values repeat holds numbers into a dictionary of them. Its extension type names the type of the values.
+statement ok
+CREATE TYPE aed_text AS ENUM ('{"hero": "Pudge"}', '[1, 2]');
+
+
+statement ok
+COPY (SELECT v::aed_text AS v FROM (VALUES (1, '{"hero": "Pudge"}'), (2, NULL), (3, '[1, 2]'), (4, '{"hero": "Pudge"}')) AS t(id, v) ORDER BY id)
+TO '${__TEST_DIR__}/aed_json.arrow' (FORMAT arrow, FIELD_METADATA {'v': {'ARROW:extension:name': 'arrow.json'}});
+
+
+query
+SELECT typeof(v) AS type, v ->> 'hero' AS hero, v -> 1 AS second FROM '${__TEST_DIR__}/aed_json.arrow' ORDER BY file_row_number;
+----
+type	hero	second
+JSON	Pudge	NULL
+JSON	NULL	NULL
+JSON	NULL	2
+JSON	Pudge	NULL

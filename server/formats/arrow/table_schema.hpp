@@ -67,8 +67,8 @@ class ArrowType {
   static std::unique_ptr<ArrowType> GetTypeFromFormat(const ArrowSchema& schema,
                                                       std::string& format);
 
-  static std::unique_ptr<ArrowType> GetTypeFromSchema(
-    const ArrowSchema& schema);
+  static std::unique_ptr<ArrowType> GetTypeFromSchema(const ArrowSchema& schema,
+                                                      const char* metadata);
 
   static std::unique_ptr<ArrowUnionInfo> CreateUnionInfo(
     std::string_view format, std::vector<std::shared_ptr<ArrowType>> children);

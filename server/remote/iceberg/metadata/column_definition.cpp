@@ -30,6 +30,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -131,12 +132,6 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
                           "' of type ", type.ToString()));
 }
 
-LogicalType IcebergColumnDefinition::ParsePrimitiveType(
-  const rest_api_objects::PrimitiveType& type) {
-  auto& type_str = type.value;
-  return ParsePrimitiveTypeString(type_str);
-}
-
 LogicalType IcebergColumnDefinition::ParseDecimalType(
   std::string_view type_str) {
   const auto start = type_str.find('(');
@@ -185,7 +180,8 @@ static std::string_view UnquotedParameter(std::string_view text) {
 }
 
 static LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
-                                std::string_view parameters) {
+                                std::string_view parameters,
+                                const IcebergProperties& properties) {
   if (parameters.empty()) {
     return GeoType::WithCRS(id, CoordinateReferenceSystem::Wgs84());
   }
@@ -210,12 +206,26 @@ static LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
   if (absl::EqualsIgnoreCase(crs, CoordinateReferenceSystem::kUnknownInFiles)) {
     return id;
   }
+  if (std::string_view property = crs;
+      absl::ConsumePrefix(&property, IcebergTypeHelper::kDefinedBy)) {
+    const auto* definition = irs::FindIn(properties, property);
+    if (definition &&
+        absl::StripLeadingAsciiWhitespace(*definition).starts_with('{')) {
+      const CoordinateReferenceSystem system{*definition};
+      if (system.IsComplete()) {
+        return GeoType::WithCRS(id, system);
+      }
+    }
+    return GeoType::WithCRS(id, crs);
+  }
   const auto known = CoordinateReferenceSystem::Identify(crs);
   return known ? GeoType::WithCRS(id, *known) : GeoType::WithCRS(id, crs);
 }
 
-LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(
-  const std::string& type_str) {
+LogicalType IcebergColumnDefinition::ParsePrimitiveType(
+  const rest_api_objects::PrimitiveType& type,
+  const IcebergProperties& properties) {
+  const auto& type_str = type.value;
   if (type_str == "boolean") {
     return LogicalType::BOOLEAN;
   }
@@ -273,11 +283,13 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(
   }
   if (std::string_view parameters = type_str;
       absl::ConsumePrefix(&parameters, "geometry")) {
-    return ParseGeoType(LogicalTypeId::GEOMETRY, type_str, parameters);
+    return ParseGeoType(LogicalTypeId::GEOMETRY, type_str, parameters,
+                        properties);
   }
   if (std::string_view parameters = type_str;
       absl::ConsumePrefix(&parameters, "geography")) {
-    return ParseGeoType(LogicalTypeId::GEOGRAPHY, type_str, parameters);
+    return ParseGeoType(LogicalTypeId::GEOGRAPHY, type_str, parameters,
+                        properties);
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Unrecognized primitive type: ", type_str));
@@ -308,7 +320,8 @@ static rest_api_objects::StructField CreateStructField(
 
 std::unique_ptr<IcebergColumnDefinition>
 IcebergColumnDefinition::ParseStructField(
-  const rest_api_objects::StructField& field) {
+  const rest_api_objects::StructField& field,
+  const IcebergProperties& properties) {
   auto res = std::make_unique<IcebergColumnDefinition>();
   res->id = field.id;
   res->required = field.required;
@@ -319,7 +332,10 @@ IcebergColumnDefinition::ParseStructField(
 
   auto& type = *field.type;
   if (type.primitive_type) {
-    res->type = ParsePrimitiveType(*type.primitive_type);
+    res->type = ParsePrimitiveType(*type.primitive_type, properties);
+    if (GeoType::IsGeo(res->type)) {
+      res->geo_type = type.primitive_type->value;
+    }
     if (field.required && res->type.id() == LogicalTypeId::SQLNULL) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Iceberg field '", field.name,
@@ -331,7 +347,7 @@ IcebergColumnDefinition::ParseStructField(
     struct_children.reserve(struct_type.fields.size());
     for (auto& field_p : struct_type.fields) {
       auto& child_field = *field_p;
-      auto child = ParseStructField(child_field);
+      auto child = ParseStructField(child_field, properties);
       struct_children.emplace_back(child->name, child->type);
       res->AddChild(std::move(child));
     }
@@ -341,7 +357,7 @@ IcebergColumnDefinition::ParseStructField(
     auto child_field =
       CreateStructField("element", list_type.element_id,
                         list_type.element_required, *list_type.element);
-    auto child = ParseStructField(child_field);
+    auto child = ParseStructField(child_field, properties);
     res->type = LogicalType::LIST(child->type);
     res->AddChild(std::move(child));
   } else if (type.map_type) {
@@ -351,8 +367,8 @@ IcebergColumnDefinition::ParseStructField(
     auto value_field = CreateStructField(
       "value", map_type.value_id, map_type.value_required, *map_type.value);
 
-    auto key = ParseStructField(key_field);
-    auto value = ParseStructField(value_field);
+    auto key = ParseStructField(key_field, properties);
+    auto value = ParseStructField(value_field, properties);
     res->type = LogicalType::MAP(key->type, value->type);
     res->AddChild(std::move(key));
     res->AddChild(std::move(value));
@@ -379,6 +395,7 @@ std::unique_ptr<IcebergColumnDefinition> IcebergColumnDefinition::Copy() const {
   res->name = name;
   res->doc = doc;
   res->type = type;
+  res->geo_type = geo_type;
   // TODO: initial default and write default need more support here
   if (initial_default) {
     res->initial_default = std::make_unique<Value>(initial_default->Copy());
@@ -505,7 +522,9 @@ static std::unique_ptr<rest_api_objects::Type> TypeToRESTObject(
     }
     default:
       type->primitive_type.emplace().value =
-        IcebergTypeHelper::LogicalTypeToIcebergType(column.type);
+        column.geo_type.empty()
+          ? IcebergTypeHelper::LogicalTypeToIcebergType(column.type)
+          : column.geo_type;
       break;
   }
   return type;
@@ -653,7 +672,7 @@ bool IcebergColumnDefinition::Equals(
   if (name != other.name) {
     return false;
   }
-  if (type != other.type) {
+  if (type != other.type || geo_type != other.geo_type) {
     return false;
   }
   if (required != other.required) {

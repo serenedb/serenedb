@@ -62,7 +62,7 @@ Arrow IPC is the binary format of [Apache Arrow](https://arrow.apache.org/) for 
 | `union_by_name`     | Whether to [unify the columns](../many-files.md) of files with different schemas by name, rather than by position. | `BOOL` | `false`         |
 | `utf8_validation` | What a text value that is not valid UTF-8 does: `strict` fails the read, `replace` writes `?` in place of each invalid byte sequence, `ignore` drops the invalid bytes. | `VARCHAR` | `strict` |
 
-In a dictionary-encoded column, a null index and an index that points to a null dictionary entry both give SQL `NULL`.
+In a dictionary-encoded column, a null index and an index that points to a null dictionary entry both give SQL `NULL`. An extension type of such a column, `arrow.json` or `geoarrow.wkb` for example, is the type of the values in the dictionary.
 
 Read two files with different columns, matching the columns by name:
 

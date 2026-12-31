@@ -528,12 +528,18 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
 
 std::unique_ptr<ArrowType> ArrowType::GetArrowLogicalType(
   const ArrowSchema& schema) {
-  auto arrow_type = ArrowType::GetTypeFromSchema(schema);
-  if (schema.dictionary) {
-    auto dictionary = GetArrowLogicalType(*schema.dictionary);
-    arrow_type->SetDictionary(std::move(dictionary));
+  if (!schema.dictionary) {
+    return GetTypeFromSchema(schema, schema.metadata);
   }
-  return arrow_type;
+  std::string_view details;
+  const bool describes_values =
+    ArrowExtension::Read(schema.metadata, details) != nullptr;
+  auto format = std::string(schema.format);
+  auto indices = GetTypeFromFormat(schema, format);
+  indices->SetDictionary(
+    describes_values ? GetTypeFromSchema(*schema.dictionary, schema.metadata)
+                     : GetArrowLogicalType(*schema.dictionary));
+  return indices;
 }
 
 ArrowArrayPhysicalType ArrowType::GetPhysicalType() const {
@@ -547,9 +553,9 @@ ArrowArrayPhysicalType ArrowType::GetPhysicalType() const {
 }
 
 std::unique_ptr<ArrowType> ArrowType::GetTypeFromSchema(
-  const ArrowSchema& schema) {
+  const ArrowSchema& schema, const char* metadata) {
   std::string_view details;
-  const auto* extension = ArrowExtension::Read(schema.metadata, details);
+  const auto* extension = ArrowExtension::Read(metadata, details);
   if (extension && extension->type == LogicalTypeId::GEOMETRY) {
     return GeoArrowType(extension->name, schema, details);
   }

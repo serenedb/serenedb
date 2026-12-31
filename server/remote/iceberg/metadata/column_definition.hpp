@@ -18,6 +18,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/parser/expression/constant.hpp"
+#include "server/remote/iceberg/metadata/type.hpp"
 #include "server/remote/iceberg/rest/primitive_type.hpp"
 #include "server/remote/iceberg/rest/primitive_type_value.hpp"
 #include "server/remote/iceberg/rest/struct_field.hpp"
@@ -28,12 +29,13 @@ namespace duckdb {
 struct IcebergColumnDefinition {
  public:
   static std::unique_ptr<IcebergColumnDefinition> ParseStructField(
-    const rest_api_objects::StructField& field);
+    const rest_api_objects::StructField& field,
+    const IcebergProperties& properties);
 
  public:
   static LogicalType ParsePrimitiveType(
-    const rest_api_objects::PrimitiveType& type);
-  static LogicalType ParsePrimitiveTypeString(const std::string& type_str);
+    const rest_api_objects::PrimitiveType& type,
+    const IcebergProperties& properties);
   static LogicalType ParseDecimalType(std::string_view type_str);
   static Value ParsePrimitiveValue(
     const LogicalType& type,
@@ -70,6 +72,9 @@ struct IcebergColumnDefinition {
   std::optional<std::string> doc;
   std::string name;
   LogicalType type;
+  //! How the table names the type of a geometry or geography column: other
+  //! names can stand for the same coordinate system or edges
+  std::string geo_type;
   std::unique_ptr<Value> initial_default;
   std::unique_ptr<Value> write_default;
 

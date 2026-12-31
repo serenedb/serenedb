@@ -409,7 +409,7 @@ both_ends	last_end
 LINESTRING(-1 0,0 0,0 0,10 0,10 0,15 0)	LINESTRING(0 0,0 0,0 3,0 8)
 
 
-# A line of one vertex has its measure everywhere, and one without vertices has none.
+# A line of one vertex has its measure everywhere, one without vertices has none, and an empty point is nowhere on a line.
 query
 SELECT ST_InterpolatePoint(ST_MakeLine(ARRAY['POINT M (1 1 7)'::geometry]), 'POINT(0 0)'::geometry) AS one_vertex;
 ----
@@ -424,12 +424,19 @@ SELECT ST_InterpolatePoint('LINESTRING M EMPTY'::geometry, 'POINT(0 0)'::geometr
 db error: ERROR: Input geometry is empty
 
 
+onlyif postgres
+statement error
+SELECT ST_InterpolatePoint('LINESTRING M (0 0 0, 10 0 20)'::geometry, 'POINT EMPTY'::geometry) AS no_place;
+----
+db error: ERROR: Input geometry is empty
+
+
 skipif postgres
 query
-SELECT ST_InterpolatePoint('LINESTRING M EMPTY'::geometry, 'POINT(0 0)'::geometry) AS no_vertex;
+SELECT ST_InterpolatePoint('LINESTRING M EMPTY'::geometry, 'POINT(0 0)'::geometry) AS no_vertex, ST_InterpolatePoint('LINESTRING M (0 0 0, 10 0 20)'::geometry, 'POINT EMPTY'::geometry) AS no_place;
 ----
-no_vertex
-NULL
+no_vertex	no_place
+NULL	NULL
 
 
 # Every fraction of a line without length is at its place.

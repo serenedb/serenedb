@@ -269,8 +269,9 @@ catalog::RemoteObject DescribeView(catalog::RemotePath path,
         return known.object_1.schema_id == version->schema_id;
       });
     if (schema != view.metadata.schemas.end()) {
-      for (const auto& column :
-           duckdb::IcebergTableSchema::ParseSchema(*schema)->columns) {
+      for (const auto& column : duckdb::IcebergTableSchema::ParseSchema(
+                                  *schema, view.metadata.properties)
+                                  ->columns) {
         object.columns.push_back(DescribeColumn(*column));
       }
     }

@@ -109,6 +109,8 @@ class CoordinateReferenceSystem {
   std::optional<CoordinateReferenceSystem> ToProjJson() const;
 
   uint32_t GetSrid() const { return srid; }
+  //! Whether the name says all about the system: an authority defines it
+  bool IsRegistered() const;
   Ellipsoid GetEllipsoid() const;
   bool IsProjected() const;
   static bool IsProjected(uint32_t srid);

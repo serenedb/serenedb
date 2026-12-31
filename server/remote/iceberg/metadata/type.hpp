@@ -13,20 +13,30 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <string>
 #include <string_view>
 
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "server/remote/iceberg/rest/primitive_type_value.hpp"
 #include "server/remote/iceberg/rest/type.hpp"
 
 namespace duckdb {
 
+using IcebergProperties =
+  irs::containers::FlatHashMap<std::string, std::string>;
+
 class IcebergTypeHelper {
  public:
+  //! What stands before the name of the table property that defines a
+  //! coordinate system
+  static constexpr std::string_view kDefinedBy = "projjson:";
+
   static rest_api_objects::StructField CreateIcebergRestType(
     std::string_view name, const LogicalType& type, bool required,
     const Value& default_value, absl::FunctionRef<idx_t()> get_next_id,
-    idx_t iceberg_version);
+    idx_t iceberg_version, IcebergProperties& properties);
   static std::string LogicalTypeToIcebergType(const LogicalType& type);
   //! The lowest format version whose spec allows this type, including any
   //! nested types

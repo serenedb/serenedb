@@ -486,7 +486,8 @@ statement ok
 RESET explain_output;
 
 query
-SELECT json_serialize_plan('SELECT count(*) FROM a JOIN b ON ST_Contains(b.geom, a.geom)', optimize := true)::json ->> 'error_message' AS error;
+SELECT plan ->> 'error' AS failed, contains(plan::text, '"type":"LOGICAL_SPATIAL_JOIN"') AS names_join, contains(plan::text, '"conditions":"st_contains(geom, geom)"') AS names_condition
+FROM (SELECT json_serialize_plan('SELECT count(*) FROM a JOIN b ON ST_Contains(b.geom, a.geom)', optimize := true)::json AS plan) AS s;
 ----
-error
-Operator 'LOGICAL_SPATIAL_JOIN' does not support serialization
+failed	names_join	names_condition
+false	t	t

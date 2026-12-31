@@ -1484,7 +1484,7 @@ Returns the part of a line between two fractions of its length. The fractions of
 
 #### `ST_LineLocatePoint(line, point)` {#st_linelocatepoint-function}
 
-Returns the fraction along a line at which it passes closest to the given point.
+Returns the fraction along a line at which it passes closest to the given point. An empty line or an empty point gives `NULL`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_linelocatepoint" />
 
@@ -1512,7 +1512,7 @@ The rings of a polygon are cut where the measure along their edges reaches a bou
 
 #### `ST_InterpolatePoint(line, point)` {#st_interpolatepoint-function}
 
-Returns the M value of a line at the position closest to `point`. It is the inverse of `ST_LocateAlong`.
+Returns the M value of a line at the position closest to `point`. It is the inverse of `ST_LocateAlong`. An empty line or an empty point gives `NULL`.
 
 ## Tracks
 
@@ -1888,7 +1888,7 @@ Calling one of these reports that the function does not exist.
 -   **`ST_Expand`** by a negative distance that leaves nothing gives `NULL` for a box and an empty polygon for a geometry, where PostGIS swaps the corners.
 -   **`ST_RemoveRepeatedPoints`** keeps the empty lines of a `GEOMETRYCOLLECTION`.
 -   **`ST_AsGeoJSON(row, ...)`** takes the name of the column and the digits once for the whole query, not from every row.
--   **`ST_ClosestPointOfApproach`, `ST_DistanceCPA` and `ST_CPAWithin`** take tracks of a single vertex, and give `NULL` for one without vertices, both an error in PostGIS. So does `ST_InterpolatePoint`.
+-   **`ST_ClosestPointOfApproach`, `ST_DistanceCPA` and `ST_CPAWithin`** take tracks of a single vertex, and give `NULL` for one without vertices, both an error in PostGIS. So does `ST_InterpolatePoint`, which gives `NULL` for an empty point as well.
 -   **`ST_Project`** of a `GEOGRAPHY` gives `NULL` for an empty point, and the point itself between two equal ones.
 -   **`ST_CoverageSimplify`** gives `NULL` for a tolerance that is `NULL`.
 -   **`ST_GeomFromGML`** follows a member that is only a link to a geometry elsewhere in the text.

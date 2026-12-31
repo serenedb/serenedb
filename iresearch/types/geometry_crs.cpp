@@ -66,6 +66,10 @@ const CoordinateReferenceSystem& CoordinateReferenceSystem::Wgs84() {
   return crs;
 }
 
+bool CoordinateReferenceSystem::IsRegistered() const {
+  return srid != 0 || OgcSystemOf(identifier);
+}
+
 bool CoordinateReferenceSystem::IsProjected() const {
   if (srid != 0 || !IsComplete()) {
     return IsProjected(srid);

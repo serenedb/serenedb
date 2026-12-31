@@ -60,13 +60,16 @@ void ValidateIdentifierField(const IcebergTableSchema& schema,
 }  // namespace
 
 std::shared_ptr<IcebergTableSchema> IcebergTableSchema::ParseSchema(
-  const rest_api_objects::Schema& schema) {
+  const rest_api_objects::Schema& schema,
+  const std::optional<IcebergProperties>& properties) {
+  static const IcebergProperties kNoProperties;
   auto res = std::make_shared<IcebergTableSchema>();
   D_ASSERT(schema.object_1.schema_id);
   res->schema_id = *schema.object_1.schema_id;
   irs::containers::ReserveMore(res->columns, schema.struct_type.fields.size());
   for (auto& field : schema.struct_type.fields) {
-    res->columns.push_back(IcebergColumnDefinition::ParseStructField(*field));
+    res->columns.push_back(IcebergColumnDefinition::ParseStructField(
+      *field, properties ? *properties : kNoProperties));
   }
   if (auto& identifier_field_ids = schema.object_1.identifier_field_ids) {
     res->identifier_field_ids = *identifier_field_ids;

@@ -355,12 +355,14 @@ struct Located {
   }
 };
 
-Values RequirePoint(const GeometryRow& row, const char* function) {
+std::optional<Values> RequirePoint(const GeometryRow& row,
+                                   const char* function) {
   if (!row.IsPoint()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(function, ": the second argument must be a point"));
   }
-  return PointOf(row).at;
+  const auto point = PointOf(row);
+  return point.empty ? std::nullopt : std::optional{point.at};
 }
 
 template<typename Space>
@@ -370,12 +372,12 @@ std::optional<double> LocatePoint(LineReader& reader, const Space& space,
   constexpr const char* kName = "ST_LineLocatePoint";
   const auto line = reader.Read(row, kName);
   const auto at = RequirePoint(point, kName);
-  if (!line || PointOf(point).empty) {
+  if (!line || !at) {
     return std::nullopt;
   }
   Track track{space, reader.ends};
   track.Follow(*line, kName);
-  const auto found = Located<Space>::Find(space, *line, at);
+  const auto found = Located<Space>::Find(space, *line, *at);
   if (!found || track.Length() == 0) {
     return found ? 1.0 : 0.0;
   }
@@ -828,9 +830,12 @@ void InterpolateMeasure(DataChunk& args, ExpressionState&, Vector& result) {
       }
       RequireAxis(row, kM, kName);
       const auto at = RequirePoint(point, kName);
+      if (!at) {
+        return std::nullopt;
+      }
       tree.Read(row);
       const auto& line = tree.RunsOf(tree.Root())[0];
-      const auto found = Located<OnPlane>::Find(OnPlane{}, line, at);
+      const auto found = Located<OnPlane>::Find(OnPlane{}, line, *at);
       if (!found) {
         return line.size() == 0 ? std::nullopt : std::optional{line.At(kM, 0)};
       }

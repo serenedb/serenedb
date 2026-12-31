@@ -17,13 +17,17 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <utility>
+
 #include "iresearch/types/blob.hpp"
+#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/remote/iceberg/constants.hpp"
 #include "server/remote/iceberg/rest/list_type.hpp"
@@ -37,6 +41,21 @@ namespace duckdb {
 static std::string ConvertBlobDefault(const string_t& str) {
   return absl::BytesToHexString<true>(str.AsView());
 }
+
+namespace {
+
+std::string DefiningProperty(const CoordinateReferenceSystem& crs) {
+  if (crs.GetType() != CoordinateReferenceSystemType::PROJJSON ||
+      crs.IsRegistered()) {
+    return {};
+  }
+  irs::Sha256 hash;
+  hash.Update(crs.GetDefinition());
+  const auto digest = irs::ToHex(hash.Finish());
+  return absl::StrCat("crs-", std::string_view{digest.data(), 16});
+}
+
+}  // namespace
 
 std::string IcebergTypeHelper::LogicalTypeToIcebergType(
   const LogicalType& type) {
@@ -96,9 +115,14 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(
     case LogicalTypeId::GEOGRAPHY: {
       const bool on_globe = type.id() == LogicalTypeId::GEOGRAPHY;
       const auto* crs = GeoType::GetCRS(type);
-      const std::string_view name =
-        crs ? std::string_view{crs->GetIdentifier()}
-            : CoordinateReferenceSystem::kUnknownInFiles;
+      const auto name = [&] -> std::string {
+        if (!crs) {
+          return std::string{CoordinateReferenceSystem::kUnknownInFiles};
+        }
+        const auto property = DefiningProperty(*crs);
+        return property.empty() ? crs->GetIdentifier()
+                                : absl::StrCat(kDefinedBy, property);
+      }();
       if (absl::EqualsIgnoreCase(
             name, CoordinateReferenceSystem::Wgs84().GetIdentifier())) {
         return on_globe ? "geography" : "geometry";
@@ -291,7 +315,7 @@ int32_t IcebergTypeHelper::MinimumFormatVersion(const LogicalType& type) {
 rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(
   std::string_view name, const LogicalType& type, bool required,
   const Value& default_val, absl::FunctionRef<idx_t()> get_next_id,
-  idx_t iceberg_version) {
+  idx_t iceberg_version, IcebergProperties& properties) {
   rest_api_objects::StructField result;
   result.id = static_cast<int32_t>(get_next_id());
   result.name = name;
@@ -315,13 +339,13 @@ rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(
 
       auto key_field =
         CreateIcebergRestType("key", MapType::KeyType(type), true, Value(),
-                              get_next_id, iceberg_version);
+                              get_next_id, iceberg_version, properties);
       rest_type.map_type->key_id = key_field.id;
       rest_type.map_type->key = std::move(key_field.type);
 
       auto value_field =
         CreateIcebergRestType("value", MapType::ValueType(type), false, Value(),
-                              get_next_id, iceberg_version);
+                              get_next_id, iceberg_version, properties);
       rest_type.map_type->value_id = value_field.id;
       rest_type.map_type->value = std::move(value_field.type);
       rest_type.map_type->value_required = value_field.required;
@@ -343,16 +367,16 @@ rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(
         rest_type.struct_type->fields.push_back(
           std::make_unique<rest_api_objects::StructField>(
             CreateIcebergRestType(child_name, child_type, false, child_default,
-                                  get_next_id, iceberg_version)));
+                                  get_next_id, iceberg_version, properties)));
       }
       return result;
     }
     case LogicalTypeId::LIST: {
       rest_type.list_type = rest_api_objects::ListType();
 
-      auto element_field =
-        CreateIcebergRestType("element", ListType::GetChildType(type), false,
-                              Value(), get_next_id, iceberg_version);
+      auto element_field = CreateIcebergRestType(
+        "element", ListType::GetChildType(type), false, Value(), get_next_id,
+        iceberg_version, properties);
       rest_type.list_type->type = "list";
       rest_type.list_type->element_id = element_field.id;
       rest_type.list_type->element = std::move(element_field.type);
@@ -369,6 +393,13 @@ rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(
       rest_type.primitive_type = rest_api_objects::PrimitiveType();
       rest_type.primitive_type->value =
         IcebergTypeHelper::LogicalTypeToIcebergType(type);
+      if (const auto* crs =
+            GeoType::IsGeo(type) ? GeoType::GetCRS(type) : nullptr) {
+        if (auto property = DefiningProperty(*crs); !property.empty()) {
+          properties.insert_or_assign(std::move(property),
+                                      crs->GetDefinition());
+        }
+      }
       return result;
   }
 }

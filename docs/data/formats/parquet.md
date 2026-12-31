@@ -474,6 +474,8 @@ A condition on the shapes, such as `&&` or `ST_Intersects`, skips the row groups
 | `V2` | GeoParquet 2.0 and Parquet's type | yes | by Parquet's type |
 | `NONE` | Parquet's type | yes | yes |
 
+Any program that reads Parquet can open a `V1` file, and sees plain binary columns if it knows nothing of shapes. The other three versions use Parquet's own types, and a program that doesn't know these may refuse the whole file.
+
 Shapes that a file doesn't describe read back as `BLOB` values with WKB, which [`ST_GeomFromWKB`](../../reference/sql/functions/geometry.md) turns into geometries.
 
 With the [setting](../../reference/settings.md) `enable_geoparquet_conversion` off, GeoParquet metadata is neither read nor written: a column of a GeoParquet file has the type Parquet gives it, `BLOB` for WKB and structs and lists for a native encoding.

@@ -57,11 +57,13 @@ class LogicalSpatialJoin final : public LogicalJoin {
  public:
   static constexpr auto TYPE = LogicalOperatorType::LOGICAL_SPATIAL_JOIN;
 
-  LogicalSpatialJoin(JoinType type, SpatialJoinConditions conditions)
+  explicit LogicalSpatialJoin(JoinType type,
+                              SpatialJoinConditions conditions = {})
     : LogicalJoin{type, TYPE}, conditions{std::move(conditions)} {}
 
   InsertionOrderPreservingMap<std::string> ParamsToString() const final;
-  bool SupportSerialization() const final { return false; }
+  void Serialize(Serializer& serializer) const final;
+  std::unique_ptr<LogicalOperator> Copy() const final;
 
   SpatialJoinConditions conditions;
   std::vector<SpatialFilterTarget> filter_targets;

@@ -15,5 +15,6 @@ set(DBGEN_OBJECT_FILES
    PARENT_SCOPE)
 
 target_link_libraries(dbgen PRIVATE iresearch)
+add_dependencies(dbgen server_codegen)
 target_compile_options(dbgen PRIVATE -w)
 target_compile_options(dbgen PRIVATE ${SDB_NO_COVERAGE_FLAGS})

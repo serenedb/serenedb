@@ -444,6 +444,15 @@ std::string BoxRenderer::TruncateValue(std::string_view value,
   return std::string(value.substr(start_pos, pos - start_pos));
 }
 
+std::string BoxRenderer::ShortenValue(std::string_view value,
+                                      idx_t column_width, idx_t& render_width) {
+  idx_t pos = 0;
+  render_width = BoxRendererConfig::DOTDOTDOT_LENGTH;
+  auto result = TruncateValue(value, column_width, pos, render_width);
+  result += BoxRendererConfig::DOTDOTDOT;
+  return result;
+}
+
 void BoxRendererImplementation::RenderValue(
   BaseResultRenderer& ss, const std::string& value, idx_t column_width,
   ResultRenderType render_mode,
@@ -469,13 +478,9 @@ void BoxRendererImplementation::RenderValue(
     // the string is too large to fit in this column!
     // the size of this column must have been reduced
     // figure out how much of this value we can render
-    idx_t pos = 0;
-    idx_t current_render_width = config.DOTDOTDOT_LENGTH;
-    small_value = BoxRenderer::TruncateValue(value, column_width, pos,
-                                             current_render_width);
-    max_render_pos = small_value.size();
-    small_value += config.DOTDOTDOT;
-    render_width = current_render_width;
+    small_value = BoxRenderer::ShortenValue(value, column_width, render_width);
+    max_render_pos =
+      small_value.size() - std::string_view{config.DOTDOTDOT}.size();
     render_value = std::reference_wrapper<const std::string>(small_value);
   }
   auto padding_count = (column_width - render_width) + 2;

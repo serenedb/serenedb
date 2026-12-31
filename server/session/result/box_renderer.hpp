@@ -147,6 +147,8 @@ class BoxRenderer {
                                           char decimal_sep);
   static std::string TruncateValue(std::string_view value, idx_t column_width,
                                    idx_t& pos, idx_t& current_render_width);
+  static std::string ShortenValue(std::string_view value, idx_t column_width,
+                                  idx_t& render_width);
 
  private:
   //! The configuration used for rendering

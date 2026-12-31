@@ -385,17 +385,10 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p,
 void ShellTableRenderInfo::TruncateValueIfRequired(std::string& value,
                                                    idx_t& render_length,
                                                    idx_t max_render_width) {
-  if (render_length <= max_render_width) {
-    return;
+  if (render_length > max_render_width) {
+    value = duckdb::BoxRenderer::ShortenValue(value, max_render_width,
+                                              render_length);
   }
-  duckdb::BoxRendererConfig config;
-  idx_t pos = 0;
-  idx_t value_render_width = 0;
-  value = duckdb::BoxRenderer::TruncateValue(
-            value, max_render_width - config.DOTDOTDOT_LENGTH, pos,
-            value_render_width) +
-          config.DOTDOTDOT;
-  render_length = value_render_width + config.DOTDOTDOT_LENGTH;
 }
 
 void ShellTableRenderInfo::Truncate(idx_t max_render_width) {

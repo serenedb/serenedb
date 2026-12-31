@@ -30,7 +30,9 @@
 #include "server/remote/iceberg/function/functions.hpp"
 #include "server/remote/iceberg/function/listing.hpp"
 #include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/metadata/partition_spec.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
 #include "server/remote/iceberg/metadata/table_schema.hpp"
 #include "server/remote/iceberg/statistics/predicate_stats.hpp"
 
@@ -75,15 +77,20 @@ class ListedFields {
       const auto& spec = manifest.GetPartitionSpec(_scan.metadata);
       manifest.CheckPartitions(spec);
       const auto& field = spec.fields[_field];
-      const auto& source = IcebergTableSchema::GetFromColumnIndex(
-        _scan.schema.columns, _scan.schema.GetSourceIdMap().at(field.source_id),
-        0);
+      auto source = _scan.schema.TryGetColumnByFieldId(field.source_id);
+      const auto& type = source ? source->type
+                                : IcebergPartitionConstants::GetSourceType(
+                                    field, _scan.schema, _scan.metadata);
+      if (!source) {
+        source = _scan.metadata.FindColumnByFieldId(
+          static_cast<int32_t>(field.source_id));
+      }
       _row = {
         .manifest = &manifest,
         .field = &field,
         .summary = &summaries[_field++],
-        .source = &source,
-        .type = field.transform.GetSerializedType(source.type),
+        .source = source.get(),
+        .type = field.transform.GetSerializedType(type),
       };
       return &_row;
     }

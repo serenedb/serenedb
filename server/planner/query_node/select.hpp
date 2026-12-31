@@ -119,6 +119,11 @@ class BoundSelectNode : public BoundQueryNode {
   TableIndex GetRootIndex() override {
     return need_prune ? prune_index : projection_index;
   }
+  //! The expression in the SELECT list that `expr` names by its alias
+  const Expression* AliasedBy(const Expression& expr) const;
 };
+
+void InlineLateralAliases(std::unique_ptr<Expression>& expr,
+                          const BoundSelectNode& node);
 
 }  // namespace duckdb

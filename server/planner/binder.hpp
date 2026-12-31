@@ -910,7 +910,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::unique_ptr<Expression> condition,
     std::unique_ptr<LogicalOperator> root);
   void PlanSubqueries(std::unique_ptr<Expression>& expr,
-                      std::unique_ptr<LogicalOperator>& root);
+                      std::unique_ptr<LogicalOperator>& root,
+                      const BoundSelectNode* select = nullptr);
   std::unique_ptr<Expression> PlanSubquery(
     BoundSubqueryExpression& expr, std::unique_ptr<LogicalOperator>& root);
   std::unique_ptr<LogicalOperator> PlanLateralJoin(

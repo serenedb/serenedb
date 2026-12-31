@@ -1,0 +1,79 @@
+# An alias of the SELECT list read by a condition with a subquery
+
+statement ok
+CREATE TABLE abs_t (b INT);
+
+statement ok
+INSERT INTO abs_t VALUES (4), (5);
+
+statement ok
+CREATE TABLE abs_u (v INT);
+
+statement ok
+INSERT INTO abs_u VALUES (25), (5);
+
+query
+SELECT b AS y, y IN (SELECT v FROM abs_u) AS found FROM abs_t ORDER BY y;
+----
+y	found
+4	f
+5	t
+
+query
+SELECT b AS y, y <> 0 AND 100 / b IN (SELECT v FROM abs_u) AS found FROM abs_t ORDER BY y;
+----
+y	found
+4	t
+5	f
+
+query
+SELECT b AS y, y = 0 OR 100 / y NOT IN (SELECT v FROM abs_u) AS found FROM abs_t ORDER BY y;
+----
+y	found
+4	f
+5	t
+
+skipif duckdb
+query
+SELECT b AS y, y + 20 AS z, z IN (SELECT v FROM abs_u) AS found, NOT found AS lost, lost = (z IN (SELECT v FROM abs_u)) AS never FROM abs_t ORDER BY y;
+----
+y	z	found	lost	never
+4	24	f	t	f
+5	25	t	f	f
+
+query
+SELECT b AS y, CASE WHEN y = 4 THEN NULL WHEN y > 0 THEN y = ANY (SELECT v FROM abs_u) END AS found FROM abs_t ORDER BY y;
+----
+y	found
+4	NULL
+5	t
+
+query
+SELECT sum(b) AS s, s > 0 AND s + 16 IN (SELECT v FROM abs_u) AS found, row_number() OVER () AS n, n + 4 IN (SELECT v FROM abs_u) AS numbered FROM abs_t;
+----
+s	found	n	numbered
+9	t	1	t
+
+query
+SELECT b AS y, y IN (SELECT v FROM abs_u WHERE v > abs_t.b - 1) AS found, (y, y) IN (SELECT v, v FROM abs_u) AS pair FROM abs_t ORDER BY y;
+----
+y	found	pair
+4	f	f
+5	t	t
+
+# A value that is computed once can't be computed again for the subquery
+skipif duckdb
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE low AND found) AS low_and_found FROM (SELECT random() AS r, r < 2 AS low, r < 2 AND 100 / b IN (SELECT v FROM abs_u) AS found FROM abs_t);
+----
+rows	low_and_found
+2	1
+
+statement error side effects
+SELECT random() AS r, r IN (SELECT v FROM abs_u) AS found FROM abs_t;
+
+statement ok
+DROP TABLE abs_t;
+
+statement ok
+DROP TABLE abs_u;

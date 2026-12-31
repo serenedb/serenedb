@@ -1719,16 +1719,15 @@ void BoxRendererImplementation::ComputeRenderWidths(
     idx_t column_name_width = irs::utf8_utils::RenderWidth(column_name);
     idx_t column_type_width = 0;
 
-    header_row.values.emplace_back(column_name, ResultRenderType::COLUMN_NAME,
-                                   ValueRenderAlignment::MIDDLE, optional_idx(),
-                                   column_name_width);
+    header_row.values.emplace_back(
+      std::move(column_name), ResultRenderType::COLUMN_NAME,
+      ValueRenderAlignment::MIDDLE, optional_idx(), column_name_width);
     if (config.render_mode == RenderMode::ROWS) {
       auto column_type = RenderType(result_types[c]);
-      column_type_width =
-        irs::utf8_utils::RenderWidth(RenderType(result_types[c]));
-      type_row.values.emplace_back(column_type, ResultRenderType::COLUMN_TYPE,
-                                   ValueRenderAlignment::MIDDLE, optional_idx(),
-                                   column_type_width);
+      column_type_width = irs::utf8_utils::RenderWidth(column_type);
+      type_row.values.emplace_back(
+        std::move(column_type), ResultRenderType::COLUMN_TYPE,
+        ValueRenderAlignment::MIDDLE, optional_idx(), column_type_width);
     }
     column_widths.push_back(
       std::max<idx_t>(column_name_width, column_type_width));

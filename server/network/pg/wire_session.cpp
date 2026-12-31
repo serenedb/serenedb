@@ -1190,7 +1190,9 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
       co_await DriveStatementToResult(std::move(statement), pending, wire);
     if (&statement == &statements.back()) {
       if (Session().InImplicitBlock() && !_connection_ctx->cursors.empty()) {
-        not_held = co_await HoldCursors();
+        if (auto err = co_await HoldCursors()) {
+          irs::ThrowSqlError(std::move(*err));
+        }
       }
       if (auto err = CommitImplicitBlock()) {
         irs::ThrowSqlError(std::move(*err));
@@ -2595,7 +2597,8 @@ CursorStep PgWireSession::MoveCursor(const duckdb::FetchStatement& fetch) {
   auto& exec = portal.exec;
   const auto passed = exec.wire->rows.load(std::memory_order_relaxed);
   const auto end = exec.kept ? exec.kept->End() : passed;
-  const auto step = portal.cursor->Step(fetch.target, passed, end);
+  const auto step =
+    portal.cursor->Step(fetch.target, fetch.moves, passed, end);
   const bool needs_all =
     step.position > end ||
     (fetch.target.direction == duckdb::FetchDirection::Absolute &&

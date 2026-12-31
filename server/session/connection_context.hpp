@@ -230,6 +230,7 @@ class ConnectionContext final
     bool catalog = false;
     bool during_execution = false;
     mutable std::atomic<bool> uses_files = false;
+    mutable std::atomic<bool> looks_at_files = false;
     duckdb::optional_ptr<duckdb::StatementProperties> properties;
     mutable std::vector<std::string> storage_locations;
     mutable absl::Mutex recording;

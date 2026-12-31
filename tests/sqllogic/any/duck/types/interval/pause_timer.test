@@ -1,0 +1,16 @@
+query
+SELECT hero, year(try(to_millennia(sign * (178956 + overtime)))) AS millennia,
+       year(try(to_centuries(sign * (1789569 + overtime)))) AS centuries,
+       year(try(to_decades(sign * (17895697 + overtime)))) AS decades,
+       year(try(to_quarters(sign * (715827882 + overtime)))) AS quarters,
+       epoch_us(try(to_minutes(sign * (153722867280 + overtime)))) AS micros
+FROM (VALUES ('Pudge', 1, 0), ('Pausing', 1, 1), ('Rubick', -1, 0),
+             ('Chinchopa', -1, 1), ('Reconnected', 0, 1)) t(hero, sign, overtime)
+ORDER BY hero;
+----
+hero	millennia	centuries	decades	quarters	micros
+Chinchopa	NULL	NULL	NULL	NULL	NULL
+Pausing	NULL	NULL	NULL	NULL	NULL
+Pudge	178956000	178956900	178956970	178956970	9223372036800000000
+Reconnected	0	0	0	0	0
+Rubick	-178956000	-178956900	-178956970	-178956970	-9223372036800000000

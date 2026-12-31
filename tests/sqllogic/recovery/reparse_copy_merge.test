@@ -1,0 +1,67 @@
+control substitution on
+
+statement ok
+CREATE TABLE forecast (city VARCHAR PRIMARY KEY, weather VARCHAR, "dress code" VARCHAR);
+
+statement ok
+CREATE TABLE reports (weather VARCHAR, "dress code" VARCHAR, city VARCHAR);
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement ok
+INSERT INTO forecast VALUES
+    ('Ohio', 'cold', 'winter coat'),
+    ('Doge Park', 'hot', 'much sunscreen'),
+    ('Atlantis', 'wet', 'snorkel');
+
+statement ok
+EXPLAIN (FORMAT JSON) INSERT INTO forecast VALUES ('Ohio', 'hot', 'shorts');
+
+statement ok
+EXPLAIN ANALYZE (FORMAT JSON) INSERT INTO forecast VALUES ('Cat Cafe', 'cold', 'loaf mode');
+
+statement ok
+COPY (
+  SELECT * FROM (VALUES
+    ('Ohio', 'pord', 'jacket, maybe?'),
+    ('Doge Park', 'hot', 'wow'),
+    ('Cat Cafe', 'hot', 'liquid mode'),
+    ('Gotham', 'cold', 'cape'),
+    ('Bikini Bottom', 'wet', 'square pants')
+  ) AS t(city, weather, outfit) ORDER BY city
+) TO '${__TEST_DIR__}/forecast.csv' (FORMAT csv, HEADER, DELIMITER '|', FORCE_QUOTE (outfit));
+
+statement ok
+COPY reports (city, weather, "dress code") FROM '${__TEST_DIR__}/forecast.csv'
+(FORMAT csv, DELIMITER '|', HEADER) WHERE weather <> 'wet';
+
+query rowsort
+MERGE INTO forecast AS old USING reports AS new USING (city)
+WHEN MATCHED AND old.weather = new.weather THEN DO NOTHING
+WHEN MATCHED THEN UPDATE BY NAME
+WHEN NOT MATCHED AND new.weather = 'pord' THEN ERROR 'Nobody knows what to wear'
+WHEN NOT MATCHED THEN INSERT BY NAME
+WHEN NOT MATCHED BY SOURCE THEN DELETE
+RETURNING merge_action, old.city;
+----
+merge_action	city
+DELETE	Atlantis
+INSERT	Gotham
+UPDATE	Cat Cafe
+UPDATE	Ohio
+
+statement ok
+COPY forecast ("dress code", city, weather) TO '${__TEST_DIR__}/forecast.parquet' (FORMAT parquet);
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT city, weather, "dress code" FROM read_parquet('${__TEST_DIR__}/forecast.parquet') ORDER BY city;
+----
+city	weather	dress code
+Cat Cafe	hot	liquid mode
+Doge Park	hot	much sunscreen
+Gotham	cold	cape
+Ohio	pord	jacket, maybe?

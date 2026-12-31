@@ -23,6 +23,9 @@ class LogicalSpatialJoin final : public LogicalJoin {
   explicit LogicalSpatialJoin(JoinType join_type)
     : LogicalJoin(join_type, TYPE) {}
 
+  void Serialize(Serializer& serializer) const final;
+  std::unique_ptr<LogicalOperator> Copy() const final;
+
   bool has_const_distance = false;
   double const_distance = 0.0;
   std::unique_ptr<Expression> spatial_predicate;

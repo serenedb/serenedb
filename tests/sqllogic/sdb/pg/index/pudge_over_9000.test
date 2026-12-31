@@ -1,0 +1,54 @@
+statement ok
+CREATE TABLE ladder (hero TEXT PRIMARY KEY, mmr INTEGER);
+
+statement ok
+INSERT INTO ladder VALUES ('Pudge', 9), ('Chinchopa', 9001), ('Roshan', 90), ('Riki', NULL);
+
+statement ok
+CREATE INDEX ladder_idx ON ladder USING inverted (mmr, (mmr::VARCHAR)) INCLUDE (hero);
+
+statement error
+SELECT hero FROM ladder_idx WHERE mmr @@ ts_like('9_');
+----
+db error: ERROR: ts_like field is not VARCHAR
+HINT: ts_like requires a VARCHAR column with identity or wildcard analyzer.
+
+
+statement error
+SELECT hero FROM ladder_idx WHERE mmr @@ ts_starts_with('9');
+----
+db error: ERROR: ts_starts_with field is not VARCHAR
+HINT: Example: ts_starts_with('pre'). ts_starts_with requires a VARCHAR column.
+
+
+statement error
+SELECT hero FROM ladder_idx WHERE mmr @@ ts_levenshtein('9000', 1);
+----
+db error: ERROR: ts_levenshtein field is not VARCHAR
+HINT: Example: ts_levenshtein('test', 1, prefix := 'pre'). Distance must be 0-4 (0-3 with transpositions). `transpositions := false` counts swapping two adjacent characters as two edits, `prefix` must match exactly, and `starts_with := true` matches the terms that start within the distance of the text; `transpositions` and `prefix` may also follow the distance by position. If distance is omitted (ts_levenshtein('test')), it is picked automatically from the term length (0 for <=2 chars, 1 for 3-5, 2 for >=6).
+
+
+query
+EXPLAIN (FORMAT json)
+SELECT hero FROM ladder_idx WHERE mmr::VARCHAR @@ ts_starts_with('9');
+----
+QUERY PLAN
+<slt:ignore>"Index": "ladder_idx"<slt:ignore>"name": "Starts With"<slt:ignore>"Field": "<slt:ignore>mmr<slt:ignore>(string)"<slt:ignore>"Prefix": "9"<slt:ignore>
+
+query
+SELECT 'over 9000' AS badge, hero FROM ladder_idx WHERE mmr @@ ts_gt(9000)
+UNION ALL
+SELECT 'almost 9000', hero FROM ladder_idx WHERE mmr::VARCHAR @@ ts_levenshtein('9000', 1)
+UNION ALL
+SELECT 'two digits', hero FROM ladder_idx WHERE mmr::VARCHAR @@ ts_like('9_')
+UNION ALL
+SELECT 'starts with 9', hero FROM ladder_idx WHERE mmr::VARCHAR @@ ts_starts_with('9')
+ORDER BY badge, hero;
+----
+badge	hero
+almost 9000	Chinchopa
+over 9000	Chinchopa
+starts with 9	Chinchopa
+starts with 9	Pudge
+starts with 9	Roshan
+two digits	Roshan

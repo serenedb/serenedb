@@ -13,7 +13,7 @@ Code that many directories share and that knows nothing of indexes, segments and
 | `error` | errors: the exceptions, PostgreSQL's error codes, and the place in the query |
 | `geo` | shapes on the globe: GeoJSON, WKB and their encoding |
 | `geo/s2` | shapes the S2 library doesn't have |
-| `hash` | hashes and checksums |
+| `hash` | cryptographic hashes, and the slots of hash tables that aren't containers |
 | `icu` | Unicode text: case, normalization, boundaries, properties, UTF-8 |
 | `icu/collation` | the order of strings in a language |
 | `icu/datetime` | calendars and time zones |

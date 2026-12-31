@@ -983,9 +983,11 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
         }
         typename T::mapped_type val{};
         self(val);
-        [[maybe_unused]] const bool emplaced =
-          value.emplace(std::move(key), std::move(val)).second;
-        SDB_ASSERT(emplaced);
+        if (!value.emplace(std::move(key), std::move(val)).second)
+          [[unlikely]] {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                          ERR_MSG("JSON: duplicate key '", name, "'"));
+        }
       });
     } else if constexpr (kIsTuple<T>) {
       constexpr size_t kSize = std::tuple_size_v<T>;

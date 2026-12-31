@@ -62,13 +62,11 @@ class WindowConstantAggregatorGlobalState : public WindowAggregatorGlobalState {
   }
   template<typename OP>
   void VisitPartitions(const idx_t row_idx, const idx_t count, OP&& op) const {
-    for (idx_t begin = 0; begin < count;) {
-      idx_t n = 1;
-      const auto end = WindowBoundariesState::FindNextStart(
-        partition_mask, row_idx + begin + 1, row_idx + count, n);
-      op(Starts(row_idx + begin), begin, end - row_idx);
-      begin = end - row_idx;
-    }
+    WindowBoundariesState::VisitPartitions(
+      partition_mask, row_idx, row_idx + count,
+      [&](const idx_t begin, const idx_t end) {
+        op(Starts(begin), begin - row_idx, end - row_idx);
+      });
   }
 
   const Vector& ResultsOf(const idx_t partition) const {
@@ -134,11 +132,10 @@ WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(
     states(client, aggr) {}
 
 void WindowConstantAggregatorGlobalState::Prepare() {
-  steps.Run(COUNT, starts_before.size(), [&](const idx_t unit) {
-    const auto begin = unit * UNIT_ROWS;
-    starts_before[unit] =
-      partition_mask.CountValid(begin, std::min(begin + UNIT_ROWS, row_count));
-  });
+  steps.RunRows(
+    COUNT, row_count, UNIT_ROWS, [&](const idx_t begin, const idx_t end) {
+      starts_before[begin / UNIT_ROWS] = partition_mask.CountValid(begin, end);
+    });
   steps.Run(ALLOCATE, 1, [&](idx_t) {
     for (auto& starts : starts_before) {
       starts = std::exchange(partition_count, partition_count + starts);
@@ -346,12 +343,7 @@ BoundWindowExpression& WindowConstantAggregator::RebindAggregate(
 WindowConstantAggregator::WindowConstantAggregator(
   BoundWindowExpression& wexpr, WindowSharedExpressions& shared,
   ClientContext& context)
-  : WindowAggregator(RebindAggregate(context, wexpr)) {
-  // We only need these values for Sink
-  for (auto& child : wexpr.GetChildren()) {
-    child_idx.emplace_back(shared.RegisterSink(child));
-  }
-}
+  : WindowAggregator(RebindAggregate(context, wexpr), shared, true) {}
 
 std::unique_ptr<GlobalSinkState> WindowConstantAggregator::GetGlobalState(
   ClientContext& context, idx_t group_count,

@@ -49,6 +49,7 @@
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/meta/attribute_provider.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -581,16 +582,10 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
        .cap = n},
       in, n, blocks, [&](uint32_t landed) IRS_FORCE_INLINE {
         if constexpr (InputType::CONTIGUOUS) {
-          const auto begin =
-            reinterpret_cast<uintptr_t>(In().Data() + _walk.BlockStart(landed));
-          const auto end = landed + 1 != size
-                             ? reinterpret_cast<uintptr_t>(
-                                 In().Data() + _walk.BlockStart(landed + 1))
-                             : begin + 1;
-          for (auto line = begin & ~uintptr_t{ABSL_CACHELINE_SIZE - 1};
-               line < end; line += ABSL_CACHELINE_SIZE) {
-            __builtin_prefetch(reinterpret_cast<const void*>(line), 0, 2);
-          }
+          const auto begin = _walk.BlockStart(landed);
+          PrefetchLines<0, 2>(
+            In().Data() + begin,
+            landed + 1 != size ? _walk.BlockStart(landed + 1) - begin : 1);
         }
       });
     if (landings != 0 && !this->InMemory(blocks[landings - 1])) {

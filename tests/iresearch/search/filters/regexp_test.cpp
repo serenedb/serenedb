@@ -120,14 +120,15 @@ std::unique_ptr<irs::ByRegexp> MakeRegexpPtr(irs::field_id field,
   return q;
 }
 
-irs::Filter::ptr Optimized(irs::Filter::ptr f) {
-  irs::Optimize(f);
+irs::Filter::ptr Optimized(irs::Filter::ptr f, bool scored = false) {
+  irs::Optimize(f, {.scored = scored});
   return f;
 }
 
 template<typename F>
-irs::Filter::ptr OptimizedMove(F&& filter) {
-  return Optimized(std::make_unique<std::decay_t<F>>(std::move(filter)));
+irs::Filter::ptr OptimizedMove(F&& filter, bool scored = false) {
+  return Optimized(std::make_unique<std::decay_t<F>>(std::move(filter)),
+                   scored);
 }
 
 }  // namespace
@@ -163,7 +164,9 @@ TEST(by_regexp_test, boost) {
     irs::score_t boost = 1.5f;
     irs::ByRegexp q = MakeFilter("field", "bar.*");
     q.SetBoost(boost);
-    auto lowered = OptimizedMove(std::move(q));
+    auto unscored = q;
+    ASSERT_EQ(irs::kNoBoost, OptimizedMove(std::move(unscored))->GetBoost());
+    auto lowered = OptimizedMove(std::move(q), true);
     ASSERT_EQ(boost, lowered->GetBoost());
 
     tests::PreparedFilter prepared{*lowered, irs::SegmentView::Empty()};
@@ -636,7 +639,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_with_boost) {
     irs::score_t boost = 2.5f;
     auto q = MakeFilter("prefix", ".*c.*");
     q.SetBoost(boost);
-    tests::PreparedFilter prepared{*OptimizedMove(std::move(q)), rdr};
+    tests::PreparedFilter prepared{*OptimizedMove(std::move(q), true), rdr};
     ASSERT_NE(nullptr, prepared.Query(0));
     ASSERT_EQ(boost, prepared.Query(0)->Boost());
   }

@@ -45,8 +45,7 @@ struct SharedObjectCache::Slot {
 
 struct SharedObjectCache::Registry {
   absl::Mutex lock;
-  irs::containers::NodeHashMap<object_cache::Key, Slot, object_cache::KeyHash,
-                               object_cache::KeyEqual>
+  irs::containers::NodeHashMap<object_cache::Key, Slot, object_cache::KeyHash>
     slots;
 };
 
@@ -80,8 +79,7 @@ SharedObjectCache::SharedObjectCache()
 std::shared_ptr<ObjectCacheEntry> SharedObjectCache::ClaimSlot(
   object_cache::KeyView lookup) {
   const absl::MutexLock guard(&registry->lock);
-  auto* slot =
-    &registry->slots.try_emplace(object_cache::Key{lookup}).first->second;
+  auto* slot = &registry->slots.try_emplace(lookup).first->second;
   while (true) {
     if (auto live = slot->value.lock()) {
       return live;

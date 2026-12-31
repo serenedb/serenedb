@@ -14,6 +14,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
+#include "server/planner/expression/subquery.hpp"
 #include "server/planner/operator/join_type.hpp"
 #include "server/planner/operator/operator.hpp"
 #include "server/planner/operator/visitor.hpp"
@@ -61,13 +62,14 @@ class RecursiveDependentJoinPlanner : public LogicalOperatorVisitor {
   std::unique_ptr<Expression> VisitReplace(
     BoundSubqueryExpression& expr,
     std::unique_ptr<Expression>* expr_ptr) override {
+    VisitExpressionChildren(expr);
     return binder.PlanSubquery(expr, root);
   }
 
   std::unique_ptr<LogicalOperator> root;
   Binder& binder;
   conditions_t throwing_conditions;
-  reference_map_t<LogicalOperator, bool> needs_planning;
+  reference_memo_t<LogicalOperator, bool> needs_planning;
 };
 
 }  // namespace duckdb

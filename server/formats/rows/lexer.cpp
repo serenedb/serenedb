@@ -65,7 +65,8 @@ struct QuotedBlockMasks {
   uint64_t raw_quote, uint64_t line_feed, uint64_t delimiter,
   uint64_t in_quotes, uint64_t after_delimiter, uint64_t after_term) {
   QuotedBlockMasks masks;
-  masks.in = (raw_quote ? CsvPrefixXor(raw_quote) : 0) ^ CsvSpread(in_quotes);
+  masks.in =
+    (raw_quote ? irs::simd::PrefixXor(raw_quote) : 0) ^ CsvSpread(in_quotes);
   masks.terms = line_feed & ~masks.in;
   masks.delims = delimiter & ~masks.in;
   masks.from_delims = (masks.delims << 1) | after_delimiter;
@@ -84,8 +85,6 @@ struct QuotedBlockMasks {
 
 struct GenericRunSimd {
   using Vector = CsvVector;
-
-  static uint64_t PrefixXor(uint64_t bits) { return CsvPrefixXor(bits); }
 
   template<bool STRICT_ROWS>
   static bool Consume(const RowRunArgs& args,
@@ -222,14 +221,38 @@ bool RowRunAvx512Supported() {
 }
 #endif
 
+void RowDialect::SetDelimiter(const CsvGrammar& grammar) {
+  delimiter = grammar.delimiter[0];
+  delimiter_size = grammar.delimiter_size;
+  for (idx_t i = 1; i < grammar.delimiter_size; i++) {
+    delimiter_tail[i - 1] = grammar.delimiter[i];
+  }
+  distinct_delimiter = grammar.distinct_delimiter;
+}
+
+RowDialect RowDialect::SkippedLines() const {
+  auto lines = *this;
+  if (!duckdb) {
+    lines.quote = '\0';
+    lines.escape = '\0';
+    lines.quoting = RowQuoting::NONE;
+    lines.backslash = false;
+    lines.escape_in_quotes = false;
+  }
+  return lines;
+}
+
+RowDialect RowDialect::For(const CSVStateMachine& state_machine) {
+  const auto grammar = CsvGrammar::For(state_machine);
+  const auto& options = state_machine.options;
+  return options.PostgresRows()
+           ? Postgres(grammar, options.escape_sequences, grammar.new_line)
+           : DuckDB(grammar);
+}
+
 RowDialect RowDialect::DuckDB(const CsvGrammar& grammar) {
   RowDialect result;
-  result.delimiter = grammar.delimiter[0];
-  result.delimiter_size = grammar.delimiter_size;
-  for (idx_t i = 1; i < grammar.delimiter_size; i++) {
-    result.delimiter_tail[i - 1] = grammar.delimiter[i];
-  }
-  result.distinct_delimiter = grammar.distinct_delimiter;
+  result.SetDelimiter(grammar);
   result.quote = grammar.quote;
   result.escape = grammar.escape;
   result.comment = grammar.comment;
@@ -255,7 +278,7 @@ RowDialect RowDialect::PostgresCsv(char delimiter, char quote, char escape,
   result.delimiter = delimiter;
   result.quote = quote;
   result.escape = escape;
-  result.quoting = RowQuoting::ANYWHERE;
+  result.quoting = quote ? RowQuoting::ANYWHERE : RowQuoting::NONE;
   result.escape_in_quotes = escape != '\0' && escape != quote;
   result.physical_lines = true;
   result.line_break = line_break;
@@ -275,14 +298,17 @@ RowDialect RowDialect::PostgresText(char delimiter, char line_break) {
   return result;
 }
 
-RowDialect RowDialect::Postgres(const CopyFormatOptions& options,
+RowDialect RowDialect::Postgres(const CsvGrammar& grammar, bool text,
                                 NewLineIdentifier line_ends) {
   const char line_break =
     line_ends == NewLineIdentifier::SINGLE_R ? '\r' : '\n';
-  auto result = options.format == CopyFormat::TEXT
-                  ? PostgresText(options.delimiter, line_break)
-                  : PostgresCsv(options.delimiter, options.quote,
-                                options.escape, line_break);
+  auto result = text ? PostgresText(grammar.delimiter[0], line_break)
+                     : PostgresCsv(grammar.delimiter[0], grammar.quote,
+                                   grammar.escape, line_break);
+  result.SetDelimiter(grammar);
+  result.comment = grammar.comment;
+  result.empty_space = grammar.comment != '\0' && grammar.empty_space;
+  result.strict = grammar.strict_mode;
   result.new_line = line_ends;
   return result;
 }
@@ -710,8 +736,9 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
     const char* block = data + (pos - base);
     __builtin_prefetch(block + PREFETCH_BYTES);
     const CsvVector vector(block);
-    if (vector.Equal('\r') || (d.comment && vector.Equal(d.comment)) ||
-        (escape && vector.Equal(escape))) {
+    if (vector.ContainsAny('\r') ||
+        (d.comment && vector.ContainsAny(d.comment)) ||
+        (escape && vector.ContainsAny(escape))) {
       break;
     }
     const uint64_t raw_quote = d.quote ? vector.Equal(d.quote) : 0;
@@ -720,7 +747,7 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
       if (too_long(pos + CSV_BLOCK_BYTES, block_settled)) {
         break;
       }
-      non_ascii |= vector.NonAscii();
+      non_ascii |= vector.HasNonAscii();
       settled = block_settled;
       ever_quoted = true;
       pos += CSV_BLOCK_BYTES;
@@ -788,7 +815,7 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
           ((field_starts & vector.Equal(' ')) << 1) | start_space;
       }
     }
-    non_ascii |= vector.NonAscii();
+    non_ascii |= vector.HasNonAscii();
     settled = block_settled;
     after_closer = next_closer;
     after_opener = next_opener;
@@ -907,7 +934,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
     d.duckdb && d.strict && d.new_line != NewLineIdentifier::NOT_SET;
   const bool alike_lines =
     EXTRACT && !d.duckdb && d.new_line != NewLineIdentifier::NOT_SET;
-  const bool track_fields = d.duckdb && (d.comment || d.strict);
+  const bool track_fields = d.comment || (d.duckdb && d.strict);
   const bool count_errors = !EXTRACT && cursor.check_arity;
   const uint64_t quote_follow_bit = d.reopen ? ~uint64_t(0) : 0;
   auto c = cursor;
@@ -940,9 +967,9 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
       return false;
     }
     return !(c.in_quotes
-               ? vector.EqualAny(quote_byte, escape_byte, '\n', '\r')
-               : vector.EqualAny(delimiter_byte, '\n', '\r', escape_byte,
-                                 quote_byte, comment_byte));
+               ? vector.ContainsAny(quote_byte, escape_byte, '\n', '\r')
+               : vector.ContainsAny(delimiter_byte, '\n', '\r', escape_byte,
+                                    quote_byte, comment_byte));
   };
   char lookahead[CSV_BLOCK_BYTES];
   while (c.pos < end) {
@@ -1040,7 +1067,8 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
     const uint64_t raw_quote = d.quote ? vector.Equal(d.quote) & valid : 0;
     const uint64_t comment_bits =
       d.comment ? vector.Equal(d.comment) & valid : 0;
-    const uint64_t raw_spaces = d.duckdb ? vector.Equal(' ') & valid : 0;
+    const uint64_t raw_spaces =
+      d.duckdb || d.comment ? vector.Equal(' ') & valid : 0;
     const uint64_t spaces = d.quoted_spaces ? raw_spaces : 0;
     uint64_t drop_q = 0;
     uint64_t drop_e = 0;
@@ -1103,20 +1131,21 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
       }
       quote = raw_quote & ~drop_q & ~escaped;
       const uint64_t toggles = quote ^ opens;
-      in = ((toggles ? CsvPrefixXor(toggles) : 0) ^ CsvSpread(c.in_quotes)) &
+      in = ((toggles ? irs::simd::PrefixXor(toggles) : 0) ^
+            CsvSpread(c.in_quotes)) &
            valid;
       region = 0;
       comment_starts = 0;
       if (comment_bits | c.in_comment) {
         if (c.in_comment) {
-          const uint64_t stop = Lowest(newline_bits);
+          const uint64_t stop = Lowest(term_bits);
           region = stop ? stop - 1 : valid;
         }
         for (uint64_t pending =
                comment_bits & ~drop_c & ~in & ~escaped & ~region;
              pending; pending &= ~region) {
           const uint64_t start = Lowest(pending);
-          const uint64_t stop = Lowest(newline_bits & Above(start));
+          const uint64_t stop = Lowest(term_bits & Above(start));
           region |= stop ? stop - start : valid & AtOrAbove(start);
           comment_starts |= start;
         }
@@ -1202,9 +1231,10 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
           kind = candidate;
         }
       };
-      if (escapes && !d.backslash) {
+      if (escapes && (!d.backslash || region)) {
         const uint64_t escapers = active_escapes & ~escaped;
-        consider(escapers & (d.escape_in_quotes
+        consider(escapers & (d.backslash ? region
+                             : d.escape_in_quotes
                                ? ~in
                                : (uq_before | region | (after_partial & ~in))),
                  1);
@@ -1351,7 +1381,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
     bool lone_cr_before = false;
     if (alike_lines) {
       const uint64_t plain_cr = carriage_return & ~hidden;
-      const uint64_t plain_lf = line_feed & ~hidden;
+      const uint64_t plain_lf = line_feed & ~hidden & ~comment_ends;
       if (d.new_line == NewLineIdentifier::SINGLE_N) {
         wrong_lines = plain_cr;
       } else if (d.new_line == NewLineIdentifier::SINGLE_R) {
@@ -1394,6 +1424,17 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
     }
     const uint64_t first_event = SHAPE && !shapes->skip ? Lowest(events) : 0;
     const uint64_t before_event = first_event ? first_event - 1 : valid;
+    if constexpr (SHAPE) {
+      if (d.quoting == RowQuoting::ANYWHERE) {
+        c.ever_quoted = c.ever_quoted || (openers & field_starts) != 0;
+        c.ever_escaped =
+          c.ever_escaped ||
+          (d.escape == d.quote &&
+           (((closers << 1) | c.after_closer) & openers) != 0) ||
+          (d.escape_in_quotes && (escaped & in & raw_quote) != 0);
+        c.after_closer = (closers >> (size - 1)) & 1;
+      }
+    }
     if (d.duckdb) {
       c.ever_quoted = c.ever_quoted || (in & before_event) != 0;
       if (d.escape != '\0') {
@@ -1503,8 +1544,9 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
         const bool empty = (field_bits & start) != 0;
         const uint64_t field =
           field_bits ? below & AtOrAbove(Highest(field_bits)) : below;
-        const bool blank =
-          !empty && !(field & ~raw_spaces) && (field_bits || c.field_blank);
+        const bool blank = !empty && (d.duckdb || phase == 0) &&
+                           !(field & ~raw_spaces) &&
+                           (field_bits || c.field_blank);
         if (!blank) {
           if (!empty || phase > 0) {
             row_ends |= start;
@@ -1664,7 +1706,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
       } else {
         ends_out = WritePositions<0>(boundaries, offset, ends_out);
       }
-      const uint64_t specials = raw_quote | escape_bits;
+      const uint64_t specials = (raw_quote | escape_bits) & ~region;
       if (specials | c.pending_flag) {
         FlagFields(specials, boundaries, c.pending_flag, block_ends);
       }

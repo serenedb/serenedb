@@ -1,0 +1,44 @@
+query
+WITH radar AS (
+    SELECT * FROM (VALUES
+        ('antimage', '{"type":"LineString","coordinates":[[0,0],[0,0]]}'),
+        ('axe', '{"type":"MultiLineString","coordinates":[]}'),
+        ('bane', '{"type":"MultiLineString","coordinates":[false]}'),
+        ('bristle', '{"type":"MultiLineString","coordinates":[[[0,0],[3,4]],[[6,8],[9,12]]]}'),
+        ('chinchopa', '{"type":"MultiPoint","coordinates":false}'),
+        ('dazzle', '{"type":"LineString","coordinates":{}}'),
+        ('dire', '{"type":"MultiLineString","coordinates":{}}'),
+        ('earthshaker', '{"type":"Polygon","coordinates":[]}'),
+        ('enigma', '{"type":"Polygon","coordinates":[null]}'),
+        ('invoker', '{"type":"Polygon","coordinates":[[[0,0],[4,4],[4,0],[0,4],[0,0]]]}'),
+        ('mirana', '{"type":"MultiPolygon","coordinates":false}'),
+        ('oracle', '{"type":"MultiPolygon","coordinates":[]}'),
+        ('pord weather', '{"type":"MultiPolygon","coordinates":[false]}'),
+        ('pudge', '{"type":"MultiPolygon","coordinates":[[]]}'),
+        ('riki', '{"type":"MultiPolygon","coordinates":[[null]]}'),
+        ('roshan', '{"type":"MultiPolygon","coordinates":[[[[0,0],[4,0],[4,4],[0,0]]]]}'),
+        ('rubick', '{"type":"GeometryCollection","coordinates":[]}')
+    ) t(hero, front)
+)
+SELECT hero, encode_geojson(front, coding := 's2point') IS NOT NULL AS on_globe,
+       encode_geojson(front, coding := 's2latlngf64') IS NOT NULL AS on_map
+FROM radar ORDER BY hero;
+----
+hero	on_globe	on_map
+antimage	f	f
+axe	f	f
+bane	f	f
+bristle	t	t
+chinchopa	f	f
+dazzle	f	f
+dire	f	f
+earthshaker	f	f
+enigma	f	f
+invoker	f	f
+mirana	f	f
+oracle	f	f
+pord weather	f	f
+pudge	f	f
+riki	f	f
+roshan	t	t
+rubick	f	f

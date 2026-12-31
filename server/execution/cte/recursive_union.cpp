@@ -11,10 +11,13 @@
 
 #include <absl/algorithm/container.h>
 
+#include <bit>
+
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/cte/recursive_union_state.hpp"
 #include "server/execution/scan/column_data_scan.hpp"
 
@@ -167,9 +170,10 @@ void RecursiveCTEUnionState::SinkDistinct(DataChunk& chunk,
   chunk.Hash(lstate.hashes);
   lstate.hashes.Flatten();
   auto hash_data = FlatVector::GetData<hash_t>(lstate.hashes);
-  const auto partition_mask = partitions.size() - 1;
+  const auto radix_bits = std::countr_zero(partitions.size());
   for (idx_t row_idx = 0; row_idx < chunk.size(); row_idx++) {
-    const auto partition_idx = hash_data[row_idx] & partition_mask;
+    const auto partition_idx =
+      RadixPartitioning::ApplyMask(hash_data[row_idx], radix_bits);
     auto& partition_count = lstate.partition_counts[partition_idx];
     lstate.partition_selections[partition_idx].set_index(partition_count++,
                                                          row_idx);

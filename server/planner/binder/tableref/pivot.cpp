@@ -23,6 +23,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/collection/row_appender.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/type_constructor.hpp"
 #include "server/parser/expression/case.hpp"
@@ -138,7 +139,7 @@ static Identifier NameInSource(BindContext& source,
 
 static void ExtractPivotExpressions(BindContext& source,
                                     ParsedExpression& root_expr,
-                                    identifier_set_t& handled_columns,
+                                    std::vector<Identifier>& columns,
                                     optional_ptr<DummyBinding> macro_binding) {
   ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
     root_expr, [&](const ColumnRefExpression& child_colref) {
@@ -160,7 +161,7 @@ static void ExtractPivotExpressions(BindContext& source,
           ERR_MSG("PIVOT expression cannot contain qualified columns"),
           CURSOR_POS(child_colref));
       }
-      handled_columns.insert(NameInSource(source, child_colref));
+      columns.push_back(NameInSource(source, child_colref));
     });
 }
 
@@ -372,30 +373,20 @@ static std::unique_ptr<TableRef> PivotTable(
   types.emplace_back(LogicalType::INTEGER);
   names.emplace_back(PIVOT_POSITION);
 
-  auto& allocator = Allocator::DefaultAllocator();
-  auto table = std::make_unique<ColumnDataCollection>(allocator, types);
-  DataChunk chunk;
-  chunk.Initialize(allocator, types);
+  auto table = std::make_unique<ColumnDataCollection>(
+    Allocator::DefaultAllocator(), std::move(types));
+  RowAppender rows{*table};
   for (idx_t position = 0; position < pivot_values.size(); position++) {
-    auto& values = pivot_values[position].values;
+    const auto& values = pivot_values[position].values;
     if (values.size() != value_types.size()) {
       continue;
     }
-    const auto row = chunk.size();
-    for (idx_t i = 0; i < values.size(); i++) {
-      chunk.data[i].SetValue(row, values[i]);
+    for (const auto& value : values) {
+      rows.Append(value);
     }
-    chunk.data[values.size()].SetValue(
-      row, Value::INTEGER(NumericCast<int32_t>(position)));
-    chunk.SetCardinalityUnsafe(row + 1);
-    if (chunk.size() == STANDARD_VECTOR_SIZE) {
-      table->Append(chunk);
-      chunk.Reset();
-    }
+    rows.Append(Value::INTEGER(NumericCast<int32_t>(position)));
   }
-  if (chunk.size() != 0) {
-    table->Append(chunk);
-  }
+  rows.Finish();
   auto values =
     std::make_unique<ColumnDataRef>(std::move(table), std::move(names));
   values->alias = Identifier(PIVOT_VALUE);
@@ -569,9 +560,8 @@ BoundStatement Binder::BindBoundPivot(PivotRef& ref) {
     std::vector<std::string> unique_names;
     identifier_set_t seen;
     for (auto& name : ref.bound_aggregate_names) {
-      if (seen.find(name) == seen.end()) {
+      if (seen.insert(name).second) {
         unique_names.push_back(name.GetIdentifierName());
-        seen.insert(name);
       }
     }
 
@@ -584,7 +574,7 @@ BoundStatement Binder::BindBoundPivot(PivotRef& ref) {
 
     identifier_map_t<idx_t> name_to_position;
     for (idx_t i = 0; i < unique_names.size(); i++) {
-      name_to_position[Identifier(unique_names[i])] = i;
+      name_to_position[unique_names[i]] = i;
     }
 
     std::vector<std::unique_ptr<Expression>> expanded_aggs;
@@ -814,17 +804,17 @@ std::vector<PivotColumnEntry> Binder::ValuesOfQuery(QueryNode& query) {
   }
   RecursiveDependentJoinPlanner::Plan(*child_binder, values.plan);
   DependOnRows(*values.plan);
-  return EntriesOf(
-    ReadNow([&] {
+  values.plan = CastLogicalOperatorToTypes(values.types, {LogicalType::VARCHAR},
+                                           std::move(values.plan));
+  auto found =
+    child_binder->ReadNow(std::move(values), [&](BoundStatement labels) {
       PlanningRead read;
-      auto labels = CastLogicalOperatorToTypes(
-        values.types, {LogicalType::VARCHAR}, std::move(values.plan));
-      labels = child_binder->WithOpenCTEs(std::move(labels));
       sdb::ConnectionContext::Get(context).RunBound(
         *child_binder, PlanCommand(std::make_unique<PivotLabels>(read.values),
-                                   std::move(labels)));
+                                   std::move(labels.plan)));
       return read;
-    }).values);
+    });
+  return EntriesOf(std::move(found.values));
 }
 
 std::vector<PivotColumnEntry> Binder::ValuesInRows(
@@ -851,23 +841,21 @@ std::vector<PivotColumnEntry> Binder::ValuesInRows(
   select.modifiers.push_back(std::move(order));
 
   const auto child_binder = CreateBinder(context, this);
-  auto query = child_binder->BindNode(select);
-  return EntriesOf(ReadNow([&] {
-                     PlanningRead read;
-                     query.plan =
-                       child_binder->WithOpenCTEs(std::move(query.plan));
-                     const auto found =
-                       sdb::ConnectionContext::Get(context)
-                         .RunBound(*child_binder, std::move(query))
-                         ->TakeCollection();
-                     read.values.reserve(found->Count());
-                     for (auto& chunk : found->Chunks()) {
-                       for (idx_t i = 0; i < chunk.size(); i++) {
-                         read.values.push_back(chunk.GetValue(0, i));
-                       }
-                     }
-                     return read;
-                   }).values);
+  auto found = child_binder->ReadNow(
+    child_binder->BindNode(select), [&](BoundStatement query) {
+      PlanningRead read;
+      const auto rows = sdb::ConnectionContext::Get(context)
+                          .RunBound(*child_binder, std::move(query))
+                          ->TakeCollection();
+      read.values.reserve(rows->Count());
+      for (auto& chunk : rows->Chunks()) {
+        for (idx_t i = 0; i < chunk.size(); i++) {
+          read.values.push_back(chunk.GetValue(0, i));
+        }
+      }
+      return read;
+    });
+  return EntriesOf(std::move(found.values));
 }
 
 static std::optional<Value> ValueOfType(ClientContext& context,
@@ -943,7 +931,7 @@ static bool HasStar(const std::unique_ptr<ParsedExpression>& aggregate) {
 
 static PivotRows BindPivotRows(Binder& binder, PivotRef& ref,
                                std::span<const Identifier> star,
-                               const identifier_set_t& aggregated,
+                               std::span<const Identifier> aggregated,
                                std::vector<Identifier>& groups,
                                const PivotExpressions& computed) {
   SelectNode select;
@@ -1056,17 +1044,16 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
     }
   }
 
-  identifier_set_t handled_columns;
+  std::vector<Identifier> aggregated;
   for (FunctionExpression& aggregate : pivot_aggregates) {
-    ExtractPivotExpressions(tables, aggregate, handled_columns, macro_binding);
+    ExtractPivotExpressions(tables, aggregate, aggregated, macro_binding);
   }
-  const auto aggregated = handled_columns;
+  std::vector<Identifier> pivoted;
   PivotExpressions computed;
   std::vector<LogicalType> types;
   for (auto& pivot_column : ref.pivots) {
     for (auto& expression : pivot_column.pivot_expressions) {
-      ExtractPivotExpressions(tables, *expression, handled_columns,
-                              macro_binding);
+      ExtractPivotExpressions(tables, *expression, pivoted, macro_binding);
       auto copy = expression->Copy();
       WhereBinder where{*source, context};
       where.target_type = LogicalType::INVALID;
@@ -1079,6 +1066,8 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
   const auto star = ColumnsIn(all_columns);
   auto groups = ref.groups;
   if (groups.empty()) {
+    identifier_set_t handled_columns{aggregated.begin(), aggregated.end()};
+    handled_columns.insert(pivoted.begin(), pivoted.end());
     absl::c_copy_if(star, std::back_inserter(groups),
                     [&](const Identifier& column) {
                       return !handled_columns.contains(column);
@@ -1319,12 +1308,18 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
     }
   }
   if (!handled_columns.empty()) {
-    for (auto& entry : handled_columns) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                      ERR_MSG("Column ", SQLQuotedIdentifier::ToString(entry),
-                              " referenced in UNPIVOT but no matching entry "
-                              "was found in the table"),
-                      CURSOR_POS(ref));
+    for (const auto& entry : unpivot_entries) {
+      const auto missing = absl::c_find_if(
+        entry.column_names,
+        [&](const Identifier& name) { return handled_columns.contains(name); });
+      if (missing != entry.column_names.end()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("Column ", SQLQuotedIdentifier::ToString(*missing),
+                  " referenced in UNPIVOT but no matching entry "
+                  "was found in the table"),
+          CURSOR_POS(ref));
+      }
     }
   }
   std::vector<Value> unpivot_names;

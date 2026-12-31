@@ -68,9 +68,8 @@ SELECT count(*), sum(n) FROM (
 statement ok
 SET threads=4;
 
-# serened folds an unquoted name to lower case, as PostgreSQL does, so the classifiers hash to other values
 query
-SELECT count(*), sum(n), sum(hash(c)) FROM (
+SELECT count(*), sum(n), count(*) FILTER (WHERE c = 'a'), count(*) FILTER (WHERE c = 'b') FROM (
     SELECT * FROM (SELECT i % 37 AS p, i AS x, (i * 7) % 11 AS v FROM range(60000) t(i)) t
     MATCH_RECOGNIZE (
         PARTITION BY p ORDER BY x MEASURES count(*) AS n, CLASSIFIER() AS c
@@ -79,7 +78,7 @@ SELECT count(*), sum(n), sum(hash(c)) FROM (
     )
 )
 ----
-43543	195811	536611468996828047980025
+43543	195811	38091	5452
 
 statement ok
 SET threads=1;

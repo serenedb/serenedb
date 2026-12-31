@@ -516,7 +516,7 @@ Alias of `round_even(v, s)`. Round to `s` decimal places using the [_rounding ha
 
 #### `round(v NUMERIC, s INTEGER)`
 
-Round to `s` decimal places. Values `s < 0` are allowed.
+Round to `s` decimal places. Values `s < 0` are allowed. A `DECIMAL` is padded with zeros to `s` decimal places, up to 18: `round(0.1, 3)` is `0.100`.
 
 <SqlLogicTest id="reference/sql/functions/numeric/round" />
 
@@ -616,7 +616,7 @@ Truncates the number.
 
 #### `trunc(x, n)`
 
-Truncates the number to `n` decimal places. Values `n < 0` are allowed: `trunc(1.2345, 2)` is `1.23`, and `trunc(1234.5, -2)` is `1200`.
+Truncates the number to `n` decimal places. Values `n < 0` are allowed: `trunc(1.2345, 2)` is `1.23`, and `trunc(1234.5, -2)` is `1200`. A `DECIMAL` is padded with zeros as by `round`.
 
 #### `width_bucket(x, low, high, count)`
 

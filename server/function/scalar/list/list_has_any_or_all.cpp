@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/interrupt_budget.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -35,7 +36,7 @@ class ListSide {
     if (_is_constant && !_set.empty()) {
       return _set;
     }
-    EmptyFor(_set, values.size());
+    irs::containers::EmptyFor(_set, values.size());
     interrupts.Spend(values.size());
     _set.insert(values.begin(), values.end());
     return _set;

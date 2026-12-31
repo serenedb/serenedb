@@ -17,9 +17,6 @@
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
-#include "iresearch/vector/constant.hpp"
-#include "iresearch/vector/flat.hpp"
-
 namespace duckdb {
 
 PhysicalComparisonJoin::PhysicalComparisonJoin(
@@ -44,6 +41,19 @@ PhysicalComparisonJoin::PhysicalComparisonJoin(
     predicate =
       JoinCondition::CreateExpression(std::move(arbitrary_conditions));
   }
+}
+
+std::unique_ptr<JoinFilterGlobalState>
+PhysicalComparisonJoin::GlobalFilterState(ClientContext& context) const {
+  if (!filter_pushdown || filter_pushdown->probe_info.empty()) {
+    return nullptr;
+  }
+  return filter_pushdown->GetGlobalState(context, *this);
+}
+
+std::unique_ptr<JoinFilterLocalState> PhysicalComparisonJoin::LocalFilterState(
+  optional_ptr<JoinFilterGlobalState> global) const {
+  return global ? filter_pushdown->GetLocalState(*global) : nullptr;
 }
 
 InsertionOrderPreservingMap<std::string>
@@ -126,56 +136,6 @@ void PhysicalComparisonJoin::ReorderConditions(
   conditions.append_range(std::views::as_rvalue(equal_conditions));
   conditions.append_range(std::views::as_rvalue(non_equi_conditions));
   conditions.append_range(std::views::as_rvalue(arbitrary_conditions));
-}
-
-void PhysicalComparisonJoin::ConstructEmptyJoinResult(JoinType join_type,
-                                                      bool has_null,
-                                                      DataChunk& input,
-                                                      DataChunk& result) {
-  // empty hash table, special case
-  if (join_type == JoinType::ANTI) {
-    // anti join with empty hash table, NOP join
-    // return the input
-    D_ASSERT(input.ColumnCount() == result.ColumnCount());
-    result.Reference(input);
-  } else if (join_type == JoinType::MARK) {
-    // MARK join with empty hash table
-    D_ASSERT(result.ColumnCount() == input.ColumnCount() + 1);
-    // for every data vector, we just reference the child chunk
-    result.SetChildCardinality(input.size());
-    for (idx_t i = 0; i < input.ColumnCount(); i++) {
-      result.data[i].Reference(input.data[i]);
-    }
-    auto& mark_vector = result.data.back();
-    D_ASSERT(mark_vector.GetType() == LogicalType::BOOLEAN);
-    // for the MARK vector:
-    // if the HT has no NULL values (i.e. empty result set), return a vector
-    // that has false for every input entry if the HT has NULL values (i.e.
-    // result set had values, but all were NULL), return a vector that has NULL
-    // for every input entry
-    if (!has_null) {
-      auto mark_data = FlatVector::Writer<bool>(mark_vector, result.size());
-      for (idx_t i = 0; i < result.size(); i++) {
-        mark_data.WriteValue(false);
-      }
-      FlatVector::SetSize(mark_vector, result.size());
-    } else {
-      FlatVector::ValidityMutable(mark_vector).SetAllInvalid(result.size());
-      FlatVector::SetSize(mark_vector, result.size());
-    }
-  } else if (join_type == JoinType::LEFT || join_type == JoinType::OUTER ||
-             join_type == JoinType::SINGLE) {
-    // LEFT/FULL OUTER/SINGLE join and build side is empty
-    // for the LHS we reference the data
-    result.SetChildCardinality(input.size());
-    for (idx_t i = 0; i < input.ColumnCount(); i++) {
-      result.data[i].Reference(input.data[i]);
-    }
-    // for the RHS
-    for (idx_t k = input.ColumnCount(); k < result.ColumnCount(); k++) {
-      ConstantVector::SetNull(result.data[k], count_t(input.size()));
-    }
-  }
 }
 
 }  // namespace duckdb

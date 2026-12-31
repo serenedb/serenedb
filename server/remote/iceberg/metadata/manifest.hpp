@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -66,6 +67,11 @@ struct IcebergPartitionInfo {
   bool operator==(const IcebergPartitionInfo& other) const {
     return field_id == other.field_id &&
            Value::NotDistinctFrom(value, other.value);
+  }
+
+  template<typename H>
+  friend H AbslHashValue(H h, const IcebergPartitionInfo& partition) {
+    return H::combine(std::move(h), partition.field_id, partition.value);
   }
 };
 

@@ -91,6 +91,21 @@ struct AddOperator {
   static TR Operation(TA left, TB right) {
     return left + right;
   }
+
+  template<typename T>
+  static timestamp_t DateAndTime(date_t date, T time) {
+    if (!date.IsFinite()) {
+      return Timestamp::FromInfinity(date);
+    }
+    timestamp_t result;
+    if (!Timestamp::TryFromDatetime(date, time, result)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG(std::is_same_v<T, dtime_tz_t>
+                                ? "Timestamp with time zone out of range"
+                                : "Timestamp out of range"));
+    }
+    return result;
+  }
 };
 
 template<>
@@ -120,53 +135,28 @@ inline date_t AddOperator::Operation(int32_t left, date_t right) {
 
 template<>
 inline timestamp_t AddOperator::Operation(date_t left, dtime_t right) {
-  if (left == date_t::infinity()) {
-    return timestamp_t::infinity();
-  }
-  if (left == date_t::ninfinity()) {
-    return timestamp_t::ninfinity();
-  }
-  timestamp_t result;
-  if (!Timestamp::TryFromDatetime(left, right, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Timestamp out of range"));
-  }
-  return result;
+  return DateAndTime(left, right);
 }
 
 template<>
 inline timestamp_t AddOperator::Operation(date_t left, dtime_tz_t right) {
-  if (left == date_t::infinity()) {
-    return timestamp_t::infinity();
-  }
-  if (left == date_t::ninfinity()) {
-    return timestamp_t::ninfinity();
-  }
-  timestamp_t result;
-  if (!Timestamp::TryFromDatetime(left, right, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Timestamp with time zone out of range"));
-  }
-  return result;
+  return DateAndTime(left, right);
 }
 
 template<>
 inline timestamp_t AddOperator::Operation(dtime_t left, date_t right) {
-  return AddOperator::Operation<date_t, dtime_t, timestamp_t>(right, left);
+  return DateAndTime(right, left);
 }
 
 template<>
 inline timestamp_t AddOperator::Operation(dtime_tz_t left, date_t right) {
-  return AddOperator::Operation<date_t, dtime_tz_t, timestamp_t>(right, left);
+  return DateAndTime(right, left);
 }
 
 template<>
 inline timestamp_t AddOperator::Operation(date_t left, interval_t right) {
-  if (left == date_t::infinity()) {
-    return timestamp_t::infinity();
-  }
-  if (left == date_t::ninfinity()) {
-    return timestamp_t::ninfinity();
+  if (!left.IsFinite()) {
+    return Timestamp::FromInfinity(left);
   }
   return Interval::Add(Timestamp::FromDatetime(left, dtime_t(0)), right);
 }
@@ -276,32 +266,14 @@ inline hugeint_t DecimalAddOverflowCheck::Operation(hugeint_t left,
 
 struct AddTimeOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right);
+  static TR Operation(TA left, TB right) {
+    if constexpr (std::is_same_v<TA, interval_t>) {
+      return Operation<TB, TA, TR>(right, left);
+    } else {
+      date_t date(0);
+      return Interval::Add(left, right, date);
+    }
+  }
 };
-
-template<>
-inline dtime_t AddTimeOperator::Operation(dtime_t left, interval_t right) {
-  date_t date(0);
-  return Interval::Add(left, right, date);
-}
-
-template<>
-inline dtime_t AddTimeOperator::Operation(interval_t left, dtime_t right) {
-  return AddTimeOperator::Operation<dtime_t, interval_t, dtime_t>(right, left);
-}
-
-template<>
-inline dtime_tz_t AddTimeOperator::Operation(dtime_tz_t left,
-                                             interval_t right) {
-  date_t date(0);
-  return Interval::Add(left, right, date);
-}
-
-template<>
-inline dtime_tz_t AddTimeOperator::Operation(interval_t left,
-                                             dtime_tz_t right) {
-  return AddTimeOperator::Operation<dtime_tz_t, interval_t, dtime_tz_t>(right,
-                                                                        left);
-}
 
 }  // namespace duckdb

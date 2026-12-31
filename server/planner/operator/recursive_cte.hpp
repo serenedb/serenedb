@@ -57,8 +57,6 @@ class LogicalRecursiveCTE : public LogicalCTE {
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
 
-  std::string GetName() const override;
-
  private:
   friend class LogicalPlanSQLExportContext;
   LogicalPlanVerificationResult<LogicalPlanSQLExportRelation>

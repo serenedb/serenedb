@@ -71,3 +71,84 @@ EXPLAIN ANALYZE SELECT count(id) FROM iceberg_scan('${__TEST_DIR__}/nested_field
 ----
 explain_key	explain_value
 analyzed_plan	<REGEX>:(?s).*Total Files Read: 1.*
+
+
+# The key "a'][' b" is not the field " b" of the field "a", so its bounds are not used for that field
+statement ok
+COPY (SELECT (CASE WHEN i % 100 = 7 THEN '{"a'']['' b": ' || i || ', "a": {" b": 5000}}' ELSE '{"a'']['' b": ' || i || '}' END)::JSON::VARIANT AS v
+      FROM range(1000) t(i)) TO '${__TEST_DIR__}/quoted_paths' (FORMAT iceberg, "format-version" 3);
+
+
+query
+SELECT count(*) AS rows FROM iceberg_scan('${__TEST_DIR__}/quoted_paths') WHERE v.a." b" = 5000::VARIANT;
+----
+rows
+10
+
+
+query
+SELECT count(*) AS rows FROM iceberg_scan('${__TEST_DIR__}/quoted_paths') WHERE v."a'][' b" = 507::VARIANT;
+----
+rows
+1
+
+
+# Quotes, backslashes and control characters in a key are written into the paths of the bounds and read back
+statement ok
+COPY (SELECT ('{"it''s": ' || i || ', "back\\slash": ' || i || ', "tab\tline\nret\rfeed\fbell\bend": ' || i || ', "one\u0001": ' || i || '}')::JSON::VARIANT AS v
+      FROM range(1000) t(i)) TO '${__TEST_DIR__}/escaped_paths' (FORMAT iceberg, "format-version" 3);
+
+
+query
+SELECT count(*) FILTER (WHERE v."it's" = 507::VARIANT) AS quote,
+       count(*) FILTER (WHERE v."back\slash" = 507::VARIANT) AS backslash,
+       count(*) FILTER (WHERE variant_extract(v, E'tab\tline\nret\rfeed\fbell\bend') = 507::VARIANT) AS named,
+       count(*) FILTER (WHERE variant_extract(v, E'one\x01') = 507::VARIANT) AS numbered
+FROM iceberg_scan('${__TEST_DIR__}/escaped_paths');
+----
+quote	backslash	named	numbered
+1	1	1	1
+
+
+query
+SELECT (SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/escaped_paths') WHERE v."it's" = 507::VARIANT) AS quote,
+       (SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/escaped_paths') WHERE v."back\slash" = 507::VARIANT) AS backslash,
+       (SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/escaped_paths') WHERE variant_extract(v, E'tab\tline\nret\rfeed\fbell\bend') = 507::VARIANT) AS named,
+       (SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/escaped_paths') WHERE variant_extract(v, E'one\x01') = 507::VARIANT) AS numbered;
+----
+quote	backslash	named	numbered
+1	1	1	1
+
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/escaped_paths') WHERE v."it's" = 5000::VARIANT;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:(?s).*Total Files Read: 0.*
+
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/escaped_paths') WHERE v."back\slash" = 5000::VARIANT;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:(?s).*Total Files Read: 0.*
+
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/escaped_paths') WHERE variant_extract(v, E'tab\tline\nret\rfeed\fbell\bend') = 5000::VARIANT;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:(?s).*Total Files Read: 0.*
+
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/escaped_paths') WHERE variant_extract(v, E'one\x01') = 5000::VARIANT;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:(?s).*Total Files Read: 0.*
+
+
+statement error
+COPY (SELECT '{}'::JSON AS j) TO '${__TEST_DIR__}/json_column' (FORMAT iceberg);
+----
+db error: ERROR: Type JSON is not a valid Iceberg Type

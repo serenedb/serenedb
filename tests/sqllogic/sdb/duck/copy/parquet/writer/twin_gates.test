@@ -1,0 +1,26 @@
+control substitution on
+
+statement count 1
+COPY (
+    SELECT array_value({hero: 'Pudge', lane: 3}, {hero: 'Chinchopa', lane: 2}) AS gates
+) TO '${__TEST_DIR__}/twin_gates.parquet'
+(FORMAT PARQUET, FIELD_IDS {gates: {__duckdb_field_id: 320,
+    element: {__duckdb_field_id: 321, hero: 322, lane: 323}}});
+
+query
+SELECT name, field_id FROM parquet_schema('${__TEST_DIR__}/twin_gates.parquet')
+WHERE field_id IS NOT NULL ORDER BY field_id;
+----
+name	field_id
+gates	320
+element	321
+hero	322
+lane	323
+
+query
+SELECT gates[1].hero AS north, gates[1].lane AS offlane,
+       gates[2].hero AS south, gates[2].lane AS mid
+FROM read_parquet('${__TEST_DIR__}/twin_gates.parquet');
+----
+north	offlane	south	mid
+Pudge	3	Chinchopa	2

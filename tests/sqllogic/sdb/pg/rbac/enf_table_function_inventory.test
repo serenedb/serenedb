@@ -76,6 +76,7 @@ parquet_scan
 parquet_schema
 pg_backup_stop
 pg_config
+pg_cursor
 pg_extension_update_paths
 pg_hba_file_rules
 pg_ident_file_mappings
@@ -133,7 +134,6 @@ remove_iceberg_table_properties
 repeat
 repeat_row
 repl_src
-scan_arrow_ipc
 sdb_available_metrics
 sdb_clear_server_cache
 sdb_columns

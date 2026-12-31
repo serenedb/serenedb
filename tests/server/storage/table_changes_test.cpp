@@ -18,10 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/container/btree_set.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <memory>
+#include <random>
 #include <span>
 #include <utility>
 #include <vector>
@@ -227,6 +229,31 @@ TEST_F(SearchTableChanges, AMillionRowDeleteFreezesToAFewBytes) {
   ASSERT_EQ(1, removal->groups.size());
   EXPECT_LE(1000000, removal->groups[0].docs.Count());
   EXPECT_GT(1024, removal->groups[0].docs.FrozenSize());
+}
+
+TEST_F(SearchTableChanges, DeletesOfAnyShapeAreASet) {
+  constexpr irs::doc_id_t kDocs = 200'000;
+  std::mt19937 random{7};
+  for (const uint32_t longest : {1, 3, 70, 5000}) {
+    irs::DocRemovalBuilder positions;
+    absl::btree_set<uint64_t> known;
+    for (size_t batch = 0; batch != 100; ++batch) {
+      std::vector<uint64_t> rows;
+      auto position =
+        MakeRowPosition(1 + random() % 2, 1 + random() % (kDocs - 1));
+      while (rows.size() < STANDARD_VECTOR_SIZE) {
+        for (auto run = 1 + random() % longest;
+             run != 0 && rows.size() < STANDARD_VECTOR_SIZE; --run) {
+          rows.push_back(position++);
+        }
+        position += 1 + random() % longest;
+      }
+      known.insert(rows.begin(), rows.end());
+      AppendDeletes(positions, rows);
+    }
+    EXPECT_EQ(Pending(positions),
+              (std::vector<uint64_t>{known.begin(), known.end()}));
+  }
 }
 
 TEST_F(SearchTableChanges, DeletesReadConstantVectors) {

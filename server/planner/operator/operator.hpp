@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
@@ -80,6 +82,7 @@ class LogicalOperator {
   static std::vector<LogicalType> MapTypes(
     const std::vector<LogicalType>& types,
     const std::vector<ProjectionIndex>& projection_map);
+  void AppendTypesOf(std::span<const std::unique_ptr<Expression>> values);
   static std::vector<ColumnBinding> MapBindings(
     const std::vector<ColumnBinding>& types,
     const std::vector<ProjectionIndex>& projection_map);

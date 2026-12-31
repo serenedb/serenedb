@@ -23,3 +23,37 @@ statement error
 SELECT list_select([1, 2, 3], [NULL])
 ----
 <slt:ignore>NULLs are not allowed as list elements in the second input parameter.<slt:ignore>
+
+
+# An out-of-range index gives a NULL element whose STRUCT fields and ARRAY entries are NULL too.
+statement ok
+CREATE TABLE struct_lists (id INTEGER, l STRUCT(a INTEGER)[], arr VARCHAR[2][]);
+
+statement ok
+INSERT INTO struct_lists VALUES (1, [{'a': 10}], [['x', 'y']]), (2, [{'a': 20}], [['z', 'w']]);
+
+skipif duckdb
+query
+SELECT id, list_select(l, [2])[1] IS NULL, (list_select(l, [2])[1]).a FROM struct_lists ORDER BY id;
+----
+1	t	NULL
+2	t	NULL
+
+skipif duckdb
+query
+SELECT id, list_select(arr, [2])::INTEGER[2][]::TEXT FROM struct_lists ORDER BY id;
+----
+1	[NULL]
+2	[NULL]
+
+query
+SELECT id, list_select(l, [2, 1]) FROM struct_lists ORDER BY id;
+----
+1	{NULL,(10)}
+2	{NULL,(20)}
+
+skipif duckdb
+query
+SELECT count(*), count(e), count((e).a), sum((e).a) FROM (SELECT unnest(list_select([{'a': i}, {'a': i + 1}], [2, 3, 1])) AS e FROM range(5000) t(i));
+----
+15000	10000	10000	25000000

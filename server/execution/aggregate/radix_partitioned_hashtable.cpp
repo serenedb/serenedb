@@ -47,6 +47,7 @@
 #include "server/execution/collection/tuple_data_collection.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/pipeline/executor.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 #include "server/execution/sort/top_n_rows.hpp"
 
 namespace duckdb {
@@ -459,6 +460,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   std::atomic<idx_t> judged_groups{0};
   std::atomic<idx_t> judged_rows{0};
   std::atomic<idx_t> sinking_threads{0};
+  std::atomic<idx_t> stored_rows{0};
   double inverse_estimates ABSL_GUARDED_BY(lock) = 0;
   idx_t estimate_count ABSL_GUARDED_BY(lock) = 0;
   idx_t estimates_in_order ABSL_GUARDED_BY(lock) = 0;
@@ -535,6 +537,7 @@ void RadixHTGlobalSinkState::StartLimit() {
   limit_use = LimitUse::CUTS_GROUPS;
   judged_rows = DConstants::INVALID_INDEX;
   sinking_threads = 0;
+  stored_rows = 0;
   if (!first_groups && !group_bound) {
     return;
   }
@@ -1721,8 +1724,38 @@ static void KeepWithinLimit(ClientContext& context,
   }
 }
 
+static bool ExpectsFewRows(ExecutionContext& context,
+                           RadixHTGlobalSinkState& gstate,
+                           const RadixHTLocalSinkState& lstate) {
+  static constexpr idx_t TABLES_PER_PARTITION = 4;
+  if (!gstate.Pruning() || !context.pipeline ||
+      context.pipeline->GetSource()->type != PhysicalOperatorType::TABLE_SCAN) {
+    return false;
+  }
+  const auto few_rows = static_cast<double>(
+    TABLES_PER_PARTITION *
+    RadixPartitioning::NumberOfPartitions(gstate.config.GetRadixBits()) *
+    gstate.config.sink_capacity);
+  const auto count = lstate.ht->Count();
+  const auto knows_rows = gstate.likely_rows == gstate.input_rows;
+  if (knows_rows) {
+    const auto offered_rows = lstate.OfferedRows() - lstate.offered_before;
+    return static_cast<double>(count) * gstate.input_rows <=
+           few_rows * offered_rows;
+  }
+  const auto stored_rows =
+    gstate.stored_rows.fetch_add(count, std::memory_order_relaxed) + count;
+  const auto rows_of_begun_tables = (gstate.number_of_threads - 1) * count / 2;
+  const auto scanned = context.pipeline->GetSourceProgress();
+  return scanned.IsValid() &&
+         static_cast<double>(stored_rows + rows_of_begun_tables) *
+             scanned.total <=
+           few_rows * scanned.done;
+}
+
 void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
-                      RadixHTLocalSinkState& lstate, const bool combine) {
+                      RadixHTLocalSinkState& lstate, const bool combine,
+                      const bool few_rows = false) {
   auto& config = gstate.config;
   auto& ht = *lstate.ht;
 
@@ -1742,7 +1775,7 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
   const auto row_size_per_partition =
     std::max(rows, lstate.expected_groups) *
     ht.GetPartitionedData().GetLayout().GetRowWidth() / partition_count;
-  if (rows != 0 &&
+  if (rows != 0 && !few_rows &&
       row_size_per_partition >
         LossyNumericCast<idx_t>(config.BLOCK_FILL_FACTOR *
                                 static_cast<double>(gstate.block_alloc_size))) {
@@ -1782,9 +1815,11 @@ static void AbandonRows(ClientContext& context, RadixHTGlobalSinkState& gstate,
   }
 }
 
-static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
+static void FinishChunk(ExecutionContext& execution,
+                        RadixHTGlobalSinkState& gstate,
                         RadixHTLocalSinkState& lstate,
                         const LimitUse limit_use) {
+  auto& context = execution.client;
   auto& ht = *lstate.ht;
   // Decide whether we should adapt our strategy to the data
   if (!lstate.adapted && lstate.ht->GetSinkCount() >=
@@ -1829,6 +1864,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
   }
 
   auto grows = false;
+  const auto few_rows = is_full && ExpectsFewRows(execution, gstate, lstate);
   if (is_done && (!gstate.config.GrowsTables() || gstate.external)) {
     if (auto pruning = gstate.Pruning();
         pruning && pruning->Samples() && !lstate.sampled) {
@@ -1864,7 +1900,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
   const auto radix_bits_before = ht.GetRadixBits();
   KeepWithinLimit(context, gstate, lstate);
   if (is_done) {
-    MaybeRepartition(context, gstate, lstate, false);
+    MaybeRepartition(context, gstate, lstate, false, few_rows);
   }
   if (ht.GetMaterializedCount() == 0) {
     lstate.next_check_bytes = 0;
@@ -1966,7 +2002,7 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
   } else {
     ht.AddChunk(groups, payload, filter);
   }
-  FinishChunk(context.client, gstate, lstate, limit_use);
+  FinishChunk(context, gstate, lstate, limit_use);
   return SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -2011,7 +2047,7 @@ void RadixPartitionedHashTable::TakeRows(
     const auto count =
       std::min<idx_t>(rows.size() - begin, STANDARD_VECTOR_SIZE);
     lstate.ht->CopyRows(rows.data() + begin, count);
-    FinishChunk(context.client, gstate, lstate, LimitUse::CUTS_GROUPS);
+    FinishChunk(context, gstate, lstate, LimitUse::CUTS_GROUPS);
   }
 }
 

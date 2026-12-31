@@ -1,0 +1,73 @@
+# description: the top groups of few rows are merged in few partitions, so the statement needs little memory; many rows still give the right groups
+
+control substitution on
+
+statement ok
+SET threads = 8
+
+statement ok
+CREATE TABLE gtgf AS
+SELECT i, hash(i) AS k, CASE WHEN i % 1000 < 15 THEN (i % 1000)::UBIGINT ELSE hash(i) END AS f
+FROM range(4000000) t(i)
+
+statement ok
+CREATE TABLE gtgf_small AS SELECT * FROM gtgf WHERE i < 1000000
+
+statement ok
+SET enable_profiling = 'json'
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/top_groups_of_a_small_table.json'
+
+query
+SELECT count(*) AS groups, max(c) AS most
+FROM (SELECT k, count(*) AS c FROM gtgf_small GROUP BY k ORDER BY c DESC LIMIT 15)
+----
+groups	most
+15	1
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/top_groups_behind_a_filter.json'
+
+query
+SELECT count(*) AS groups, max(c) AS most
+FROM (SELECT k, count(*) AS c FROM gtgf WHERE (i // 1000) % 8 = 0 GROUP BY k ORDER BY c DESC LIMIT 15)
+----
+groups	most
+15	1
+
+statement ok
+RESET enable_profiling
+
+query
+SELECT regexp_extract(filename, '[^/]*$') AS statement, json_extract(content, '$.system.peak_buffer_memory')::BIGINT < 150000000 AS needs_little_memory
+FROM read_text('${__TEST_DIR__}/top_groups_*.json')
+ORDER BY statement
+----
+statement	needs_little_memory
+top_groups_behind_a_filter.json	t
+top_groups_of_a_small_table.json	t
+
+foreach source gtgf_small gtgf
+
+query
+SELECT f, count(*) * 4000000 / (SELECT count(*) FROM ${source}) AS c_of_all_rows FROM ${source} GROUP BY f ORDER BY count(*) DESC, f LIMIT 15
+----
+f	c_of_all_rows
+0	4000.0
+1	4000.0
+2	4000.0
+3	4000.0
+4	4000.0
+5	4000.0
+6	4000.0
+7	4000.0
+8	4000.0
+9	4000.0
+10	4000.0
+11	4000.0
+12	4000.0
+13	4000.0
+14	4000.0
+
+endloop

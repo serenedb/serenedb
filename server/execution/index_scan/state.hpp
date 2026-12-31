@@ -285,6 +285,10 @@ class ScanUnits {
     return unit.whole ||
            _left[unit.seg].fetch_sub(1, std::memory_order_acq_rel) == 1;
   }
+  void PassHalf(const ScanUnit& unit) noexcept {
+    _half_groups.fetch_add(unit.rg_end - unit.rg_begin,
+                           std::memory_order_relaxed);
+  }
   void Finished(uint32_t count) noexcept {
     if (count != 0) {
       _done.fetch_add(count, std::memory_order_acq_rel);
@@ -373,6 +377,7 @@ class ScanUnits {
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
+  std::atomic_uint64_t _half_groups{0};
 };
 
 struct ScanOrderBound {

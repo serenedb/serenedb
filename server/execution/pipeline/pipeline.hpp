@@ -195,6 +195,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
 
   //! Returns query progress
   bool GetProgress(ProgressData& progress_data);
+  ProgressData GetSourceProgress();
   //! Returns the progress of the source and of the pipeline separately
   void GetDetailedProgress(PipelineProgress& progress);
 

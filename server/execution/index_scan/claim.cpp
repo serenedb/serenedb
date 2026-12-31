@@ -274,7 +274,8 @@ double ScanUnits::Progress() const noexcept {
   if (Size() == 0) {
     return -1;
   }
-  return duckdb::Percent(_done.load(std::memory_order_relaxed), Size());
+  return duckdb::Percent(_half_groups.load(std::memory_order_relaxed),
+                         2 * _run_groups.back());
 }
 
 namespace {
@@ -901,6 +902,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   }
   l.batch = claimed.next;
   l.unit = g.units.At(l.claimed_run, claimed.next++);
+  g.units.PassHalf(l.unit);
   l.has_unit = true;
   l.rg_units += l.unit.live;
   return true;
@@ -1063,6 +1065,7 @@ bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(l.has_unit);
   l.has_unit = false;
   ++l.finished;
+  g.units.PassHalf(l.unit);
   if (!g.units.Finish(l.unit)) {
     return false;
   }

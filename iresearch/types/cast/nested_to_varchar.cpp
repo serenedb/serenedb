@@ -11,8 +11,13 @@
 
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+
 #include <algorithm>
+#include <bit>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -24,66 +29,185 @@
 
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/types/text/value_text.hpp"
 #include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/rows.hpp"
+#include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/union.hpp"
 #include "iresearch/vector/writer.hpp"
 
 namespace duckdb {
+namespace {
 
-const ByteSet NestedToVarcharCast::QUOTE_BYTES("\"'(),:=[\\]{}");
-const ByteSet NestedToVarcharCast::OWN_TEXT_QUOTE_BYTES(",'\"\\()[]{}=");
+const ByteSet QUOTE_BYTES("\"'(),:=[\\]{}");
+const ByteSet OWN_TEXT_QUOTE_BYTES(",'\"\\()[]{}=");
 
-NestedChildText NestedToVarcharCast::BindChildText(BindCastInput& input,
-                                                   const LogicalType& type) {
+constexpr std::string_view NULL_TEXT = "NULL";
+constexpr std::string_view NULL_KEY_TEXT = "invalid";
+
+const ByteSet* QuoteBytesOf(BindCastInput& input, const LogicalType& type) {
   if (!type.IsNested()) {
-    return {&QUOTE_BYTES};
+    return &QUOTE_BYTES;
   }
   if (type.IsNamed() &&
       input.function_set.HasExactRegisteredCast(type, LogicalType::VARCHAR)) {
-    return {&OWN_TEXT_QUOTE_BYTES};
+    return &OWN_TEXT_QUOTE_BYTES;
   }
-  return {};
+  return nullptr;
 }
 
-NestedChildText NestedToVarcharCast::BindChildText(BindCastInput& input,
-                                                   const LogicalType& type,
-                                                   const BoundCastInfo& cast) {
-  auto text = BindChildText(input, type);
-  const auto id = type.id();
-  if (type.InternalType() == PhysicalType::VARCHAR) {
-    text.is_string =
-      cast.IsNopCast() || cast.UsesFunction(DefaultCasts::ReinterpretCast);
-  } else if (cast.GetTextForm() == CastTextForm::POSTGRES
-               ? id == LogicalTypeId::FLOAT || id == LogicalTypeId::DOUBLE
-               : !value_text::Alphabet<TextForm::DuckDB>(id).empty()) {
-    text.form = cast.GetTextForm();
-    text.extra_float_digits = cast.GetExtraFloatDigits();
-  }
-  return text;
+IRS_FORCE_INLINE bool NeedsQuotes(std::string_view text,
+                                  const ByteSet& quote_bytes) {
+  return text.empty() || absl::ascii_isspace(text.front()) ||
+         absl::ascii_isspace(text.back()) ||
+         absl::EqualsIgnoreCase(text, "null") || quote_bytes.In(text);
 }
 
-namespace {
+idx_t QuotedLength(std::string_view text) {
+  return text.size() + CountSpecials(text, MatchAny('\'', '\\')) + 2;
+}
 
-template<typename V>
-constexpr bool IS_NUMBER =
-  std::is_arithmetic_v<V> || std::is_same_v<V, hugeint_t> ||
-  std::is_same_v<V, uhugeint_t>;
+char* WriteQuotedText(char* out, std::string_view text) {
+  *out = '\'';
+  char* end = WritePrefixed(out + 1, text, MatchAny('\'', '\\'), '\\');
+  *end++ = '\'';
+  return end;
+}
 
-constexpr std::string_view NULL_TEXT = "NULL";
+IRS_FORCE_INLINE idx_t StringLength(std::string_view text,
+                                    const ByteSet* quote_bytes,
+                                    bool& needs_quotes) {
+  needs_quotes = quote_bytes && NeedsQuotes(text, *quote_bytes);
+  return needs_quotes ? QuotedLength(text) : text.size();
+}
+
+IRS_FORCE_INLINE char* WriteString(char* out, std::string_view text,
+                                   bool needs_quotes) {
+  if (needs_quotes) {
+    return WriteQuotedText(out, text);
+  }
+  memcpy(out, text.data(), text.size());
+  return out + text.size();
+}
 
 IRS_FORCE_INLINE char* WriteNullText(char* out) {
   memcpy(out, NULL_TEXT.data(), NULL_TEXT.size());
   return out + NULL_TEXT.size();
 }
+
+class NestedTextLength {
+ public:
+  explicit NestedTextLength(bool* needs_quotes) : _needs_quotes(needs_quotes) {}
+
+  IRS_FORCE_INLINE void Raw(std::string_view text) { _length += text.size(); }
+
+  IRS_FORCE_INLINE void Value(idx_t idx, const ByteSet* quote_bytes, bool valid,
+                              const string_t& value) {
+    if (valid) {
+      _length += StringLength(value.AsView(), quote_bytes, _needs_quotes[idx]);
+    } else {
+      Raw(NULL_TEXT);
+    }
+  }
+
+  idx_t Length() const { return _length; }
+
+ private:
+  bool* _needs_quotes;
+  idx_t _length = 0;
+};
+
+class NestedTextWriter {
+ public:
+  NestedTextWriter(char* out, const bool* needs_quotes)
+    : _out(out), _needs_quotes(needs_quotes) {}
+
+  IRS_FORCE_INLINE void Raw(std::string_view text) {
+    memcpy(_out, text.data(), text.size());
+    _out += text.size();
+  }
+
+  IRS_FORCE_INLINE void Value(idx_t idx, const ByteSet*, bool valid,
+                              const string_t& value) {
+    if (valid) {
+      _out = WriteString(_out, value.AsView(), _needs_quotes[idx]);
+    } else {
+      Raw(NULL_TEXT);
+    }
+  }
+
+  const char* End() const { return _out; }
+
+ private:
+  char* _out;
+  const bool* _needs_quotes;
+};
+
+class NestedTextRows {
+ public:
+  NestedTextRows(Vector& result, idx_t count)
+    : _rows(FlatVector::Writer<string_t>(result, count)) {}
+  NestedTextRows(NestedTextRows&&) = delete;
+
+  void WriteNull() { _rows.WriteNull(); }
+
+  template<typename WALK>
+  IRS_FORCE_INLINE void Write(idx_t max_values, WALK&& walk) {
+    if (max_values > _capacity) [[unlikely]] {
+      _capacity = std::bit_ceil(max_values);
+      _many = std::make_unique_for_overwrite<bool[]>(_capacity);
+      _needs_quotes = _many.get();
+    }
+    NestedTextLength length(_needs_quotes);
+    walk(length);
+    auto& text = _rows.WriteEmptyString(length.Length());
+    NestedTextWriter writer(text.GetDataWriteable(), _needs_quotes);
+    walk(writer);
+    SDB_ASSERT(writer.End() == text.GetData() + length.Length());
+    text.Finalize();
+  }
+
+  template<typename WRITE>
+  IRS_FORCE_INLINE void WriteUpTo(idx_t max_length, WRITE&& write) {
+    auto& arena = _rows.GetHeap().GetAllocator();
+    const bool in_place = max_length <= MAX_RESERVED;
+    char* const begin = in_place ? char_ptr_cast(arena.Allocate(max_length))
+                                 : irs::RoomFor(_long, max_length);
+    const std::string_view text(begin, write(begin));
+    SDB_ASSERT(text.size() <= max_length);
+    _rows.WriteStringRef(
+      in_place ? StringVector::FinalizeShrinkableBuffer(
+                   arena, data_ptr_cast(begin), max_length, text.size())
+               : arena.MakeString(text));
+  }
+
+ private:
+  static constexpr idx_t MAX_RESERVED = idx_t(1) << 20;
+
+  VectorWriter<string_t> _rows;
+  bool* _needs_quotes = _few;
+  idx_t _capacity = std::size(_few);
+  std::unique_ptr<bool[]> _many;
+  irs::ScratchVector<char> _long;
+  bool _few[16];
+};
+
+template<typename V>
+constexpr bool IS_NUMBER =
+  std::is_arithmetic_v<V> || std::is_same_v<V, hugeint_t> ||
+  std::is_same_v<V, uhugeint_t>;
 
 template<typename CORE>
 struct QuotedWhereNeeded : CORE {
@@ -98,7 +222,7 @@ struct QuotedWhereNeeded : CORE {
         char* const begin = out + OFTEN_QUOTED;
         const std::string_view text(begin, write(begin, value));
         const auto size = text.size();
-        const bool quoted = NestedToVarcharCast::QUOTE_BYTES.In(text);
+        const bool quoted = QUOTE_BYTES.In(text);
         if (quoted != OFTEN_QUOTED) {
           memmove(out + quoted, begin, size);
         }
@@ -130,9 +254,9 @@ void VisitNestedWriter(const LogicalType& type, const NestedChildText& child,
     return;
   }
   value_text::Visit<TextForm::DuckDB>(type, digits, state, [&]<typename CORE> {
-    SDB_ASSERT(IS_NUMBER<typename CORE::Value> !=
-               NestedToVarcharCast::QUOTE_BYTES.In(
-                 value_text::Alphabet<TextForm::DuckDB>(type.id())));
+    SDB_ASSERT(
+      IS_NUMBER<typename CORE::Value> !=
+      QUOTE_BYTES.In(value_text::Alphabet<TextForm::DuckDB>(type.id())));
     fn.template operator()<NestedWriter<CORE>>();
   });
 }
@@ -214,7 +338,7 @@ class NestedLists {
   const Vector* _elements;
 };
 
-void WriteStringLists(const NestedLists& lists, const NestedChildText& child,
+void WriteStringLists(const NestedLists& lists, const ByteSet* quote_bytes,
                       Vector& result, idx_t count) {
   UnifiedVectorFormat format;
   lists.Elements().ToUnifiedFormat(format);
@@ -229,7 +353,7 @@ void WriteStringLists(const NestedLists& lists, const NestedChildText& child,
           text.Raw(", ");
         }
         const auto idx = elements.Index(list.offset + i);
-        text.Value(i, child, elements.Valid(idx), strings[idx]);
+        text.Value(i, quote_bytes, elements.Valid(idx), strings[idx]);
       }
       text.Raw("]");
     });
@@ -293,10 +417,8 @@ struct MapEntries {
   UnifiedVectorFormat values;
 };
 
-constexpr std::string_view NULL_KEY_TEXT = "invalid";
-
-void WriteStringMaps(const NestedLists& maps, const NestedChildText& key,
-                     const NestedChildText& value, Vector& result,
+void WriteStringMaps(const NestedLists& maps, const ByteSet* key_quote_bytes,
+                     const ByteSet* value_quote_bytes, Vector& result,
                      idx_t count) {
   const MapEntries formats(maps.Elements());
   const VectorRows entries(formats.entries);
@@ -315,17 +437,17 @@ void WriteStringMaps(const NestedLists& maps, const NestedChildText& key,
           text.Raw(", ");
         }
         const auto entry = map.offset + i;
-        const auto key_idx = keys.Index(entry);
+        const auto key = keys.Index(entry);
         if (!entries.Valid(entries.Index(entry))) {
           text.Raw(NULL_TEXT);
-        } else if (!keys.Valid(key_idx)) {
+        } else if (!keys.Valid(key)) {
           text.Raw(NULL_KEY_TEXT);
         } else {
-          text.Value(2 * i, key, true, key_texts[key_idx]);
+          text.Value(2 * i, key_quote_bytes, true, key_texts[key]);
           text.Raw("=");
-          const auto value_idx = values.Index(entry);
-          text.Value(2 * i + 1, value, values.Valid(value_idx),
-                     value_texts[value_idx]);
+          const auto value = values.Index(entry);
+          text.Value(2 * i + 1, value_quote_bytes, values.Valid(value),
+                     value_texts[value]);
         }
       }
       text.Raw("}");
@@ -371,10 +493,8 @@ IRS_NO_INLINE void WriteValueMaps(const NestedLists& maps,
                         return out + NULL_KEY_TEXT.size();
                       }
                       const auto text = key_texts[key].AsView();
-                      out = NestedToVarcharCast::WriteString(
-                        out, text,
-                        NestedToVarcharCast::NeedsQuotes(
-                          text, NestedToVarcharCast::QUOTE_BYTES));
+                      out =
+                        WriteString(out, text, NeedsQuotes(text, QUOTE_BYTES));
                       *out++ = '=';
                       const auto value = values.Index(i);
                       return values.Valid(value) ? write(out, data[value])
@@ -458,9 +578,9 @@ class FieldTexts {
     ForEachValue<string_t>(
       group, [&](idx_t i, bool valid, const string_t& string) IRS_FORCE_INLINE {
         bool needs_quotes = false;
-        sizes[i] += valid ? NestedToVarcharCast::StringLength(
-                              string.AsView(), quote_bytes, needs_quotes)
-                          : NULL_TEXT.size();
+        sizes[i] += valid
+                      ? StringLength(string.AsView(), quote_bytes, needs_quotes)
+                      : NULL_TEXT.size();
         marks[i] = needs_quotes;
       });
   }
@@ -470,8 +590,7 @@ class FieldTexts {
     const auto* const marks = _marks;
     ForEachValue<string_t>(
       group, [&](idx_t i, bool valid, const string_t& string) IRS_FORCE_INLINE {
-        cursors[i] = valid ? NestedToVarcharCast::WriteString(
-                               cursors[i], string.AsView(), marks[i])
+        cursors[i] = valid ? WriteString(cursors[i], string.AsView(), marks[i])
                            : WriteNullText(cursors[i]);
       });
   }
@@ -540,7 +659,7 @@ class FieldTexts {
 
 struct ChildTextRule {
   LogicalTypeId type = LogicalTypeId::VARCHAR;
-  NestedChildText text;
+  const ByteSet* quote_bytes = nullptr;
   std::vector<ChildTextRule> members;
 };
 
@@ -556,7 +675,7 @@ ChildTextRule BindChildTextRule(BindCastInput& input, const LogicalType& type) {
       }
       break;
     default:
-      rule.text = NestedToVarcharCast::BindChildText(input, type);
+      rule.quote_bytes = QuoteBytesOf(input, type);
       break;
   }
   return rule;
@@ -576,26 +695,25 @@ class ChildTexts {
     }
   }
 
-  NestedChildText Of(idx_t row) const {
+  const ByteSet* QuoteBytes(idx_t row) const {
     if (!_validity.IsValid(row)) {
-      return {};
+      return nullptr;
     }
     if (_tags) {
-      return _members[(*_tags)[row].GetValue()]->Of(row);
+      return _members[(*_tags)[row].GetValue()]->QuoteBytes(row);
     }
     if (!_variants) {
-      return _rule.text;
+      return _rule.quote_bytes;
     }
     const auto value = (*_variants)[row];
     if (value.IsNull() || value.IsMissing()) {
-      return {};
+      return nullptr;
     }
     const auto type = value.GetTypeId();
-    if (type == VariantLogicalType::OBJECT ||
-        type == VariantLogicalType::ARRAY) {
-      return {};
-    }
-    return {&NestedToVarcharCast::QUOTE_BYTES};
+    return type == VariantLogicalType::OBJECT ||
+               type == VariantLogicalType::ARRAY
+             ? nullptr
+             : &QUOTE_BYTES;
   }
 
  private:
@@ -641,15 +759,40 @@ bool QuotedChildCast(Vector& source, Vector& result, idx_t count,
       rows.WriteNull();
       continue;
     }
-    const auto child_text = child_texts.Of(row);
+    const auto* const quote_bytes = child_texts.QuoteBytes(row);
     rows.Write(1, [&](auto& text) IRS_FORCE_INLINE {
-      text.Value(0, child_text, true, value.GetValue());
+      text.Value(0, quote_bytes, true, value.GetValue());
     });
   }
   return all_ok;
 }
 
 }  // namespace
+
+std::string NestedToVarcharCast::QuotedText(std::string_view text) {
+  std::string quoted;
+  quoted.resize_and_overwrite(QuotedLength(text), [&](char* out, size_t) {
+    return static_cast<size_t>(WriteQuotedText(out, text) - out);
+  });
+  return quoted;
+}
+
+NestedChildText NestedToVarcharCast::BindChildText(BindCastInput& input,
+                                                   const LogicalType& type,
+                                                   const BoundCastInfo& cast) {
+  NestedChildText text{.quote_bytes = QuoteBytesOf(input, type)};
+  const auto id = type.id();
+  if (type.InternalType() == PhysicalType::VARCHAR) {
+    text.is_string =
+      cast.IsNopCast() || cast.UsesFunction(DefaultCasts::ReinterpretCast);
+  } else if (cast.GetTextForm() == CastTextForm::POSTGRES
+               ? id == LogicalTypeId::FLOAT || id == LogicalTypeId::DOUBLE
+               : !value_text::Alphabet<TextForm::DuckDB>(id).empty()) {
+    text.form = cast.GetTextForm();
+    text.extra_float_digits = cast.GetExtraFloatDigits();
+  }
+  return text;
+}
 
 void NestedToVarcharCast::WrapChildCast(BindCastInput& input,
                                         const LogicalType& child_type,
@@ -679,7 +822,7 @@ void NestedToVarcharCast::WriteLists(const Vector& vector,
   SDB_ASSERT(!child.NeedsCast());
   const NestedLists lists(vector);
   if (child.is_string) {
-    WriteStringLists(lists, child, result, count);
+    WriteStringLists(lists, child.quote_bytes, result, count);
     return;
   }
   value_text::State state;
@@ -696,7 +839,7 @@ void NestedToVarcharCast::WriteMaps(const Vector& vector,
   SDB_ASSERT(key.is_string && !value.NeedsCast());
   const NestedLists maps(vector);
   if (value.is_string) {
-    WriteStringMaps(maps, key, value, result, count);
+    WriteStringMaps(maps, key.quote_bytes, value.quote_bytes, result, count);
     return;
   }
   SDB_ASSERT(key.quote_bytes == &QUOTE_BYTES);

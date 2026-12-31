@@ -15,7 +15,9 @@
 #include <string.h>
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -44,6 +46,7 @@
 #include "server/formats/parquet/decoder/dictionary.hpp"
 #include "server/formats/parquet/decoder/rle.hpp"
 #include "server/formats/parquet/encoding/bss_decoder.hpp"
+#include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include "server/formats/parquet/resizable_buffer.hpp"
 #include "server/formats/parquet/statistics.hpp"
 #include "server/formats/parquet/thrift/tools.hpp"
@@ -54,7 +57,6 @@ namespace duckdb {
 class ParquetReader;
 struct TableFilterState;
 class Allocator;
-class RleBpDecoder;
 class ThriftFileTransport;
 class Vector;
 
@@ -64,17 +66,6 @@ using duckdb_parquet::FieldRepetitionType;
 using duckdb_parquet::PageHeader;
 using duckdb_parquet::SchemaElement;
 using duckdb_parquet::Type;
-
-enum class ColumnEncoding {
-  INVALID,
-  DICTIONARY,
-  DELTA_BINARY_PACKED,
-  RLE,
-  DELTA_LENGTH_BYTE_ARRAY,
-  DELTA_BYTE_ARRAY,
-  BYTE_STREAM_SPLIT,
-  PLAIN,
-};
 
 struct ColumnReaderInput {
  public:
@@ -425,7 +416,6 @@ class ColumnReader {
   void DecompressInternal(CompressionCodec::type codec, const_data_ptr_t src,
                           idx_t src_size, data_ptr_t dst, idx_t dst_size);
   BlockDecompressor decompressor;
-  ColumnEncoding encoding = ColumnEncoding::INVALID;
   const ColumnChunk* chunk = nullptr;
   //! The composite reader this reader is a child of
   //! (struct/list/variant/expression). Null for top-level readers.
@@ -437,15 +427,16 @@ class ColumnReader {
   idx_t chunk_read_offset;
   uint16_t page_ordinal = 0;
 
+  struct DictionaryPage {};
+
   std::shared_ptr<ResizeableBuffer> block;
-  std::unique_ptr<RleBpDecoder> defined_decoder;
-  std::unique_ptr<RleBpDecoder> repeated_decoder;
+  std::optional<RleBpDecoder> defined_decoder;
+  std::optional<RleBpDecoder> repeated_decoder;
   DictionaryDecoder dictionary_decoder;
-  DeltaBinaryPackedDecoder delta_binary_packed_decoder;
-  RLEDecoder rle_decoder;
-  DeltaLengthByteArrayDecoder delta_length_byte_array_decoder;
-  DeltaByteArrayDecoder delta_byte_array_decoder;
-  ByteStreamSplitDecoder byte_stream_split_decoder;
+  std::variant<std::monostate, DictionaryPage, DeltaBinaryPackedDecoder,
+               RLEDecoder, DeltaLengthByteArrayDecoder, DeltaByteArrayDecoder,
+               ByteStreamSplitDecoder>
+    page_decoder;
   bool is_encrypted = false;
   CryptoMetaData aad_crypto_metadata;
 

@@ -11,6 +11,8 @@
 
 #include "server/formats/parquet/column_reader.hpp"
 
+#include <absl/functional/overload.h>
+
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -18,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
@@ -69,11 +72,6 @@ ColumnReader::ColumnReader(const ParquetReader& reader,
   : column_schema(schema_p),
     reader(reader),
     dictionary_decoder(*this),
-    delta_binary_packed_decoder(*this),
-    rle_decoder(*this),
-    delta_length_byte_array_decoder(*this),
-    delta_byte_array_decoder(*this),
-    byte_stream_split_decoder(*this),
     aad_crypto_metadata(reader.allocator),
     header_arena(reader.allocator) {}
 
@@ -269,7 +267,7 @@ bool ColumnReader::PageIsFilteredOut(
     if (!dictionary_decoder.HasFilteredOutAllValues()) {
       return false;
     }
-    encoding = ColumnEncoding::DICTIONARY;
+    page_decoder.emplace<DictionaryPage>();
     page_is_filtered_out = true;
   } else if (filter) {
     // try to use page statistics to skip this page if could.
@@ -361,7 +359,7 @@ const_data_ptr_t ColumnReader::BorrowData(uint32_t size) {
 void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter,
                                optional_ptr<TableFilterState> filter_state,
                                idx_t rows_to_skip) {
-  encoding = ColumnEncoding::INVALID;
+  page_decoder.emplace<std::monostate>();
   defined_decoder.reset();
   page_is_filtered_out = false;
   PageHeader page_hdr;
@@ -655,8 +653,8 @@ void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
     uint32_t rep_length =
       is_v1 ? block->read<uint32_t>() : v2_header.repetition_levels_byte_length;
     block->available(rep_length);
-    repeated_decoder = std::make_unique<RleBpDecoder>(
-      block->ptr, rep_length, std::bit_width(MaxRepeat()));
+    repeated_decoder.emplace(block->ptr, rep_length,
+                             std::bit_width(MaxRepeat()));
     block->inc(rep_length);
   } else if (is_v2 && v2_header.repetition_levels_byte_length > 0) {
     block->inc(v2_header.repetition_levels_byte_length);
@@ -666,8 +664,8 @@ void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
     uint32_t def_length =
       is_v1 ? block->read<uint32_t>() : v2_header.definition_levels_byte_length;
     block->available(def_length);
-    defined_decoder = std::make_unique<RleBpDecoder>(
-      block->ptr, def_length, std::bit_width(MaxDefine()));
+    defined_decoder.emplace(block->ptr, def_length,
+                            std::bit_width(MaxDefine()));
     block->inc(def_length);
   } else if (is_v2 && v2_header.definition_levels_byte_length > 0) {
     block->inc(v2_header.definition_levels_byte_length);
@@ -675,39 +673,27 @@ void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
 
   switch (page_encoding) {
     case Encoding::RLE_DICTIONARY:
-    case Encoding::PLAIN_DICTIONARY: {
-      encoding = ColumnEncoding::DICTIONARY;
+    case Encoding::PLAIN_DICTIONARY:
+      page_decoder.emplace<DictionaryPage>();
       dictionary_decoder.InitializePage();
       break;
-    }
-    case Encoding::RLE: {
-      encoding = ColumnEncoding::RLE;
-      rle_decoder.InitializePage();
+    case Encoding::RLE:
+      page_decoder.emplace<RLEDecoder>(*this);
       break;
-    }
-    case Encoding::DELTA_BINARY_PACKED: {
-      encoding = ColumnEncoding::DELTA_BINARY_PACKED;
-      delta_binary_packed_decoder.InitializePage();
+    case Encoding::DELTA_BINARY_PACKED:
+      page_decoder.emplace<DeltaBinaryPackedDecoder>(*this);
       break;
-    }
-    case Encoding::DELTA_LENGTH_BYTE_ARRAY: {
-      encoding = ColumnEncoding::DELTA_LENGTH_BYTE_ARRAY;
-      delta_length_byte_array_decoder.InitializePage();
+    case Encoding::DELTA_LENGTH_BYTE_ARRAY:
+      page_decoder.emplace<DeltaLengthByteArrayDecoder>(*this);
       break;
-    }
-    case Encoding::DELTA_BYTE_ARRAY: {
-      encoding = ColumnEncoding::DELTA_BYTE_ARRAY;
-      delta_byte_array_decoder.InitializePage();
+    case Encoding::DELTA_BYTE_ARRAY:
+      page_decoder.emplace<DeltaByteArrayDecoder>(*this);
       break;
-    }
-    case Encoding::BYTE_STREAM_SPLIT: {
-      encoding = ColumnEncoding::BYTE_STREAM_SPLIT;
-      byte_stream_split_decoder.InitializePage();
+    case Encoding::BYTE_STREAM_SPLIT:
+      page_decoder.emplace<ByteStreamSplitDecoder>(*this);
       break;
-    }
     case Encoding::PLAIN:
       // nothing to do here, will be read directly below
-      encoding = ColumnEncoding::PLAIN;
       PlainPage(*block);
       break;
 
@@ -804,33 +790,17 @@ void ColumnReader::ReadData(idx_t read_now, data_ptr_t define_out,
   // read the data according to the encoder
   const auto define_ptr =
     all_valid ? nullptr : static_cast<uint8_t*>(define_out);
-  switch (encoding) {
-    case ColumnEncoding::DICTIONARY:
-      dictionary_decoder.Read(define_ptr, read_now, result, result_offset);
-      break;
-    case ColumnEncoding::DELTA_BINARY_PACKED:
-      delta_binary_packed_decoder.Read(define_ptr, read_now, result,
-                                       result_offset);
-      break;
-    case ColumnEncoding::RLE:
-      rle_decoder.Read(define_ptr, read_now, result, result_offset);
-      break;
-    case ColumnEncoding::DELTA_LENGTH_BYTE_ARRAY:
-      delta_length_byte_array_decoder.Read(block, define_ptr, read_now, result,
-                                           result_offset);
-      break;
-    case ColumnEncoding::DELTA_BYTE_ARRAY:
-      delta_byte_array_decoder.Read(define_ptr, read_now, result,
-                                    result_offset);
-      break;
-    case ColumnEncoding::BYTE_STREAM_SPLIT:
-      byte_stream_split_decoder.Read(define_ptr, read_now, result,
-                                     result_offset);
-      break;
-    default:
+  page_decoder.visit(absl::Overload{
+    [&](std::monostate) {
       Plain(block, define_ptr, read_now, result_offset, result);
-      break;
-  }
+    },
+    [&](DictionaryPage) {
+      dictionary_decoder.Read(define_ptr, read_now, result, result_offset);
+    },
+    [&](auto& decoder) {
+      decoder.Read(define_ptr, read_now, result, result_offset);
+    },
+  });
   page_rows_available -= read_now;
 }
 
@@ -921,8 +891,8 @@ void ColumnReader::DirectSelect(ColumnReaderInput& input, Vector& result,
       page_sel.set_index(selected - first,
                          sel.get_index(selected) - result_offset);
     }
-    if (encoding != ColumnEncoding::PLAIN || page_is_filtered_out ||
-        (!IsRoot() && AllValuesAreNull())) {
+    if (!std::holds_alternative<std::monostate>(page_decoder) ||
+        page_is_filtered_out || (!IsRoot() && AllValuesAreNull())) {
       ReadData(read_now, define_out, repeat_out, result, result_offset);
     } else {
       if (result_offset != 0 &&
@@ -980,8 +950,8 @@ void ColumnReader::DirectFilter(ColumnReaderInput& input, Vector& result,
 
   // we can only push the filter into the decoder if we are reading the ENTIRE
   // vector in one go
-  if (encoding == ColumnEncoding::DICTIONARY && read_now == to_read &&
-      dictionary_decoder.HasFilter(filter_state)) {
+  if (std::holds_alternative<DictionaryPage>(page_decoder) &&
+      read_now == to_read && dictionary_decoder.HasFilter(filter_state)) {
     if (page_is_filtered_out) {
       // the page has been filtered out entirely - skip
       approved_tuple_count = 0;
@@ -998,8 +968,9 @@ void ColumnReader::DirectFilter(ColumnReaderInput& input, Vector& result,
     FinishRead(to_read);
     return;
   }
-  if (encoding == ColumnEncoding::PLAIN && read_now == to_read &&
-      !page_is_filtered_out && !HasRepeats() && PlainFilters(filter)) {
+  if (std::holds_alternative<std::monostate>(page_decoder) &&
+      read_now == to_read && !page_is_filtered_out && !HasRepeats() &&
+      PlainFilters(filter)) {
     const auto all_valid = PrepareRead(read_now, define_out, repeat_out, 0);
     const auto define_ptr =
       all_valid ? nullptr : static_cast<uint8_t*>(define_out);
@@ -1052,29 +1023,11 @@ void ColumnReader::ApplyPendingSkips(data_ptr_t define_out,
 
     const auto define_ptr =
       all_valid ? nullptr : static_cast<uint8_t*>(skip_define_out);
-    switch (encoding) {
-      case ColumnEncoding::DICTIONARY:
-        dictionary_decoder.Skip(define_ptr, skip_now);
-        break;
-      case ColumnEncoding::DELTA_BINARY_PACKED:
-        delta_binary_packed_decoder.Skip(define_ptr, skip_now);
-        break;
-      case ColumnEncoding::RLE:
-        rle_decoder.Skip(define_ptr, skip_now);
-        break;
-      case ColumnEncoding::DELTA_LENGTH_BYTE_ARRAY:
-        delta_length_byte_array_decoder.Skip(define_ptr, skip_now);
-        break;
-      case ColumnEncoding::DELTA_BYTE_ARRAY:
-        delta_byte_array_decoder.Skip(define_ptr, skip_now);
-        break;
-      case ColumnEncoding::BYTE_STREAM_SPLIT:
-        byte_stream_split_decoder.Skip(define_ptr, skip_now);
-        break;
-      default:
-        PlainSkip(*block, define_ptr, skip_now);
-        break;
-    }
+    page_decoder.visit(absl::Overload{
+      [&](std::monostate) { PlainSkip(*block, define_ptr, skip_now); },
+      [&](DictionaryPage) { dictionary_decoder.Skip(define_ptr, skip_now); },
+      [&](auto& decoder) { decoder.Skip(define_ptr, skip_now); },
+    });
     page_rows_available -= skip_now;
     to_skip -= skip_now;
   }

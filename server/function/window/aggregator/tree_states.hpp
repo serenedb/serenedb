@@ -23,6 +23,7 @@
 #include <atomic>
 
 #include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "server/execution/aggregate/object.hpp"
@@ -40,11 +41,9 @@ class WindowTreeStates {
   void Allocate(const idx_t count) { states.resize(count * state_size); }
   void Initialize(SharedSteps& steps, idx_t step);
 
-  data_ptr_t GetStatePtr(const idx_t idx) {
-    return states.data() + idx * state_size;
-  }
-  const_data_ptr_t GetStatePtr(const idx_t idx) const {
-    return states.data() + idx * state_size;
+  auto GetStatePtr(this auto& self, const idx_t idx) {
+    SDB_ASSERT(idx < self.Count());
+    return self.states.data() + idx * self.state_size;
   }
 
  private:

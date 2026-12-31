@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
 #include <absl/base/thread_annotations.h>
 #include <absl/functional/function_ref.h>
 #include <absl/status/status.h>
@@ -71,7 +72,7 @@ struct SessionObjects {
   std::vector<Oid> oid_blocks ABSL_GUARDED_BY(commit_mutex);
 };
 
-struct alignas(64) SessionSlot {
+struct ABSL_CACHELINE_ALIGNED SessionSlot {
   std::atomic<Tick> snapshot{kNoSnapshot};
   std::atomic<Tick> held{kNoSnapshot};
   WalkCounters walks;

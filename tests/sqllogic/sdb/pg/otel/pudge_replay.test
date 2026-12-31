@@ -1,0 +1,50 @@
+statement error
+SELECT * FROM otel_parse_logs('{}');
+----
+db error: ERROR: relation "public.otel_logs" does not exist; create the OpenTelemetry schema first
+
+
+include schema.inc
+
+query
+SELECT service_name, scope_name, event_name, body, trace_flags, log_attributes
+FROM otel_parse_logs('6AQBCo0B6AQBCiIQAegEAQobCgxzZXJ2aWNlLm5hbWXoBAESCOgEAQoDbWlkEmToBAEKDgoHRG90YSBUVugEASACEk84A0UBAAAA6AQBKg4KDFB1ZGdlIG1pc3NlZDIcCgVydW5lcxITKhHoBAEKBwoFaGFzdGUKAxjCAmIMcG9yZC53ZWF0aGVyCUIBAAAAAAAA', 'protobuf');
+----
+service_name	scope_name	event_name	body	trace_flags	log_attributes
+mid	Dota TV	pord.weather	Pudge missed	1	{"runes":["haste",322]}
+
+query
+SELECT span_name, duration_ns, status_message,
+       events -> 0 ->> 'name' AS event,
+       events -> 0 ->> 'dropped_attributes_count' AS dropped,
+       links -> 0 ->> 'trace_state' AS team,
+       links -> 0 -> 'attributes' ->> 'target' AS target
+FROM otel_parse_traces('6AQBCoUC6AQBCiIQAegEAQobCgxzZXJ2aWNlLm5hbWXoBAESCOgEAQoDbWlkEtsB6AQBCg4KB0RvdGEgVFboBAEgAhLFAQoQMTIzNDU2Nzg5MDEyMzQ1NhIIMTIzNDU2NzgqCU1lYXQgSG9vazkKAAAAAAAAAEFMAQAAAAAAAFAEWhYJFAAAAAAAAAAgB+gEARIGbWlzc2VkYAJqTgoQYWJjZGVmZ2hpamtsbW5vcBIIYWJjZGVmZ2gaCXRlYW09ZGlyZSIbCgZ0YXJnZXToBAESDugEAQoJQ2hpbmNob3BhKAE1AQAAAOgEAXADehPoBAEYAhIMcG9yZCB3ZWF0aGVy6AQBhQEBAAAA', 'protobuf');
+----
+span_name	duration_ns	status_message	event	dropped	team	target
+Meat Hook	322	pord weather	missed	7	team=dire	Chinchopa
+
+statement ok
+SET VARIABLE replay = '6AQBCpMD6AQBCiIQAegEAQobCgxzZXJ2aWNlLm5hbWXoBAESCOgEAQoDbWlkEukC6AQBCg4KB0RvdGEgVFboBAEgAhJyCgV3YXJkc+gEAWIUCgVwYXRjaOgEARII6AQBCgM3LjAqUOgEAQpLEQoAAAAAAAAAGUwBAAAAAAAA6AQBMQIAAAAAAAAAKisRQgEAAAAAAADoBAExAQAAAAAAAAA6FAoEaGVyb+gEARIJ6AQBCgRMaW9uEmIKBWNhc3Rz6AQBYhQKBXBhdGNo6AQBEgjoBAEKAzcuMEpA6AQBCjsRCgAAAAAAAAAZTAEAAAAAAADoBAEhBQAAAAAAAAAxAgAAAAAAAAAxAwAAAAAAAAA5AAAAAAAA+D9QAhJ8CgRnb2xk6AQBYhQKBXBhdGNo6AQBEgjoBAEKAzcuMFpb6AQBClYRCgAAAAAAAAAZTAEAAAAAAADoBAEhAwAAAAAAAAApAAAAAAAodEAyFQkAAAAAAADgP+gEAREAAAAAAAAxQDoUCgR0ZWFt6AQBEgnoBAEKBGRpcmVAAg==';
+
+query
+SELECT metric_name, value, exemplars -> 0 -> 'filtered_attributes' ->> 'hero' AS hero,
+       (exemplars -> 0 ->> 'value')::INTEGER AS sample
+FROM otel_parse_metrics_gauge(getvariable('replay'), 'protobuf');
+----
+metric_name	value	hero	sample
+wards	2	Lion	1
+
+query
+SELECT metric_name, flags, count, bucket_counts, explicit_bounds
+FROM otel_parse_metrics_histogram(getvariable('replay'), 'protobuf');
+----
+metric_name	flags	count	bucket_counts	explicit_bounds
+casts	2	5	{2,3}	{1.5}
+
+query
+SELECT metric_name, epoch_ns(start_timestamp) AS first_tick, flags, count, sum, attributes, quantiles, values
+FROM otel_parse_metrics_summary(getvariable('replay'), 'protobuf');
+----
+metric_name	first_tick	flags	count	sum	attributes	quantiles	values
+gold	10	2	3	322.5	{"team":"dire"}	{0.5}	{17}

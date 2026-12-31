@@ -273,6 +273,32 @@ TEST(SharedBudgetTest, ConcurrentChargesStayWithinTheLimit) {
   EXPECT_EQ(0, budget.Used());
 }
 
+TEST(SharedBudgetTest, ARefusedLimitRefusesNoCharge) {
+  constexpr size_t kRounds = 200'000;
+  SharedBudget budget{8 * kMiB};
+  ASSERT_FALSE(budget.TryCharge(kMiB));
+  std::atomic_bool done = false;
+  size_t refused = 0;
+  {
+    const std::jthread charges{[&] {
+      for (size_t round = 0; round != kRounds; ++round) {
+        if (budget.TryCharge(kMiB)) {
+          ++refused;
+        } else {
+          budget.Free(kMiB);
+        }
+      }
+      done = true;
+    }};
+    while (!done) {
+      ASSERT_NE(0, budget.TrySetLimit(kKiB));
+    }
+  }
+  EXPECT_EQ(0, refused);
+  EXPECT_EQ(8 * kMiB, budget.Limit());
+  budget.Free(kMiB);
+}
+
 TEST(LocalBudgetTest, GrowsItsReserveByWhatItHoldsUpToAStep) {
   constexpr auto kTag = MemoryTag::EXTENSION;
   auto& pool = BufferPool::Get();
@@ -420,6 +446,28 @@ TEST(OwningStringMapTest, FailedInsertionReturnsTheCopiedKey) {
   EXPECT_THROW((void)map[key], std::bad_alloc);
   EXPECT_TRUE(map.empty());
   EXPECT_EQ(0, budget.Used());
+}
+
+TEST(OwningStringMapTest, AKeyThatCannotBeCopiedIsNotInserted) {
+  struct Full final : duckdb::AllocatorBase {
+    duckdb::data_ptr_t AllocateData(duckdb::idx_t) final {
+      throw std::bad_alloc();
+    }
+    void FreeData(duckdb::data_ptr_t, duckdb::idx_t) final {}
+  };
+  Full full;
+  duckdb::Allocator allocator;
+  const duckdb::string_t key{"a key longer than the inline capacity"};
+  const auto check = [&](auto&& map) {
+    EXPECT_THROW((void)map.GetOrCreate(key, full), std::bad_alloc);
+    EXPECT_TRUE(map.empty());
+    EXPECT_EQ(0, map.GetOrCreate(key, allocator));
+    EXPECT_NE(key.GetData(), map.begin()->first.GetData());
+    EXPECT_EQ(key, map.begin()->first);
+    EXPECT_EQ(1, map.size());
+  };
+  check(duckdb::OwningStringMap<int>{allocator});
+  check(duckdb::OrderedOwningStringMap<int>{allocator});
 }
 
 TEST(AllocatorTest, ZeroSizeReallocationKeepsTheOriginalBufferOnFailure) {

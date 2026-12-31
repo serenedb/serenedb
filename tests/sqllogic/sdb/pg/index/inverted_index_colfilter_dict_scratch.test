@@ -24,12 +24,20 @@ CREATE TABLE dsc (id INT PRIMARY KEY, body VARCHAR, g INT, tag VARCHAR);
 
 
 statement ok
+SET threads = 1;
+
+
+statement ok
 INSERT INTO dsc
 SELECT i,
        'fox',
        i,
        CASE i % 4 WHEN 0 THEN 'blue' WHEN 1 THEN 'green' WHEN 2 THEN 'red' ELSE 'gold' END
 FROM generate_series(1, 5000) t(i);
+
+
+statement ok
+RESET threads;
 
 
 statement ok

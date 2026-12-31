@@ -1,0 +1,18 @@
+# One source field may fill several target fields, when they have one type.
+
+query
+SELECT remap_struct({'x': 1}, NULL::STRUCT(a INTEGER, b INTEGER), {'a': 'x', 'b': 'x'}, NULL) AS remapped;
+----
+remapped
+(1,1)
+
+
+query
+SELECT remap_struct({'x': 1}, NULL::STRUCT(a BIGINT, b BIGINT), {'a': 'x', 'b': 'x'}, NULL) AS remapped;
+----
+remapped
+(1,1)
+
+
+statement error Can't remap "x" to both (INTEGER and VARCHAR|VARCHAR and INTEGER)
+SELECT remap_struct({'x': 1}, NULL::STRUCT(a INTEGER, b VARCHAR), {'a': 'x', 'b': 'x'}, NULL);

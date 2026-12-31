@@ -39,14 +39,10 @@
 #include "server/catalog/directory.hpp"
 #include "server/storage/backup/pg_control.hpp"
 #include "tests/iresearch/io/files/simulated_object_store.hpp"
+#include "tests/iresearch/tests_param.hpp"
 
 namespace sdb::catalog {
 namespace {
-
-irs::SimulatedObjectStore& ObjectStore() {
-  static auto& gStore = irs::SimulatedObjectStore::Register();
-  return gStore;
-}
 
 bool Eventually(const auto& done) {
   const auto deadline =
@@ -124,7 +120,7 @@ TEST_F(CatalogDirectoryTest, ARemovedStorageLeavesTheFilesOfOthers) {
 }
 
 TEST_F(CatalogDirectoryTest, AStoreDirectoryOnAnObjectStore) {
-  auto& objects = ObjectStore();
+  auto& objects = ::tests::ObjectStore();
   auto& fs = StorageFileSystem();
   const auto store = StoreDirOf(absl::StrCat(irs::SimulatedObjectStore::kPrefix,
                                              "bucket/directory_", ::getpid()));

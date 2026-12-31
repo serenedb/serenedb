@@ -19,15 +19,13 @@
 #include <absl/strings/strip.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/types/variant/utils.hpp"
-#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
-#include "iresearch/vector/vector.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/planner/binder.hpp"
@@ -516,11 +514,7 @@ bool IcebergVariantBoundsReader::RekeyBoundsVariant(
     // keyed by the variant's object keys (the flat JSON paths
     // "$['person']['address']['zip']", ...), with the leaf bounds as typed
     // scalars.
-    Vector tmp(bounds_variant, count_t(1));
-    RecursiveUnifiedVectorFormat format;
-    Vector::RecursiveToUnifiedFormat(tmp, format);
-    UnifiedVariantVectorData variant_data(format);
-    struct_value = VariantUtils::ConvertVariantToValue(variant_data, 0, 0);
+    struct_value = VariantValue::GetValue(bounds_variant);
   } catch (const irs::SqlError&) {
     return false;
   }

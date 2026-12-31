@@ -142,11 +142,7 @@ struct VariantLocalData : FunctionLocalState {
     shredded_vector = std::make_unique<Vector>(shredded_type, capacity);
     auto& top_shredded = StructVector::GetEntries(*shredded_vector);
     // NULL out everything in the unshredded part
-    auto& unshredded_child = top_shredded[0];
-    for (auto& unshredded_entry : StructVector::GetEntries(unshredded_child)) {
-      ConstantVector::SetNull(unshredded_entry, count_t(new_capacity));
-    }
-    ConstantVector::SetNull(unshredded_child, count_t(new_capacity));
+    ConstantVector::SetNull(top_shredded[0], count_t(new_capacity));
   }
 
   Vector& GetShreddedVector(idx_t req_capacity) {

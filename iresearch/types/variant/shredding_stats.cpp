@@ -16,7 +16,6 @@
 
 #include "iresearch/types/variant/shredding.hpp"
 #include "iresearch/types/variant/type_axis.hpp"
-#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/unified_format.hpp"
 
@@ -105,40 +104,38 @@ VariantColumnStatsData& VariantShreddingStats::GetOrCreateField(
   return *column.fields[next++];
 }
 
-IRS_FORCE_INLINE void VariantShreddingStats::Add(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_idx,
-  VariantColumnStatsData& column, idx_t depth) {
+IRS_FORCE_INLINE void VariantShreddingStats::Add(PlainVariantNode value,
+                                                 VariantColumnStatsData& column,
+                                                 idx_t depth) {
   constexpr auto kDetailed =
     VariantTypes::SetOf(VariantLogicalType::DECIMAL, VariantLogicalType::OBJECT,
                         VariantLogicalType::ARRAY);
-  const auto type_id = variant.GetTypeId(row, values_idx);
+  const auto type_id = value.GetTypeId();
   column.CountOf(type_id)++;
   if (kDetailed & VariantTypes::SetOf(type_id)) {
-    AddDetails(variant, row, values_idx, type_id, column, depth);
+    AddDetails(value, type_id, column, depth);
   }
 }
 
-void VariantShreddingStats::AddDetails(const UnifiedVariantVectorData& variant,
-                                       idx_t row, uint32_t values_idx,
+void VariantShreddingStats::AddDetails(PlainVariantNode value,
                                        VariantLogicalType type_id,
                                        VariantColumnStatsData& column,
                                        idx_t depth) {
   if (type_id == VariantLogicalType::DECIMAL) {
-    column.AddDecimal(
-      VariantUtils::DecodeDecimalData(variant, row, values_idx));
+    column.AddDecimal(value.GetDecimal());
     return;
   }
   if (depth >= max_depth) {
     return;
   }
-  const auto nested = VariantUtils::DecodeNestedData(variant, row, values_idx);
+  const auto nested = value.GetNestedData();
   if (type_id == VariantLogicalType::OBJECT) {
     size_t next = 0;
     for (uint32_t i = 0; i < nested.child_count; i++) {
       const auto child = nested.children_idx + i;
-      const auto& key = variant.GetKey(row, variant.GetKeysIndex(row, child));
-      Add(variant, row, variant.GetValuesIndex(row, child),
-          GetOrCreateField(column, key.AsView(), next), depth + 1);
+      Add(value.GetChild(child),
+          GetOrCreateField(column, value.GetChildKey(child).AsView(), next),
+          depth + 1);
     }
     return;
   }
@@ -146,8 +143,7 @@ void VariantShreddingStats::AddDetails(const UnifiedVariantVectorData& variant,
     column.element = &columns.emplace_back();
   }
   for (uint32_t i = 0; i < nested.child_count; i++) {
-    Add(variant, row, variant.GetValuesIndex(row, nested.children_idx + i),
-        *column.element, depth + 1);
+    Add(value.GetChild(nested.children_idx + i), *column.element, depth + 1);
   }
 }
 
@@ -158,7 +154,7 @@ void VariantShreddingStats::Update(const Vector& input, idx_t count) {
 
   for (idx_t i = 0; i < count; i++) {
     if (variant.RowIsValid(i)) {
-      Add(variant, i, 0, columns[0], 0);
+      Add(PlainVariantNode(variant, i, 0), columns[0], 0);
     } else {
       columns[0].CountOf(VariantLogicalType::VARIANT_NULL)++;
     }

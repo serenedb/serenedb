@@ -11,13 +11,13 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
 
 #include <vector>
 
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/unified_format.hpp"
 
@@ -77,6 +77,8 @@ class VariantIterator {
   VariantNode Root(idx_t row) const;
 
  private:
+  VariantNode ShreddedRoot(idx_t row) const;
+
   //! The "core": the unshredded component
   RecursiveUnifiedVectorFormat unshredded_format;
   UnifiedVariantVectorData unshredded;
@@ -86,10 +88,6 @@ class VariantIterator {
   //! The shredded component - the (recursive) view of the root of the shredded
   //! tree
   RecursiveUnifiedVectorFormat shredded_format;
-
-  friend class VariantNode;
-  friend class VariantArrayIterator;
-  friend class VariantObjectIterator;
 };
 
 class VariantArrayIterator;
@@ -98,7 +96,7 @@ class VariantObjectIterator;
 //! A lightweight cursor pointing at a single logical VARIANT value.
 class VariantNode {
  public:
-  enum class Kind {
+  enum class Kind : uint8_t {
     NULL_VALUE,  //! a (SQL/variant) NULL value
     MISSING,     //! an absent value (e.g. a missing object field)
     UNSHREDDED,  //! a value living in the unshredded component
@@ -106,14 +104,28 @@ class VariantNode {
   };
 
  public:
-  VariantNode() : state(nullptr) {}
+  VariantNode() = default;
+  explicit VariantNode(PlainVariantNode value)
+    : unshredded(value), kind(Kind::UNSHREDDED) {}
 
  public:
   bool IsNull() const { return kind == Kind::NULL_VALUE; }
   bool IsMissing() const { return kind == Kind::MISSING; }
+  const PlainVariantNode* GetUnshredded() const {
+    return kind == Kind::UNSHREDDED ? &unshredded : nullptr;
+  }
 
   //! The logical type of the value the cursor points at
-  VariantLogicalType GetTypeId() const;
+  VariantLogicalType GetTypeId() const {
+    switch (kind) {
+      case Kind::NULL_VALUE:
+        return VariantLogicalType::VARIANT_NULL;
+      case Kind::UNSHREDDED:
+        return unshredded.GetTypeId();
+      default:
+        return GetShreddedTypeId();
+    }
+  }
 
   //! Returns the fixed-width primitive payload loaded as T (e.g.
   //! GetData<int32_t>()). For a DECIMAL the payload follows the (width, scale)
@@ -127,7 +139,10 @@ class VariantNode {
   }
   //! Returns the (variable-length) string payload of a
   //! VARCHAR/BLOB/BIGNUM/GEOMETRY/BITSTRING value
-  string_t GetString() const;
+  string_t GetString() const {
+    return kind == Kind::UNSHREDDED ? unshredded.GetString()
+                                    : GetShreddedString();
+  }
   //! Returns the (width, scale) of a DECIMAL value
   VariantDecimalProperties GetDecimalProperties() const {
     auto decimal = GetDecimal();
@@ -135,12 +150,20 @@ class VariantNode {
   }
 
   //! Returns a pointer to the raw payload of a fixed-width primitive value
-  const_data_ptr_t GetDataPointer() const;
+  const_data_ptr_t GetDataPointer() const {
+    return kind == Kind::UNSHREDDED ? unshredded.GetDataPointer()
+                                    : GetShreddedDataPointer();
+  }
   //! The size of the data BLOB of the row an unshredded value lives in, 0 for
   //! any other value
-  idx_t BlobSize() const;
+  idx_t BlobSize() const {
+    return kind == Kind::UNSHREDDED ? unshredded.BlobSize() : 0;
+  }
   //! Returns the decimal payload of a DECIMAL value
-  VariantDecimalData GetDecimal() const;
+  VariantDecimalData GetDecimal() const {
+    return kind == Kind::UNSHREDDED ? unshredded.GetDecimal()
+                                    : GetShreddedDecimal();
+  }
 
   //! Iterates the (key, value) children of an OBJECT value (merging shredded +
   //! unshredded) in the requested order. LEXICOGRAPHIC sorts by key (currently
@@ -149,49 +172,73 @@ class VariantNode {
     VariantIterationOrder order = VariantIterationOrder::INTERNAL) const;
   //! Lazily iterates the element values of an ARRAY value
   VariantArrayIterator GetArrayChildren() const;
+  VariantNode GetField(const string_t& key) const;
 
  private:
+  VariantNode(PlainVariantNode unshredded,
+              const RecursiveUnifiedVectorFormat& content, idx_t index,
+              bool has_leftover)
+    : unshredded(unshredded),
+      shredded_format(&content),
+      shredded_index(index),
+      kind(Kind::SHREDDED),
+      has_leftover(has_leftover) {}
+
+  static VariantNode Missing() {
+    VariantNode result;
+    result.kind = Kind::MISSING;
+    return result;
+  }
+
   //! Resolve the shredded node (a "STRUCT(typed_value, [untyped_value_index])"
   //! wrapper, or a flattened primitive) at the given index into a concrete
-  //! cursor
-  static VariantNode ResolveShredded(const VariantIterator& state,
+  //! cursor. 'unshredded' is any value of the row in the unshredded component
+  static VariantNode ResolveShredded(PlainVariantNode unshredded,
                                      const RecursiveUnifiedVectorFormat& node,
-                                     idx_t index, idx_t row);
+                                     idx_t index);
 
-  static VariantNode MakeUnshredded(const VariantIterator& state, idx_t row,
-                                    uint32_t value_index);
-  static VariantNode MakeShredded(const VariantIterator& state,
-                                  const RecursiveUnifiedVectorFormat& content,
-                                  idx_t index, idx_t row,
-                                  uint32_t overlay_value_index);
-  static VariantNode MakeNull(const VariantIterator& state);
-  static VariantNode MakeMissing(const VariantIterator& state);
+  VariantLogicalType GetShreddedTypeId() const;
+  const_data_ptr_t GetShreddedDataPointer() const;
+  string_t GetShreddedString() const;
+  VariantDecimalData GetShreddedDecimal() const;
 
  private:
-  //! The owning iterator this value lives in (null only for a
-  //! default-constructed cursor)
-  optional_ptr<const VariantIterator> state;
-  Kind kind{Kind::NULL_VALUE};
-  //! UNSHREDDED: 0-based index into the 'values' array of the unshredded
-  //! component
-  uint32_t value_index = 0;
-  //! The row this value belongs to (used for the unshredded component / overlay
-  //! lookups)
-  idx_t row = 0;
+  //! UNSHREDDED: the value in the unshredded component
+  //! SHREDDED: the leftover fields of an OBJECT there if 'has_leftover' is set,
+  //! any value of the same row otherwise
+  PlainVariantNode unshredded;
 
   //! SHREDDED: the current layer in the shredded format tree (the resolved
   //! 'typed_value', i.e. the object struct, the array list, or the primitive)
-  optional_ptr<const RecursiveUnifiedVectorFormat> shredded_format;
+  const RecursiveUnifiedVectorFormat* shredded_format = nullptr;
   //! SHREDDED: the (logical) index into shredded_format
   idx_t shredded_index = 0;
-  //! SHREDDED OBJECT: 1-based index into the unshredded component holding the
-  //! leftover fields (0 means there is no leftover object to merge)
-  uint32_t overlay_value_index = 0;
+  Kind kind{Kind::NULL_VALUE};
+  bool has_leftover = false;
 
   friend class VariantIterator;
   friend class VariantArrayIterator;
   friend class VariantObjectIterator;
 };
+
+inline VariantNode VariantIterator::Root(idx_t row) const {
+  if (is_shredded) {
+    return ShreddedRoot(row);
+  }
+  //! The unshredded root value lives at values[0]
+  return unshredded.RowIsValid(row)
+           ? VariantNode(PlainVariantNode(unshredded, row, 0))
+           : VariantNode();
+}
+
+inline bool VariantIterator::RowIsValid(idx_t row) const {
+  //! A VARIANT is never NULL at the root via a VARIANT_NULL value (that is
+  //! reserved for nested values) - a root that resolves to NULL is a genuine
+  //! SQL NULL. This matches the semantics of unshredding, where a shredded
+  //! value whose typed leaf is NULL (with no unshredded leftover) becomes a SQL
+  //! NULL.
+  return !Root(row).IsNull();
+}
 
 //! Lazily iterates the element values of an ARRAY VariantNode. Random-access:
 //! no child cursor is materialized until it is dereferenced.
@@ -201,7 +248,11 @@ class VariantArrayIterator {
 
  public:
   idx_t size() const { return length; }
-  VariantNode operator[](idx_t i) const;
+  VariantNode operator[](idx_t i) const {
+    return element_node
+             ? VariantNode::ResolveShredded(unshredded, *element_node, base + i)
+             : VariantNode(unshredded.GetChild(base + i));
+  }
 
   class Iterator {
    public:
@@ -226,24 +277,32 @@ class VariantArrayIterator {
   }
 
  private:
-  //! The owning iterator this array's elements live in (always non-null for a
-  //! real ARRAY node)
-  std::reference_wrapper<const VariantIterator> state;
-  idx_t row;
+  //! UNSHREDDED: the array itself; SHREDDED: any value of its row
+  PlainVariantNode unshredded;
   idx_t length;
-  bool shredded;
   //! UNSHREDDED: the 'children' base index; SHREDDED: the list offset of the
   //! array's elements
   idx_t base;
   //! SHREDDED: the element layer of the array
-  optional_ptr<const RecursiveUnifiedVectorFormat> element_node;
+  const RecursiveUnifiedVectorFormat* element_node = nullptr;
 };
 
 //! A single (key, value) entry of an OBJECT
+template<typename NODE>
 struct VariantObjectEntry {
   string_t key;
-  VariantNode value;
+  NODE value;
 };
+
+template<typename NODE>
+void SortVariantEntries(std::vector<VariantObjectEntry<NODE>>& entries) {
+  const auto by_key = [](const auto& a, const auto& b) {
+    return a.key < b.key;
+  };
+  if (!absl::c_is_sorted(entries, by_key)) {
+    absl::c_sort(entries, by_key);
+  }
+}
 
 //! Iterates the (key, value) children of an OBJECT VariantNode, merging the
 //! shredded (typed) fields with the leftover unshredded fields. There are two
@@ -265,8 +324,10 @@ class VariantObjectIterator {
       : parent(parent), pos(pos) {
       Load();
     }
-    const VariantObjectEntry& operator*() const { return current; }
-    const VariantObjectEntry* operator->() const { return &current; }
+    const VariantObjectEntry<VariantNode>& operator*() const { return current; }
+    const VariantObjectEntry<VariantNode>* operator->() const {
+      return &current;
+    }
     Iterator& operator++() {  // NOLINT: match stl API
       ++pos;
       Load();
@@ -281,7 +342,7 @@ class VariantObjectIterator {
    private:
     const VariantObjectIterator& parent;
     idx_t pos;
-    VariantObjectEntry current;
+    VariantObjectEntry<VariantNode> current;
   };
   Iterator begin() const {  // NOLINT: match stl API
     return Iterator(*this, 0);
@@ -290,11 +351,11 @@ class VariantObjectIterator {
     return Iterator(*this, EndPos());
   }
 
-  const std::vector<VariantObjectEntry>& OrderedEntries() const& {
+  const std::vector<VariantObjectEntry<VariantNode>>& OrderedEntries() const& {
     D_ASSERT(order == VariantIterationOrder::LEXICOGRAPHIC);
     return ordered_entries;
   }
-  std::vector<VariantObjectEntry> OrderedEntries() && {
+  std::vector<VariantObjectEntry<VariantNode>> OrderedEntries() && {
     D_ASSERT(order == VariantIterationOrder::LEXICOGRAPHIC);
     return std::move(ordered_entries);
   }
@@ -302,7 +363,7 @@ class VariantObjectIterator {
  private:
   //! Materializes the entry at the given raw position (before missing-field
   //! skipping)
-  VariantObjectEntry RawEntry(idx_t raw_pos) const;
+  VariantObjectEntry<VariantNode> RawEntry(idx_t raw_pos) const;
   //! The end position in the iteration space
   idx_t EndPos() const {
     return order == VariantIterationOrder::LEXICOGRAPHIC
@@ -311,28 +372,25 @@ class VariantObjectIterator {
   }
 
  private:
-  //! The owning iterator this object's values live in (always non-null for a
-  //! real OBJECT node)
-  std::reference_wrapper<const VariantIterator> state;
-  idx_t row;
+  //! UNSHREDDED: the object itself; SHREDDED: its leftover (overlay) object, if
+  //! it has one
+  PlainVariantNode unshredded;
   VariantIterationOrder order;
-  bool shredded;
   //! Total number of raw entries (typed fields + leftover fields), before
   //! missing-field skipping
   idx_t raw_count;
 
-  //! UNSHREDDED: the 'children' base index of the object
-  idx_t base;
+  //! The 'children' base index of the unshredded object
+  idx_t base = 0;
 
-  //! SHREDDED: the object's typed struct layer + its index, the number of typed
-  //! fields, and the 'children' base index of the leftover (overlay) object
-  optional_ptr<const RecursiveUnifiedVectorFormat> content;
+  //! SHREDDED: the object's typed struct layer + its index, and the number of
+  //! typed fields
+  const RecursiveUnifiedVectorFormat* content;
   idx_t shredded_index;
   idx_t typed_field_count;
-  idx_t overlay_base;
 
   //! LEXICOGRAPHIC: the entries materialized and sorted by key up-front
-  std::vector<VariantObjectEntry> ordered_entries;
+  std::vector<VariantObjectEntry<VariantNode>> ordered_entries;
 
   friend class Iterator;
 };

@@ -83,15 +83,13 @@ struct DuckDBVariantShredding : public VariantShredding {
 }  // namespace
 
 static std::vector<uint32_t> UnshreddedObjectChildren(
-  UnifiedVariantVectorData& variant, uint32_t row, uint32_t value_index,
-  VariantShreddingState& shredding_state) {
-  auto nested_data = VariantUtils::DecodeNestedData(variant, row, value_index);
+  PlainVariantNode object, const VariantShreddingState& shredding_state) {
+  const auto nested_data = object.GetNestedData();
 
   std::vector<uint32_t> unshredded_children;
   unshredded_children.reserve(nested_data.child_count);
   for (uint32_t i = 0; i < nested_data.child_count; i++) {
-    auto keys_index = variant.GetKeysIndex(row, nested_data.children_idx + i);
-    auto& key = variant.GetKey(row, keys_index);
+    const auto& key = object.GetChildKey(nested_data.children_idx + i);
     if (shredding_state.shredded_fields.contains(key.AsView())) {
       continue;
     }
@@ -134,20 +132,19 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
       static_cast<uint32_t>(result_sel ? result_sel->get_index(i) : i);
 
     if (variant.RowIsValid(row)) {
-      if (shredding_state.ValueIsShredded(variant, row, value_index)) {
+      const PlainVariantNode value(variant, row, value_index);
+      if (shredding_state.ValueIsShredded(value)) {
         shredding_state.SetShredded(row, value_index, result_index);
         if (is_object) {
           //! When the type is OBJECT, all excess fields would still need to be
           //! written to the 'value'
-          auto children = UnshreddedObjectChildren(variant, row, value_index,
-                                                   shredding_state);
+          auto children = UnshreddedObjectChildren(value, shredding_state);
           if (!children.empty()) {
             keep(row, value_index, result_index, std::move(children));
             continue;
           }
         }
-      } else if (variant.GetTypeId(row, value_index) !=
-                 VariantLogicalType::VARIANT_NULL) {
+      } else if (value.GetTypeId() != VariantLogicalType::VARIANT_NULL) {
         keep(row, value_index, result_index);
         continue;
       }
@@ -257,16 +254,13 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
     [&](idx_t row, VariantNormalizerState& state) {
       for (auto& value : shredding.unshredded_values[row]) {
         value.target_value_index = state.values_size + 1;
+        const PlainVariantNode source(variant, row, value.source_value_index);
         if (value.unshredded_children.empty()) {
-          VariantVisitor<VariantNormalizer>::Visit(
-            variant, row, value.source_value_index, 0, state);
+          VariantVisitor<VariantNormalizer>::Visit(source, 0, state);
           continue;
         }
-        VariantNormalizer::WriteFields(
-          variant, row,
-          VariantUtils::DecodeNestedData(variant, row,
-                                         value.source_value_index),
-          value.unshredded_children, state);
+        VariantNormalizer::WriteFields(source, value.unshredded_children,
+                                       state);
       }
     },
     unshredded);

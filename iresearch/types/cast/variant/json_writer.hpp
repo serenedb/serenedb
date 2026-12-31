@@ -20,7 +20,11 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
+#include <string>
+#include <type_traits>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/string_copy.hpp"
@@ -38,9 +42,8 @@ class VariantJSONWriter {
   explicit VariantJSONWriter(optional_ptr<ClientContext> context_p = nullptr)
     : writer(JSONWriteFlags::QUOTE_INF_AND_NAN), context(context_p) {}
 
-  std::optional<string_t> Write(const UnifiedVariantVectorData& variant,
-                                idx_t row, uint32_t values_idx,
-                                StringHeap& target, std::string& error);
+  std::optional<string_t> Write(PlainVariantNode variant, StringHeap& target,
+                                std::string& error);
   std::optional<string_t> WriteText(const VariantNode& variant,
                                     StringHeap& target, std::string& error);
 
@@ -55,9 +58,21 @@ class VariantJSONWriter {
   }
   const TimestampTzZone* Zone();
   char* ScalarBuffer(idx_t size);
-  std::vector<std::pair<std::string_view, uint32_t>>& UnifiedMembers(
-    idx_t depth);
-  std::vector<VariantObjectEntry>& NodeMembers(idx_t depth);
+  template<typename NODE>
+  std::vector<VariantObjectEntry<NODE>>& Members(idx_t depth) {
+    auto& levels = [&] -> auto& {
+      if constexpr (std::is_same_v<NODE, VariantNode>) {
+        return node_members;
+      } else {
+        return plain_members;
+      }
+    }();
+    while (levels.size() <= depth) {
+      levels.push_back(
+        std::make_unique<std::vector<VariantObjectEntry<NODE>>>());
+    }
+    return *levels[depth];
+  }
 
  private:
   template<typename VISIT>
@@ -65,15 +80,17 @@ class VariantJSONWriter {
                                std::string& error, VISIT&& visit);
 
  private:
+  template<typename NODE>
+  using MemberLevels =
+    std::vector<std::unique_ptr<std::vector<VariantObjectEntry<NODE>>>>;
+
   JSONStringWriter writer;
   optional_ptr<ClientContext> context;
   std::shared_ptr<const TimestampTzZone> zone;
   bool has_zone = false;
   std::vector<char> scalar_buffer;
-  std::vector<
-    std::unique_ptr<std::vector<std::pair<std::string_view, uint32_t>>>>
-    unified_members;
-  std::vector<std::unique_ptr<std::vector<VariantObjectEntry>>> node_members;
+  MemberLevels<PlainVariantNode> plain_members;
+  MemberLevels<VariantNode> node_members;
 };
 
 }  // namespace duckdb

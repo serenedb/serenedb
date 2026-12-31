@@ -16,6 +16,8 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
@@ -49,9 +51,23 @@ struct ChildCastData : public BoundCastData {
 struct ListCast {
   static bool ListToListCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters);
-  static void WriteText(const Vector& elements,
-                        const NestedChildText& child_text, Vector& result,
-                        idx_t count);
+
+  template<cast_function_t TO_LIST>
+  static bool ToVarcharCast(Vector& source, Vector& result, idx_t count,
+                            CastParameters& parameters) {
+    auto text = downCast<ChildCastData>(*parameters.cast_data).child_texts[0];
+    return NestedToVarcharCast::WriteRows(
+      source, result, count, [&](idx_t rows) {
+        if (!text.NeedsCast()) {
+          NestedToVarcharCast::WriteLists(source, text, result, rows);
+          return;
+        }
+        Vector strings(LogicalType::LIST(LogicalType::VARCHAR), rows);
+        TO_LIST(source, strings, rows, parameters);
+        text.is_string = true;
+        NestedToVarcharCast::WriteLists(strings, text, result, rows);
+      });
+  }
 };
 
 struct StructBoundCastData : public BoundCastData {

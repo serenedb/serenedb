@@ -14,6 +14,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <iterator>
@@ -26,14 +27,21 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
 #include "iresearch/vector/writer.hpp"
 
 namespace duckdb {
 
 struct NestedChildText {
   const ByteSet* quote_bytes = nullptr;
+  bool is_string = false;
+  CastTextForm form = CastTextForm::OTHER;
+  int8_t extra_float_digits = 1;
+
+  bool NeedsCast() const { return !is_string && form == CastTextForm::OTHER; }
 };
 
 struct StructBoundCastData;
@@ -87,11 +95,28 @@ struct NestedToVarcharCast {
 
   static NestedChildText BindChildText(BindCastInput& input,
                                        const LogicalType& type);
+  static NestedChildText BindChildText(BindCastInput& input,
+                                       const LogicalType& type,
+                                       const BoundCastInfo& cast);
   static void WrapChildCast(BindCastInput& input, const LogicalType& child_type,
                             BoundCastInfo& child_cast);
   static void WrapChildCasts(BindCastInput& input,
                              const child_list_t<LogicalType>& children,
                              StructBoundCastData& data);
+
+  template<typename WRITE>
+  static bool WriteRows(const Vector& source, Vector& result, idx_t count,
+                        WRITE&& write) {
+    const bool constant = source.GetVectorType() == VectorType::CONSTANT_VECTOR;
+    write(constant ? std::min<idx_t>(count, 1) : count);
+    if (constant) {
+      result.SetVectorType(VectorType::CONSTANT_VECTOR);
+    }
+    return true;
+  }
+
+  static void WriteLists(const Vector& vector, const NestedChildText& child,
+                         Vector& result, idx_t count);
 };
 
 class NestedTextLength {
@@ -168,11 +193,28 @@ class NestedTextRows {
     text.Finalize();
   }
 
+  template<typename WRITE>
+  IRS_FORCE_INLINE void WriteUpTo(idx_t max_length, WRITE&& write) {
+    auto& arena = _rows.GetHeap().GetAllocator();
+    const bool in_place = max_length <= MAX_RESERVED;
+    char* const begin = in_place ? char_ptr_cast(arena.Allocate(max_length))
+                                 : irs::RoomFor(_long, max_length);
+    const std::string_view text(begin, write(begin));
+    SDB_ASSERT(text.size() <= max_length);
+    _rows.WriteStringRef(
+      in_place ? StringVector::FinalizeShrinkableBuffer(
+                   arena, data_ptr_cast(begin), max_length, text.size())
+               : arena.MakeString(text));
+  }
+
  private:
+  static constexpr idx_t MAX_RESERVED = idx_t(1) << 20;
+
   VectorWriter<string_t> _rows;
   bool* _needs_quotes = _few;
   idx_t _capacity = std::size(_few);
   std::unique_ptr<bool[]> _many;
+  irs::ScratchVector<char> _long;
   bool _few[16];
 };
 

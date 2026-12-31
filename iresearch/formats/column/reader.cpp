@@ -247,7 +247,7 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                   : 0},
     _id{id},
     _segments{segments} {
-  _touched = std::make_unique<std::atomic<bool>[]>(_segments.size());
+  _reads = std::make_unique<ReadContext::BlockReads[]>(_segments.size());
   auto stats = duckdb::BaseStatistics::CreateEmpty(
     _segments.empty() ? _type : _segments.front().statistics.GetType());
   _offsets.reserve(_segments.size() + 1);
@@ -368,7 +368,8 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   auto& slot = segment->cache_slot;
   slot.cache_id = _cache_id;
   slot.file_offset = m.file_offset;
-  slot.touched = &_touched[block];
+  slot.touched = &_reads[block].touched;
+  slot.single_texts = &_reads[block].single_texts;
   slot.paired_touches = ctx.PairedTouches(_id);
   slot.cache = ctx.Cache();
   slot.streams = ctx.Streams();

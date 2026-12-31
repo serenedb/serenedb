@@ -94,10 +94,16 @@ class ReadContext final : public BlockManager {
     return pair == _pairs.end() ? nullptr : &pair->second;
   }
 
+  struct BlockReads {
+    std::atomic<bool> touched{false};
+    std::atomic<uint32_t> single_texts{0};
+  };
+
   struct CacheSlot {
     uint64_t cache_id = 0;
     uint64_t file_offset = 0;
     std::atomic<bool>* touched = nullptr;
+    std::atomic<uint32_t>* single_texts = nullptr;
     FirstTouches* paired_touches = nullptr;
     duckdb::GlobalObjectCache::Handle cache;
     bool streams = false;

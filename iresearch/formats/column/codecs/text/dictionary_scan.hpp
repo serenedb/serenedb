@@ -691,6 +691,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
 
   void Admit() {
     entries.full = true;
+    cache_slot.single_texts->store(0, std::memory_order_relaxed);
     if (!nullable) {
       entries.values[kNullEntry] = entries.values[kFirstEntry];
     }
@@ -780,6 +781,20 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
   }
 
   bool WillBeCached() { return !Ready() && room && SecondRead(); }
+
+  bool ReadsSingleTexts(uint64_t rows) {
+    const uint64_t texts = rows * kEntriesPerRow;
+    if (texts == 0 || Ready()) {
+      return texts != 0 && texts < entries.header.entry_count;
+    }
+    if (!single_texts) {
+      single_texts =
+        cache_slot.single_texts->fetch_add(texts, std::memory_order_relaxed) +
+          texts <
+        entries.header.entry_count;
+    }
+    return *single_texts;
+  }
 
   bool ReadsEncoded(bool few = false) {
     return kMeasuresCodes<Leaf> && !Ready() && (few || !WillBeCached());
@@ -882,6 +897,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
   bool room;
   bool looked_up = false;
   std::optional<bool> second_read;
+  std::optional<bool> single_texts;
 };
 
 template<typename LeafT, ColumnOutput O>
@@ -1260,10 +1276,8 @@ struct DictionaryScan final : SegmentScanState {
     const bool dense = sel_count * 4 + state.rows_left_out >= vector_count;
     auto& filter = *filter_state.executor;
     auto& strings = dictionary.Strings();
-    const bool few_rows = state.rows_to_come != 0 &&
-                          state.rows_to_come * kEntriesPerRow < dict_count &&
-                          strings.Ready();
-    const bool every_entry = !filter_state.can_throw && !few_rows;
+    const bool single_texts = strings.ReadsSingleTexts(state.rows_to_come);
+    const bool every_entry = !filter_state.can_throw && !single_texts;
     if (verdicts.Empty() || strings.BoundMoved()) {
       if (!strings.Resolve(filter, verdicts)) {
         if (every_entry && (dict_count < kLazyFilterEntries || dense ||
@@ -1282,7 +1296,7 @@ struct DictionaryScan final : SegmentScanState {
       sel_count = 0;
       return;
     }
-    if (state.strings_follow && strings.WillBeCached()) {
+    if (state.strings_follow && !single_texts && strings.WillBeCached()) {
       strings.EnsureDictionary();
     }
     const bool every_row = !lazy && verdicts.Matches() == dict_count;

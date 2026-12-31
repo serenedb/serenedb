@@ -208,7 +208,7 @@ std::vector<std::vector<uint64_t>> CompactionGroups(
   SDB_ASSERT(count <= segments.size());
   std::vector<std::vector<uint64_t>> groups(count);
   const auto* const sort = layout.Sort();
-  if (!sort) {
+  if (!sort || count == 1) {
     for (size_t i = 0; i != segments.size(); ++i) {
       groups[i % count].push_back(segments[i].Id());
     }

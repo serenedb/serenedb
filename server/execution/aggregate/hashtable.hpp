@@ -339,7 +339,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     return aggregate_allocator;
   }
   void ReferToStrings(StringReferenceLimits& limits,
-                      optional_ptr<Pipeline> pipeline, bool copies);
+                      optional_ptr<Pipeline> pipeline);
   void DropStringReferences();
   StringReferences& GetStringReferences() { return string_references; }
 
@@ -511,9 +511,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! Destroy the HT
   void Destroy();
   void DestroyUncommitted(PartitionedTupleDataAppendState& append_state);
-
-  void PrefetchTexts(const DataChunk& groups, const data_ptr_t group_rows[],
-                     idx_t count);
 
   //! Initializes the PartitionedTupleData
   void InitializePartitionedData();

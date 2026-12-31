@@ -70,9 +70,7 @@ class StringReferences {
   ~StringReferences() { Clear(); }
 
   void Enable(TupleDataChunkState& chunk_state, const TupleDataLayout& layout,
-              StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline,
-              bool copies = false);
-  void KeepHashes(const DataChunk& chunk);
+              StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline);
   bool TryRefer(const DataChunk& chunk, const TupleDataChunkState& chunk_state,
                 const SelectionVector& append_sel, idx_t rows);
   void Combine(StringReferences& other);

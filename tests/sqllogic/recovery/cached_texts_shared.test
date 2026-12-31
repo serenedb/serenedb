@@ -139,7 +139,7 @@ query
 SELECT memory_usage_bytes // 10000000 AS tens_of_megabytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
 ----
 tens_of_megabytes
-2
+1
 
 
 query

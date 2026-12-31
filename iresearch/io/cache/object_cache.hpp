@@ -141,8 +141,6 @@ class GlobalObjectCache final {
   }
 
   bool CanAdmit(const Handle& target, idx_t bytes, bool scan = false) const;
-  bool Grow(const Handle& target, object_cache::KeyView key,
-            ObjectCacheEntry& value, idx_t bytes);
 
   void Hold(std::atomic<idx_t>& holders, idx_t bytes, SessionMemory& session);
   void Release(std::atomic<idx_t>& holders, idx_t bytes,

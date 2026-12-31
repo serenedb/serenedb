@@ -114,8 +114,7 @@ static bool FitsIntoRows(const Vector& vector,
 void StringReferences::Enable(TupleDataChunkState& chunk_state,
                               const TupleDataLayout& layout,
                               StringReferenceLimits& limits_p,
-                              const optional_ptr<Pipeline> pipeline_p,
-                              const bool copies) {
+                              const optional_ptr<Pipeline> pipeline_p) {
   if (layout.AllConstant() || !pipeline_p) {
     return;
   }
@@ -123,9 +122,7 @@ void StringReferences::Enable(TupleDataChunkState& chunk_state,
   pipeline = pipeline_p;
   session = pipeline->GetClientContext().memory;
   row_width = layout.GetRowWidth();
-  if (!copies) {
-    chunk_state.string_references = this;
-  }
+  chunk_state.string_references = this;
 }
 
 bool StringReferences::EnterBlock(const DataChunk& chunk) {
@@ -154,12 +151,6 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
                                  row_width);
   seen.scanned_rows += block.scanned_rows;
   return true;
-}
-
-void StringReferences::KeepHashes(const DataChunk& chunk) {
-  if (limits && EnterBlock(chunk) && may_refer) {
-    absl::c_for_each(chunk.data, DictionaryVector::KeepHashes);
-  }
 }
 
 bool StringReferences::TryRefer(const DataChunk& chunk,
@@ -248,15 +239,15 @@ void StringReferences::Disable(TupleDataChunkState& chunk_state) {
 }
 
 void StringReferences::Hold(CachedTexts& texts) {
-  held_size += texts.size_with_hashes;
-  GlobalObjectCache::Get().Hold(texts.holders, texts.size_with_hashes,
+  held_size += texts.GetEstimatedCacheMemory();
+  GlobalObjectCache::Get().Hold(texts.holders, texts.GetEstimatedCacheMemory(),
                                 *session);
 }
 
 void StringReferences::Release(CachedTexts& texts) {
-  held_size -= texts.size_with_hashes;
-  GlobalObjectCache::Get().Release(texts.holders, texts.size_with_hashes,
-                                   *session);
+  held_size -= texts.GetEstimatedCacheMemory();
+  GlobalObjectCache::Get().Release(texts.holders,
+                                   texts.GetEstimatedCacheMemory(), *session);
 }
 
 }  // namespace duckdb

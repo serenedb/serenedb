@@ -299,19 +299,12 @@ bool ReadSingleJSONFileSupportsLookup(
 
 TableFunction JSONFunctions::GetReadSingleJSONFileTableFunction(
   std::shared_ptr<JSONScanInfo> function_info) {
-  const auto scan_type = function_info->type;
   TableFunction table_function(
     "read_single_json_file",
     FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR),
     JsonFileFunctions::Scan, ReadSingleJSONFileBind,
     ReadSingleJSONFileInitGlobal, JsonFileFunctions::InitLocal);
-  JSONScan::TableFunctionDefaults(table_function);
-  if (scan_type != JSONScanType::READ_JSON_OBJECTS) {
-    // read_json_objects always emits a single JSON column - it has no schema
-    // options
-    JSONScan::AddReadJSONParameters(table_function);
-    JSONScan::AddAutoDetectParameters(table_function);
-  }
+  JSONScan::TableFunctionDefaults(table_function, function_info->type);
   table_function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;
   table_function.table_scan_progress = JsonFileFunctions::Progress;
   table_function.pushdown_expression = ReadSingleJSONFilePushdownExpression;

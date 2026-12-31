@@ -714,6 +714,30 @@ bool LsegsDiffer(const Lseg& l1, const Lseg& l2) {
   return !PointEq(l1.p[0], l2.p[0]) || !PointEq(l1.p[1], l2.p[1]);
 }
 
+template<typename T, size_t N>
+std::optional<T> PartAt(const std::array<T, N>& parts, int64_t subscript) {
+  if (subscript < 0 || subscript >= static_cast<int64_t>(N)) {
+    return std::nullopt;
+  }
+  return parts[static_cast<size_t>(subscript)];
+}
+
+std::optional<double> PointPart(const Point& point, int64_t subscript) {
+  return PartAt(std::array{point.x, point.y}, subscript);
+}
+
+std::optional<double> LinePart(const Line& line, int64_t subscript) {
+  return PartAt(std::array{line.a, line.b, line.c}, subscript);
+}
+
+std::optional<Point> LsegPart(const Lseg& lseg, int64_t subscript) {
+  return PartAt(lseg.p, subscript);
+}
+
+std::optional<Point> BoxPart(const Box& box, int64_t subscript) {
+  return PartAt(std::array{box.high, box.low}, subscript);
+}
+
 Point LsegCenter(const Lseg& lseg) {
   const auto x = Div(Add(lseg.p[0].x, lseg.p[1].x), 2.0);
   return {.x = x, .y = Div(Add(lseg.p[0].y, lseg.p[1].y), 2.0)};
@@ -2272,6 +2296,12 @@ struct Sql<int32_t> {
 };
 
 template<>
+struct Sql<int64_t> {
+  using Arg = ScalarArg<int64_t>;
+  static duckdb::LogicalType Type() { return duckdb::LogicalType::BIGINT; }
+};
+
+template<>
 struct Sql<bool> {
   static duckdb::LogicalType Type() { return duckdb::LogicalType::BOOLEAN; }
 };
@@ -2413,6 +2443,7 @@ void RegisterPointFunctions(Functions& functions) {
   Add(functions, "point", Function<&CircleCenter>());
   Add(functions, "point", Function<&LsegCenter>());
   Add(functions, "point", Function<&PolygonCenter>());
+  Add(functions, "array_extract", Function<&PointPart>());
   Add(functions, "slope", Function<&PointSlope>());
   Add(functions, "isvertical", Function<&PointVertical>());
   Add(functions, "ishorizontal", Function<&PointHorizontal>());
@@ -2458,6 +2489,7 @@ void RegisterPointFunctions(Functions& functions) {
 
 void RegisterLineFunctions(Functions& functions) {
   Add(functions, "line", Function<&LineThrough>());
+  Add(functions, "array_extract", Function<&LinePart>());
   Add(functions, "isvertical", Function<&LineVertical>());
   Add(functions, "ishorizontal", Function<&LineHorizontal>());
   Add(functions, "isparallel", Function<&LinesParallel>());
@@ -2483,6 +2515,7 @@ void RegisterLineFunctions(Functions& functions) {
 void RegisterLsegFunctions(Functions& functions) {
   Add(functions, "lseg", Function<&LsegThrough>());
   Add(functions, "lseg", Function<&BoxDiagonal>());
+  Add(functions, "array_extract", Function<&LsegPart>());
   Add(functions, "length", Function<&LsegLength>());
   Add(functions, "isvertical", Function<&LsegVertical>());
   Add(functions, "ishorizontal", Function<&LsegHorizontal>());
@@ -2532,6 +2565,7 @@ void RegisterBoxFunctions(Functions& functions) {
   Add(functions, "box", Function<&MakeBox>());
   Add(functions, "box", Function<&PolygonBounds>());
   Add(functions, "box", Function<&CircleBox>());
+  Add(functions, "array_extract", Function<&BoxPart>());
   Add(functions, "area", Function<&BoxArea>());
   Add(functions, "width", Function<&BoxWidth>());
   Add(functions, "height", Function<&BoxHeight>());

@@ -52,6 +52,20 @@ TEST(PairwiseMergeTest, RunsAreLeftWhileOthersAreMerged) {
   EXPECT_TRUE(runs.Take().empty());
 }
 
+TEST(PairwiseMergeTest, TheWaitingRunIsChangedAndLeftAgain) {
+  Runs runs;
+  runs.Update([](std::vector<size_t>& run) { run.push_back(1); }, Join);
+  runs.Update(
+    [&](std::vector<size_t>& run) {
+      EXPECT_EQ(std::vector<size_t>{1}, run);
+      runs.Update([](std::vector<size_t>& other) { other.push_back(3); }, Join);
+      run.push_back(2);
+    },
+    Join);
+  EXPECT_EQ((std::vector<size_t>{1, 2, 3}), runs.Take());
+  EXPECT_TRUE(runs.Take().empty());
+}
+
 TEST(PairwiseMergeTest, NoRunOfManyThreadsGetsLost) {
   constexpr size_t kThreads = 8;
   constexpr size_t kRuns = 200;
@@ -60,7 +74,13 @@ TEST(PairwiseMergeTest, NoRunOfManyThreadsGetsLost) {
   for (size_t thread = 0; thread != kThreads; ++thread) {
     threads.emplace_back([&, thread] {
       for (size_t run = 0; run != kRuns; ++run) {
-        runs.Add({thread * kRuns + run}, Join);
+        const auto value = thread * kRuns + run;
+        if (run % 2 == 0) {
+          runs.Add({value}, Join);
+        } else {
+          runs.Update([&](std::vector<size_t>& own) { own.push_back(value); },
+                      Join);
+        }
       }
     });
   }

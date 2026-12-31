@@ -126,55 +126,8 @@ void ListColumnWriter::Prepare(ColumnWriterState& state_p,
   Vector child_list(Vector::Ref(list_child));
   auto child_length = GetConsecutiveChildList(vector, child_list, 0, count);
 
-  // write definition levels and repeats
-  const idx_t vcount =
-    parent ? parent->definition_levels.size() - state.parent_index : count;
-  idx_t level_index = state.definition_levels.size();
-  ResizeLevels(state, level_index + vcount + child_length);
-  auto* const definition_levels = state.definition_levels.data();
-  auto* const repetition_levels = state.repetition_levels.data();
-  auto* const is_empty = state.is_empty.data();
-  idx_t vector_index = 0;
-  for (idx_t i = 0; i < vcount; i++) {
-    idx_t parent_index = state.parent_index + i;
-    if (parent && !parent->is_empty.empty() && parent->is_empty[parent_index]) {
-      definition_levels[level_index] = parent->definition_levels[parent_index];
-      repetition_levels[level_index] = parent->repetition_levels[parent_index];
-      is_empty[level_index++] = true;
-      continue;
-    }
-    repetition_levels[level_index] =
-      parent && !parent->repetition_levels.empty()
-        ? parent->repetition_levels[parent_index]
-        : MaxRepeat();
-    if (parent &&
-        parent->definition_levels[parent_index] != PARQUET_DEFINE_VALID) {
-      definition_levels[level_index] = parent->definition_levels[parent_index];
-      is_empty[level_index++] = true;
-    } else if (validity.RowIsValid(vector_index)) {
-      state.num_values++;
-      const idx_t length = list_data[vector_index].length;
-      if (length == 0) {
-        definition_levels[level_index] = MaxDefine();
-        is_empty[level_index++] = true;
-      }
-      level_index += length;
-    } else {
-      if (!can_have_nulls) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
-                        ERR_MSG("Parquet writer: a REQUIRED column (a map key, "
-                                "or a field FIELD_IDS marks as not nullable) "
-                                "is not allowed to contain NULL values"));
-      }
-      state.own_null_count++;
-      state.num_values++;
-      definition_levels[level_index] = MaxDefine() - 1;
-      is_empty[level_index++] = true;
-    }
-    vector_index++;
-  }
-  state.parent_index += vcount;
-  ResizeLevels(state, level_index);
+  PrepareLevels<false>(state, parent, validity, count, child_length,
+                       [&](idx_t row) { return list_data[row].length; });
 
   // The elements of a single list should not span multiple Parquet pages
   // So, we force the entire vector to fit on a single page by setting

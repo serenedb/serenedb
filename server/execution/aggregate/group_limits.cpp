@@ -28,6 +28,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include <utility>
 
@@ -526,7 +527,7 @@ size_t GroupCounter::Count(std::span<const duckdb::hash_t> hashes,
     }
     begin = end;
   }
-  TryAddPoints();
+  AddPoints();
   return found;
 }
 
@@ -551,20 +552,25 @@ void GroupSample::Add(std::span<const duckdb::hash_t> hashes) {
   }
 }
 
-bool KnownRanges::Take(const std::string& first, const std::string& end,
-                       const std::optional<std::string>& bound) {
+KnownRanges::Answer KnownRanges::Take(const std::string& first,
+                                      const std::string& end,
+                                      const std::optional<std::string>& bound) {
   SDB_ASSERT(first < end);
-  const absl::MutexLock guard{_mutex};
+  const std::unique_lock guard{_mutex, std::try_to_lock};
+  if (!guard) {
+    return Answer::Busy;
+  }
+  _mutex.AssertHeld();
   while (bound && !_first_by_end.empty() &&
          std::prev(_first_by_end.end())->second > *bound) {
     _first_by_end.erase(std::prev(_first_by_end.end()));
   }
   const auto next = _first_by_end.upper_bound(first);
   if (next != _first_by_end.end() && next->second < end) {
-    return false;
+    return Answer::Overlaps;
   }
   _first_by_end.try_emplace(next, end, first);
-  return true;
+  return Answer::Taken;
 }
 
 void KnownRanges::Reset() {
@@ -1308,7 +1314,7 @@ size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                             const std::vector<duckdb::idx_t>& filter,
                             size_t rows_in_bound) {
   const bool waits_for_limit = _counting == Counting::Alone && !_own;
-  TryAddPoints();
+  AddPoints();
   table.KeepNewRows(!_keeps_all && !waits_for_limit);
   const size_t created = groups.AddTo(table, filter);
   const bool is_counted = std::exchange(_is_counted, false);
@@ -1384,13 +1390,6 @@ size_t BoundedGroups::CountAhead(duckdb::GroupedAggregateHashTable& table,
   StartsOver(table, counting);
   _is_counted = in_bound.Select(groups, payload) != 0;
   return in_bound.Count();
-}
-
-void BoundedGroups::TryAddPoints() {
-  if (!_points_in_ranges.empty()) {
-    _bound.rows_in_ranges.TryAdd(_points_in_ranges);
-  }
-  _counter.TryAddPoints();
 }
 
 void BoundedGroups::AddPoints() {
@@ -1627,17 +1626,20 @@ bool BoundedGroups::CountInRange(const NewGroups& groups) {
   }
   const size_t distinct =
     DistinctGroups(groups.rows.first(groups.rows_before_last_key));
-  if (!_bound.ranges.Take(groups.first_key, groups.last_key,
-                          _bound.boundary.Key().Newest())) {
+  const auto answer = _bound.ranges.Take(groups.first_key, groups.last_key,
+                                         _bound.boundary.Key().Newest());
+  if (answer == KnownRanges::Answer::Overlaps) {
     _groups_outside += distinct;
     if (_groups_outside > _groups_in_ranges) {
       _counting = Counting::ByHash;
     }
+  }
+  if (answer != KnownRanges::Answer::Taken) {
     return false;
   }
   _groups_in_ranges += distinct;
   _points_in_ranges.push_back({groups.last_key, distinct});
-  _bound.rows_in_ranges.TryAdd(_points_in_ranges);
+  _bound.rows_in_ranges.Add(_points_in_ranges);
   return true;
 }
 

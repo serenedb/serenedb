@@ -77,6 +77,7 @@ add_library(
     formats/column/file_writer_test.cpp
     formats/column/filter/adaptive_filter_test.cpp
     formats/column/reader_test.cpp
+    formats/column/run_window_test.cpp
     formats/column/sparse_bitmap_test.cpp
     formats/hnsw/hnsw_test.cpp
     formats/ivf/centroids_test.cpp
@@ -153,6 +154,7 @@ add_library(
     io/cache/versioned_cache_spill_test.cpp
     io/files/async_write_queue_test.cpp
     io/files/file_io_test.cpp
+    io/files/file_range_test.cpp
     io/files/file_system_test.cpp
     io/files/gzip_file_system_test.cpp
     io/files/local_path_test.cpp

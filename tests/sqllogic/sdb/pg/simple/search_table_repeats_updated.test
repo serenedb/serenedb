@@ -1,0 +1,285 @@
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_new_runs (
+  id INTEGER, r INTEGER USING COMPRESSION rle, s BIGINT USING COMPRESSION rle, n INTEGER USING COMPRESSION rle,
+  z INTEGER USING COMPRESSION rle, d INTEGER USING COMPRESSION dict, k TEXT USING COMPRESSION dict_fsst
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement ok
+CREATE TABLE rep_new_rows (
+  id INTEGER, r INTEGER USING COMPRESSION uncompressed, s BIGINT USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed,
+  z INTEGER USING COMPRESSION uncompressed, d INTEGER USING COMPRESSION uncompressed, k TEXT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+foreach table rep_new_runs rep_new_rows
+
+statement count 65536
+INSERT INTO ${table}
+SELECT i, i // 100, (i::BIGINT + 7) // 40 * 1000003, CASE WHEN i // 50 % 9 <> 4 THEN i // 50 % 300 END,
+  CASE WHEN i // 100 <> 77 THEN i // 100 % 50 + 1 ELSE 0 END, i % 700 * 1000, 'text number ' || i % 90
+FROM generate_series(0, 65535) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+foreach table rep_new_runs rep_new_rows
+
+statement ok
+UPDATE ${table} SET r = -1 WHERE id = 1050
+
+statement ok
+UPDATE ${table} SET r = -2, s = -2 WHERE id BETWEEN 2000 AND 2099
+
+statement ok
+UPDATE ${table} SET r = -3, n = NULL WHERE id IN (0, 16383, 16384, 32767, 65535)
+
+statement ok
+UPDATE ${table} SET n = -4 WHERE n IS NULL AND id < 300
+
+statement ok
+UPDATE ${table} SET n = NULL, d = -4, k = NULL WHERE id = 20000
+
+statement ok
+UPDATE ${table} SET r = -5, k = 'another text' WHERE id BETWEEN 32768 AND 49151
+
+statement ok
+UPDATE ${table} SET z = 5 WHERE z = 0
+
+statement ok
+UPDATE ${table} SET r = -6 WHERE id IN (3000, 3001)
+
+statement ok
+DELETE FROM ${table} WHERE id = 3000 OR id BETWEEN 5000 AND 5099
+
+query
+WITH q AS MATERIALIZED (SELECT DISTINCT r FROM ${table})
+SELECT r FROM q WHERE r < 2 OR r IN (10, 20, 30, 50, 163, 327, 328, 400, 491, 492, 655) ORDER BY r
+----
+r
+-6
+-5
+-3
+-2
+-1
+0
+1
+10
+30
+163
+327
+491
+492
+655
+
+query
+WITH q AS MATERIALIZED (SELECT DISTINCT r, s FROM ${table})
+SELECT r, count(*) AS n, min(s) AS s FROM q WHERE r < 2 OR r IN (10, 20, 30, 50, 163, 327, 328, 400, 491, 492, 655) GROUP BY r ORDER BY r
+----
+r	n	s
+-6	1	75000225
+-5	410	819002457
+-3	4	0
+-2	1	-2
+-1	1	26000078
+0	3	0
+1	4	2000006
+10	3	25000075
+30	3	75000225
+163	4	407001221
+327	3	817002451
+491	3	1228003684
+492	3	1230003690
+655	2	1637004911
+
+query
+SELECT 'r' AS q, count(*) AS n, sum(r) AS a, NULL::BIGINT AS b FROM (SELECT DISTINCT r FROM ${table}) q
+UNION ALL SELECT 's', count(*), sum(s), NULL FROM (SELECT DISTINCT s FROM ${table}) q
+UNION ALL SELECT 'n', count(*), sum(n), count(n) FROM (SELECT DISTINCT n FROM ${table}) q
+UNION ALL SELECT 'd', count(*), sum(d), NULL FROM (SELECT DISTINCT d FROM ${table}) q
+UNION ALL SELECT 'k', count(*), sum(length(k)), count(k) FROM (SELECT DISTINCT k FROM ${table}) q
+UNION ALL SELECT 'r, s', count(*), sum(r), sum(s) FROM (SELECT DISTINCT r, s FROM ${table}) q
+UNION ALL SELECT 'r, n', count(*), sum(r), sum(n) FROM (SELECT DISTINCT r, n FROM ${table}) q
+UNION ALL SELECT 'n, z, s', count(*), sum(n), sum(s) FROM (SELECT DISTINCT n, z, s FROM ${table}) q
+UNION ALL SELECT 'd, r', count(*), sum(d), sum(r) FROM (SELECT DISTINCT d, r FROM ${table}) q
+UNION ALL SELECT 'k, r', count(*), sum(length(k)), sum(r) FROM (SELECT DISTINCT k, r FROM ${table}) q
+----
+q	n	a	b
+r	496	148086	NULL
+s	1638	1342168026490	NULL
+n	302	44846	301
+d	701	244649996	NULL
+k	92	1262	91
+r, s	2133	514565	1715911147716
+r, n	1257	293688	163376
+n, z, s	2947	371046	2417396252163
+d, r	49751	17354331996	14727284
+k, r	44166	613399	13264759
+
+query
+SELECT 'a value that is gone' AS q, count(*) AS n, sum(s) AS a FROM (SELECT DISTINCT r, s FROM ${table} WHERE r = 20) q
+UNION ALL SELECT 'a new value', count(*), sum(s) FROM (SELECT DISTINCT r, s FROM ${table} WHERE r = -1) q
+UNION ALL SELECT 'new values', count(*), sum(r) FROM (SELECT DISTINCT r FROM ${table} WHERE r < 0) q
+UNION ALL SELECT 'some runs', count(*), sum(s) FROM (SELECT DISTINCT r, s FROM ${table} WHERE r BETWEEN 9 AND 23) q
+UNION ALL SELECT 'missing', count(*), sum(s) FROM (SELECT DISTINCT n, s FROM ${table} WHERE n IS NULL) q
+UNION ALL SELECT 'no longer missing', count(*), sum(s) FROM (SELECT DISTINCT n, s FROM ${table} WHERE n = -4) q
+UNION ALL SELECT 'failed on an old value', count(*), sum(z) FROM (SELECT DISTINCT z FROM ${table} WHERE 100 / z > 3) q
+UNION ALL SELECT 'failed on an old value, two columns', count(*), sum(s) FROM (SELECT DISTINCT z, s FROM ${table} WHERE 100 / z > 3) q
+UNION ALL SELECT 'users', count(DISTINCT s), sum(DISTINCT n) FROM ${table}
+----
+q	n	a
+a value that is gone	0	NULL
+a new value	1	26000078
+new values	5	-17
+some runs	50	2020006060
+missing	328	272204816610
+no longer missing	3	11000033
+failed on an old value	25	325
+failed on an old value, two columns	1149	914558743666
+users	1638	44846
+
+endloop
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization'
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+SELECT count(*) FROM (SELECT DISTINCT r FROM rep_new_runs) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT r, s FROM rep_new_runs) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT n, z FROM rep_new_runs WHERE n BETWEEN 9 AND 23) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT d FROM rep_new_runs) q
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=662, rows=496) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=662, rows=496) Groups: #0
+            TABLE_SCAN (est=65435, rows=35026) Table: rep_new_runs; Projections: r
+              Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=65383, rows=2133) Projections: 42
+          HASH_GROUP_BY (est=65383, rows=2133) Groups: #0, #1; Unread Groups: #0, #1
+            TABLE_SCAN (est=65435, rows=35795) Table: rep_new_runs; Projections: r, s
+              Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=8671, rows=15) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=8671, rows=15) Groups: #0, #1
+            TABLE_SCAN (est=13087, rows=3300) Table: rep_new_runs; Projections: n, z
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: n; Check: (n >= 9) AND (n <= 23)}
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=41362, rows=701) Projections: 42
+          HASH_GROUP_BY (est=41362, rows=701) Groups: #0; Counted Groups: #0
+            TABLE_SCAN (est=65435, rows=34067) Table: rep_new_runs; Projections: d
+              Index Filter Prepare: Segments: 1 of 1
+
+statement ok
+RESET disabled_optimizers
+
+foreach table rep_new_runs rep_new_rows
+
+statement ok
+BEGIN
+
+statement ok
+UPDATE ${table} SET r = NULL, s = s + 1 WHERE r = 163 OR id = 20000 OR s = 1000003 * 600
+
+query
+SELECT count(*) AS n, count(r) AS known, sum(r) AS r, sum(s) AS s FROM (SELECT DISTINCT r, s FROM ${table}) q
+----
+n	known	r	s
+2133	2127	513434	1715811147422
+
+query
+SELECT count(*) AS n, sum(r) AS r FROM (SELECT DISTINCT r FROM ${table} WHERE r > 150) q
+----
+n	r
+341	136685
+
+statement ok
+ROLLBACK
+
+statement ok
+PREPARE renewed AS SELECT count(*) AS n, sum(r) AS r, sum(s) AS s FROM (SELECT DISTINCT r, s FROM ${table}) q
+
+query
+EXECUTE renewed
+----
+n	r	s
+2133	514565	1715911147716
+
+statement ok
+UPDATE ${table} SET r = -7 WHERE r = 200
+
+query
+EXECUTE renewed
+----
+n	r	s
+2133	513944	1715911147716
+
+statement ok
+UPDATE ${table} SET r = id % 3, s = 8
+
+query
+EXECUTE renewed
+----
+n	r	s
+3	3	24
+
+statement ok
+DEALLOCATE renewed
+
+endloop
+
+statement ok
+CREATE TABLE rep_new_blocks (id INTEGER, p BIGINT USING COMPRESSION uncompressed) WITH (compaction_interval = 0)
+
+statement count 130000
+INSERT INTO rep_new_blocks SELECT i, CASE WHEN i = 100011 THEN 29 ELSE 0 END FROM range(130000) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_new_blocks
+
+statement ok
+UPDATE rep_new_blocks SET p = p WHERE id % 9000 = 0
+
+query
+SELECT count(*) AS n, sum(p) AS p FROM (SELECT DISTINCT p FROM rep_new_blocks WHERE p = 0) q
+UNION ALL SELECT count(*), sum(p) FROM (SELECT DISTINCT p FROM rep_new_blocks) q
+----
+n	p
+1	0
+2	29
+
+statement ok
+CREATE TABLE rep_new_far (id INTEGER, p INTEGER USING COMPRESSION rle, q INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0)
+
+statement count 120000
+INSERT INTO rep_new_far SELECT i, i // 40000, i // 300 FROM range(120000) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_new_far
+
+statement ok
+UPDATE rep_new_far SET p = 7, q = NULL WHERE id = 30000
+
+query
+SELECT 'p' AS filter, p AS value FROM (SELECT DISTINCT p FROM rep_new_far WHERE p = 7) q
+UNION ALL SELECT 'p, NULL or', p FROM (SELECT DISTINCT p FROM rep_new_far WHERE p IS NULL OR p = 7) q
+UNION ALL SELECT 'q', q FROM (SELECT DISTINCT q FROM rep_new_far WHERE q IS NULL) q
+UNION ALL SELECT 'p and q', coalesce(q, p) FROM (SELECT DISTINCT p, q FROM rep_new_far WHERE p > 5) q
+----
+filter	value
+p	7
+p, NULL or	7
+q	NULL
+p and q	7

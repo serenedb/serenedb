@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE tip_ledger (hero TEXT PRIMARY KEY);
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement ok
+ALTER TABLE tip_ledger ADD COLUMN sent INT DEFAULT 0 NOT NULL, ADD COLUMN received INT DEFAULT 0 NOT NULL;
+
+statement ok
+EXPLAIN INSERT INTO tip_ledger VALUES ('Riki', 1, 0);
+
+statement ok
+EXPLAIN (ANALYZE) INSERT INTO tip_ledger VALUES ('Pudge', 322, 1);
+
+statement error
+INSERT INTO tip_ledger VALUES ('Chinchopa', 0, NULL);
+----
+db error: ERROR: null value in column "received" of relation "tip_ledger" violates not-null constraint
+DETAIL: Failing row contains (Chinchopa, 0, null).
+
+
+query
+SELECT hero, sent, received FROM tip_ledger ORDER BY hero;
+----
+hero	sent	received
+Pudge	322	1
+
+query
+CALL range(322, 323);
+----
+range
+322
+
+statement ok
+EXPLAIN (SQL) SELECT hero, received - sent AS balance FROM tip_ledger;
+
+statement error
+ALTER SERVER "pord weather" OPTIONS (dbname 'tips', ADD host 'mid');
+----
+db error: ERROR: server "pord weather" does not exist
+
+
+statement ok
+RESET sdb_faults;

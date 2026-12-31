@@ -70,6 +70,7 @@ enum class OptimizerType : uint32_t {
   POSTGRES_PUSHDOWN = 50,
   SPATIAL_JOIN = 51,
   CLICKHOUSE_PUSHDOWN = 52,
+  DISTINCT_PUSHDOWN = 53,
 };
 
 std::string_view OptimizerTypeToString(OptimizerType type);

@@ -47,6 +47,7 @@
 #include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/memory/huge_page_allocator.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/sort/select.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
@@ -436,9 +437,6 @@ inline uint32_t HnswCodeTails(uint32_t d) noexcept {
   return (d + kHnswCodeLevel - 1) / kHnswCodeLevel - 1;
 }
 
-void HnswSuffixNorms(const float* v, uint32_t d, uint32_t width, uint32_t first,
-                     float* out) noexcept;
-
 void HnswPanoramaTails(const float* q, uint32_t d, float* tails) noexcept;
 
 template<VectorMetric M>
@@ -482,14 +480,8 @@ struct HnswPanoramaDist {
   }
 
   void FetchLevel(const float* x, uint32_t b) const noexcept {
-    if (b >= d) {
-      return;
-    }
-    const auto first = reinterpret_cast<uintptr_t>(x + b) & ~uintptr_t{63};
-    const auto last =
-      reinterpret_cast<uintptr_t>(x + std::min(d, b + kHnswPanoramaLevel) - 1);
-    for (auto line = first; line <= last; line += 64) {
-      __builtin_prefetch(reinterpret_cast<const void*>(line), 0, 3);
+    if (b < d) {
+      PrefetchLines(x + b, std::min(d - b, kHnswPanoramaLevel) * sizeof(float));
     }
   }
 

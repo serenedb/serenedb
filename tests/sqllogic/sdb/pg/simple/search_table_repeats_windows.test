@@ -1,0 +1,172 @@
+# description: columns whose runs are stored in frames that end at different rows give a scan for different values what the same rows without compression give: 9 lists of columns by 15 filters, some of which fail if they are asked about a row that another one keeps from them, without changes, with updated and with deleted rows; then ten small segments, some with runs and some without
+
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_windows (
+  id INTEGER, a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, c INTEGER USING COMPRESSION rle,
+  k INTEGER USING COMPRESSION rle, w INTEGER USING COMPRESSION rle_lz4, z INTEGER, e TEXT
+) WITH (compaction_interval = 0)
+
+statement ok
+CREATE TABLE rep_window_rows (
+  id INTEGER, a INTEGER USING COMPRESSION uncompressed, b INTEGER USING COMPRESSION uncompressed,
+  c INTEGER USING COMPRESSION uncompressed, k INTEGER USING COMPRESSION uncompressed,
+  w INTEGER USING COMPRESSION uncompressed, z INTEGER USING COMPRESSION uncompressed,
+  e TEXT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0)
+
+foreach table rep_windows rep_window_rows
+
+statement count 122880
+INSERT INTO ${table}
+SELECT i, CASE WHEN i < 40000 THEN i // 2 ELSE 20000 + i // 300 END,
+  CASE WHEN i < 20000 THEN i // 3 WHEN i < 45000 THEN i ELSE i // 500 END, i // 7 % 40, i // 5 % 300, i // 3 % 5000,
+  CASE WHEN i % 9000 <> 5 THEN 7 END, NULL
+FROM generate_series(0, 122879) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+statement ok
+CREATE TABLE rep_windows_seen (stored TEXT, change TEXT, filter TEXT, part TEXT, n BIGINT, h UBIGINT)
+
+foreach change none updated both
+
+foreach table rep_windows rep_window_rows
+
+statement ok
+UPDATE ${table} SET a = 1, c = 99 WHERE '${change}' = 'updated' AND id % 9001 = 1000
+
+statement ok
+DELETE FROM ${table} WHERE '${change}' = 'both' AND id % 47 = 7
+
+foreach filter,rows all,TRUE a,a%7<>3 late_a,a>20100 b,b%5<>1 fails,1000//(k+1)>20 fails_too,1000//(k+1)<>7 w,w%7<>3 a_and_fails,(a%7<>3)AND(1000//(k+1)<>7) z,z%7=0 no_z,z%7=1 null_z,(z)ISNULL fails_z,100//z>5 null_e,(e)ISNULL null_e_and_k,((e)ISNULL)AND(k<100) kept_from_failing,(100//(b-30000)<>7)AND(a<10000)
+
+statement ok
+INSERT INTO rep_windows_seen SELECT '${table}', '${change}', '${filter}', * FROM (
+SELECT 'a, b' AS part, count(*) AS n, bit_xor(hash(x, y)) AS h FROM (SELECT DISTINCT a AS x, b AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'a, c', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT a AS x, c AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'k, a', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT k AS x, a AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'k, c', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT k AS x, c AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'c, k, a', count(*), bit_xor(hash(x, y, z)) FROM (SELECT DISTINCT c AS x, k AS y, a AS z FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'w, a', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT w AS x, a AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'w, k', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT w AS x, k AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'z, a', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT z AS x, a AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'z, c, e', count(*), bit_xor(hash(x, y, z)) FROM (SELECT DISTINCT z AS x, c AS y, e AS z FROM ${table} WHERE ${rows}) q
+) q
+
+endloop
+
+endloop
+
+endloop
+
+query
+SELECT count(*) AS compared, count(*) FILTER (WHERE differs) AS different, min(concat_ws(' ', change, filter, part)) FILTER (WHERE differs) AS one_of_them
+FROM (
+  SELECT w.*, (w.n, w.h) IS DISTINCT FROM (r.n, r.h) AS differs
+  FROM rep_windows_seen w JOIN rep_windows_seen r USING (change, filter, part) WHERE w.stored = 'rep_windows' AND r.stored = 'rep_window_rows'
+) q
+----
+compared	different	one_of_them
+405	0	NULL
+
+statement ok
+DROP TABLE rep_windows_seen
+
+foreach column b c w
+
+query
+WITH reference AS (SELECT k, max(${column}) AS v FROM rep_window_rows WHERE 1000 // (k + 1) < 200 GROUP BY k ORDER BY k LIMIT 7),
+  scanned AS (SELECT k, max(${column}) AS v FROM rep_windows WHERE 1000 // (k + 1) < 200 GROUP BY k ORDER BY k LIMIT 7)
+SELECT (SELECT count(*) FROM (FROM scanned EXCEPT ALL FROM reference)) AS strange,
+  (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM scanned)) AS missing, (SELECT min(k) FROM scanned) AS lowest
+----
+strange	missing	lowest
+0	0	5
+
+endloop
+
+statement ok
+DROP TABLE rep_windows
+
+statement ok
+DROP TABLE rep_window_rows
+
+statement ok
+CREATE TABLE rep_segments (
+  a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, d TEXT, f INTEGER
+) WITH (compaction_interval = 0)
+
+statement ok
+CREATE TABLE rep_segment_rows (
+  a INTEGER USING COMPRESSION uncompressed, b INTEGER USING COMPRESSION uncompressed,
+  d TEXT USING COMPRESSION uncompressed, f INTEGER USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0)
+
+foreach length 1 2 1 1 60 1 90 2 60 90
+
+foreach table rep_segments rep_segment_rows
+
+statement count 7000
+INSERT INTO ${table}
+SELECT i // ${length} * 7919 % 10007, i // (${length} + 1), 'text ' || i % 30, i * 71 % 7001 FROM generate_series(0, 6999) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+endloop
+
+foreach part (a,b) a b d (d,b)
+
+foreach rows TRUE f<3500 f<70 a<200 (a<200)AND(f%3=0)
+
+query
+WITH reference AS (SELECT DISTINCT ${part} AS v FROM rep_segment_rows WHERE ${rows}),
+  scanned AS (SELECT DISTINCT ${part} AS v FROM rep_segments WHERE ${rows})
+SELECT (SELECT count(*) FROM (FROM scanned EXCEPT ALL FROM reference)) AS strange,
+  (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM scanned)) AS missing
+----
+strange	missing
+0	0
+
+endloop
+
+endloop
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT DISTINCT d FROM rep_segments
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=70000, rows=30) Projections: __internal_decompress_string(#0)
+      HASH_GROUP_BY (est=70000, rows=30) Groups: #0
+        PROJECTION (est=70000, rows=300) Projections: __internal_compress_string_ubigint(d)
+          TABLE_SCAN (est=70000, rows=300) Table: rep_segments; Projections: d
+            Index Filter Prepare: Segments: 10 of 10
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT max(a + b) FROM rep_segments
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: max(#0)
+      PROJECTION (est=70000, rows=45981) Projections: (a + b)
+        TABLE_SCAN (est=70000, rows=45981) Table: rep_segments; Projections: a, b
+          Index Filter Prepare: Segments: 10 of 10
+
+statement ok
+DROP TABLE rep_segments
+
+statement ok
+DROP TABLE rep_segment_rows

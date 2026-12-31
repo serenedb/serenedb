@@ -486,9 +486,7 @@ class PrunedTopTest : public tests::IndexTestBase {
   void DropCaches() {
     tests::DropScriptedMappings();
     if (_cold_store) {
-      auto& cache = irs::Runtime::Get().FileCache();
-      cache.SetEnabled(false);
-      cache.SetEnabled(true);
+      tests::DropCachedBlocks(irs::Runtime::Get().FileCache());
     }
     duckdb::PageResidency::Invalidate();
   }

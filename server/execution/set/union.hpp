@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "server/execution/operator.hpp"
 
 namespace duckdb {
@@ -23,7 +25,7 @@ class PhysicalUnion : public PhysicalOperator {
  public:
   PhysicalUnion(
     PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-    const ArenaLinkedList<std::reference_wrapper<PhysicalOperator>>& children_p,
+    std::span<const std::reference_wrapper<PhysicalOperator>> children_p,
     idx_t estimated_cardinality, bool allow_out_of_order);
 
   bool allow_out_of_order;

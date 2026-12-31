@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <ranges>
 #include <span>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -146,6 +147,14 @@ void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit,
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
+struct PerfectHashTables {
+  void Combine(PerfectHashTables& other) {
+    tables.append_range(std::views::as_rvalue(other.tables));
+  }
+
+  std::vector<std::unique_ptr<PerfectAggregateHashTable>> tables;
+};
+
 class PerfectHashAggregateGlobalState : public GlobalSinkState {
  public:
   explicit PerfectHashAggregateGlobalState(
@@ -185,12 +194,9 @@ class PerfectHashAggregateGlobalState : public GlobalSinkState {
 
   irs::OrderedMerge<PerfectAggregateHashTable> merge;
   std::atomic<bool> any_combined = false;
-  //! The lock for updating the global aggregate state
-  absl::Mutex lock;
   //! The global aggregate hash table
   std::unique_ptr<PerfectAggregateHashTable> ht;
-  std::vector<std::unique_ptr<PerfectAggregateHashTable>> others
-    ABSL_GUARDED_BY(lock);
+  irs::OrderedMerge<PerfectHashTables> others;
 
   idx_t most_groups = 0;
   std::unique_ptr<std::atomic<bool>[]> is_found;
@@ -295,8 +301,9 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
   } else if (is_first) {
     gstate.ht = std::move(lstate.ht);
   } else {
-    const absl::MutexLock guard{gstate.lock};
-    gstate.others.push_back(std::move(lstate.ht));
+    auto other = std::make_unique<PerfectHashTables>();
+    other->tables.push_back(std::move(lstate.ht));
+    gstate.others.Add(std::move(other));
   }
 
   return SinkCombineResultType::FINISHED;
@@ -313,12 +320,9 @@ SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
   } else if (merged) {
     gstate.ht->Combine(*merged);
   }
-  std::vector<std::unique_ptr<PerfectAggregateHashTable>> others;
-  {
-    const absl::MutexLock guard{gstate.lock};
-    others.swap(gstate.others);
+  if (const auto others = gstate.others.Take()) {
+    gstate.ht->Combine(irs::QueryWorkers(context), others->tables);
   }
-  gstate.ht->Combine(irs::QueryWorkers(context), others);
   if (gstate.limit) {
     gstate.limit->Tighten();
   }

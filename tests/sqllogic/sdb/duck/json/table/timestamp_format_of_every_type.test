@@ -1,0 +1,52 @@
+control substitution on
+
+
+# timestampformat reads a column of any timestamp type, as in read_csv. A text it doesn't fit is read as without it.
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('31/12/2024 23:30', 1), ('01/07/2025 08:00', 2), (NULL, 3), ('2025-02-03 04:05:06', 4)) t(t, i)) TO '${__TEST_DIR__}/timestamps.json' (FORMAT json);
+
+
+foreach type TIMESTAMP TIMESTAMP_S TIMESTAMP_MS TIMESTAMP_NS
+
+query
+SELECT t::TIMESTAMP AS t FROM read_json('${__TEST_DIR__}/timestamps.json', columns = {'t': '${type}', 'i': 'INT'}, timestampformat = '%d/%m/%Y %H:%M', ignore_errors = true) WHERE i < 4 ORDER BY i;
+----
+t
+2024-12-31 23:30:00
+2025-07-01 08:00:00
+NULL
+
+endloop
+
+
+foreach type TIMESTAMPTZ TIMESTAMPTZ_NS
+
+query
+SELECT t::TIMESTAMPTZ AS t FROM read_json('${__TEST_DIR__}/timestamps.json', columns = {'t': '${type}', 'i': 'INT'}, timestampformat = '%d/%m/%Y %H:%M') ORDER BY i;
+----
+t
+2024-12-31 23:30:00+01
+2025-07-01 08:00:00+02
+NULL
+2025-02-03 04:05:06+01
+
+endloop
+
+
+statement ok
+COPY (SELECT {'t': '31/12/2024 23:30 +0530'} AS s, ['01/07/2025 08:00 -0800'] AS l) TO '${__TEST_DIR__}/nested.json' (FORMAT json);
+
+
+query
+SELECT (s).t AS in_struct, l[1] AS in_list FROM (SELECT * FROM read_json('${__TEST_DIR__}/nested.json', columns = {'s': 'STRUCT(t TIMESTAMPTZ)', 'l': 'TIMESTAMPTZ[]'}, timestampformat = '%d/%m/%Y %H:%M %z')) q;
+----
+in_struct	in_list
+2024-12-31 19:00:00+01	2025-07-01 18:00:00+02
+
+
+statement ok
+RESET TimeZone;

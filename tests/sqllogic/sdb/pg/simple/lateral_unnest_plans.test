@@ -188,7 +188,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT t.few, u.x FROM l
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   PROJECTION (est=4508) Projections: 42
-    HASH_GROUP_BY (est=4508) Groups: #0, #1
+    HASH_GROUP_BY (est=4508) Groups: #0, #1; Unread Groups: #0, #1
       CTE (est=5000) CTE Name: __correlated_rows_27; Table Index: 27; Execution Mode: PIPELINE_DEPENDENT
         IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
         HASH_JOIN (est=5000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few

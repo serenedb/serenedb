@@ -61,6 +61,17 @@ constexpr Words kZeros{};
 constexpr hash_t kNullWord = 0xd753516bcc57f282;
 static_assert(stable::HashWord(kNullWord) == VectorOperations::kNullHash);
 
+IRS_FORCE_INLINE constexpr uint64_t WordWithHash(hash_t hash) {
+  constexpr uint64_t kInverse = 0xcfee444d8b59a89b;
+  static_assert(kInverse * stable::kMultiplier == 1);
+  hash ^= hash >> 32;
+  hash *= kInverse;
+  hash ^= hash >> 32;
+  hash *= kInverse;
+  return hash ^ (hash >> 32);
+}
+static_assert(WordWithHash(VectorOperations::kNullHash) == kNullWord);
+
 IRS_FORCE_INLINE hash_t ValueOrNull(bool valid, hash_t value, hash_t null) {
   const auto keep = uint64_t{0} - uint64_t{valid};
   return (value & keep) | (null & ~keep);
@@ -550,6 +561,13 @@ template<typename T>
 void HashNumbers(const T* values, idx_t count, hash_t* out) {
   irs::WithAvx512([&]()
                     IRS_FORCE_INLINE { HashNumbersLoop(values, count, out); });
+}
+
+template<typename T>
+IRS_FORCE_INLINE void UnhashLoop(const hash_t* hashes, idx_t count, T* values) {
+  for (idx_t i = 0; i < count; ++i) {
+    values[i] = static_cast<T>(WordWithHash(hashes[i]));
+  }
 }
 
 template<typename T>
@@ -1478,6 +1496,26 @@ bool VectorOperations::AddsItsHashToRow(const LogicalType& type) {
   const auto physical_type = type.InternalType();
   return !TypeIsConstantSize(physical_type) ||
          GetTypeIdSize(physical_type) > sizeof(hash_t);
+}
+
+bool VectorOperations::HashIdentifies(const PhysicalType type) {
+  return IntegerTypes::With<bool, float, double>::Contains(type);
+}
+
+bool VectorOperations::HashGivesValue(const PhysicalType type) {
+  const bool negative_zero_hashes_like_zero =
+    type == PhysicalType::FLOAT || type == PhysicalType::DOUBLE;
+  return HashIdentifies(type) && !negative_zero_hashes_like_zero;
+}
+
+void VectorOperations::Unhash(const hash_t* hashes, const idx_t count,
+                              Vector& values) {
+  irs::Resolve<IntegerTypes::BoolAsByte>(
+    values.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      auto* const numbers = FlatVector::GetDataMutable<T>(values);
+      irs::WithAvx512(
+        [&]() IRS_FORCE_INLINE { UnhashLoop(hashes, count, numbers); });
+    });
 }
 
 }  // namespace duckdb

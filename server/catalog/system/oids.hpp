@@ -35,8 +35,8 @@ inline constexpr int32_t kLatin1Encoding = 8;
 
 #include "server/catalog/system/generated/catalog_oids.gen.inc"
 
-inline constexpr duckdb::idx_t kPgAmInverted = irs::pg::kMinSystem + 300;
-inline constexpr duckdb::idx_t kPgAmIResearch = irs::pg::kMinSystem + 301;
+inline constexpr duckdb::idx_t kPgAmInverted = irs::pg::kMinFork + 300;
+inline constexpr duckdb::idx_t kPgAmIResearch = irs::pg::kMinFork + 301;
 
 inline constexpr duckdb::idx_t kPgOpclassIvf = irs::pg::kMinSystem + 200;
 inline constexpr duckdb::idx_t kPgOpclassIncluded = irs::pg::kMinSystem + 201;

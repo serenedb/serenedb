@@ -1,0 +1,35 @@
+# A name counts its characters from zero, and those after its end are empty. pg_dump recognises array types by the first one.
+query
+SELECT ('_abc'::name)[0] AS first, ('_abc'::name)[1] AS second, ('_abc'::name)[4] = '' AS after, ('_abc'::name)[63] = '' AS last, ('_abc'::name)[64] IS NULL AS beyond, ('_abc'::name)[-1] IS NULL AS before, pg_typeof(('_abc'::name)[0]) AS type;
+----
+first	second	after	last	beyond	before	type
+_	a	t	t	t	t	"char"
+
+statement ok
+CREATE TABLE con_names (n NAME, i INTEGER);
+
+statement ok
+INSERT INTO con_names VALUES ('one', 0), ('two', 2), (NULL, 1), ('three', NULL), ('four', 70);
+
+query
+SELECT n, i, n[i] AS character FROM con_names ORDER BY n;
+----
+n	i	character
+four	70	NULL
+one	0	o
+three	NULL	NULL
+two	2	o
+NULL	1	NULL
+
+statement ok
+CREATE TYPE con_mood AS ENUM ('a', 'b');
+
+query
+SELECT typname, typname[0] = '_' AND typelem != 0 AND (SELECT typarray FROM pg_type te WHERE oid = pg_type.typelem) = oid AS isarray FROM pg_type WHERE typname IN ('_con_mood', 'con_mood', '_int4', 'int4', 'point') ORDER BY typname;
+----
+typname	isarray
+_con_mood	t
+_int4	t
+con_mood	f
+int4	f
+point	f

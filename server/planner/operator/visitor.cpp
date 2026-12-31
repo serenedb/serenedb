@@ -99,6 +99,9 @@ void LogicalOperatorVisitor::ClearProjectionMaps(LogicalOperator& op) {
         projection_map->clear();
       }
     }
+    if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+      downCast<LogicalAggregate>(op).unread_groups.clear();
+    }
   });
 }
 
@@ -219,7 +222,8 @@ static bool AnyOwnExpression(OPERATOR& op, const FUNC& callback) {
     case LogicalOperatorType::LOGICAL_MERGE_INTO:
       return AnyOf(downCast<LogicalMergeInto>(op).actions, [&](auto& entry) {
         return AnyOf(entry.second, [&](auto& action) {
-          return is_set(action->condition) || any(action->expressions);
+          return is_set(action->condition) || any(action->shared) ||
+                 any(action->expressions);
         });
       });
     default:

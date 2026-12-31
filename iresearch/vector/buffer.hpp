@@ -161,11 +161,8 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
   }
   virtual void ClearAuxiliaryData() { auxiliary_data.reset(); }
 
-  static std::shared_ptr<VectorBuffer> CreateStandardVector(
-    PhysicalType type, capacity_t capacity = capacity_t(STANDARD_VECTOR_SIZE));
-  static std::shared_ptr<VectorBuffer> CreateStandardVector(
-    const LogicalType& logical_type,
-    capacity_t capacity = capacity_t(STANDARD_VECTOR_SIZE));
+  static std::shared_ptr<VectorBuffer> Create(const LogicalType& type,
+                                              capacity_t capacity);
 
   VectorType GetVectorType() const { return vector_type; }
   virtual void SetVectorType(VectorType vector_type);

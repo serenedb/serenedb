@@ -13,7 +13,6 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -21,13 +20,13 @@
 
 namespace duckdb {
 
+//! A row inside of a row is one value
 static void CompareRowEqualityInternal(const Vector& left, idx_t left_row,
                                        idx_t left_count, const Vector& right,
                                        idx_t right_count, const bool active[],
-                                       bool row_is_false[],
+                                       bool inside_row, bool row_is_false[],
                                        bool row_is_unknown[]) {
-  StackDepth::Check();
-  if (left.GetType().id() != LogicalTypeId::TUPLE) {
+  if (inside_row || left.GetType().id() != LogicalTypeId::TUPLE) {
     Vector left_reference(left.GetType(), 1);
     ConstantVector::Reference(left_reference, count_t(right_count), left,
                               left_row, left_count);
@@ -77,9 +76,9 @@ static void CompareRowEqualityInternal(const Vector& left, idx_t left_row,
   auto& right_children = StructVector::GetEntries(right);
   D_ASSERT(left_children.size() == right_children.size());
   for (idx_t child_idx = 0; child_idx < left_children.size(); child_idx++) {
-    CompareRowEqualityInternal(left_children[child_idx], left_row, left_count,
-                               right_children[child_idx], right_count,
-                               child_active, row_is_false, row_is_unknown);
+    CompareRowEqualityInternal(
+      left_children[child_idx], left_row, left_count, right_children[child_idx],
+      right_count, child_active, true, row_is_false, row_is_unknown);
   }
 }
 
@@ -93,7 +92,7 @@ void MarkJoinRowComparison::CompareEquality(
     active[right_row] = !row_is_false[right_row];
   }
   CompareRowEqualityInternal(left, left_row, left_count, right, right_count,
-                             active, row_is_false, row_is_unknown);
+                             active, false, row_is_false, row_is_unknown);
   for (idx_t right_row = 0; right_row < right_count; right_row++) {
     D_ASSERT(!row_is_false[right_row] || !row_is_unknown[right_row]);
   }

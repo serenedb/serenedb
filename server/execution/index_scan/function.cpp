@@ -308,8 +308,6 @@ void CountGroups(ScanGlobalState& g, irs::TopGroups& top) {
     g.trial = top.IsTrial() ? &top : nullptr;
     return;
   }
-  SDB_ENSURE(top.Reads(g.view.version),
-             "both reads of a scan that counts groups see the same rows");
   g.reads_winners = g.counts->HasWinners();
   if (g.reads_winners) {
     g.col_filters.clear();

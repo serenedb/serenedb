@@ -34,6 +34,7 @@
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -202,7 +203,10 @@ class GroupCounts {
               size_t limit, size_t threads);
 
   size_t Threads() const { return _threads; }
-  void SetWindows(size_t windows) { _windows.resize(windows); }
+  void SetWindows(size_t windows) {
+    SDB_ASSERT(!HasWinners() || _windows.size() == windows);
+    _windows.resize(windows);
+  }
   HashRunWriter& NewWriter();
   void CollectRuns();
   void Search(size_t thread);

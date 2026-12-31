@@ -178,10 +178,9 @@ std::string_view TopGroups::Way() const {
 }
 
 void TopGroups::StartTrial(duckdb::ClientContext& context, size_t places,
-                           size_t rows, const void* version) {
+                           size_t rows) {
   static constexpr size_t kRowsPerSampled = 1000;
   _rows = rows;
-  _version = version;
   _sampler = std::make_unique<KeySampler>(
     context, _keys, places,
     std::clamp<size_t>(rows / (kRowsPerSampled * places), 1,

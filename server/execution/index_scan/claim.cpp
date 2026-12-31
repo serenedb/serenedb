@@ -731,8 +731,7 @@ static void ChooseFirstUnits(ScanGlobalState& g,
     g.first_units.push_back(
       static_cast<uint32_t>(irs::ScatteredPlace(place, units)));
   }
-  g.trial->StartTrial(context, places, g.view.version->LiveDocs(),
-                      g.view.version);
+  g.trial->StartTrial(context, places, g.view.version->LiveDocs());
 }
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
@@ -752,9 +751,6 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     threads =
       std::min(threads, static_cast<uint64_t>(irs::CountCoresOfAffinity()));
   }
-  if (g.counts) {
-    threads = std::min<uint64_t>(threads, g.counts->Threads());
-  }
 
   g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
   size_t row_groups = 0;
@@ -767,8 +763,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     windows += segment.groups.docs / STANDARD_VECTOR_SIZE +
                segment.groups.Count();
   }
-  if (g.counts && !g.reads_winners) {
+  if (g.counts) {
     g.counts->SetWindows(windows);
+    threads = std::min<uint64_t>(threads, g.counts->Threads());
   }
   const bool limit_prunes =
     ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);

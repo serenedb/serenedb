@@ -179,6 +179,7 @@ class FakeS3(FakeStore):
         self.stalling: tuple[str, str] | None = None
         self.stalled = threading.Event()
         self.release = threading.Event()
+        self.answers_stalled = False
         self.log: list[dict] | None = None
         self.trace: list[dict] | None = None
         self.keep_alive = True
@@ -217,11 +218,12 @@ class FakeS3(FakeStore):
         with self.lock:
             del self.objects[(bucket, key)]
 
-    def stall(self, kind: str, key: str) -> None:
+    def stall(self, kind: str, key: str, answer: bool = False) -> None:
         self.stalled.clear()
         self.release.clear()
         with self.lock:
             self.stalling = (kind, key)
+            self.answers_stalled = answer
 
     def stats(self) -> dict:
         with self.lock:
@@ -345,8 +347,11 @@ class _Handler(Handler):
             if stalling is None or stalling[0] != kind or stalling[1] not in key:
                 return False
             self.fake.stalling = None
+            answer = self.fake.answers_stalled
         self.fake.stalled.set()
         self.fake.release.wait(120)
+        if answer:
+            return False
         self.close_connection = True
         return True
 

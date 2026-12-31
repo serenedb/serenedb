@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import psycopg
@@ -224,6 +225,15 @@ def test_a_grant_never_gives_the_credentials_of_the_server(lake: _Lake) -> None:
         assert set(lake.signers()) == {"server"}
 
 
+def test_an_anonymous_secret_sends_no_credentials(lake: _Lake) -> None:
+    with lake.connect() as admin, lake.connect("analyst") as analyst:
+        _create_lake(admin, "PROVIDER none")
+        admin.execute("GRANT USAGE ON SECRET lake TO analyst")
+        for conn in (admin, analyst):
+            assert _count(conn, "'s3://lake/orders.csv'") == 2
+            assert set(lake.signers()) == {""}
+
+
 @pytest.mark.parametrize("half", ["KEY_ID 'lake'", "SECRET 'secret'"])
 def test_half_a_key_is_not_completed_from_the_server(lake: _Lake, half: str) -> None:
     with lake.connect() as admin:
@@ -242,6 +252,27 @@ def test_a_granted_secret_may_assume_a_role(lake: _Lake) -> None:
         assert b"role%2Flake" in lake.store.posts[-1]
         assert _count(analyst, "'s3://lake/orders.csv'") == 2
         assert set(lake.signers()) == {"assumed"}
+
+
+def test_sessions_wait_for_the_first_credentials_of_a_secret(lake: _Lake) -> None:
+    lake.store.replace("", "", ASSUMED_ROLE)
+    with (lake.connect() as admin, lake.connect() as first, lake.connect() as second,
+          ThreadPoolExecutor(2) as sessions):
+        _create_lake(admin, "PROVIDER credential_chain, CHAIN 'sts', VALIDATION 'none', "
+                            "ASSUME_ROLE_ARN 'arn:aws:iam::123456789012:role/shared'")
+        assert lake.signers() == {}
+        lake.store.stall("POST", "", answer=True)
+        try:
+            counts = [sessions.submit(_count, first, "'s3://lake/orders.csv'")]
+            assert lake.store.stalled.wait(60)
+            counts.append(sessions.submit(_count, second, "'s3://lake/orders.csv'"))
+            assert not wait(counts, timeout=1).done
+        finally:
+            lake.store.release.set()
+        assert [count.result(60) for count in counts] == [2, 2]
+        signers = lake.signers()
+        assert set(signers) == {"server", "assumed"}
+        assert signers["server"] == 1
 
 
 def test_an_address_cannot_name_another_store(lake: _Lake) -> None:

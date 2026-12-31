@@ -37,6 +37,10 @@ class WindowSlidingGlobalState : public WindowAggregatorGlobalState {
   static constexpr idx_t FANOUT = 16;
   static constexpr idx_t BUILD_ROWS = FANOUT * FANOUT * FANOUT;
   static constexpr idx_t MAX_SUFFIXES = 256;
+  static constexpr idx_t MAX_ROWS_WITHOUT_NODES = MAX_SUFFIXES - FANOUT;
+  static_assert(MAX_ROWS_WITHOUT_NODES < FANOUT * FANOUT,
+                "a level 1 node at the end of a group must count as rows with "
+                "nodes");
 
   WindowSlidingGlobalState(ClientContext& client,
                            const WindowSlidingAggregator& aggregator,
@@ -93,7 +97,7 @@ WindowSlidingGlobalState::WindowSlidingGlobalState(
     kernels(*aggr.function.GetFrameKernels()),
     short_frame_rows(HasPeerBounds(aggregator.wexpr) ? 0 : FANOUT),
     partition_mask(partition_mask),
-    rows_without_nodes(HasPeerBounds(aggregator.wexpr) ? MAX_SUFFIXES - FANOUT
+    rows_without_nodes(HasPeerBounds(aggregator.wexpr) ? MAX_ROWS_WITHOUT_NODES
                                                        : 0),
     count(group_count) {}
 

@@ -3,7 +3,7 @@ CREATE TABLE peers AS
 SELECT g, i, (i * 7919 + g) % 1000 AS v, 's' || ((i * 7919 + g) % 1000) AS s
 FROM (VALUES (1, 1), (2, 16), (3, 17), (4, 240), (5, 241), (6, 256), (7, 257),
              (8, 2872), (9, 300), (10, 1), (11, 5000), (12, 256),
-             (13, 2)) AS sizes(g, n),
+             (13, 2), (14, 253), (15, 272), (16, 240), (17, 273)) AS sizes(g, n),
      range(5000) AS t(i)
 WHERE i < n;
 
@@ -26,7 +26,7 @@ FROM (
 ) AS frames JOIN groups USING (g);
 ----
 found	totals	maxima	texts
-9459	9459	9459	9459
+10497	10497	10497	10497
 
 query
 SELECT count(*) AS found, count(sum_of_others) AS with_others,
@@ -39,4 +39,4 @@ FROM (
 ) AS frames JOIN groups USING (g);
 ----
 found	with_others	totals
-9459	9457	9459
+10497	10495	10497

@@ -273,17 +273,22 @@ void TextRows::Measure(std::span<const TextColumn> columns, idx_t begin_p,
   begin = begin_p;
   count = count_p;
   const idx_t column_count = columns.size();
-  field_sizes.resize(column_count * count);
   idx_t fixed =
     (shape.tag != '\0' ? ROW_TAG_BYTES : 0) + (shape.field_count ? 2 : 0) +
     shape.before.size() + shape.after.size() +
     (column_count > 0 ? (column_count - 1) * shape.delimiter.size() : 0);
+  bool framed = false;
   for (const auto& column : columns) {
-    fixed += column.prefix.size() + (column.framed ? FIELD_LENGTH_BYTES : 0);
+    fixed += column.prefix.size();
+    if (column.framed) {
+      fixed += FIELD_LENGTH_BYTES;
+      framed = true;
+    }
   }
+  field_sizes.resize(framed ? column_count * count : count);
   row_sizes.assign(count, fixed);
   for (idx_t column = 0; column < column_count; column++) {
-    auto sizes = field_sizes.data() + column * count;
+    auto sizes = field_sizes.data() + (framed ? column * count : 0);
     columns[column].size(columns[column], begin, count, sizes);
     for (idx_t row = 0; row < count; row++) {
       row_sizes[row] += sizes[row];

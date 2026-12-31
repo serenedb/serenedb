@@ -32,6 +32,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -212,11 +213,11 @@ class TextRows {
   void WriteRows(std::span<const TextColumn> columns, const TextRowShape& shape,
                  idx_t first, idx_t rows);
 
-  std::vector<uint32_t> field_sizes;
+  irs::ScratchVector<uint32_t> field_sizes;
   std::vector<idx_t> row_sizes;
   std::vector<bool> null_rows;
   std::string null_scratch;
-  std::vector<char*> cursors;
+  irs::ScratchVector<char*> cursors;
   idx_t begin = 0;
   idx_t count = 0;
 };

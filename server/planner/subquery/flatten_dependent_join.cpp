@@ -1926,11 +1926,12 @@ static bool ReadsMoreThanItReturns(const LogicalProjection& projection,
   return reads_unbounded || read_width > computed_width;
 }
 
-static bool ReadsColumn(const BoundLimitNode& count) {
+static bool ReadsLimitedRows(const BoundLimitNode& count) {
   return count.GetExpression() &&
          ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
-           *count.GetExpression(),
-           [](const BoundColumnRefExpression&) { return true; });
+           *count.GetExpression(), [](const BoundColumnRefExpression& column) {
+             return column.Depth() == 0;
+           });
 }
 
 static std::unique_ptr<Expression> CountOf(ClientContext& context,
@@ -1952,7 +1953,7 @@ static std::unique_ptr<Expression> CountOf(ClientContext& context,
 bool FlattenDependentJoins::TryLiftProjectionAboveLimit(
   std::unique_ptr<LogicalOperator>& plan) const {
   const auto& limit = downCast<LogicalLimit>(*plan);
-  if (ReadsColumn(limit.limit_val) || ReadsColumn(limit.offset_val)) {
+  if (ReadsLimitedRows(limit.limit_val) || ReadsLimitedRows(limit.offset_val)) {
     return false;
   }
   auto& limited = plan->children[0];

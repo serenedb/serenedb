@@ -101,6 +101,8 @@ class RelationManager {
                                        column_binding_set_t& column_bindings);
   void GetColumnBindingsFromOperator(LogicalOperator& op,
                                      column_binding_set_t& column_bindings);
+  //! Whether a column of the expression ends below the relations
+  bool ReadsHiddenColumn(const Expression& expression) const;
   void BindToJoinInputs(FilterInfo& condition, LogicalComparisonJoin& join,
                         JoinRelationSetManager& set_manager);
   void RegisterRelationBindings(LogicalOperator& op, RelationIndex relation_id,

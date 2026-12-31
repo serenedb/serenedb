@@ -90,13 +90,7 @@ BoundLimitNode Binder::BindLimitValue(
   expr_binder.target_type = target_type;
   auto original_limit = limit_val->Copy();
   auto expr = expr_binder.Bind(limit_val);
-  const auto& columns = new_binder->correlated_columns;
-  const bool reads_outer_rows =
-    order_binder.HasExtraList() && !columns.empty() &&
-    absl::c_none_of(columns, [](const CorrelatedColumnInfo& column) {
-      return column.depth == 1;
-    });
-  if (expr->HasSubquery() || reads_outer_rows) {
+  if (expr->HasSubquery()) {
     if (!order_binder.HasExtraList()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -146,11 +140,6 @@ BoundLimitNode Binder::BindLimitValue(
       }
       return BoundLimitNode::ConstantValue(constant_val);
     }
-  }
-  if (!new_binder->correlated_columns.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
-                    ERR_MSG("Correlated columns not supported in LIMIT/OFFSET"),
-                    CURSOR_POS(*expr));
   }
   // move any correlated columns to this binder
   MoveCorrelatedExpressions(*new_binder);

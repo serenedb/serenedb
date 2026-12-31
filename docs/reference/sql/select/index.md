@@ -441,7 +441,7 @@ Return 10% of the rows:
 
 ### Limitations
 
-- On a `UNION`, `INTERSECT` or `EXCEPT`, `LIMIT` and `OFFSET` cannot be subqueries or read columns of an outer query; a literal or a parameter works.
+- On a `UNION`, `INTERSECT` or `EXCEPT`, `LIMIT` and `OFFSET` cannot be subqueries; a literal, a parameter or a column of an outer query works.
 
 ## `VALUES` List
 

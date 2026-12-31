@@ -64,9 +64,6 @@ class ConjunctionExpression : public ParsedExpression {
     Deserializer& deserializer);
 
  private:
-  ConjunctionExpression()
-    : ParsedExpression(ExpressionType::INVALID, ExpressionClass::CONJUNCTION) {}
-
   void VerifyType(const Deserializer& deserializer) const;
 
  private:

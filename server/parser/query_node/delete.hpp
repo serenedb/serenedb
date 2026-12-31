@@ -41,7 +41,7 @@ class DeleteQueryNode : public QueryNode {
 
  public:
   std::string ToString() const override;
-  bool Equals(const QueryNode* other) const override;
+  bool Equals(const QueryNode& other) const override;
   std::unique_ptr<QueryNode> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;

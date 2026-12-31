@@ -51,7 +51,7 @@ class BaseTableRef final : public TableRef {
 
   std::string ToString() const final;
   bool Equals(const TableRef& other) const final;
-  std::unique_ptr<TableRef> Copy() final;
+  std::unique_ptr<TableRef> Copy() const final;
   void Serialize(Serializer& serializer) const final;
   static std::unique_ptr<TableRef> Deserialize(Deserializer& deserializer);
 

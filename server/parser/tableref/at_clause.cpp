@@ -20,16 +20,4 @@ std::string AtClause::ToString() const {
                       expr->ToString(), ")");
 }
 
-bool AtClause::Equals(optional_ptr<AtClause> lhs, optional_ptr<AtClause> rhs) {
-  if (lhs.get() == rhs.get()) {
-    // same pointer OR both are null
-    return true;
-  }
-  if (!lhs || !rhs) {
-    // one is NULL other is not - always not equal
-    return false;
-  }
-  return lhs->Equals(*rhs);
-}
-
 }  // namespace duckdb

@@ -26,7 +26,7 @@ CREATE [ OR REPLACE ] [ PERSISTENT | TEMPORARY ] SECRET [ IF NOT EXISTS ] [ name
 - A secret without a `name` is called `__default_` and its type, such as `__default_s3`.
 - `TYPE` names the service, and `PROVIDER` where the values come from: see [Secret types](../../../data/object-storage/credentials.md#types-of-secrets) and [Secret providers](../../../data/object-storage/credentials.md#secret-providers).
 - `SCOPE` ties the secret to paths that begin with it, where the name of a bucket or a host counts as a whole: see [Secrets for different paths](../../../data/object-storage/credentials.md#creating-multiple-secrets-for-the-same-service-type).
-- [`sdb_secret_type_parameters()`](../../system-catalogs/sdb-functions.md#sdb_secret_type_parameters) lists the options of each type.
+- [`sdb_secret_type_parameters()`](../../system-catalogs/sdb-functions.md#sdb_secret_type_parameters) lists the options of each type. An option with the value `NULL` counts as not given.
 
 <DocCallout type="attention">
 psql keeps `CREATE SECRET` statements, with their credentials, in its history file as plain text. So does an interactive [`serenedb shell`](../../cli/serenedb-shell.md), in `~/.sdb_history` or the file that `SDB_HISTORY` names.

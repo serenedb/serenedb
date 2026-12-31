@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/vector_batches.hpp"
 #include "iresearch/search/filters/vector_util.hpp"
 #include "iresearch/search/queries/vector_similarity.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -81,18 +82,8 @@ IvfVectorReader::IvfVectorReader(const ColumnReader& vector_column,
   SDB_ASSERT(vector_column.Child());
 }
 
-void IvfVectorReader::Seek(uint64_t row) {
-  if (row < _reader->GatherCursor(_scan)) {
-    _scan = _reader->InitScan(*_ctx);
-  }
-  if (const uint64_t cur = _reader->GatherCursor(_scan); row > cur) {
-    _reader->Skip(_scan, static_cast<duckdb::idx_t>(row - cur));
-  }
-}
-
 const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
   SDB_ASSERT(count >= 1);
-  const uint32_t row0 = first;
   if (count > _cap) {
     _cap = count;
     _cache =
@@ -100,7 +91,7 @@ const float* IvfVectorReader::ReadDocBatch(doc_id_t first, size_t count) {
                           _reader->Type(), static_cast<duckdb::idx_t>(_cap));
   }
   duckdb::Vector out{_cache};
-  Seek(row0);
+  SeekVectors(*_reader, *_ctx, _scan, first);
   _reader->Scan(_scan, out, static_cast<duckdb::idx_t>(count));
   return duckdb::FlatVector::GetData<float>(
     duckdb::ArrayVector::GetChildMutable(out));

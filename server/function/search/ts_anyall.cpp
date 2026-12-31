@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -107,25 +109,13 @@ void FromTokenizeListInAnyAllOf(
     if (analyzer_name == irs::KeywordTokenizer::type_name()) {
       use_identity = true;
     } else {
-      override_wrapper = AcquireTokenizer(
-        ctx.client_context, ctx.scope, analyzer_name, FieldInput(column_info));
-      if (!override_wrapper) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-          ERR_MSG("ts_tokenize(text_array, '", analyzer_name,
-                  "'): tokenizer not found in catalog"),
-          ERR_HINT("Create it via CREATE TEXT SEARCH DICTIONARY or use "
-                   "'",
-                   irs::KeywordTokenizer::type_name(),
-                   "' for raw bytes per element."));
-      }
+      override_wrapper = ResolveTokenizerOrThrow(
+        ctx, analyzer_name, column_info, "ts_tokenize(text_array, ");
     }
   }
 
   auto* analyzer = override_wrapper ? override_wrapper.get() : &ctx.tokenizer;
-  if (!use_identity &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
+  if (!use_identity && !IsText(column_info.logical_type.id())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ts_tokenize array form requires a VARCHAR-indexed "
                             "column"),
@@ -139,25 +129,22 @@ void FromTokenizeListInAnyAllOf(
     if (elem.IsNull()) {
       continue;
     }
-    if (elem.type().id() != duckdb::LogicalTypeId::VARCHAR &&
-        elem.type().id() != duckdb::LogicalTypeId::BLOB) {
+    if (!IsText(elem.type().id())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_tokenize text array elements must be VARCHAR or BLOB, got ",
                 elem.type().ToString()),
         ERR_HINT(kSyntaxHint));
     }
-    auto raw = duckdb::StringValue::Get(elem);
+    const auto& raw = duckdb::StringValue::Get(elem);
     if (use_identity) {
       auto bytes = irs::ViewCast<irs::byte_type>(std::string_view{raw});
       groups.emplace_back().emplace_back(bytes.begin(), bytes.end());
       continue;
     }
     if (!value_analyzer.Analyze(*analyzer, raw, value_tokens)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("Failed to analyse '", raw, "'"),
-        ERR_HINT("The selected analyzer rejected this list element."));
+      ThrowRejectedText(
+        raw, {{}, "The selected analyzer rejected this list element."});
     }
     AppendTokenGroups(value_tokens.terms(), value_tokens.pos(), groups);
   }
@@ -175,6 +162,43 @@ void FromTokenizeListInAnyAllOf(
 }
 
 }  // namespace
+
+bool AppendListItems(
+  const duckdb::Expression& list, ArgError err,
+  std::vector<const duckdb::Expression*>& items,
+  std::vector<std::unique_ptr<duckdb::Expression>>& synthesised) {
+  if (const auto* value = duckdb::BoundConstantExpression::TryGet(list)) {
+    if (value->IsNull()) {
+      return false;
+    }
+    const auto& children = ListOrArrayChildren(*value);
+    irs::containers::ReserveMore(items, children.size());
+    irs::containers::ReserveMore(synthesised, children.size());
+    for (const auto& child : children) {
+      synthesised.push_back(
+        std::make_unique<duckdb::BoundConstantExpression>(child));
+      items.push_back(synthesised.back().get());
+    }
+    return true;
+  }
+  const auto* call =
+    list.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION
+      ? &irs::utils::downCast<duckdb::BoundFunctionExpression>(list)
+      : nullptr;
+  if (!call || !MakesList(*call)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        err.label, " must be a literal list or array",
+        call ? absl::StrCat(" (got: ", call->Function().GetName(), ")") : ""),
+      ERR_HINT(err.hint));
+  }
+  irs::containers::ReserveMore(items, call->GetChildren().size());
+  for (const auto& item : call->GetChildren()) {
+    items.push_back(item.get());
+  }
+  return true;
+}
 
 void ExtractAnyAllOfArgs(
   const duckdb::BoundFunctionExpression& func, bool is_any,
@@ -195,37 +219,10 @@ void ExtractAnyAllOfArgs(
       ERR_MSG("ts_any/ts_all first argument must be a list or array"),
       ERR_HINT(kSyntaxHint));
   }
-  if (const auto* val = duckdb::BoundConstantExpression::TryGet(list_expr)) {
-    if (val->IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("list arg must not be NULL"),
-                      ERR_HINT(kSyntaxHint));
-    }
-    const auto& children = ListOrArrayChildren(*val);
-    irs::containers::ReserveMore(args, children.size());
-    irs::containers::ReserveMore(synthesised, children.size());
-    for (const auto& child_val : children) {
-      synthesised.push_back(
-        std::make_unique<duckdb::BoundConstantExpression>(child_val));
-      args.push_back(synthesised.back().get());
-    }
-  } else if (list_expr.GetExpressionClass() ==
-             duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& list_fn =
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(list_expr);
-    const auto list_fn_name = list_fn.Function().GetPrimaryName();
-    if (list_fn_name != "list_value" && list_fn_name != "array_value") {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("list arg must be a literal list or array (got: ",
-                              list_fn.Function().GetName(), ")"),
-                      ERR_HINT(kSyntaxHint));
-    }
-    for (const auto& e : list_fn.GetChildren()) {
-      args.push_back(e.get());
-    }
-  } else {
+  if (!AppendListItems(list_expr, {"list arg", kSyntaxHint}, args,
+                       synthesised)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("list arg must be a literal list or array"),
+                    ERR_MSG("list arg must not be NULL"),
                     ERR_HINT(kSyntaxHint));
   }
 

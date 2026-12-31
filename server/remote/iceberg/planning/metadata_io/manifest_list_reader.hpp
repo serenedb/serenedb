@@ -11,21 +11,16 @@
 
 #pragma once
 
-#include "server/remote/iceberg/planning/metadata_io/base_manifest_reader.hpp"
+#include <cstdint>
+#include <vector>
+
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
 
 namespace duckdb::manifest_list {
 
 //! Produces IcebergManifests read, from the 'manifest_list'
-class ManifestListReader : public BaseManifestReader {
- public:
-  ManifestListReader(const AvroScan& scan) : BaseManifestReader(scan) {}
-
- public:
-  void Read();
-
- public:
-  static void ReadChunk(DataChunk& chunk, int32_t table_format_version,
-                        std::vector<IcebergManifestListEntry>& result);
-};
+void ReadChunk(DataChunk& chunk, int32_t table_format_version,
+               std::vector<IcebergManifestListEntry>& result);
 
 }  // namespace duckdb::manifest_list

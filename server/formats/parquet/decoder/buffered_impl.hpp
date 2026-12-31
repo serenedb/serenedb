@@ -12,7 +12,6 @@
 #pragma once
 
 #include <magic_enum/magic_enum.hpp>
-#include <memory>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -26,13 +25,10 @@ namespace duckdb {
 
 template<typename DECODER>
 BufferedDecoder<DECODER>::BufferedDecoder(ColumnReader& reader)
-  : reader(reader), decoded_data_buffer(reader.encoding_buffers[0]) {}
-
-template<typename DECODER>
-void BufferedDecoder<DECODER>::InitializePage() {
-  auto& block = reader.block;
-  decoder = std::make_unique<DECODER>(block->ptr, block->len);
-  block->inc(block->len);
+  : reader(reader),
+    decoded_data_buffer(reader.encoding_buffers[0]),
+    decoder(reader.block->ptr, reader.block->len) {
+  reader.block->inc(reader.block->len);
 }
 
 template<typename DECODER>
@@ -73,7 +69,7 @@ void BufferedDecoder<DECODER>::Read(uint8_t* defines, idx_t read_count,
   WithType([&]<typename T> IRS_FORCE_INLINE {
     decoded_data_buffer.resize(reader.reader.allocator,
                                sizeof(T) * valid_count);
-    decoder->template GetBatch<T>(decoded_data_buffer.ptr, valid_count);
+    decoder.template GetBatch<T>(decoded_data_buffer.ptr, valid_count);
   });
   // Plain() will put NULLs in the right place
   reader.Plain(decoded_data_buffer, defines, read_count, result_offset, result);
@@ -83,7 +79,7 @@ template<typename DECODER>
 void BufferedDecoder<DECODER>::Skip(uint8_t* defines, idx_t skip_count) {
   const auto valid_count = reader.GetValidCount(defines, skip_count);
   WithType([&]<typename T> IRS_FORCE_INLINE {
-    decoder->template Skip<T>(valid_count);
+    decoder.template Skip<T>(valid_count);
   });
 }
 

@@ -509,17 +509,13 @@ class ScalarQuantizerReader final : public QuantizerReader {
   void ScoreErrors(const byte_type* base, uint32_t record_size,
                    std::span<const uint32_t> ids, std::span<score_t> scores,
                    score_t* errors) final {
-    Errors(
-      [&](size_t i) {
-        return base + static_cast<size_t>(ids[i]) * record_size;
-      },
-      scores.first(ids.size()), errors);
+    Errors(GatheredRows{base, record_size, ids.data()},
+           scores.first(ids.size()), errors);
   }
 
   void BlockErrors(std::span<const byte_type> block, std::span<score_t> scores,
                    score_t* errors) final {
-    const size_t cs = _cb->Sq().code_size;
-    Errors([&](size_t i) { return block.data() + i * cs; }, scores, errors);
+    Errors(BlockRows{block.data(), _cb->Sq().code_size}, scores, errors);
   }
 
   bool SetQuery(std::span<const float> query) final {

@@ -2,7 +2,7 @@
 
 The files of a segment: their layout, writing and reading. When a segment is written or merged is decided in `index`, and how its postings answer a query in `search`. The formats of others (Parquet, CSV, JSON) are in `server/formats`.
 
-The files outside the directories are what the parts agree on: who receives the fields of a segment (`field_sink`), what a flush knows (`flush_state`), how terms are read (`term_reader`), where postings are (`posting_meta`), which rows a vector of a list column belongs to (`ann_entries`), and the file that holds the fields with all their parts (`index_writer`, `field_writer`, `index_meta`).
+The files outside the directories are what the parts agree on: who receives the fields of a segment (`field_sink`), what a flush knows (`flush_state`), how terms are read (`term_reader`), where postings are (`posting_meta`), which rows a vector of a list column belongs to (`ann_entries`), how the vectors of a column are read (`vector_batches`), and the file that holds the fields with all their parts (`index_writer`, `field_writer`, `index_meta`).
 
 | Directory | What is in it |
 |---|---|

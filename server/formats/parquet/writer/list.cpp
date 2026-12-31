@@ -23,9 +23,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -170,45 +168,19 @@ ColumnWriter& ListColumnWriter::GetChildWriter() {
 
 idx_t ListColumnWriter::FinalizeSchema(
   std::vector<duckdb_parquet::SchemaElement>& schemas) {
-  idx_t schema_idx = schemas.size();
-
-  auto& schema = column_schema;
-  schema.SetSchemaIndex(schema_idx);
-
-  auto null_type = schema.repetition_type;
-  auto& name = schema.name;
-  auto& field_id = schema.field_id;
-  auto& type = schema.type;
+  const bool is_map = Type().id() == LogicalTypeId::MAP;
 
   // set up the two schema elements for the list
   // for some reason we only set the converted type in the OPTIONAL element
   // first an OPTIONAL element
-  duckdb_parquet::SchemaElement optional_element;
-  optional_element.repetition_type = null_type;
-  optional_element.num_children = 1;
-  optional_element.converted_type = (type.id() == LogicalTypeId::MAP)
-                                      ? ConvertedType::MAP
-                                      : ConvertedType::LIST;
-  optional_element.__isset.num_children = true;
-  optional_element.__isset.type = false;
-  optional_element.__isset.repetition_type = true;
-  optional_element.__isset.converted_type = true;
-  optional_element.name = writer.KeepString(name);
-  if (field_id.IsValid()) {
-    optional_element.__isset.field_id = true;
-    optional_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
-  }
-  schemas.push_back(optional_element);
+  AddSchemaElement(schemas).__set_converted_type(is_map ? ConvertedType::MAP
+                                                        : ConvertedType::LIST);
 
-  if (type.id() != LogicalTypeId::MAP) {
-    duckdb_parquet::SchemaElement repeated_element;
-    repeated_element.repetition_type = FieldRepetitionType::REPEATED;
-    repeated_element.__isset.num_children = true;
-    repeated_element.__isset.type = false;
-    repeated_element.__isset.repetition_type = true;
-    repeated_element.num_children = 1;
+  if (!is_map) {
+    auto& repeated_element = schemas.emplace_back();
+    repeated_element.__set_repetition_type(FieldRepetitionType::REPEATED);
+    repeated_element.__set_num_children(1);
     repeated_element.name = "list";
-    schemas.push_back(repeated_element);
   } else {
     //! When we're describing a MAP, we skip the dummy "list" element
     //! Instead, the "key_value" struct will be marked as REPEATED

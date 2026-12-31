@@ -1,0 +1,39 @@
+# Text keys, inlined and longer than twelve bytes: few and more than sixteen of them in a row, next to each other and through a selection.
+
+statement ok
+CREATE TABLE mct AS
+SELECT i,
+       MAP(['a key longer than twelve bytes ' || i, 'short ' || i], [i, -i]) AS m,
+       MAP(['short ' || i, 'a key longer than twelve bytes ' || (i % 10)], [10 * i, 7]) AS n
+FROM range(3000) t(i);
+
+query
+SELECT count(*) AS total,
+       count(*) FILTER (WHERE map_values(c) = [7, 10 * i]) AS replaced,
+       count(*) FILTER (WHERE map_values(c) = [i, 10 * i, 7]) AS added,
+       count(*) FILTER (WHERE map_keys(c)[1] = 'a key longer than twelve bytes ' || i AND map_keys(c)[2] = 'short ' || i) AS first_keys
+FROM (SELECT i, map_concat(m, n) AS c FROM mct) t;
+----
+total	replaced	added	first_keys
+3000	10	2990	3000
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE map_values(c) = [i, 10 * i, 7]) AS added
+FROM (SELECT i, map_concat(m, n) AS c FROM mct WHERE i % 7 = 3) t;
+----
+total	added
+429	428
+
+query
+SELECT cardinality(c) AS entries, c['a key longer than twelve bytes 9'] AS kept, c['a key longer than twelve bytes 10'] AS replaced, c['a key longer than twelve bytes 29'] AS added
+FROM (SELECT map_concat(MAP(list_transform(range(20), lambda x: 'a key longer than twelve bytes ' || x), range(20)),
+                        MAP(list_transform(range(10, 30), lambda x: 'a key longer than twelve bytes ' || x), range(100, 120))) AS c) t;
+----
+entries	kept	replaced	added
+30	9	100	119
+
+query
+SELECT map_values(map_concat(MAP(['\xAA'::BLOB, '\xAABBCCDDEEFF00112233445566'::BLOB], [1, 2]), MAP(['\xAABBCCDDEEFF00112233445566'::BLOB, ''::BLOB], [3, 4]))) AS bytes;
+----
+bytes
+{1,3,4}

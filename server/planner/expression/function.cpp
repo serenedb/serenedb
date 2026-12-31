@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -151,21 +152,14 @@ bool BoundFunctionExpression::Equals(const BaseExpression& other_p) const {
 }
 
 std::unique_ptr<Expression> BoundFunctionExpression::Copy() const {
-  std::vector<std::unique_ptr<Expression>> new_children;
-  new_children.reserve(children.size());
-  for (auto& child : children) {
-    new_children.push_back(child->Copy());
-  }
-  return CopyWithChildren(std::move(new_children));
+  return CopyWithChildren(irs::utils::CopyOf(children));
 }
 
 std::unique_ptr<Expression> BoundFunctionExpression::CopyWithChildren(
   std::vector<std::unique_ptr<Expression>> new_children) const {
-  std::unique_ptr<FunctionData> new_bind_info =
-    bind_info ? bind_info->Copy() : nullptr;
-
   auto copy = std::make_unique<BoundFunctionExpression>(
-    function, std::move(new_children), std::move(new_bind_info), is_operator);
+    function, std::move(new_children), irs::utils::CopyOf(bind_info),
+    is_operator);
   copy->scope = scope;
   copy->CopyProperties(*this);
   return std::move(copy);

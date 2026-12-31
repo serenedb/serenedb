@@ -190,6 +190,8 @@ class ColumnWriter {
                     data_ptr_t& compressed_data, AllocatedData& compressed_buf);
 
   void DecrementMaxDefineRecursive();
+  duckdb_parquet::SchemaElement& AddSchemaElement(
+    std::vector<duckdb_parquet::SchemaElement>& schemas);
 
  public:
   ParquetWriter& writer;

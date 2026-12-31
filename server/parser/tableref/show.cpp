@@ -22,7 +22,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
@@ -59,27 +58,6 @@ std::string ShowRef::ToString() const {
 void ShowRef::VerifyQuery(const Deserializer& deserializer) const {
   deserializer.RequirePart("query", query || (show_type != ShowType::SUMMARY &&
                                               show_type != ShowType::DESCRIBE));
-}
-
-bool ShowRef::Equals(const TableRef& other_ref) const {
-  if (!TableRef::Equals(other_ref)) {
-    return false;
-  }
-  const auto& other = downCast<ShowRef>(other_ref);
-  if (static_cast<bool>(query) != static_cast<bool>(other.query) ||
-      (query && !query->Equals(other.query.get()))) {
-    return false;
-  }
-  return name == other.name && show_type == other.show_type;
-}
-
-std::unique_ptr<TableRef> ShowRef::Copy() {
-  auto copy = std::make_unique<ShowRef>();
-  copy->show_type = show_type;
-  copy->name = name;
-  copy->query = query ? query->Copy() : nullptr;
-  CopyProperties(*copy);
-  return copy;
 }
 
 }  // namespace duckdb

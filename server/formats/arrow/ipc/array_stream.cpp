@@ -15,7 +15,7 @@
 
 namespace duckdb::ext_arrow {
 
-IpcArrayStream::IpcArrayStream(std::unique_ptr<IPCStreamReader> reader)
+IpcArrayStream::IpcArrayStream(std::unique_ptr<IPCFileStreamReader> reader)
   : owned_reader(std::move(reader)), reader(owned_reader.get()) {}
 
 void IpcArrayStream::ToArrayStream(ArrowArrayStream* stream) {

@@ -33,11 +33,13 @@ void CodepointFunction(DataChunk& args, ExpressionState&, Vector& result) {
 }  // namespace
 
 ScalarFunction UnicodeFun::GetFunction() {
-  return ScalarFunction({{"string", LogicalType::VARCHAR}}, LogicalType::INTEGER, CodepointFunction<-1>);
+  return ScalarFunction({{"string", LogicalType::VARCHAR}},
+                        LogicalType::INTEGER, CodepointFunction<-1>);
 }
 
 ScalarFunction ASCIIFun::GetFunction() {
-  return ScalarFunction({{"string", LogicalType::VARCHAR}}, LogicalType::INTEGER, CodepointFunction<0>);
+  return ScalarFunction({{"string", LogicalType::VARCHAR}},
+                        LogicalType::INTEGER, CodepointFunction<0>);
 }
 
 }  // namespace duckdb

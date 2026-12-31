@@ -699,11 +699,11 @@ static std::unique_ptr<FunctionData> RegexExtractBind(
     no_match_returns_input);
 }
 
-static void AddRegexFunctions(
-  ScalarFunctionSet& functions, size_t required,
-  std::span<const FunctionParameter> parameters,
-  const LogicalType& return_type, scalar_function_t function,
-  bind_scalar_function_t bind) {
+static void AddRegexFunctions(ScalarFunctionSet& functions, size_t required,
+                              std::span<const FunctionParameter> parameters,
+                              const LogicalType& return_type,
+                              scalar_function_t function,
+                              bind_scalar_function_t bind) {
   ScalarFunction overload({}, return_type, std::move(function), bind, nullptr,
                           RegexInitLocalState, LogicalType::INVALID,
                           FunctionStability::CONSISTENT,

@@ -262,16 +262,27 @@ void TextRows::Measure(std::span<const TextColumn> columns, idx_t begin_p,
     shape.before.size() + shape.after.size() +
     (column_count > 0 ? (column_count - 1) * shape.delimiter.size() : 0);
   bool framed = false;
+  bool sized = false;
   for (const auto& column : columns) {
     fixed += column.prefix.size();
     if (column.framed) {
+      D_ASSERT(column.size);
       fixed += FIELD_LENGTH_BYTES;
       framed = true;
     }
+    if (column.size) {
+      sized = true;
+    }
   }
-  field_sizes.resize(framed ? column_count * count : count);
+  if (sized) {
+    field_sizes.resize(framed ? column_count * count : count);
+  }
   row_sizes.assign(count, fixed);
   for (idx_t column = 0; column < column_count; column++) {
+    if (columns[column].add) {
+      columns[column].add(columns[column], begin, count, row_sizes.data());
+      continue;
+    }
     auto sizes = field_sizes.data() + (framed ? column * count : 0);
     columns[column].size(columns[column], begin, count, sizes);
     for (idx_t row = 0; row < count; row++) {
@@ -291,6 +302,9 @@ void TextRows::Measure(std::span<const TextColumn> columns, idx_t begin_p,
       }
       if (null_rows.empty()) {
         null_rows.resize(count, false);
+        if (shape.found_null) {
+          *shape.found_null = true;
+        }
       }
       null_rows[row] = true;
       scratch = std::max(scratch, row_sizes[row]);
@@ -369,11 +383,18 @@ void TextRows::WriteRows(std::span<const TextColumn> columns,
                          const TextRowShape& shape, idx_t first, idx_t rows,
                          char** row_cursors) {
   if (!null_rows.empty()) {
-    for (idx_t i = 0; i < rows; i++) {
-      if (null_rows[first + i]) {
-        memcpy(row_cursors[i], shape.null_row.data(), shape.null_row.size());
-        row_cursors[i] = null_scratch.data();
+    const auto write_null_rows = [&](const auto& mark) {
+      for (idx_t i = 0; i < rows; i++) {
+        if (null_rows[first + i]) {
+          mark.Put(row_cursors[i]);
+          row_cursors[i] = null_scratch.data();
+        }
       }
+    };
+    if (shape.null_row.size() == 1) {
+      write_null_rows(ByteMark(shape.null_row));
+    } else {
+      write_null_rows(TextMark(shape.null_row));
     }
   }
   if (shape.tag != '\0') {
@@ -418,13 +439,34 @@ TextColumn TextNestedColumn::Bind(const std::vector<TextColumn>& members_p,
   return column;
 }
 
+TextColumn TextNestedColumn::BindAdd(const std::vector<TextColumn>& members_p,
+                                     const TextRowShape& shape_p) {
+  auto column = Bind(members_p, shape_p);
+  column.size = nullptr;
+  column.add = Add;
+  return column;
+}
+
+void TextNestedColumn::Measure(idx_t begin, idx_t count) {
+  measured = begin;
+  rows.Measure(*members, begin, count, shape);
+}
+
 void TextNestedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
                             uint32_t* sizes) {
   auto& self = *static_cast<TextNestedColumn*>(const_cast<void*>(column.state));
-  self.measured = begin;
-  self.rows.Measure(*self.members, begin, count, self.shape);
+  self.Measure(begin, count);
   for (idx_t i = 0; i < count; i++) {
     sizes[i] = NumericCast<uint32_t>(self.rows.RowSize(i));
+  }
+}
+
+void TextNestedColumn::Add(const TextColumn& column, idx_t begin, idx_t count,
+                           idx_t* row_sizes) {
+  auto& self = *static_cast<TextNestedColumn*>(const_cast<void*>(column.state));
+  self.Measure(begin, count);
+  for (idx_t i = 0; i < count; i++) {
+    row_sizes[i] += self.rows.RowSize(i);
   }
 }
 

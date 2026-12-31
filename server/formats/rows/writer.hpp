@@ -49,15 +49,19 @@ struct TextRowShape {
   std::string_view after;
   const UnifiedVectorFormat* row_validity = nullptr;
   std::string_view null_row;
+  bool* found_null = nullptr;
 };
 
 struct TextColumn {
   using Size = void (*)(const TextColumn& column, idx_t begin, idx_t count,
                         uint32_t* sizes);
+  using Add = void (*)(const TextColumn& column, idx_t begin, idx_t count,
+                       idx_t* row_sizes);
   using Write = void (*)(const TextColumn& column, idx_t begin, idx_t count,
                          char** cursors);
 
   Size size = nullptr;
+  Add add = nullptr;
   Write write = nullptr;
   const void* state = nullptr;
   std::string_view prefix;
@@ -255,10 +259,15 @@ class TextNestedColumn {
  public:
   TextColumn Bind(const std::vector<TextColumn>& members,
                   const TextRowShape& shape);
+  TextColumn BindAdd(const std::vector<TextColumn>& members,
+                     const TextRowShape& shape);
 
  private:
+  void Measure(idx_t begin, idx_t count);
   static void Size(const TextColumn& column, idx_t begin, idx_t count,
                    uint32_t* sizes);
+  static void Add(const TextColumn& column, idx_t begin, idx_t count,
+                  idx_t* row_sizes);
   static void Write(const TextColumn& column, idx_t begin, idx_t count,
                     char** cursors);
 

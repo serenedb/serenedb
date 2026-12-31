@@ -222,7 +222,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   sdb::pg::CommandTag TagOf(const duckdb::SQLStatement& statement) const;
 
   yaclib::Task<bool> Authenticate();
-  bool AuthFailed(hba::Method method);
   yaclib::Task<bool> ReadAuthMessage(uint32_t max_length, std::string_view what,
                                      std::string& out);
   yaclib::Task<LoginStatus> AuthenticateMd5(std::string stored_md5);
@@ -269,7 +268,27 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   };
   bool StartsAnother(char type, std::string_view payload);
   yaclib::Task<> LeaveSuspended();
+  yaclib::Task<> KeepRest(Portal& portal);
   yaclib::Task<> SendKept(PortalExecution& exec);
+
+  Portal& CursorPortal(const duckdb::Identifier& name);
+  void OpenCursor(const StatementPtr& statement, PlanPtr plan,
+                  std::vector<duckdb::Value> values);
+  void CloseCursor(const duckdb::Identifier& name);
+  void DescribeFetch(const duckdb::SQLStatement& statement,
+                     std::span<const irs::pg::VarFormat> formats);
+  yaclib::Task<uint64_t> Fetch(const duckdb::FetchStatement& fetch,
+                               std::span<const irs::pg::VarFormat> formats,
+                               bool announces);
+  yaclib::Task<> StartFetch(const duckdb::FetchStatement& fetch);
+  CursorStep MoveCursor(const duckdb::FetchStatement& fetch);
+  yaclib::Task<> SendRows(PortalExecution& exec, const CursorStep& step,
+                          std::span<const irs::pg::VarFormat> formats);
+  yaclib::Task<> RunCursorStatement(
+    std::unique_ptr<duckdb::SQLStatement> statement);
+  yaclib::Task<> ExecuteCursorStatement(Portal& portal, uint64_t max_rows);
+  yaclib::Task<std::optional<irs::pg::SqlErrorData>> HoldCursors();
+  yaclib::Task<> HoldImplicitly();
   ParseRequest ReadParse(std::string_view payload);
   void HandleParse(ParseRequest request);
   void HandleBind(std::string_view payload);
@@ -279,6 +298,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   // Run a bound Prepared portal: arm the block, then plan/drive once and emit
   // rows (full-drain wire path or cursor paging), or resume a paged portal.
   yaclib::Task<> ExecutePrepared(Portal& portal, uint64_t max_rows);
+  yaclib::Task<uint64_t> DrivePage(PortalExecution& exec);
   void HandleClose(std::string_view payload);
   void RevalidatePlan(Statement& stmt);
   bool IsForgotten(std::string_view name, const Statement& stmt) const {
@@ -293,13 +313,13 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
                       std::span<const duckdb::Value> values);
   std::unique_ptr<duckdb::PreparedStatement> PrepareInternal(
     std::unique_ptr<duckdb::SQLStatement> statement);
-  BindInfo ParseBindVars(std::string_view cursor, const Statement& stmt,
+  BindInfo ParseBindVars(irs::pg::WireReader& message, const Statement& stmt,
                          std::string_view statement_name,
                          std::string_view portal_name);
 
   std::string_view DatabaseName() const;
   std::string_view UserName() const;
-  bool SetupConnection();
+  void SetupConnection();
   void SendStartupBurst();
   std::unique_ptr<duckdb::QueryResult> Submit(
     duckdb::PreparedStatement& prepared,

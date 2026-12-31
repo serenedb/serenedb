@@ -1,0 +1,106 @@
+# A reference that waits for the commit is checked against what others committed until then.
+statement ok
+CREATE TABLE drs_parent (id INT PRIMARY KEY);
+
+statement ok
+CREATE TABLE drs_child (id INT, parent INT CONSTRAINT drs_of REFERENCES drs_parent DEFERRABLE INITIALLY DEFERRED);
+
+statement ok
+INSERT INTO drs_parent VALUES (1), (2), (3);
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+INSERT INTO drs_child VALUES (1, 1);
+
+statement count 1
+DELETE FROM drs_parent WHERE id = 1;
+
+connection writer
+statement error
+COMMIT;
+----
+db error: ERROR: insert or update on table "drs_child" violates foreign key constraint "drs_of"
+DETAIL: Key (parent)=(1) is not present in table "drs_parent".
+
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+INSERT INTO drs_child VALUES (2, 4);
+
+statement ok
+INSERT INTO drs_parent VALUES (4);
+
+connection writer
+statement ok
+COMMIT;
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+DELETE FROM drs_parent WHERE id = 2;
+
+statement ok
+INSERT INTO drs_child VALUES (3, 2);
+
+connection writer
+statement error
+COMMIT;
+----
+db error: ERROR: update or delete on table "drs_parent" violates foreign key constraint "drs_of" on table "drs_child"
+DETAIL: Key (id)=(2) is still referenced from table "drs_child".
+
+
+query
+SELECT c.id, p.id AS parent FROM drs_child c JOIN drs_parent p ON c.parent = p.id ORDER BY 1;
+----
+id	parent
+2	4
+3	2
+
+# Rows that others commit after SET CONSTRAINTS ... IMMEDIATE has checked
+statement ok
+CREATE TABLE drs_unique (id INT PRIMARY KEY, v INT CONSTRAINT drs_v UNIQUE DEFERRABLE INITIALLY DEFERRED);
+
+statement ok
+INSERT INTO drs_unique VALUES (1, 1);
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+INSERT INTO drs_unique VALUES (2, 1), (3, 5);
+
+connection writer
+statement ok
+UPDATE drs_unique SET v = 2 WHERE id = 2;
+
+connection writer
+statement ok
+SET CONSTRAINTS drs_v IMMEDIATE;
+
+statement ok
+INSERT INTO drs_unique VALUES (4, 5);
+
+connection writer
+statement error (23505)
+COMMIT;
+
+query
+SELECT * FROM drs_unique ORDER BY id;
+----
+id	v
+1	1
+4	5

@@ -98,6 +98,22 @@ struct TSQueryFields {
 using TSQueryParts = TSQueryFields<std::string>;
 using TSQueryRowView = TSQueryFields<std::string_view>;
 
+template<typename Parts, typename Visit>
+void VisitTSQueryChildren(Parts& parts, Visit&& visit) {
+  visit(kTSQueryTextChild, parts.text);
+  visit(kTSQueryTokenizerChild, parts.tokenizer);
+  visit(kTSQueryBoostChild, parts.boost);
+  visit(kTSQuerySlopChild, parts.slop);
+  visit(kTSQueryScorerChild, parts.scorer);
+  visit(kTSQueryMergeChild, parts.merge);
+  visit(kTSQueryMinMatchChild, parts.min_match);
+}
+
+template<typename T>
+using TSQueryStored =
+  std::conditional_t<std::is_enum_v<T>, std::underlying_type<T>,
+                     std::type_identity<T>>::type;
+
 template<typename Str>
 bool HasModifiers(const TSQueryFields<Str>& parts) {
   return !parts.tokenizer.empty() || parts.boost != 1.0f || parts.slop != 0 ||
@@ -105,7 +121,8 @@ bool HasModifiers(const TSQueryFields<Str>& parts) {
          parts.min_match != 0;
 }
 
-std::optional<TSQueryParts> TryGetTSQueryParts(const duckdb::Value& value);
+std::optional<TSQueryRowView> TryGetTSQueryParts(const duckdb::Value& value
+                                                 [[clang::lifetimebound]]);
 
 TSQueryParts TSQueryPartsForType(const duckdb::LogicalType& type,
                                  std::string_view text);
@@ -119,6 +136,9 @@ duckdb::Value MakeTSQueryValue(const duckdb::LogicalType& type,
 using TSQueryTextWrite = absl::FunctionRef<void(std::string_view)>;
 
 void WriteTSQueryValueText(const TSQueryRowView& parts, TSQueryTextWrite write);
+
+TSQueryRowView ReadTSQueryRow(const duckdb::RecursiveUnifiedVectorFormat& value,
+                              duckdb::idx_t row);
 
 void WriteTSQueryRowText(const duckdb::RecursiveUnifiedVectorFormat& value,
                          duckdb::idx_t row, TSQueryTextWrite write);

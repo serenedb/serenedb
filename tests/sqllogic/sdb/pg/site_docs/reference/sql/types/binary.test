@@ -430,10 +430,11 @@ SELECT
 upper_digit	lower_digit	short	sign_bit
 1111	1111	15	-128
 
-statement error
-SELECT 'X1F'::BIT;
+query
+SELECT 'X1F'::BIT AS upper_x, 'b101'::BIT AS lower_b, 'B101'::BIT AS upper_b;
 ----
-db error: ERROR: Invalid character encountered in string -> bit conversion: 'X'
+upper_x	lower_b	upper_b
+00011111	101	101
 
 
 # DOCS_TEST: bits_bytes

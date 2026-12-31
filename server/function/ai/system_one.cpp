@@ -35,12 +35,13 @@
 #include <vector>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/builder.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/ai/common.hpp"
@@ -426,11 +427,11 @@ std::unique_ptr<duckdb::FunctionData> SystemOneBind(
     bind->questions = questions->type().id() == duckdb::LogicalTypeId::STRUCT
                         ? ParseStructQuestions(*questions)
                         : ParseJsonQuestions(questions->ToString());
-    irs::containers::FlatHashSet<std::string> keys;
+    duckdb::case_insensitive_set_view_t keys;
     duckdb::child_list_t<duckdb::LogicalType> children;
     children.reserve(bind->questions.size());
     for (const auto& question : bind->questions) {
-      if (!keys.insert(absl::AsciiStrToLower(question.key)).second) {
+      if (!keys.insert(question.key).second) {
         Fail(absl::StrCat("question \"", question.key, "\" is defined twice"));
       }
       children.emplace_back(duckdb::Identifier{question.key},

@@ -1,0 +1,69 @@
+# min and max of an indexed column read the index, also below a statement that writes.
+
+statement ok
+CREATE TABLE lhv_jobs (id INTEGER PRIMARY KEY, name TEXT, day DATE);
+
+
+statement ok
+CREATE TABLE lhv_names (id INTEGER PRIMARY KEY, name TEXT, size INTEGER);
+
+
+statement ok
+CREATE INDEX ON lhv_names (name);
+
+
+statement ok
+INSERT INTO lhv_jobs VALUES (1, 'a', '2024-01-01'), (2, 'b', '2024-01-02'), (3, 'c', '2024-01-03'), (4, 'd', '2024-01-04'), (5, 'e', '2024-01-05');
+
+
+statement ok
+INSERT INTO lhv_names VALUES (1, 'b', 10), (2, 'd', 20), (3, NULL, 30);
+
+
+query
+DELETE FROM lhv_jobs WHERE name = (SELECT min(name) FROM lhv_names) RETURNING id, day;
+----
+id	day
+2	2024-01-02
+
+
+statement count 1
+DELETE FROM lhv_jobs WHERE name = (SELECT max(name) FROM lhv_names);
+
+
+statement count 2
+DELETE FROM lhv_jobs j USING (SELECT min(name) AS lowest, max(name) AS highest FROM lhv_names) n WHERE j.name < n.lowest OR j.name > n.highest;
+
+
+query
+SELECT id, name FROM lhv_jobs;
+----
+id	name
+3	c
+
+
+query
+UPDATE lhv_jobs SET day = '2024-02-01' WHERE name > (SELECT min(name) FROM lhv_names) AND name < (SELECT max(name) FROM lhv_names) RETURNING id, day;
+----
+id	day
+3	2024-02-01
+
+
+statement count 1
+INSERT INTO lhv_jobs SELECT 6, min(name), '2024-01-06' FROM lhv_names;
+
+
+statement count 1
+MERGE INTO lhv_jobs j USING (SELECT min(name) AS lowest FROM lhv_names) n ON j.name = n.lowest WHEN MATCHED THEN DELETE;
+
+
+query
+SELECT min(name), max(name) FROM lhv_names UNION ALL SELECT min(name), NULL FROM lhv_names EXCEPT SELECT max(name), min(name) FROM lhv_names ORDER BY 2 NULLS LAST;
+----
+min	max
+b	d
+b	NULL
+
+
+statement ok
+DROP TABLE lhv_jobs, lhv_names;

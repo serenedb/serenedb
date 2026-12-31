@@ -296,8 +296,8 @@ void NameConstraints(const Change& change, const Header& header,
     }
     const auto stem = DefaultConstraintName(header, columns, constraint);
     constraint.name =
-      FirstFree(stem, suffixes[stem], [&](std::string_view name) {
-        if (names.contains(name)) {
+      FirstFree(stem, suffixes[stem], [&](const std::string& name) {
+        if (!names.insert(name).second) {
           return true;
         }
         const auto holder =
@@ -306,7 +306,6 @@ void NameConstraints(const Change& change, const Header& header,
             : 0;
         return holder != 0 && version.ObjectOfPart(holder) != header.oid;
       });
-    names.insert(constraint.name);
   }
 }
 
@@ -413,15 +412,13 @@ Options NewTableOptions(duckdb::ClientContext& context,
     options.insert_or_assign(name, CheckedOption(context, name, value));
   }
   for (const auto& option : kTableOptions) {
-    if (options.contains(option.name)) {
-      continue;
+    const auto it =
+      option.of_database ? of_database.find(option.name) : of_database.end();
+    if (it != of_database.end()) {
+      options.try_emplace(option.name, it->second);
+    } else if (!options.contains(option.name)) {
+      TakeSessionValue(context, options, option.name);
     }
-    if (const auto it = of_database.find(option.name);
-        option.of_database && it != of_database.end()) {
-      options.insert_or_assign(option.name, it->second);
-      continue;
-    }
-    TakeSessionValue(context, options, option.name);
   }
   return options;
 }

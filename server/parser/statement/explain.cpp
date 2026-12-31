@@ -22,6 +22,10 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <string>
+#include <vector>
 
 namespace duckdb {
 
@@ -29,12 +33,25 @@ std::string ExplainStatement::OptionsToString() const {
   if (explain_type == ExplainType::EXPLAIN_SQL) {
     return "(SQL)";
   }
-  const bool analyze = explain_type == ExplainType::EXPLAIN_ANALYZE;
-  if (format == ProfilerPrintFormat::Default()) {
-    return analyze ? "(ANALYZE)" : "";
+  std::vector<std::string> options;
+  if (explain_type == ExplainType::EXPLAIN_ANALYZE) {
+    options.emplace_back("ANALYZE");
   }
-  return absl::StrCat(analyze ? "(ANALYZE, FORMAT " : "(FORMAT ",
-                      absl::AsciiStrToUpper(format.ToString()), ")");
+  if (!format.parts.costs) {
+    options.emplace_back("COSTS OFF");
+  }
+  if (!format.parts.timing) {
+    options.emplace_back("TIMING OFF");
+  }
+  if (!format.parts.summary) {
+    options.emplace_back("SUMMARY OFF");
+  }
+  if (!format.IsDefault()) {
+    options.push_back(
+      absl::StrCat("FORMAT ", absl::AsciiStrToUpper(format.format)));
+  }
+  return options.empty() ? std::string{}
+                         : absl::StrCat("(", absl::StrJoin(options, ", "), ")");
 }
 
 std::string ExplainStatement::ToString() const {

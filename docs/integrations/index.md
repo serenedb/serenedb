@@ -18,7 +18,7 @@ SereneDB speaks the PostgreSQL protocol, so PostgreSQL drivers, SQL clients and 
 
 Each guide shows how to install the driver, the connection string, a first query with its output, and what differs from PostgreSQL. The tested versions ran each guide's example against SereneDB 26.12.1.
 
-Support is Partial where an everyday call of the driver fails and the guide shows what to use instead, such as `dbWriteTable` in RPostgres. `SAVEPOINT`, `LISTEN`, `NOTIFY` and `DECLARE ... CURSOR` are not supported with any driver: each guide says what that means for its driver.
+Support is Partial where an everyday call of the driver fails and the guide shows what to use instead, such as `dbWriteTable` in RPostgres. `SAVEPOINT`, `LISTEN` and `NOTIFY` are not supported with any driver: each guide says what that means for its driver.
 
 | Language | Driver | Tested version | Support | Guide |
 |---|---|---|---|---|

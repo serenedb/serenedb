@@ -1,0 +1,36 @@
+statement ok
+CREATE DOMAIN ward_owner AS TEXT COLLATE "C";
+
+statement ok
+CREATE DOMAIN ward_duration AS INTERVAL;
+
+statement ok
+CREATE TABLE backpacks(id INT, ward STRUCT(kind TEXT) DEFAULT {'kind': 'Observer'});
+
+statement count 2
+INSERT INTO backpacks VALUES (1, {'kind': 'Sentry'}), (2, NULL);
+
+statement ok
+ALTER TABLE backpacks ADD COLUMN ward.charges USMALLINT DEFAULT 65535;
+
+statement ok
+ALTER TABLE backpacks ADD COLUMN ward.owner_name ward_owner DEFAULT 'Chinchopa';
+
+statement ok
+ALTER TABLE backpacks ADD COLUMN ward.duration ward_duration DEFAULT INTERVAL '6 minutes';
+
+statement ok
+ALTER TABLE backpacks ADD COLUMN ward.planted TIME_NS DEFAULT TIME_NS '00:00:00.123456789';
+
+statement count 1
+INSERT INTO backpacks(id) VALUES (3);
+
+query
+SELECT id, ward.kind AS kind, ward.charges AS charges, ward.owner_name AS placed_by,
+       ward.duration AS duration, ward.planted::TEXT AS planted
+FROM backpacks ORDER BY id;
+----
+id	kind	charges	placed_by	duration	planted
+1	Sentry	65535	Chinchopa	00:06:00	00:00:00.123456789
+2	NULL	NULL	NULL	NULL	NULL
+3	Observer	65535	Chinchopa	00:06:00	00:00:00.123456789

@@ -1870,8 +1870,8 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
     // We crossed our block filling threshold, try to increment radix bits
     auto width = RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO;
     if (const auto pruning = gstate.Pruning();
-        pruning &&
-        !pruning->FloorIsAbove(pruning->MeanAmount(ht.GetSinkCount(), rows))) {
+        pruning && double(pruning->Floor()) <=
+                     pruning->MeanAmount(ht.GetSinkCount(), rows)) {
       width = ht.GetPartitionedData().SizeInBytes() / rows;
     }
     config.RaiseRadixBits(width);

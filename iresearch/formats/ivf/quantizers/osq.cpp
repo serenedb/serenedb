@@ -308,37 +308,21 @@ int32_t OsqByteDot(const uint8_t* code, uint32_t d, const int8_t* q) noexcept {
   return OsqByteDotOf<simd::Dots>(code, d, q);
 }
 
-uint32_t OsqAndPopcount(const uint8_t* a, const uint8_t* b,
-                        uint32_t bytes) noexcept {
-  uint32_t count = 0;
-  uint32_t p = 0;
-  for (; p + 8 <= bytes; p += 8) {
-    uint64_t x = 0;
-    uint64_t y = 0;
-    std::memcpy(&x, a + p, sizeof(x));
-    std::memcpy(&y, b + p, sizeof(y));
-    count += static_cast<uint32_t>(std::popcount(x & y));
-  }
-  for (; p < bytes; ++p) {
-    count +=
-      static_cast<uint32_t>(std::popcount(static_cast<uint32_t>(a[p] & b[p])));
-  }
-  return count;
-}
-
 int32_t OsqPairDot(const OsqLayout& lay, const uint8_t* a,
                    const uint8_t* b) noexcept {
   switch (lay.packing) {
     case OsqPacking::Planes: {
       const uint32_t pb = lay.plane_bytes;
-      const auto low = static_cast<int32_t>(OsqAndPopcount(a, b, pb));
+      const auto common = [pb](const uint8_t* x, const uint8_t* y) {
+        return static_cast<int32_t>(CountSetBits(
+          pb, [](uint64_t l, uint64_t r) { return l & r; }, x, y));
+      };
+      const int32_t low = common(a, b);
       if (lay.bits == 1) {
         return low;
       }
-      const auto cross = static_cast<int32_t>(OsqAndPopcount(a, b + pb, pb) +
-                                              OsqAndPopcount(a + pb, b, pb));
-      const auto high =
-        static_cast<int32_t>(OsqAndPopcount(a + pb, b + pb, pb));
+      const int32_t cross = common(a, b + pb) + common(a + pb, b);
+      const int32_t high = common(a + pb, b + pb);
       return low + 2 * cross + 4 * high;
     }
     case OsqPacking::Nibbles:

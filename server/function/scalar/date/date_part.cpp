@@ -338,13 +338,13 @@ struct DatePart {
                                                 int64_t* parts,
                                                 Vector& result) {
       auto& validity = FlatVector::ValidityMutable(result);
-      const auto begin = static_cast<idx_t>(
-        parts - FlatVector::GetData<int64_t>(result));
+      const auto begin =
+        static_cast<idx_t>(parts - FlatVector::GetData<int64_t>(result));
       for (idx_t row = 0; row < count; row++) {
         uint32_t day;
         if (!ToFourDigitDay(input[row], day)) {
-          parts[row] = Operation<TA, int64_t>(input[row], validity, begin + row,
-                                              result);
+          parts[row] =
+            Operation<TA, int64_t>(input[row], validity, begin + row, result);
         }
       }
     }

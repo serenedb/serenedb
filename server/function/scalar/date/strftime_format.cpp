@@ -883,13 +883,13 @@ void StrfTimeFormat::ConvertVector(const Vector& input, Vector& result) const {
     UnaryExecutor::Execute<T, string_t>(input, result, write_row);
     return;
   }
-  civil::WriteVector<T>(
-    input, input.size(), result,
-    [&](civil::RowWriter& writer, const T* values, size_t rows,
-        string_t* texts) {
-      writer.Write(plan.get(), rows, texts,
-                   [&](size_t row) { return write_row(values[row]); });
-    });
+  civil::WriteVector<T>(input, input.size(), result,
+                        [&](civil::RowWriter& writer, const T* values,
+                            size_t rows, string_t* texts) {
+                          writer.Write(
+                            plan.get(), rows, texts,
+                            [&](size_t row) { return write_row(values[row]); });
+                        });
 }
 
 void StrfTimeFormat::ConvertDateVector(const Vector& input, Vector& result) {

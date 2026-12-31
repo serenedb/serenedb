@@ -43,6 +43,7 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -680,7 +681,7 @@ void ProfilingOutputSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   if (type != "txt") {
     try {
       QueryProfiler::Get(context).CreateProfiler(type);
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       Settings::ThrowInvalid("Invalid output file type: ", type);
     }
   }
@@ -696,18 +697,12 @@ void ProfilingOutputSetting::SetLocal(ClientContext& context,
 Value ProfilingRendererSettingsSetting::GetLocal(const ClientContext& context) {
   const auto& settings = context.config.profiling_renderer_settings;
   std::vector<Value> names;
-  names.reserve(settings.size());
-  for (const auto& [name, value] : settings) {
-    names.emplace_back(name);
-  }
-  absl::c_sort(names, [](const Value& a, const Value& b) {
-    return StringValue::Get(a) < StringValue::Get(b);
-  });
   std::vector<Value> values;
-  values.reserve(names.size());
-  for (const auto& name : names) {
-    values.push_back(
-      settings.at(StringValue::Get(name)).DefaultCastAs(LogicalType::VARCHAR));
+  names.reserve(settings.size());
+  values.reserve(settings.size());
+  for (const auto* setting : irs::containers::EntriesByKey(settings)) {
+    names.emplace_back(setting->first);
+    values.push_back(setting->second.DefaultCastAs(LogicalType::VARCHAR));
   }
   return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR,
                     std::move(names), std::move(values));
@@ -900,8 +895,9 @@ void TransactionDeferrableSetting::SetLocal(ClientContext& context,
 }
 
 void TransactionDeferrableSetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid(
-    "parameter \"transaction_deferrable\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_deferrable\" cannot be reset"));
 }
 
 Value TransactionIsolationSetting::GetLocal(const ClientContext& context) {
@@ -932,7 +928,9 @@ void TransactionIsolationSetting::SetLocal(ClientContext& context,
 }
 
 void TransactionIsolationSetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid("parameter \"transaction_isolation\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_isolation\" cannot be reset"));
 }
 
 Value TransactionReadOnlySetting::GetLocal(const ClientContext& context) {
@@ -950,7 +948,9 @@ void TransactionReadOnlySetting::SetLocal(ClientContext& context,
 }
 
 void TransactionReadOnlySetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid("parameter \"transaction_read_only\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_read_only\" cannot be reset"));
 }
 
 std::vector<ConfigurationOption> GeneratedSettings() {

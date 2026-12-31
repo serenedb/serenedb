@@ -24,6 +24,8 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -384,8 +386,9 @@ struct MinMaxNOperation {
     if (!target.best.IsInitialized()) {
       target.best.Initialize(source.best.Capacity());
     } else if (source.best.Capacity() != target.best.Capacity()) {
-      throw InvalidInputException(
-        "Mismatched n values in min/max/arg_min/arg_max");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Mismatched n values in min/max/arg_min/arg_max"));
     }
 
     target.best.Insert(aggr_input.allocator, source.best);
@@ -459,17 +462,20 @@ struct MinMaxNOperation {
                                             const char* function_name) {
     const auto n_idx = n_format.sel->get_index(row);
     if (!n_format.validity.RowIsValid(n_idx)) {
-      throw InvalidInputException(
-        "Invalid input for %s: n value cannot be NULL", function_name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("Invalid input for ", function_name,
+                              ": n value cannot be NULL"));
     }
     const auto n = UnifiedVectorFormat::GetData<int64_t>(n_format)[n_idx];
     if (n <= 0) {
-      throw InvalidInputException("Invalid input for %s: n value must be > 0",
-                                  function_name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid input for ", function_name, ": n value must be > 0"));
     }
     if (n >= MIN_MAX_N_MAX_VALUE) {
-      throw InvalidInputException("Invalid input for %s: n value must be < %d",
-                                  function_name, MIN_MAX_N_MAX_VALUE);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid input for ", function_name,
+                              ": n value must be < ", MIN_MAX_N_MAX_VALUE));
     }
     state.best.Initialize(UnsafeNumericCast<idx_t>(n));
   }

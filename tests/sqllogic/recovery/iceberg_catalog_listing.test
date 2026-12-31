@@ -56,7 +56,7 @@ EXECUTE reply('', '{"namespaces":{}}');
 statement error
 SELECT schema_name FROM sdb_schemas() WHERE database_name = 'doge';
 ----
-db error: ERROR: catalog listing skipped server "doge": Invalid Input Error: ListNamespacesResponse property 'namespaces_tmp' is not of type 'array', found JSON type 8 instead
+db error: ERROR: catalog listing skipped server "doge": ListNamespacesResponse property 'namespaces_tmp' is not of type 'array', found JSON type 8 instead
 
 
 statement ok
@@ -65,7 +65,7 @@ EXECUTE reply('', '{"namespaces":["dire",["db"]]}');
 statement error
 SELECT schema_name FROM sdb_schemas() WHERE database_name = 'doge';
 ----
-db error: ERROR: catalog listing skipped server "doge": Invalid Input Error: Namespace property 'value' is not of type 'array', found JSON type 6 instead
+db error: ERROR: catalog listing skipped server "doge": Namespace property 'value' is not of type 'array', found JSON type 6 instead
 
 
 statement ok
@@ -74,7 +74,7 @@ EXECUTE reply('', '{"next-page-token":false}');
 statement error
 SELECT schema_name FROM sdb_schemas() WHERE database_name = 'doge';
 ----
-db error: ERROR: catalog listing skipped server "doge": Invalid Input Error: PageToken property 'value' is not of type 'string', found JSON type 2 instead
+db error: ERROR: catalog listing skipped server "doge": PageToken property 'value' is not of type 'string', found JSON type 2 instead
 
 
 statement ok
@@ -83,7 +83,7 @@ EXECUTE reply('/db/tables', '{"identifiers":[{"name":"wow"}]}');
 statement error
 SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
 ----
-db error: ERROR: catalog listing skipped schema "doge"."db": Invalid Input Error: TableIdentifier required property 'namespace' is missing
+db error: ERROR: catalog listing skipped schema "doge"."db": TableIdentifier required property 'namespace' is missing
 
 
 statement ok
@@ -92,7 +92,7 @@ EXECUTE reply('/db/tables', '{"identifiers":[{"namespace":["db"]}]}');
 statement error
 SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
 ----
-db error: ERROR: catalog listing skipped schema "doge"."db": Invalid Input Error: TableIdentifier required property 'name' is missing
+db error: ERROR: catalog listing skipped schema "doge"."db": TableIdentifier required property 'name' is missing
 
 
 statement ok
@@ -101,7 +101,7 @@ EXECUTE reply('/db/tables', '{"identifiers":[{"namespace":["db"],"name":false}]}
 statement error
 SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
 ----
-db error: ERROR: catalog listing skipped schema "doge"."db": Invalid Input Error: TableIdentifier property 'name' is not of type 'string', found JSON type 2 instead
+db error: ERROR: catalog listing skipped schema "doge"."db": TableIdentifier property 'name' is not of type 'string', found JSON type 2 instead
 
 
 statement ok
@@ -110,7 +110,7 @@ EXECUTE reply('/db/tables', '{"identifiers":[{"namespace":"db","name":"bonk"}]}'
 statement error
 SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
 ----
-db error: ERROR: catalog listing skipped schema "doge"."db": Invalid Input Error: Namespace property 'value' is not of type 'array', found JSON type 6 instead
+db error: ERROR: catalog listing skipped schema "doge"."db": Namespace property 'value' is not of type 'array', found JSON type 6 instead
 
 
 statement ok
@@ -119,7 +119,7 @@ EXECUTE reply('/db/tables', '{"identifiers":{}}');
 statement error
 SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
 ----
-db error: ERROR: catalog listing skipped schema "doge"."db": Invalid Input Error: ListTablesResponse property 'identifiers_tmp' is not of type 'array', found JSON type 8 instead
+db error: ERROR: catalog listing skipped schema "doge"."db": ListTablesResponse property 'identifiers_tmp' is not of type 'array', found JSON type 8 instead
 
 
 statement ok
@@ -128,7 +128,7 @@ EXECUTE reply('/db/tables', '{"next-page-token":false}');
 statement error
 SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
 ----
-db error: ERROR: catalog listing skipped schema "doge"."db": Invalid Input Error: PageToken property 'value' is not of type 'string', found JSON type 2 instead
+db error: ERROR: catalog listing skipped schema "doge"."db": PageToken property 'value' is not of type 'string', found JSON type 2 instead
 
 
 statement ok

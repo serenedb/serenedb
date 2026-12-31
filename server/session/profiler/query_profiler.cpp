@@ -28,6 +28,8 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -403,16 +405,17 @@ void OperatorProfiler::StartOperator(
     return;
   }
   if (active_operator) {
-    throw InternalException(
-      "OperatorProfiler: Attempting to call StartOperator while another "
-      "operator is active");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OperatorProfiler: Attempting to call "
+                            "StartOperator while another operator is active"));
   }
   active_operator = phys_op;
 
-  if (!OperatorMetricsIsInitialized(*active_operator)) {
+  const auto [entry, is_new] = operator_metrics.try_emplace(*active_operator);
+  active_metrics = entry->second;
+  if (is_new) {
     // first time calling into this operator - fetch the info
-    auto& info = GetOperatorMetrics(*active_operator);
-    info.SetExtraInfo(active_operator->ParamsToValue());
+    active_metrics->SetExtraInfo(active_operator->ParamsToValue());
   }
 
   // Start the timing of the current operator.
@@ -467,15 +470,15 @@ void OperatorProfiler::EndOperator(optional_ptr<DataChunk> chunk) {
     return;
   }
   if (!active_operator) {
-    throw InternalException(
-      "OperatorProfiler: Attempting to call EndOperator while no operator is "
-      "active");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OperatorProfiler: Attempting to call EndOperator "
+                            "while no operator is active"));
   }
 
-  auto& info = GetOperatorMetrics(*active_operator);
   op.End();
-  info.GatherMetrics(context, op.Elapsed(), chunk);
+  active_metrics->GatherMetrics(context, op.Elapsed(), chunk);
   active_operator = nullptr;
+  active_metrics = nullptr;
 }
 
 void OperatorProfiler::FinishSource(GlobalSourceState& gstate,
@@ -484,9 +487,9 @@ void OperatorProfiler::FinishSource(GlobalSourceState& gstate,
     return;
   }
   if (!active_operator) {
-    throw InternalException(
-      "OperatorProfiler: Attempting to call FinishSource while no operator is "
-      "active");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OperatorProfiler: Attempting to call FinishSource "
+                            "while no operator is active"));
   }
   FinishSource(*active_operator, gstate, lstate);
 }
@@ -501,21 +504,8 @@ void OperatorProfiler::FinishSource(const PhysicalOperator& phys_op,
   }
 }
 
-bool OperatorProfiler::OperatorMetricsIsInitialized(
-  const PhysicalOperator& phys_op) {
-  auto entry = operator_metrics.find(phys_op);
-  return entry != operator_metrics.end();
-}
-
 OperatorMetrics& OperatorProfiler::GetOperatorMetrics(
   const PhysicalOperator& phys_op) {
-  auto entry = operator_metrics.find(phys_op);
-  if (entry != operator_metrics.end()) {
-    return entry->second;
-  }
-
-  // Add a new entry.
-  operator_metrics[phys_op] = OperatorMetrics();
   return operator_metrics[phys_op];
 }
 
@@ -813,7 +803,8 @@ static void QueryProfileResultToJSON(JSONStringWriter& writer,
       return;
     }
     default:
-      throw InternalException("Unknown QueryProfileResultKind");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown QueryProfileResultKind"));
   }
 }
 
@@ -870,8 +861,9 @@ void QueryProfiler::WriteToFile(const char* path, std::string& info) const {
     FileOpenFlags::FILE_FLAGS_WRITE | FileOpenFlags::FILE_FLAGS_FILE_CREATE_NEW;
   auto file = irs::Runtime::Get().Files().OpenFile(path, flags);
   if (!file) {
-    throw IOException(
-      "Could not open the profiling output file \"%s\" for writing", path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Could not open the profiling output file \"", path,
+                            "\" for writing"));
   }
   file->Write((void*)info.c_str(), info.size());
   file->Close();

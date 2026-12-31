@@ -131,7 +131,7 @@ COPY (SELECT encode(json_merge_patch(getvariable('lobby'), '{
 statement error
 SELECT table_name FROM sdb_tables() WHERE database_name = 'captains';
 ----
-db error: ERROR: catalog listing skipped schema "captains"."db": Invalid Input Error: TableIdentifier property 'name' is not nullable, but is 'null'
+db error: ERROR: catalog listing skipped schema "captains"."db": TableIdentifier property 'name' is not nullable, but is 'null'
 
 
 statement ok

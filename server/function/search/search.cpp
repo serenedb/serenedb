@@ -27,7 +27,6 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/extension_type_info.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -178,6 +177,7 @@ void RegisterScorerFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunctionSet explain_json{duckdb::Identifier{kExplainJson}};
   explain_json.AddFunction(
     duckdb::ScalarFunction({LT::VARIANT()}, LT::JSON(), ExplainJsonFunction));
+  explain_json.SetFallible();
   loader.AddFunction(std::move(explain_json));
 }
 
@@ -222,7 +222,7 @@ void RegisterPositionFunctions(duckdb::BuiltinFunctions& loader) {
 void RegisterGeoFunctions(duckdb::BuiltinFunctions& loader) {
   // Pin GEOMETRY signatures to CRS84 so DuckDB's bind-time geo cast rules
   // apply: matching-CRS values pass through unchanged (CRS metadata
-  // preserved), cross-CRS values throw BinderException, bare-GEOMETRY values
+  // preserved), cross-CRS values are refused, bare-GEOMETRY values
   // reinterpret to CRS84. Without the pin, the bind cast to bare GEOMETRY
   // would silently strip CRS metadata before the filter builder can
   // validate it.

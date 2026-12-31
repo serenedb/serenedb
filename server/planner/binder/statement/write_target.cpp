@@ -37,6 +37,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/definition/references.hpp"
 #include "server/catalog/kind.hpp"
@@ -429,7 +430,8 @@ std::unique_ptr<Expression> Binder::BindDefault(const Object& holder,
   auto expression = value.Copy();
   const auto binder = CreateBinder(context, this);
   binder->Enter(RunsIn(*binder, View().PlaceOf(holder)));
-  ConstantBinder constant{*binder, context, "DEFAULT value"};
+  ConstantBinder constant{*binder, context, "DEFAULT value",
+                          ERRCODE_FEATURE_NOT_SUPPORTED};
   constant.target_type = type;
   return InBody(holder, [&] { return constant.Bind(expression); });
 }
@@ -509,11 +511,11 @@ void Binder::BindGeneratedColumns(const WriteTarget& target,
     Yes,
   };
   std::vector<Change> changes(target.columns.size(), Change::Unknown);
-  irs::containers::FlatHashMap<uint32_t, size_t> values;
+  std::vector<optional_idx> positions(target.columns.size());
   for (size_t i = 0; i < assigned.columns.size(); ++i) {
     const auto column = target.rows[assigned.columns[i].index];
     changes[column] = Change::Yes;
-    values.emplace(column, assigned.positions[i]);
+    positions[column] = assigned.positions[i];
   }
   const auto is_changed = [&](this const auto& self, uint32_t column) -> bool {
     auto& change = changes[column];
@@ -534,26 +536,25 @@ void Binder::BindGeneratedColumns(const WriteTarget& target,
 
   GeneratedValues generated{*this, target};
   const auto compute = [&](this const auto& self, uint32_t column) -> size_t {
-    if (const auto known = values.find(column); known != values.end()) {
-      return known->second;
+    auto& position = positions[column];
+    if (position.IsValid()) {
+      return position.GetIndex();
     }
     auto value =
       generated.Of(column, [&](uint32_t used) -> std::unique_ptr<Expression> {
         if (!is_changed(used)) {
           return ReadColumn(get, used);
         }
-        const auto position = self(used);
-        const auto& known = *assigned.projected[position];
+        const ProjectionIndex place{self(used)};
+        const auto& known = *assigned.projected[place];
         return IsEvaluatedOnce(known)
                  ? std::make_unique<BoundColumnRefExpression>(
                      known.GetReturnType(),
-                     ColumnBinding{assigned.projection,
-                                   ProjectionIndex(position)})
+                     ColumnBinding{assigned.projection, place})
                  : known.Copy();
       });
-    const auto position = assigned.Add(target, column, std::move(value));
-    values.emplace(column, position);
-    return position;
+    position = assigned.Add(target, column, std::move(value));
+    return position.GetIndex();
   };
   for (const auto column : target.rows) {
     if (target.IsStoredGenerated(column) && is_changed(column)) {

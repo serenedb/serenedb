@@ -30,7 +30,7 @@
 #include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/network/http/client.hpp"
 #include "server/remote/files/http_file_system.hpp"
 #include "server/session/connection.hpp"
@@ -177,7 +177,7 @@ TEST(HttpSessionTest, s3_transport_and_status_failures_share_a_budget) {
     }};
     auto store = LocalStore(server, retries);
     if (retries == 1) {
-      EXPECT_THROW(store->Delete("key"), duckdb::IOException);
+      EXPECT_THROW(store->Delete("key"), irs::ConnectionFailure);
     } else {
       EXPECT_NO_THROW(store->Delete("key"));
     }
@@ -206,8 +206,7 @@ TEST(HttpSessionTest, cache_validation_file_option_precedes_session_setting) {
   auto& options = file.extended_info->options;
   connection.context->RunFunctionInTransaction([&] {
     options["validate_external_file_cache"] = duckdb::Value{};
-    EXPECT_THROW(fs.OpenRemote(file, flags, &opener),
-                 duckdb::InvalidInputException);
+    EXPECT_THROW(fs.OpenRemote(file, flags, &opener), irs::SyntaxError);
     EXPECT_EQ(server.Requests(), 0);
     options["validate_external_file_cache"] = duckdb::Value::BOOLEAN(false);
     EXPECT_TRUE(fs.OpenRemote(file, flags, &opener)->Reusable());

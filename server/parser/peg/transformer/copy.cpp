@@ -16,7 +16,6 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/files/compression_type.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -53,25 +52,21 @@ void SetFormat(CopyInfo& info) {
 void SetOption(CopyInfo& info, const GenericCopyOption& option) {
   const auto name =
     option.name == "partitioned_by" ? Identifier{"partition_by"} : option.name;
-  if (info.parsed_options.contains(name) || info.options.contains(name)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("Unexpected duplicate option \"",
-                            name.GetIdentifierName(), "\""));
-  }
-  const auto expression = [&] {
-    return option.expression ? option.expression->Copy() : nullptr;
-  };
-  const auto value = [&] {
-    return option.children.empty()
-             ? nullptr
-             : ConstantExpression::FromValue(option.children[0]);
-  };
-  if (name == "partition_by" || name == "force_quote" ||
-      name == "force_not_null" || name == "force_null") {
-    if (option.expression) {
-      info.parsed_options[name] = expression();
-      return;
+  const auto add = [&](auto& options, const auto& other_options, auto value) {
+    if (other_options.contains(name) ||
+        !options.try_emplace(name, std::move(value)).second) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Unexpected duplicate option \"",
+                              name.GetIdentifierName(), "\""));
     }
+  };
+  const auto add_expression = [&](std::unique_ptr<ParsedExpression> value) {
+    add(info.parsed_options, info.options, std::move(value));
+  };
+  if (option.expression) {
+    add_expression(option.expression->Copy());
+  } else if (name == "partition_by" || name == "force_quote" ||
+             name == "force_not_null" || name == "force_null") {
     if (option.children.empty()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("\"", name.GetIdentifierName(),
@@ -83,17 +78,15 @@ void SetOption(CopyInfo& info, const GenericCopyOption& option) {
       columns.push_back(std::make_unique<ColumnRefExpression>(
         Identifier{column.GetValue<std::string>()}));
     }
-    info.parsed_options[name] =
-      std::make_unique<FunctionExpression>("row", std::move(columns));
-  } else if (name == "header" || name == "escape") {
-    info.parsed_options[name] = option.expression ? expression() : value();
-  } else if (name == "null" || name == "nullstr") {
-    info.parsed_options[name] =
-      option.children.empty() ? expression() : value();
-  } else if (option.expression) {
-    info.parsed_options[name] = expression();
+    add_expression(
+      std::make_unique<FunctionExpression>("row", std::move(columns)));
+  } else if (name == "header" || name == "escape" || name == "null" ||
+             name == "nullstr") {
+    add_expression(option.children.empty()
+                     ? nullptr
+                     : ConstantExpression::FromValue(option.children[0]));
   } else {
-    info.options[name] = option.children;
+    add(info.options, info.parsed_options, option.children);
   }
 }
 

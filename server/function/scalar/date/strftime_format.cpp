@@ -26,7 +26,8 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
 
@@ -164,7 +165,8 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier,
           len += sec >= 10;
           break;
         default:
-          throw InternalException("Time specifier mismatch");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Time specifier mismatch"));
       }
       return len;
     }
@@ -178,7 +180,9 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier,
       return UnsafeNumericCast<idx_t>(NumericHelper::UnsignedLength<uint32_t>(
         UnsafeNumericCast<uint32_t>(std::abs(data[0]) % 100)));
     default:
-      throw InternalException("Unimplemented specifier for GetSpecifierLength");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented specifier for GetSpecifierLength"));
   }
 }
 
@@ -356,7 +360,8 @@ char* StrfTimeFormat::WriteDateSpecifier(StrTimeSpecifier specifier,
       target++;
       break;
     default:
-      throw InternalException("Unimplemented date specifier for strftime");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented date specifier for strftime"));
   }
   return target;
 }
@@ -481,8 +486,10 @@ char* StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier,
       break;
     }
     default:
-      throw InternalException(
-        "Unimplemented specifier for WriteStandardSpecifier in strftime");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unimplemented specifier for WriteStandardSpecifier in strftime"));
   }
   return target;
 }
@@ -541,8 +548,8 @@ std::string StrfTimeFormat::Format(timestamp_t timestamp,
   return result;
 }
 
-std::string StrTimeFormat::ParseFormatSpecifier(
-  const std::string& format_string, StrTimeFormat& format) {
+std::string StrTimeFormat::ParseFormatSpecifier(std::string_view format_string,
+                                                StrTimeFormat& format) {
   if (format_string.empty()) {
     return "Empty format string";
   }
@@ -702,9 +709,9 @@ std::string StrTimeFormat::ParseFormatSpecifier(
             std::string error =
               StrTimeFormat::ParseFormatSpecifier(subformat, locale_format);
             if (!error.empty()) {
-              throw InternalException(
-                "Failed to bind sub-format specifier \"%s\": %s", subformat,
-                error);
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                              ERR_MSG("Failed to bind sub-format specifier \"",
+                                      subformat, "\": ", error));
             }
             // add the previous literal to the first literal of the subformat
             locale_format.literals[0] =
@@ -1426,7 +1433,8 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           yearday = number;
           break;
         default:
-          throw NotImplementedException("Unsupported specifier for strptime");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unsupported specifier for strptime"));
       }
     } else {
       switch (specifiers[i]) {
@@ -1540,7 +1548,8 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           break;
         }
         default:
-          throw NotImplementedException("Unsupported specifier for strptime");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unsupported specifier for strptime"));
       }
     }
   }
@@ -1726,13 +1735,15 @@ timestamp_ns_t StrpTimeFormat::ParseResult::ToTimestampNS() {
     const auto time = ToTimeNS();
     if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
           date.days, Interval::NANOS_PER_DAY, result.value)) {
-      throw ConversionException("Date out of nanosecond range: %d-%d-%d",
-                                data[0], data[1], data[2]);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Date out of nanosecond range: ", data[0], "-",
+                              data[1], "-", data[2]));
     }
     if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
           result.value, time, result.value)) {
-      throw ConversionException(
-        "Overflow exception in date/time -> timestamp_ns conversion");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Overflow exception in date/time -> timestamp_ns conversion"));
     }
   }
 

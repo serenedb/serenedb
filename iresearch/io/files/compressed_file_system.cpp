@@ -17,6 +17,10 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
@@ -56,10 +60,13 @@ class CodecStreamWrapper : public StreamWrapper {
     std::string error;
     if (!decoder->Decode(in, in_size, out, out_size, error)) {
       if (require_stream && error == "incorrect header check") {
-        throw IOException("Input is not a %s stream: %s", name, file->path);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+          ERR_MSG("Input is not a ", name, " stream: ", file->path));
       }
-      throw IOException("Failed to decode %s stream %s: %s", name, file->path,
-                        error);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Failed to decode ", name, " stream ", file->path,
+                              ": ", error));
     }
     sd.in_buff_start = const_cast<data_ptr_t>(in);
     sd.out_buff_end = out;
@@ -67,10 +74,14 @@ class CodecStreamWrapper : public StreamWrapper {
   }
   void FinalizeRead(StreamData&) override {
     if (require_stream && !started) {
-      throw IOException("Input is not a %s stream: %s", name, file->path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Input is not a ", name, " stream: ", file->path));
     }
     if (decoder->InStream()) {
-      throw IOException("Unexpected end of %s stream: %s", name, file->path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Unexpected end of ", name, " stream: ", file->path));
     }
   }
   void IgnoreChecksums() override {
@@ -156,8 +167,9 @@ void PieceCompressor::Compress(const_data_ptr_t data, idx_t size,
 
 void StreamWrapper::Write(CompressedFile& file, StreamData&, data_ptr_t,
                           int64_t) {
-  throw NotImplementedException(
-    "Writing is not supported for compressed file \"%s\"", file.path);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Writing is not supported for compressed file \"",
+                          file.path, "\""));
 }
 
 std::unique_ptr<PiecedFile> CreatePiecedFile(
@@ -199,12 +211,12 @@ CompressedFile::~CompressedFile() {
   } catch (std::exception& ex) {
     if (child_handle) {
       // FIXME: Make any log context available here.
-      ErrorData data(ex);
       try {
         if (const auto& logger = child_handle->logger) {
-          DUCKDB_LOG_ERROR(logger,
-                           absl::StrCat("CompressedFile::~CompressedFile()\t\t",
-                                        data.Message()));
+          DUCKDB_LOG_ERROR(
+            logger,
+            absl::StrCat("CompressedFile::~CompressedFile()\t\t",
+                         irs::pg::FullMessage(irs::pg::ToSqlError(ex))));
         }
       } catch (...) {  // NOLINT
       }

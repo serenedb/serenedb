@@ -216,21 +216,15 @@ struct StringMinMaxOperation : public StringMinMaxBase {
     }
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
   static void ClusteredOp(STATE& state, const INPUT_TYPE* texts,
-                          AggregateUnaryInput& input, const sel_t* rows,
-                          const SelectionVector& entries,
-                          const ValidityMask& validity, idx_t begin,
-                          idx_t end) {
+                          AggregateUnaryInput& input, const ROWS& rows) {
     const INPUT_TYPE* best = nullptr;
-    for (auto i = begin; i < end; ++i) {
-      const auto entry = entries.get_index(rows ? rows[i] : i);
-      if (validity.RowIsValid(entry) &&
-          (!best ||
-           COMPARE::template Operation<INPUT_TYPE>(texts[entry], *best))) {
-        best = &texts[entry];
+    rows.VisitValid(0, [&](idx_t row) {
+      if (!best || COMPARE::template Operation<INPUT_TYPE>(texts[row], *best)) {
+        best = &texts[row];
       }
-    }
+    });
     if (best) {
       OP::template Operation<INPUT_TYPE, STATE, OP>(state, *best, input);
     }

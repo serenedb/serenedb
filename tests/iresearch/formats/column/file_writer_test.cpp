@@ -64,7 +64,11 @@ irs::ColFileWriter::Opener Given(irs::ColFileWriter::Output out) {
 
 std::string ReadAll(const tests::IndexDir& dir) {
   const auto bytes = dir.ReadWhole(kFile);
-  return std::string{irs::ViewCast<char>(irs::bytes_view{bytes})};
+  std::string file{irs::ViewCast<char>(irs::bytes_view{bytes})};
+  const std::string slack(irs::encoding::kReadSlack, '\0');
+  EXPECT_TRUE(file.ends_with(slack));
+  file.resize(file.size() - slack.size());
+  return file;
 }
 
 void Close(irs::ColFileWriter& file) {

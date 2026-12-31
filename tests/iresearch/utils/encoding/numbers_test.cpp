@@ -348,7 +348,7 @@ TYPED_TEST(NumbersTest, EveryPatternAndSizeComesBack) {
   using U = TypeParam;
   Random gen{9};
   const std::array configs{NumberConfig{},
-                           NumberConfig{.bit_price = kSizeOnly, .slack = 1.2}};
+                           kCompactNumbers};
   for (const auto& pattern : Patterns<U>()) {
     for (const size_t rows :
          {size_t{1}, size_t{2}, size_t{33}, size_t{1023}, size_t{1024},
@@ -507,7 +507,7 @@ TYPED_TEST(DecimalsTest, EveryFloatComesBackBitForBit) {
       }
       for (const auto& config :
            {NumberConfig{},
-            NumberConfig{.bit_price = kSizeOnly, .slack = 1.2}}) {
+            kCompactNumbers}) {
         SCOPED_TRACE(testing::Message() << "shape " << shape << ", " << rows
                                         << " rows");
         std::string text;

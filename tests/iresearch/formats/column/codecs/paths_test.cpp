@@ -180,7 +180,7 @@ TEST_F(ColumnPathsTest, EveryPartOfAMappedFileIsReadInPlace) {
 }
 
 TEST_F(ColumnPathsTest, APartThatFillsTheLastPageOfAMappedFileReadsBack) {
-  for (const uint64_t rows : {512, 1024, 4096, 4608}) {
+  for (const uint64_t rows : {504, 1016, 4088, 4600}) {
     for (const LogicalType type : {LogicalType::BIGINT, LogicalType::INTEGER}) {
       const auto width = duckdb::GetTypeIdSize(type.InternalType());
       const Case c{absl::StrCat(rows, " of ", type.ToString()),

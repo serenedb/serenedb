@@ -126,7 +126,6 @@ void KeepDictionary(const ReadContext::CacheSlot& slot,
                     idx_t bytes) {
   auto& cache = duckdb::GlobalObjectCache::Get();
   if (SecondTouch(slot) && cache.CanAdmit(slot.cache, bytes)) {
-    dictionary->kept = true;
     cache.Put(slot.cache, KeyOf(slot),
               std::make_shared<KeptDictionary>(std::move(dictionary), bytes));
   }

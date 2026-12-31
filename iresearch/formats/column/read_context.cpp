@@ -136,6 +136,9 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   const auto offset = range->first & ~kFront;
   const auto size = range->second;
   const auto readable = size + encoding::kReadSlack;
+  if (offset + readable > File()->GetSize()) [[unlikely]] {
+    encoding::PartErrors::Throw("it ends behind its file");
+  }
   if (Maps(offset, readable)) {
     return std::make_unique<duckdb::Block>(duckdb::BlockAllocator::Get(),
                                            block_id, *_mapping, offset, size,

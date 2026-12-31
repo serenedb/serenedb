@@ -629,13 +629,15 @@ idx_t GroupedAggregateHashTable::AddChunkAndGetNewGroups(
 
 namespace {
 
-idx_t SetDictionaryAddresses(const uintptr_t entries[],
+constexpr uint64_t FIRST_ADDRESS_TAG = uint64_t(1) << 48;
+
+idx_t SetDictionaryAddresses(const uint64_t entries[], const uint64_t tag,
                              const SelectionVector& offsets, idx_t row,
                              idx_t count, uintptr_t addresses[]) {
 #pragma clang loop unroll_count(4)
   for (; row < count; row++) {
-    const auto address = entries[offsets.get_index(row)];
-    if (!address) [[unlikely]] {
+    const auto address = entries[offsets.get_index(row)] ^ tag;
+    if (address >= FIRST_ADDRESS_TAG) [[unlikely]] {
       break;
     }
     addresses[row] = address;
@@ -670,17 +672,21 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   if (dict_state.dictionary_id.empty() ||
       dict_state.dictionary_id != dictionary_id) {
     // new dictionary - initialize the index state
-    if (dict_size > dict_state.capacity) {
-      dict_state.dictionary_addresses =
-        std::make_unique<Vector>(LogicalType::POINTER, dict_size);
-      dict_state.found_entry = std::make_unique<bool[]>(dict_size);
+    const auto has_aggregates = !layout_ptr->GetAggregates().empty();
+    dict_state.address_tag += FIRST_ADDRESS_TAG;
+    if (dict_size > dict_state.capacity || dict_state.address_tag == 0) {
+      if (has_aggregates) {
+        dict_state.dictionary_addresses =
+          std::make_unique<uint64_t[]>(dict_size);
+      } else {
+        dict_state.found_entry =
+          std::make_unique_for_overwrite<bool[]>(dict_size);
+      }
       dict_state.capacity = dict_size;
+      dict_state.address_tag = FIRST_ADDRESS_TAG;
     }
-    memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
-    if (dict_size != 0) {
-      memset(
-        FlatVector::GetDataMutable<uintptr_t>(*dict_state.dictionary_addresses),
-        0, dict_size * sizeof(uintptr_t));
+    if (!has_aggregates) {
+      memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
     }
     dict_state.dictionary_id = dictionary_id;
     dict_state.resolved_count = 0;
@@ -697,7 +703,6 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
               ", current capacity ", dict_state.capacity, ")"));
   }
 
-  auto& found_entry = dict_state.found_entry;
   auto& unique_entries = dict_state.unique_entries;
   idx_t unique_count = 0;
   // for each of the dictionary entries - check if we have already done a
@@ -707,20 +712,36 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   auto& aggregates = layout_ptr->GetAggregates();
   const auto count = groups.size();
   idx_t addressed = 0;
+  const auto tag = dict_state.address_tag;
+  auto* const entry_addresses = dict_state.dictionary_addresses.get();
   const auto set_addresses = [&] {
     addressed = SetDictionaryAddresses(
-      FlatVector::GetData<uintptr_t>(*dict_state.dictionary_addresses), offsets,
-      addressed, count, FlatVector::GetDataMutable<uintptr_t>(state.addresses));
+      entry_addresses, tag, offsets, addressed, count,
+      FlatVector::GetDataMutable<uintptr_t>(state.addresses));
   };
   if (!aggregates.empty() && count != 0) {
     set_addresses();
   }
   if (dict_state.resolved_count < dict_size) {
-    for (idx_t i = addressed; i < count; i++) {
-      auto dict_idx = offsets.get_index(i);
-      unique_entries.set_index(unique_count, dict_idx);
-      unique_count += !found_entry[dict_idx];
-      found_entry[dict_idx] = true;
+    const auto find_new = [&](const auto& is_new) {
+      for (idx_t i = addressed; i < count; i++) {
+        auto dict_idx = offsets.get_index(i);
+        unique_entries.set_index(unique_count, dict_idx);
+        unique_count += is_new(dict_idx);
+      }
+    };
+    if (aggregates.empty()) {
+      find_new([found_entry = dict_state.found_entry.get()](idx_t dict_idx) {
+        return !std::exchange(found_entry[dict_idx], true);
+      });
+    } else {
+      find_new([&](idx_t dict_idx) {
+        const bool is_new =
+          (entry_addresses[dict_idx] ^ tag) >= FIRST_ADDRESS_TAG;
+        entry_addresses[dict_idx] =
+          is_new ? tag : entry_addresses[dict_idx];
+        return is_new;
+      });
     }
     dict_state.resolved_count += unique_count;
   }
@@ -753,9 +774,6 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
     FlatVector::GetData<uintptr_t>(new_dictionary_pointers);
   // for each of the new groups, add them to the global (cached) list of
   // addresses for the dictionary
-  auto& dictionary_addresses = *dict_state.dictionary_addresses;
-  auto dict_addresses =
-    FlatVector::ScatterWriter<uintptr_t>(dictionary_addresses);
   for (idx_t i = 0; i < unique_count; i++) {
     auto dict_idx = unique_entries.get_index(i);
     const uintptr_t addr = new_dict_addresses[i] + layout_ptr->GetAggrOffset();
@@ -770,7 +788,7 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
         dict_state.address_high_bits_uniform = false;
       }
     }
-    dict_addresses[dict_idx] = addr;
+    entry_addresses[dict_idx] = static_cast<uint64_t>(addr) | tag;
   }
   if (addressed < count) {
     set_addresses();
@@ -788,21 +806,22 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
   DataChunk& groups, DataChunk& payload, const std::vector<idx_t>& filter) {
   // dictionary vector - check if this is a duplicate eliminated dictionary from
   // the storage
-  auto& dict_col = groups.data[0];
+  const auto& dict_col = groups.data[0];
   auto opt_dict_size = DictionaryVector::DictionarySize(dict_col);
   if (!opt_dict_size.IsValid()) {
     // dict size not known - this is not a dictionary that comes from the
     // storage
     return optional_idx();
   }
+  const auto& dictionary_vector = DictionaryVector::Child(dict_col);
   return AddDictionaryGroups(
     groups, payload, filter, opt_dict_size.GetIndex(),
     DictionaryVector::DictionaryId(dict_col),
     DictionaryVector::SelVector(dict_col),
     [&](DataChunk& unique_values, const SelectionVector& unique_entries,
         idx_t unique_count) {
-      DictionaryVector::SliceEntries(unique_values.data[0], dict_col,
-                                     unique_entries, unique_count);
+      unique_values.data[0].Slice(dictionary_vector, unique_entries,
+                                  unique_count);
     });
 }
 

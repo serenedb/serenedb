@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -1061,6 +1062,11 @@ class ColumnCopyTest : public ColumnSplitTest {
   static constexpr irs::field_id kList = kFirstColumn + 4;
   static constexpr irs::field_id kConstant = kFirstColumn + 5;
 
+  static std::string Id(size_t row) {
+    return absl::StrCat("value-",
+                        absl::Hex(absl::StableHash(row), absl::kZeroPad16));
+  }
+
   static double RandomReal(size_t row) {
     std::mt19937_64 rng{row};
     return static_cast<double>(rng() % 1000000007) / 977.0;
@@ -1072,7 +1078,7 @@ class ColumnCopyTest : public ColumnSplitTest {
     WriteValue(doc, kReal, duckdb::LogicalType::DOUBLE,
                duckdb::Value::DOUBLE(RandomReal(row)));
     WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
-               duckdb::Value{absl::StrCat("value-", row % 700)});
+               duckdb::Value{Id(row)});
     WriteValue(doc, kFlag, duckdb::LogicalType::BOOLEAN,
                duckdb::Value::BOOLEAN(row % 3 == 0));
     WriteValue(doc, kConstant, duckdb::LogicalType::INTEGER,
@@ -1087,7 +1093,7 @@ class ColumnCopyTest : public ColumnSplitTest {
     WriteValue(doc, kReal, duckdb::LogicalType::DOUBLE,
                duckdb::Value::DOUBLE(RandomReal(row)));
     WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
-               duckdb::Value{absl::StrCat("value-", row % 700)});
+               duckdb::Value{Id(row)});
     WriteValue(doc, kFlag, duckdb::LogicalType::BOOLEAN,
                duckdb::Value::BOOLEAN(row % 3 == 0));
     WriteValue(doc, kList,

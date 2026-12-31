@@ -113,12 +113,11 @@ class DamagedPartsTest : public TestBase {
 
   static bool ReadsAreRefused(const tests::IndexDir& dir, const Choose& part,
                               const Damage& damage, irs::field_id field,
-                              const std::vector<Value>& rows,
-                              bool compare = true) {
+                              const std::vector<Value>& rows) {
     const auto expect = [&](const duckdb::Vector& out, duckdb::idx_t at,
                             uint64_t row) {
       const auto got = out.GetValue(at);
-      ASSERT_TRUE(!compare || Value::NotDistinctFrom(got, rows[row]))
+      ASSERT_TRUE(Value::NotDistinctFrom(got, rows[row]))
         << "row " << row << ": " << got.ToString()
         << " != " << rows[row].ToString();
     };
@@ -217,7 +216,14 @@ class DamagedPartsTest : public TestBase {
     for (const auto& damage :
          DamagesOf("rows", &ColumnBlockMeta::tuple_count)) {
       SCOPED_TRACE(damage.name);
-      ReadsAreRefused(dir, FirstPart, damage, kField, rows, /*compare=*/false);
+      Refused(dir, FirstPart, damage, kField,
+              [&](irs::SegmentReader& r, const irs::ColumnReader& col) {
+                duckdb::Vector out{col.Type(), 1};
+                irs::ColumnReader::PointReader reader{r, col};
+                reader.FetchRow(0, out, 0);
+                EXPECT_TRUE(Value::NotDistinctFrom(out.GetValue(0), rows[0]))
+                  << out.GetValue(0).ToString();
+              });
     }
   }
 
@@ -264,25 +270,25 @@ TEST_F(DamagedPartsTest, DatesDecimalsAndIdsOfTheWrongSizeAreRefused) {
   OtherTypeCases(Check<CheckSizes>);
 }
 
-TEST_F(DamagedPartsTest, IntegersUnderAWrongRowCountNeverReadOutside) {
+TEST_F(DamagedPartsTest, IntegersUnderAWrongRowCountAreRefusedOrRight) {
   IntegerCases(Check<CheckCounts>);
 }
 
-TEST_F(DamagedPartsTest, FloatsUnderAWrongRowCountNeverReadOutside) {
+TEST_F(DamagedPartsTest, FloatsUnderAWrongRowCountAreRefusedOrRight) {
   FloatCases(Check<CheckCounts>);
 }
 
-TEST_F(DamagedPartsTest, BooleansUnderAWrongRowCountNeverReadOutside) {
+TEST_F(DamagedPartsTest, BooleansUnderAWrongRowCountAreRefusedOrRight) {
   BooleanCases(Check<CheckCounts>);
 }
 
-TEST_F(DamagedPartsTest, TextsUnderAWrongRowCountNeverReadOutside) {
+TEST_F(DamagedPartsTest, TextsUnderAWrongRowCountAreRefusedOrRight) {
   TextCases(Check<CheckCounts>);
   ShapedTextCases(Check<CheckCounts>);
 }
 
 TEST_F(DamagedPartsTest,
-       DatesDecimalsAndIdsUnderAWrongRowCountNeverReadOutside) {
+       DatesDecimalsAndIdsUnderAWrongRowCountAreRefusedOrRight) {
   OtherTypeCases(Check<CheckCounts>);
 }
 

@@ -1109,6 +1109,20 @@ MergeOutcome Store::Merge::Commit() {
   return outcome;
 }
 
+namespace {
+
+bool StoredAsChosen(const irs::SegmentView& segment,
+                    const IndexConfig& config) {
+  return absl::c_all_of(
+    segment.Base().Reader().Columns(), [&](const irs::ColumnReader* column) {
+      const auto* const meta = column->Meta();
+      return !meta || meta->compression ==
+                        config.GetColumnOptions(column->Id()).compression;
+    });
+}
+
+}  // namespace
+
 absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
                                   uint32_t target_segments) {
   const irs::MergeWriter::FlushProgress progress = [&context] {
@@ -1122,6 +1136,26 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   const auto merge = MergeWorkersOf(context);
   const auto workers = GetSearchEngine().BackgroundWorkers(merge.threads);
   const auto inputs_max = MergeInputsMax(*CurrentLayout());
+  bool merged = false;
+  const auto compact = [&](std::span<const std::vector<uint64_t>> groups) {
+    std::vector<GroupCompaction> results(groups.size());
+    irs::ParallelFor(irs::QueryWorkers(context), groups.size(), [&](size_t g) {
+      results[g] = CompactGroup(groups[g], progress, workers, merge);
+    });
+    absl::Status status;
+    merged = false;
+    bool contended = false;
+    for (const auto& result : results) {
+      status.Update(result.status);
+      merged = merged || result.merged || result.contended;
+      contended = contended || result.contended;
+    }
+    context.InterruptCheck();
+    if (contended) {
+      AwaitMerges(context);
+    }
+    return status;
+  };
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> groups;
     {
@@ -1147,28 +1181,25 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
         }
       }
     }
-    std::vector<GroupCompaction> results(groups.size());
-    irs::ParallelFor(irs::QueryWorkers(context), groups.size(), [&](size_t g) {
-      results[g] = CompactGroup(groups[g], progress, workers, merge);
-    });
-    absl::Status status;
-    bool merged = false;
-    bool contended = false;
-    for (const auto& result : results) {
-      status.Update(result.status);
-      merged = merged || result.merged || result.contended;
-      contended = contended || result.contended;
-    }
-    context.InterruptCheck();
-    if (contended) {
-      AwaitMerges(context);
-    }
-    if (!status.ok()) {
+    if (auto status = compact(groups); !status.ok()) {
       return status;
     }
     if (!merged) {
       break;
     }
+  }
+  std::vector<std::vector<uint64_t>> chosen_otherwise;
+  {
+    const auto snapshot = ColdView();
+    const auto layout = CurrentLayout();
+    for (const auto& segment : snapshot->Segments()) {
+      if (!StoredAsChosen(segment, *layout->Config())) {
+        chosen_otherwise.push_back({segment.Id()});
+      }
+    }
+  }
+  if (auto status = compact(chosen_otherwise); !status.ok()) {
+    return status;
   }
   return CleanupUnsafe().res;
 }

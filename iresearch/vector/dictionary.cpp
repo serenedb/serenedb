@@ -206,17 +206,6 @@ const Vector& DictionaryVector::GetCachedHashes(const Vector& input) {
   return *entry.cached_hashes;
 }
 
-void DictionaryVector::SliceEntries(Vector& result, Vector& input,
-                                    const SelectionVector& entries,
-                                    idx_t count) {
-  auto entry = downCast<DictionaryBuffer>(input.BufferMutable()).GetEntryPtr();
-  if (entry->kept && CanCacheHashes(input)) {
-    result.Dictionary(std::move(entry), entries, count);
-  } else {
-    result.Slice(entry->data, entries, count);
-  }
-}
-
 bool DictionaryBuffer::TrySerialize(Serializer& serializer,
                                     const LogicalType& type,
                                     bool compressed_serialization) const {

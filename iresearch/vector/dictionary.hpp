@@ -32,7 +32,6 @@ class DictionaryEntry {
   //! Set only via CreateReusableGlobalDictionary.
   bool global_dictionary = false;
   bool sorted = false;
-  bool kept = false;
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
@@ -187,8 +186,6 @@ struct DictionaryVector {
            downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
   static const Vector& GetCachedHashes(const Vector& input);
-  static void SliceEntries(Vector& result, Vector& input,
-                           const SelectionVector& entries, idx_t count);
 };
 
 }  // namespace duckdb

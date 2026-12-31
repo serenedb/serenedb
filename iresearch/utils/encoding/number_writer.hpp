@@ -36,11 +36,18 @@ inline constexpr double kSizeOnly = 1e9;
 struct NumberConfig {
   double bit_price = 0.3;
   double slack = 1.05;
+  bool looks_twice = false;
   uint32_t off = 0;
 
   bool Allows(NumberKind kind) const noexcept {
     return (off >> static_cast<unsigned>(kind) & 1) == 0;
   }
+};
+
+inline constexpr NumberConfig kCompactNumbers{
+  .bit_price = kSizeOnly,
+  .slack = 1.2,
+  .looks_twice = true,
 };
 
 using AnyRows = std::span<const uint8_t>;

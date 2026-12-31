@@ -27,10 +27,8 @@ namespace irs::codecs {
 
 inline encoding::NumberConfig NumberConfigFor(
   Compression compression) noexcept {
-  if (compression == Compression::Compact) {
-    return {.bit_price = encoding::kSizeOnly, .slack = 1.2};
-  }
-  return {};
+  return compression == Compression::Compact ? encoding::kCompactNumbers
+                                             : encoding::NumberConfig{};
 }
 
 }  // namespace irs::codecs

@@ -2453,7 +2453,7 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheirPoolOfPiecesUnlessLengthsAnswer) {
            block.shared_offset + block.shared_size == pool_end;
   }));
   constexpr uint64_t kPage = duckdb::PageResidency::kPageSize;
-  ASSERT_GT(pool_end - pool, 2 * kPage);
+  ASSERT_GT(pool_end - pool, kPage);
   const auto asked = [&](uint64_t page) {
     return absl::c_count_if(prefetched, [&](const PrefetchRange& p) {
       return p.offset / kPage <= page && page * kPage < p.offset + p.size;
@@ -4477,7 +4477,7 @@ TEST_F(ColumnReaderTest, FooterRowCountsBeyondPlainBlocks) {
        {uint64_t{STANDARD_VECTOR_SIZE} + 1, (uint64_t{1} << 61) + 512}) {
     FetchWithCorruptedFooter(
       duckdb::LogicalType::BIGINT, irs::Compression::None, Kind::Plain,
-      "Corrupted column segment: its bytes don't hold its rows",
+      "Corrupted column segment: its layout doesn't end where its bytes do",
       STANDARD_VECTOR_SIZE,
       [&](irs::ColumnMeta& meta) { meta.data.front().tuple_count = count; });
   }

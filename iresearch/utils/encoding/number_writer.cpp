@@ -46,6 +46,8 @@ namespace {
 inline constexpr unsigned kDeepest = 4;
 inline constexpr size_t kPieces = 8;
 inline constexpr double kTreeNanos = 0.18;
+inline constexpr double kMissed = 1.2;
+inline constexpr double kLeastGain = 1.03;
 inline constexpr size_t kPieceRows = kBlockRows / 2;
 
 constexpr uint32_t Bit(NumberKind kind) noexcept {
@@ -476,7 +478,43 @@ struct NumberWriter::State {
       .dense = input.dense,
     };
     const auto options = Estimate(SampleOf(values, facts), outlook, inner, depth);
-    return WriteAs(input, facts, options.front(), depth, off, out);
+    return config.looks_twice && depth == kDeepest
+             ? WriteBest(input, facts, options, off, out)
+             : WriteAs(input, facts, options.front(), depth, off, out);
+  }
+
+  template<typename U>
+  Written WriteBest(const NumberInput<U>& input, const Facts<U>& facts,
+                    std::span<const Option> options, uint32_t off,
+                    Buffer& out) {
+    const size_t begin = out.size();
+    const auto n = static_cast<double>(input.values.size());
+    const auto score = [&](const Written& written) {
+      return (8 * static_cast<double>(out.size() - begin) +
+              written.nanos / config.bit_price) /
+             n;
+    };
+    auto best = WriteAs(input, facts, options.front(), kDeepest, off, out);
+    double least = score(best);
+    if (least < options.front().Score(config.bit_price) * kMissed) {
+      return best;
+    }
+    for (const auto& option : options.subspan(1)) {
+      if (option.Score(config.bit_price) * kLeastGain >= least) {
+        break;
+      }
+      const Buffer kept(out.begin() + static_cast<ptrdiff_t>(begin), out.end());
+      out.resize(begin);
+      const auto written = WriteAs(input, facts, option, kDeepest, off, out);
+      if (const double found = score(written); found < least) {
+        least = found;
+        best = written;
+      } else {
+        out.resize(begin);
+        out.insert(out.end(), kept.begin(), kept.end());
+      }
+    }
+    return best;
   }
 
   template<typename U>

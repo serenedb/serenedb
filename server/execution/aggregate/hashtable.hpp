@@ -424,7 +424,10 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     Vector hashes;
     Vector new_dictionary_pointers;
     SelectionVector unique_entries;
-    std::unique_ptr<Vector> dictionary_addresses;
+    //! The state address of each entry under the tag of its dictionary in the
+    //! bits above it, so that the next dictionary finds no entry resolved
+    std::unique_ptr<uint64_t[]> dictionary_addresses;
+    uint64_t address_tag = 0;
     std::unique_ptr<bool[]> found_entry;
     idx_t capacity = 0;
     //! Cumulative count of dict slots added to found_entry under the current

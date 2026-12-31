@@ -2274,8 +2274,8 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
     if (unique_values.ColumnCount() == 0) {
       unique_values.InitializeEmpty(std::span(equality_types).first(1));
     }
-    DictionaryVector::SliceEntries(unique_values.data[0], dict_col,
-                                   unique_entries, unique_count);
+    unique_values.data[0].Slice(dictionary_vector, unique_entries,
+                                unique_count);
     unique_values.CheckCardinality(unique_count);
 
     ResolveProbeKeys(scan_structure, unique_values, probe_state,

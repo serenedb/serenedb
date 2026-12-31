@@ -58,8 +58,7 @@ uint32_t Shared(std::string_view a, std::string_view b) {
 void Check(std::vector<Group> groups, bool sorted, bool compact,
            std::string* described = nullptr) {
   NumberWriter numbers{
-    compact ? NumberConfig{.bit_price = kSizeOnly, .slack = 1.2}
-            : NumberConfig{}};
+    compact ? kCompactNumbers : NumberConfig{}};
   TextWriter writer{numbers};
   Random gen{16};
   PiecePool pool;

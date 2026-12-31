@@ -1,0 +1,330 @@
+control substitution on
+
+foreach hero,removed Pudge,2 Chinchopa,1
+
+statement ok
+COPY (SELECT i AS id, '${hero}' AS kind FROM range(1, 4) r(i))
+TO '${__TEST_DIR__}/${hero}.parquet' (FIELD_IDS {id: 1, kind: 2});
+
+statement ok
+COPY (SELECT ${removed}::BIGINT AS id)
+TO '${__TEST_DIR__}/${hero}_delete.parquet' (FIELD_IDS {id: 1});
+
+endloop
+
+statement ok
+CREATE TABLE files AS
+SELECT parse_filename(filename, true) AS hero, json_object(
+  'content', 'data', 'file-path', filename, 'file-format', 'parquet',
+  'spec-id', 0, 'partition', json_array(), 'record-count', 3, 'file-size-in-bytes', size
+) AS info FROM read_blob('${__TEST_DIR__}/*.parquet');
+
+statement ok
+SET VARIABLE pudge = (SELECT info FROM files WHERE hero = 'Pudge');
+
+statement ok
+CREATE MACRO page_for(avatar) AS TABLE
+SELECT json_object(
+  'file-scan-tasks', json_array(json_object(
+    'data-file', json_merge_patch(d.info, '{
+      "column-sizes":{"keys":[1,2],"values":[24,12]},
+      "value-counts":{"keys":[1],"values":[3]},
+      "null-value-counts":{"keys":[1],"values":[0]},
+      "nan-value-counts":{"keys":[],"values":[]},
+      "lower-bounds":{"keys":[1,2],"values":["0100000000000000",null]},
+      "upper-bounds":{"keys":[1,3],"values":["0300000000000000","00"]},
+      "split-offsets":[4],"sort-order-id":0
+    }'), 'delete-file-references', json_array(0)
+  )),
+  'delete-files', json_array(json_merge_patch(e.info, '{"content":"equality-deletes","record-count":1,"equality-ids":[1]}'))
+) AS page
+FROM files d JOIN files e ON e.hero = d.hero || '_delete' WHERE d.hero = avatar;
+
+statement ok
+SET VARIABLE first_page = (SELECT page FROM page_for('Pudge'));
+
+statement ok
+SET VARIABLE second_page = (SELECT page FROM page_for('Chinchopa'));
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS plans (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+CALL enable_logging('', level='warning', storage='memory');
+
+statement ok
+SET VARIABLE endpoint = '/v1/namespaces/db/tables/events';
+
+statement ok
+COPY (SELECT json_object(
+    getvariable('endpoint') || '/plan', json('{"status":"submitted","plan-id":"paged"}'),
+    getvariable('endpoint') || '/plan/paged', json_merge_patch(getvariable('first_page'),
+        '{"status":"completed","plan-tasks":["more"]}'),
+    getvariable('endpoint') || '/tasks', getvariable('second_page')
+)::VARCHAR::BLOB) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+query
+SELECT id, kind AS hero FROM plans.db.events ORDER BY id, hero;
+----
+id	hero
+1	Pudge
+2	Chinchopa
+3	Chinchopa
+3	Pudge
+
+statement ok
+COPY (SELECT json_object(
+    getvariable('endpoint') || '/plan', json_merge_patch(getvariable('first_page'),
+        '{"status":"completed","plan-id":"broken","plan-tasks":["more"]}'),
+    getvariable('endpoint') || '/tasks', json_merge_patch(getvariable('second_page'), '{"delete-files":null}')
+)::VARCHAR::BLOB) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement error
+SELECT * FROM plans.db.events;
+----
+db error: ERROR: Unable to plan scan for table db.events, but table's config disabled non-server-side scan planning
+
+
+query
+SELECT content FROM read_text('${__TEST_DIR__}/cancelled');
+----
+content
+/v1/namespaces/db/tables/events/plan/broken
+
+query
+SELECT count(*) > 0 AS warned FROM sdb_logs() WHERE type = '' AND contains(message, 'there is no delete file 0');
+----
+warned
+t
+
+statement ok
+CREATE TABLE rejected (plan JSON, reason VARCHAR);
+
+statement ok
+INSERT INTO rejected VALUES
+  ('{"plan-tasks":["again","again"]}', 'the task "again" is there twice'),
+  ('{"status":1}', '"status" is not a string'),
+  ('{"status":"submitted"}', '"plan-id" is not a string'),
+  ('{"status":"cancelled"}', 'the server did not plan the scan: cancelled'),
+  ('{"file-scan-tasks":[{}]}', 'FileScanTask required property ''data-file'' is missing'),
+  ('{"plan-tasks":[1,"more"]}', 'PlanTask property ''value'' is not of type ''string'''),
+  ('{"file-scan-tasks":{}}', 'ScanTasks property ''file_scan_tasks_tmp'' is not of type ''array'''),
+  ('{"delete-files":{}}', 'ScanTasks property ''delete_files_tmp'' is not of type ''array'''),
+  ('{"plan-tasks":{}}', 'ScanTasks property ''plan_tasks_tmp'' is not of type ''array'''),
+  ('{"storage-credentials":{}}', 'Object5 property ''storage_credentials_tmp'' is not of type ''array'''),
+  ('{"storage-credentials":[{"prefix":"s3://radiant"},{}]}', 'StorageCredential required property ''config'' is missing'),
+  ('{"storage-credentials":[{"config":{}}]}', 'StorageCredential required property ''prefix'' is missing'),
+  ('{"storage-credentials":[{"prefix":1,"config":{}}]}', 'StorageCredential property ''prefix'' is not of type ''string'''),
+  ('{"storage-credentials":[{"prefix":"s3://dire","config":[]}]}', 'StorageCredential property ''config'' is not of type ''object'''),
+  ('{"storage-credentials":[{"prefix":"s3://dire","config":{"k":false}}]}', 'StorageCredential property ''tmp'' is not of type ''string'''),
+  ('{"delete-files":[{},{"content":"data"}]}', 'DeleteFile discriminator ''content'' is missing'),
+  ('{"delete-files":[{"content":"position-deletes"}]}', 'ContentFile required property ''spec-id'' is missing'),
+  ('{"delete-files":[{"content":"equality-deletes"}]}', 'ContentFile required property ''spec-id'' is missing'),
+  ('{"delete-files":[{"content":"data"}]}', 'DeleteFile has unknown discriminator value ''data''');
+
+statement ok
+INSERT INTO rejected
+SELECT json_object('file-scan-tasks', json_array(json_merge_patch(json_object('data-file', getvariable('pudge')), patch))), reason
+FROM (VALUES
+  ('{"delete-file-references":[-1]}', 'there is no delete file -1'),
+  ('{"delete-file-references":0}', 'FileScanTask property ''delete_file_references_tmp'' is not of type ''array'''),
+  ('{"delete-file-references":["bad",1]}', 'FileScanTask property ''delete_file_references_tmp_item'''),
+  ('{"residual-filter":{}}', 'Expression failed to parse'),
+  ('{"residual-filter":{"type":false}}', 'Expression failed to parse')
+) t(patch, reason);
+
+statement ok
+CREATE MACRO scan_file(patch) AS json_object('file-scan-tasks', json_array(
+  json_object('data-file', json_merge_patch(getvariable('pudge'), patch))));
+
+statement ok
+INSERT INTO rejected
+SELECT scan_file(json_object(k, NULL)), 'ContentFile required property ''' || k || ''' is missing'
+FROM unnest(json_keys(getvariable('pudge'))) t(k);
+
+statement ok
+INSERT INTO rejected
+SELECT scan_file(json_object(k, json_object())), 'ContentFile property ''' || replace(k, '-', '_') || ''' is not of type'
+FROM unnest(json_keys(getvariable('pudge'))) t(k) WHERE k <> 'file-format';
+
+statement ok
+INSERT INTO rejected
+SELECT scan_file(patch), reason FROM (VALUES
+  ('{"spec-id":2}', 'the table has no partition spec 2'),
+  ('{"partition":[1]}', 'partition spec 0 has 0 fields, not 1'),
+  ('{"partition":[{},1]}', 'PrimitiveTypeValue failed to parse'),
+  ('{"column-sizes":{"keys":[1],"values":[]}}', 'a map has 1 keys and 0 values'),
+  ('{"upper-bounds":{"keys":[1],"values":["oops"]}}', 'the bound of field 1 is not hexadecimal'),
+  ('{"lower-bounds":{"keys":[],"values":[null]}}', 'a map has 0 keys and 1 values'),
+  ('{"lower-bounds":{"keys":["id",1]}}', 'IntegerTypeValue property ''value'''),
+  ('{"upper-bounds":{"values":[{},0]}}', 'PrimitiveTypeValue failed to parse'),
+  ('{"value-counts":{"values":["3",1]}}', 'LongTypeValue property ''value'''),
+  ('{"null-value-counts":{"keys":[false,1]}}', 'IntegerTypeValue property ''value'''),
+  ('{"column-sizes":{"keys":0}}', 'CountMap property ''keys_tmp'' is not of type ''array'''),
+  ('{"column-sizes":{"values":0}}', 'CountMap property ''values_tmp'' is not of type ''array'''),
+  ('{"lower-bounds":{"keys":0}}', 'ValueMap property ''keys_tmp'' is not of type ''array'''),
+  ('{"lower-bounds":{"values":0}}', 'ValueMap property ''values_tmp'' is not of type ''array'''),
+  ('{"split-offsets":["first",4]}', 'ContentFile property ''split_offsets_tmp_item'''),
+  ('{"split-offsets":4}', 'ContentFile property ''split_offsets_tmp'''),
+  ('{"sort-order-id":"0"}', 'ContentFile property ''sort_order_id_tmp'''),
+  ('{"file-format":1}', 'FileFormat property ''value'''),
+  ('{"content":"position-deletes"}', 'DataFile property ''content_refinement'''),
+  ('{"first-row-id":"0"}', 'DataFile property ''first_row_id_tmp''')
+) t(patch, reason);
+
+statement ok
+INSERT INTO rejected
+SELECT json_object('delete-files', json_array(json_merge_patch(getvariable('pudge'), patch))), reason
+FROM (VALUES
+  ('{"content":"position-deletes","content-offset":"4"}', 'PositionDeleteFile property ''content_offset_tmp'''),
+  ('{"content":"position-deletes","content-size-in-bytes":false}', 'PositionDeleteFile property ''content_size_in_bytes_tmp'''),
+  ('{"content":"equality-deletes","equality-ids":1}', 'EqualityDeleteFile property ''equality_ids_tmp'''),
+  ('{"content":"equality-deletes","equality-ids":["id",1]}', 'EqualityDeleteFile property ''equality_ids_tmp_item''')
+) t(patch, reason);
+
+statement ok
+INSERT INTO rejected SELECT json_object(
+  'delete-files', json_array(json_merge_patch(getvariable('pudge'), '{
+    "content":"position-deletes","file-format":"puffin","file-path":"deletes.puffin",
+    "content-offset":4,"content-size-in-bytes":128
+  }')),
+  'file-scan-tasks', to_json(list(json_object('data-file', info, 'delete-file-references', json_array(0)) ORDER BY hero))
+), 'two data files share one deletion vector'
+FROM files WHERE hero IN ('Pudge', 'Chinchopa');
+
+statement ok
+CREATE TABLE cases AS
+SELECT row_number() OVER (ORDER BY reason, plan::VARCHAR) AS n, reason,
+       json_object(getvariable('endpoint') || '/plan', json_merge_patch('{"status":"completed"}', plan)) AS reply
+FROM rejected;
+
+query
+SELECT count(*) AS plans FROM cases;
+----
+plans
+62
+
+loop i 1 63
+
+statement ok
+COPY (SELECT reply::VARCHAR::BLOB FROM cases WHERE n = ${i}) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement error
+SELECT * FROM plans.db.events;
+----
+db error: ERROR: Unable to plan scan for table db.events, but table's config disabled non-server-side scan planning
+
+
+query
+SELECT CASE WHEN bool_or(contains(message, reason)) THEN 'ok'
+            ELSE string_agg(message, ' | ' ORDER BY message) END AS warning
+FROM sdb_logs(), cases WHERE n = ${i} AND type = '';
+----
+warning
+ok
+
+endloop
+
+statement ok
+COPY (SELECT json_object(getvariable('endpoint') || '/plan', json_object(
+  'status', 'completed', 'file-scan-tasks', json_array(json_object('data-file', getvariable('pudge'), 'residual-filter', true))
+))::VARCHAR::BLOB) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+query
+SELECT id, kind AS hero FROM plans.db.events ORDER BY id;
+----
+id	hero
+1	Pudge
+2	Pudge
+3	Pudge
+
+statement ok
+CREATE TABLE requests (sample VARCHAR, body JSON);
+
+statement ok
+PREPARE capture AS INSERT INTO requests SELECT $1, content::JSON FROM read_text('${__TEST_DIR__}/request.json');
+
+query
+SELECT id, kind FROM plans.db.events WHERE id BETWEEN 2 AND 3 ORDER BY id;
+----
+id	kind
+2	Pudge
+3	Pudge
+
+statement ok
+EXECUTE capture('range');
+
+query
+SELECT id FROM plans.db.events WHERE id < 3 AND kind <> 'Roshan' ORDER BY id;
+----
+id
+1
+2
+
+statement ok
+EXECUTE capture('early');
+
+query
+SELECT id FROM plans.db.events WHERE id > 1 AND kind = 'Pudge' ORDER BY id;
+----
+id
+2
+3
+
+statement ok
+EXECUTE capture('late');
+
+query
+SELECT id FROM plans.db.events WHERE (id = 2 OR lower(kind) = 'pudge') AND id <> 3 ORDER BY id;
+----
+id
+1
+2
+
+statement ok
+EXECUTE capture('mixed');
+
+query
+SELECT sample, node.value ->> 'type' AS op, node.value ->> 'term' AS field, node.value ->> 'value' AS operand
+FROM requests, json_tree(body, '$.filter') node
+WHERE node.type = 'OBJECT' ORDER BY sample, op, field, operand;
+----
+sample	op	field	operand
+early	and	NULL	NULL
+early	lt	id	3
+early	not-eq	kind	Roshan
+late	and	NULL	NULL
+late	eq	kind	Pudge
+late	gt	id	1
+mixed	not-eq	id	3
+range	and	NULL	NULL
+range	gt-eq	id	2
+range	lt-eq	id	3
+
+query
+SELECT DISTINCT body ->> 'snapshot-id' AS snapshot_id, body ->> 'case-sensitive' AS case_sensitive,
+       body ->> 'use-snapshot-schema' AS snapshot_schema
+FROM requests ORDER BY snapshot_id, case_sensitive, snapshot_schema;
+----
+snapshot_id	case_sensitive	snapshot_schema
+1	true	false
+
+statement ok
+DETACH plans;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

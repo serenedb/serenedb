@@ -1,0 +1,26 @@
+query
+SELECT length(md_to_html(E'---\r\nhero: Pudge\r\n---\r\n')) AS patch_size,
+       length(md_section_breadcrumb('still no buffs', 'pudge')) AS buffs;
+----
+patch_size	buffs
+0	0
+
+query
+SELECT md_stats(E'[ward]() [hook](replay) [boots](lost').link_count AS working,
+       hook.text AS label, hook.url AS target, hook.is_reference AS linked
+FROM (SELECT unnest(md_extract_links(
+    E'[clutch][hook]\n\n[ward]:missing\n[boots]: <>\n[hook]: <replay>')) AS hook) notes;
+----
+working	label	target	linked
+1	clutch	replay	t
+
+query
+SELECT section.section_id AS hero, length(section.content) AS recap
+FROM (SELECT unnest(md_extract_sections(
+    E'# Pudge\n' || repeat('hook!', 300) || E'\n' || repeat('miss!', 200) ||
+    E'\n# Chinchopa\ngg', 1, 6, 'smart')) AS section) notes
+ORDER BY hero;
+----
+hero	recap
+chinchopa	2
+pudge	1500

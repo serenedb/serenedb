@@ -1,0 +1,66 @@
+statement ok
+CREATE TABLE chronosphere (hero TEXT, stopped TIME_NS, cooldown INTERVAL);
+
+statement count 2
+INSERT INTO chronosphere VALUES ('Pudge', TIME_NS '00:00:00.000000322', INTERVAL '2 minutes 1.0322 seconds'),
+                                ('Void', TIME_NS '00:00:01.999999999', INTERVAL '3 minutes 59.999999 seconds');
+
+query
+SELECT hero, epoch_us(stopped) AS micros, epoch_ns(stopped) % 1000 AS leftover,
+       date_part('microseconds', cooldown) AS timer
+FROM chronosphere ORDER BY hero;
+----
+hero	micros	leftover	timer
+Pudge	0	322	1032200
+Void	1999999	999	59999999
+
+statement ok
+PREPARE pause_clock AS
+SELECT date_part(part, cooldown) AS elapsed
+FROM chronosphere CROSS JOIN (VALUES ($1::TEXT)) AS t(part)
+WHERE hero = 'Pudge';
+
+statement error
+EXECUTE pause_clock('isoyear');
+----
+db error: ERROR: interval units "isoyear" not recognized
+
+
+statement error
+EXECUTE pause_clock('yearweek');
+----
+db error: ERROR: interval units "week" not recognized
+
+
+statement error
+EXECUTE pause_clock('timezone');
+----
+db error: ERROR: "interval" units "timezone" not recognized
+
+
+statement error
+EXECUTE pause_clock('timezone_hour');
+----
+db error: ERROR: "interval" units "timezone_hour" not recognized
+
+
+statement error
+EXECUTE pause_clock('timezone_minute');
+----
+db error: ERROR: "interval" units "timezone_minute" not recognized
+
+
+statement error
+EXECUTE pause_clock('julian');
+----
+db error: ERROR: "interval" units "julian" not recognized
+
+
+query
+EXECUTE pause_clock('minute');
+----
+elapsed
+2
+
+statement ok
+DEALLOCATE pause_clock;

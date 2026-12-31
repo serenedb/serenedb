@@ -61,6 +61,7 @@ static const DefaultOptimizerType internal_optimizer_types[] = {
   {"window_rewriter", OptimizerType::ROW_NUMBER_REWRITER},
   {"partitioned_execution", OptimizerType::PARTITIONED_EXECUTION},
   {"partial_aggregate_pushdown", OptimizerType::PARTIAL_AGGREGATE_PUSHDOWN},
+  {"semi_join_reduction", OptimizerType::SEMI_JOIN_REDUCTION},
   {"remote_pushdown", OptimizerType::REMOTE_PUSHDOWN},
   {"grouping_sets", OptimizerType::GROUPING_SETS},
   {"type_pushdown", OptimizerType::TYPE_PUSHDOWN},

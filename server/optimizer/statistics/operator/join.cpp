@@ -493,17 +493,43 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   return result;
 }
 
-static double CountValues(const Value& min, const Value& max) {
-  return max.GetValue<double>() - min.GetValue<double>() + 1;
+static double StoredNumber(const Value& value) {
+  switch (value.type().InternalType()) {
+    case PhysicalType::INT32:
+      return value.GetValueUnsafe<int32_t>();
+    case PhysicalType::INT64:
+      return static_cast<double>(value.GetValueUnsafe<int64_t>());
+    default:
+      return value.GetValue<double>();
+  }
+}
+
+static double CountValues(const BaseStatistics& stats) {
+  return StoredNumber(NumericStats::Max(stats)) -
+         StoredNumber(NumericStats::Min(stats)) + 1;
+}
+
+double StatisticsPropagator::MatchingShareOfRange(
+  const BaseStatistics& column, const BaseStatistics& other,
+  const ExpressionType comparison) {
+  if (column.GetType() != other.GetType() ||
+      !TypeIsIntegral(column.GetType().InternalType()) ||
+      !NumericStats::HasMinMax(column) || !NumericStats::HasMinMax(other)) {
+    return 1;
+  }
+  const auto matching = column.ToUnique();
+  const auto matching_other = other.ToUnique();
+  UpdateFilterStatistics(*matching, *matching_other, comparison);
+  return std::max(0.0, CountValues(*matching)) / CountValues(column);
 }
 
 void StatisticsPropagator::CreateFilterFromJoinStats(
   std::unique_ptr<LogicalOperator>& child, std::unique_ptr<Expression>& expr,
   const BaseStatistics& stats_before, const BaseStatistics& stats_after,
   double max_kept_share) {
-  // Only do this for integral colref's that have stats
+  // Only do this for colref's stored as integers that have stats
   if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
-      !expr->GetReturnType().IsIntegral() ||
+      !TypeIsIntegral(expr->GetReturnType().InternalType()) ||
       !NumericStats::HasMinMax(stats_before) ||
       !NumericStats::HasMinMax(stats_after)) {
     return;
@@ -514,8 +540,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   auto max_before = NumericStats::Max(stats_before);
   auto min_after = NumericStats::Min(stats_after);
   auto max_after = NumericStats::Max(stats_after);
-  if (CountValues(min_after, max_after) >
-      max_kept_share * CountValues(min_before, max_before)) {
+  if (CountValues(stats_after) > max_kept_share * CountValues(stats_before)) {
     return;
   }
 

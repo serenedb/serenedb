@@ -1993,9 +1993,23 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   }
   const bool decides_mark =
     join_type == JoinType::MARK || FiltersByMark(correlated_join);
+  const bool one_row_decides =
+    (join_type == JoinType::SEMI || join_type == JoinType::ANTI) &&
+    absl::c_count_if(join_conditions, [](const JoinCondition& condition) {
+      return !condition.IsEquality();
+    }) == 1;
+  const auto takes_range = [&](const ExpressionType comparison) {
+    return one_row_decides &&
+           (comparison == ExpressionType::COMPARE_LESSTHAN ||
+            comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO ||
+            comparison == ExpressionType::COMPARE_GREATERTHAN ||
+            comparison == ExpressionType::COMPARE_GREATERTHANOREQUALTO);
+  };
   if ((decides_mark || join_type == JoinType::SINGLE) &&
-      absl::c_none_of(join_conditions, [](const JoinCondition& condition) {
-        return condition.IsEquality();
+      absl::c_none_of(join_conditions, [&](const JoinCondition& condition) {
+        return condition.IsEquality() ||
+               (condition.IsComparison() &&
+                takes_range(condition.GetComparisonType()));
       })) {
     return false;
   }
@@ -2064,8 +2078,9 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
     const bool is_equality = entry->IsEquality();
     if (!is_equality) {
       if (comparison != ExpressionType::COMPARE_DISTINCT_FROM &&
-          (comparison != ExpressionType::COMPARE_NOTEQUAL ||
-           (decides_mark &&
+          ((comparison != ExpressionType::COMPARE_NOTEQUAL &&
+            !takes_range(comparison)) ||
+           (join_type == JoinType::MARK &&
             !nullability.IsNotNull(*correlated_join.children[0],
                                    correlated_condition.GetLHS())))) {
         return false;

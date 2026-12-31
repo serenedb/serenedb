@@ -13,11 +13,16 @@
 
 #include <absl/algorithm/container.h>
 
+#include <functional>
+#include <utility>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/empty_result.hpp"
@@ -66,6 +71,40 @@ static bool ReadsAggregates(const LogicalAggregate& aggr,
     expr, [&](const BoundColumnRefExpression& column) {
       return column.Binding().table_index == aggr.aggregate_index;
     });
+}
+
+static bool IsColumnOrItsCast(const Expression& expr) {
+  const auto& value =
+    BoundCastExpression::IsCast(expr)
+      ? BoundCastExpression::Child(downCast<BoundFunctionExpression>(expr))
+      : expr;
+  return value.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
+}
+
+static bool BoundsInput(const LogicalAggregate& aggr,
+                        const Expression& filter) {
+  if (!BoundComparisonExpression::IsComparison(filter)) {
+    return false;
+  }
+  auto& comparison = downCast<BoundFunctionExpression>(filter);
+  auto type = comparison.GetExpressionType();
+  std::reference_wrapper<const Expression> output =
+    BoundComparisonExpression::Left(comparison);
+  std::reference_wrapper<const Expression> limit =
+    BoundComparisonExpression::Right(comparison);
+  if (limit.get().GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+    std::swap(output, limit);
+    type = FlipComparisonExpression(type);
+  }
+  const auto limit_class = limit.get().GetExpressionClass();
+  if (output.get().GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
+      (limit_class != ExpressionClass::BOUND_CONSTANT &&
+       limit_class != ExpressionClass::BOUND_PARAMETER)) {
+    return false;
+  }
+  const auto input = aggr.BoundedInput(
+    downCast<BoundColumnRefExpression>(output.get()).Binding(), type);
+  return input && IsColumnOrItsCast(*input) && !input->CanThrow();
 }
 
 static std::unique_ptr<Expression> ReplaceFirstValues(
@@ -128,7 +167,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(
       f.ExtractBindings();
     }
     if (f.bindings.contains(aggr.aggregate_index) &&
-        (!keeps_any_row || f.filter->IsVolatile())) {
+        (f.filter->IsVolatile() ||
+         !(keeps_any_row || BoundsInput(aggr, *f.filter)))) {
       // filter on aggregate: cannot pushdown
       continue;
     }

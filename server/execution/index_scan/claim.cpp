@@ -36,6 +36,7 @@
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
@@ -761,6 +762,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   if (unique && *unique <= 1) {
     g.in_order = false;
   }
+  bool bounds_move = absl::c_any_of(
+    g.col_filters,
+    [](const ScanGlobalState::ColFilter& cf) { return cf.is_dynamic; });
+  SDB_IF_FAILURE("classify_segments_keep_dead") { bounds_move = true; }
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
   std::vector<duckdb::RowGroupOrderKey> keys;
@@ -795,7 +800,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       (count > 1 || (by_place && version.entries[seg]->runs->size() > 1)) &&
       !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
-    if (split && !ordered && !g.col_filters.empty() && threads > 1) {
+    if (split && !ordered && bounds_move && threads > 1) {
       ClassifySegmentColFilters(sub, g, g.col_filters, states, cls);
       if (cls.segment_dead) {
         continue;

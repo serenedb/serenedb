@@ -2118,8 +2118,7 @@ TEST_F(ColumnValuesTest, StructsWithoutValidityCopyTheirFieldsWithoutIt) {
     {
       irs::ColWriter w{dir.Tracker(name)};
       auto& cw = w.OpenColumn(
-        kId, type,
-        {.skip_validity = skip_validity, .row_group_size = kRgSize});
+        kId, type, {.skip_validity = skip_validity, .row_group_size = kRgSize});
       irs::ReadContext context{src};
       irs::ColumnSource from{*source, context, kRows};
       ASSERT_TRUE(cw.CopyRows(0, from, 0, kRows, [] { return true; }));
@@ -2492,8 +2491,7 @@ TEST_F(ColumnValuesTest, ColumnsDeclaredUncompressedDecodeCopiedRows) {
   constexpr uint32_t kRgSize = 4096;
   constexpr uint64_t kRows = 3 * kRgSize;
   constexpr irs::field_id kId = 1;
-  const auto type =
-    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, 3);
+  const auto type = duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, 3);
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   std::vector<duckdb::Value> expected;
   WriteViaSql(dir, "src", kId, type,
@@ -2503,10 +2501,9 @@ TEST_F(ColumnValuesTest, ColumnsDeclaredUncompressedDecodeCopiedRows) {
               kRgSize, expected);
   irs::SegmentReader src = tests::OpenColReader(dir, "src");
   const auto& source = *src.Column(kId);
-  ASSERT_TRUE(
-    absl::c_none_of(source.Child()->DataBlocks(), [](const auto& block) {
-      return block.codec->kind == Kind::Plain;
-    }));
+  ASSERT_TRUE(absl::c_none_of(
+    source.Child()->DataBlocks(),
+    [](const auto& block) { return block.codec->kind == Kind::Plain; }));
   {
     irs::ColWriter w{dir.Tracker("dst")};
     auto& cw = w.OpenColumn(

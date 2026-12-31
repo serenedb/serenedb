@@ -2145,9 +2145,9 @@ TEST_P(MergeWriterTestCase, MergesWriteAColumnInItsDeclaredCompression) {
     SCOPED_TRACE(magic_enum::enum_name(compression));
     const irs::FunctionFieldOptions field_options{
       [compression](irs::field_id id) {
-        return irs::ColumnOptions{
-          .compression =
-            id == kTextId ? compression : irs::Compression::Default};
+        return irs::ColumnOptions{.compression = id == kTextId
+                                                   ? compression
+                                                   : irs::Compression::Default};
       },
       tests::MakeNormColumnIdProvider(),
       duckdb::DEFAULT_ROW_GROUP_SIZE,

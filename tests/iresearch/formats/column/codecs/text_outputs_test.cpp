@@ -127,10 +127,9 @@ class TextOutputsTest : public TestBase {
         sel.set_index(offered++, i);
       }
       duckdb::Vector scratch{LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
-      const auto kept = c.column.GatherFilter(tested, anchor, span, sel,
-                                              offered, *filter_state,
-                                              irs::NullCheckKind::None,
-                                              scratch);
+      const auto kept =
+        c.column.GatherFilter(tested, anchor, span, sel, offered, *filter_state,
+                              irs::NullCheckKind::None, scratch);
       if (kept == 0) {
         continue;
       }
@@ -178,8 +177,7 @@ TEST_F(TextOutputsTest, PointReadsAnswerLengthsOfTexts) {
                }};
   const auto texts = ExpectedRows(c);
   tests::IndexDir dir{TestEnv::MemoryRoot()};
-  ASSERT_NO_FATAL_FAILURE(
-    WriteCase(dir, c, texts, irs::Compression::Default));
+  ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, texts, irs::Compression::Default));
   irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(nullptr, col);
@@ -215,16 +213,16 @@ TEST_F(TextOutputsTest, LengthsAndSlicesOfTextsPartlyBeyondAscii) {
                                          " \xF0\x9F\x8C\x8D ", filler)}
                     : Value{absl::StrCat("summer ", g % 700, " ", filler)};
          }});
-  Check({"characters of every width", LogicalType::VARCHAR, All,
-         [](uint64_t g) {
-           static constexpr std::string_view kCharacters[] = {
-             "a", "\xC3\xA9", "\xE6\x97\xA5", "\xF0\x9F\x8C\x8D"};
-           std::string text;
-           for (uint64_t i = 0; i != g % 41; ++i) {
-             text += kCharacters[Mix(g % 3000 + i * 7919) % 4];
-           }
-           return Value{std::move(text)};
-         }});
+  Check(
+    {"characters of every width", LogicalType::VARCHAR, All, [](uint64_t g) {
+       static constexpr std::string_view kCharacters[] = {
+         "a", "\xC3\xA9", "\xE6\x97\xA5", "\xF0\x9F\x8C\x8D"};
+       std::string text;
+       for (uint64_t i = 0; i != g % 41; ++i) {
+         text += kCharacters[Mix(g % 3000 + i * 7919) % 4];
+       }
+       return Value{std::move(text)};
+     }});
 }
 
 }  // namespace

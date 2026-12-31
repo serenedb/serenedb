@@ -95,9 +95,7 @@ TEST_F(ColumnPathsTest, Texts) { TextCases(Check); }
 
 TEST_F(ColumnPathsTest, TextsOfNumbersInAFrame) { ShapedTextCases(Check); }
 
-TEST_F(ColumnPathsTest, RowGroupsThatEndInsideAVector) {
-  OddBlockCases(Check);
-}
+TEST_F(ColumnPathsTest, RowGroupsThatEndInsideAVector) { OddBlockCases(Check); }
 
 TEST_F(ColumnPathsTest, LargeRowGroups) { LargeGroupCases(Check); }
 
@@ -164,8 +162,9 @@ TEST_F(ColumnPathsTest, EveryPartOfAMappedFileIsReadInPlace) {
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(
         absl::StrCat(c.name, ", ", magic_enum::enum_name(compression)));
-      const auto path = test_dir() / absl::StrCat("mapped ", c.name, " ",
-                                                  static_cast<int>(compression));
+      const auto path =
+        test_dir() /
+        absl::StrCat("mapped ", c.name, " ", static_cast<int>(compression));
       std::filesystem::create_directories(path);
       tests::IndexDir dir{path.string()};
       ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
@@ -182,12 +181,14 @@ TEST_F(ColumnPathsTest, EveryPartOfAMappedFileIsReadInPlace) {
 
 TEST_F(ColumnPathsTest, APartThatFillsTheLastPageOfAMappedFileReadsBack) {
   for (const uint64_t rows : {512, 1024, 4096, 4608}) {
-    for (const LogicalType type :
-         {LogicalType::BIGINT, LogicalType::INTEGER}) {
+    for (const LogicalType type : {LogicalType::BIGINT, LogicalType::INTEGER}) {
       const auto width = duckdb::GetTypeIdSize(type.InternalType());
-      const Case c{absl::StrCat(rows, " of ", type.ToString()), type, All,
+      const Case c{absl::StrCat(rows, " of ", type.ToString()),
+                   type,
+                   All,
                    [&](uint64_t g) { return Wide(type, g); },
-                   rows * sizeof(int64_t) / width, 1 << 14};
+                   rows * sizeof(int64_t) / width,
+                   1 << 14};
       SCOPED_TRACE(c.name);
       const auto values = ExpectedRows(c);
       const auto path = test_dir() / absl::StrCat("page ", c.name);

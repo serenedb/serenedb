@@ -1483,10 +1483,9 @@ TEST_F(SortedMergeTest, ASmallReservationRunsOneUnitAtATimeAndMergesTheSame) {
       tests::InsertField(doc, text);
       WriteValue(doc, kBigint, duckdb::LogicalType::BIGINT,
                  duckdb::Value::BIGINT(key));
-      WriteValue(
-        doc, kText, duckdb::LogicalType::VARCHAR,
-        duckdb::Value{absl::StrCat(
-          key, std::string(200, static_cast<char>('a' + key % 3)))});
+      WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
+                 duckdb::Value{absl::StrCat(
+                   key, std::string(200, static_cast<char>('a' + key % 3)))});
     }
     _writer->Commit(batch);
   }

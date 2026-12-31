@@ -45,9 +45,8 @@ class MergedColumnsTest : public TestBase {
   static void Check(const Case& c) {
     SCOPED_TRACE(c.name);
     const auto rows = ExpectedRows(c);
-    const auto moved = RowsOf(c.rows, [&](uint64_t row) {
-      return rows[(row + 1000) % c.rows];
-    });
+    const auto moved =
+      RowsOf(c.rows, [&](uint64_t row) { return rows[(row + 1000) % c.rows]; });
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(magic_enum::enum_name(compression));
       ASSERT_NO_FATAL_FAILURE(CheckMergedRows(

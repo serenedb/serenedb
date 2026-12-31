@@ -1401,8 +1401,8 @@ TEST_F(ColumnCopyTest, CheapNeighbouringRangesShareAPart) {
 TEST_F(ColumnCopyTest, InputsOfAnotherCompressionAreEncodedAnew) {
   for (const auto from : tests::kCompressions) {
     _dir = MemoryDir();
-    _writer = OpenWriter(
-      _dir, WriterOptions(kRowGroup, Compressed(kReal, from)));
+    _writer =
+      OpenWriter(_dir, WriterOptions(kRowGroup, Compressed(kReal, from)));
     AddSegment(kEligibleRows, FillRow);
     AddSegment(kEligibleRows, FillRowWithNulls);
     for (const auto to : tests::kCompressions) {
@@ -1629,9 +1629,9 @@ TEST_F(ColumnCopyTest, ColumnsHoldingVariantsAreCopied) {
   const auto boxed_type = duckdb::LogicalType::STRUCT(
     {{"n", duckdb::LogicalType::INTEGER}, {"any", variant}});
   const auto any = [&](size_t row) {
-    const auto value =
-      row % 3 == 0 ? duckdb::Value::INTEGER(static_cast<int32_t>(row))
-                   : duckdb::Value::DOUBLE(RandomReal(row));
+    const auto value = row % 3 == 0
+                         ? duckdb::Value::INTEGER(static_cast<int32_t>(row))
+                         : duckdb::Value::DOUBLE(RandomReal(row));
     return value.DefaultCastAs(variant);
   };
   const auto fill = [&](irs::SegmentWriter::Batch& doc, size_t row) {

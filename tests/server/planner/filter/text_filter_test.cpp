@@ -349,9 +349,9 @@ TEST_F(TextFilterTest,
   };
   for (const auto& kind : kinds) {
     const auto& filter = *kind.filter;
-    for (const auto& pass : {Pass{true, 0, 97}, Pass{false, 0, 97},
-                             Pass{false, 0, 1}, Pass{true, 2, 97},
-                             Pass{false, 2, 97}}) {
+    for (const auto& pass :
+         {Pass{true, 0, 97}, Pass{false, 0, 97}, Pass{false, 0, 1},
+          Pass{true, 2, 97}, Pass{false, 2, 97}}) {
       SCOPED_TRACE(absl::StrCat(kind.name, ", ", pass.room ? "room" : "no room",
                                 ", after ", pass.scans_before, " scans, every ",
                                 pass.stride, " rows"));

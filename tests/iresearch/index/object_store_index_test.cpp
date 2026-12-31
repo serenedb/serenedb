@@ -743,7 +743,8 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
   EXPECT_EQ(3, store.Requests().get);
 }
 
-TEST(ObjectStoreIndexTest, a_scan_of_a_dependent_column_fetches_its_source_ahead) {
+TEST(ObjectStoreIndexTest,
+     a_scan_of_a_dependent_column_fetches_its_source_ahead) {
   constexpr uint32_t kRgSize = 16 * 1024;
   constexpr uint64_t kRows = 32 * kRgSize;
   constexpr irs::field_id kOne = 1;

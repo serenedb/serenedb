@@ -395,10 +395,9 @@ void BmBlockUnpackSteps(benchmark::State& state) {
   for (auto _ : state) {
     auto* to = out.Next();
     for (size_t b = 0; b < kBlocks; ++b) {
-      blocks::UnpackSteps<U>(packed.data() + b * block_bytes,
-                             blocks::kBlockValues, kWidth,
-                             values[b * blocks::kBlockValues], U{1},
-                             to + b * blocks::kBlockValues);
+      blocks::UnpackSteps<U>(
+        packed.data() + b * block_bytes, blocks::kBlockValues, kWidth,
+        values[b * blocks::kBlockValues], U{1}, to + b * blocks::kBlockValues);
     }
     benchmark::DoNotOptimize(to);
     benchmark::ClobberMemory();

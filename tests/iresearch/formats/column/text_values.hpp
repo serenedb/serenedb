@@ -185,8 +185,8 @@ inline void ExpectFilterKeeps(irs::SegmentReader& r,
   }
 }
 
-inline std::vector<std::string> DescribedBlocks(const irs::SegmentReader& reader,
-                                                const irs::ColumnReader& col) {
+inline std::vector<std::string> DescribedBlocks(
+  const irs::SegmentReader& reader, const irs::ColumnReader& col) {
   irs::ReadContext ctx{reader};
   std::vector<std::string> described;
   for (size_t block = 0; block != col.DataBlocks().size(); ++block) {

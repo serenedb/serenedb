@@ -133,10 +133,10 @@ const std::vector<Shape>& Shapes() {
        return g % 13 == 0
                 ? Value{kFields}
                 : Value::STRUCT(
-                    kFields, {g % 3 == 0
-                                ? Value{LogicalType::INTEGER}
+                    kFields,
+                    {g % 3 == 0 ? Value{LogicalType::INTEGER}
                                 : Value::INTEGER(static_cast<int32_t>(g)),
-                              Value{absl::StrCat("text ", g % 20)}});
+                     Value{absl::StrCat("text ", g % 20)}});
      }},
   };
   return kShapes;
@@ -145,8 +145,8 @@ const std::vector<Shape>& Shapes() {
 Table TableOf(uint64_t rows, uint32_t group, Compression compression) {
   Table table;
   for (const auto& shape : Shapes()) {
-    table.push_back({shape.name, shape.type, RowsOf(rows, shape.value),
-                     compression, group});
+    table.push_back(
+      {shape.name, shape.type, RowsOf(rows, shape.value), compression, group});
   }
   return table;
 }
@@ -164,8 +164,8 @@ class RowGroupsTest : public TestBase {};
 TEST_F(RowGroupsTest, RowGroupsOfEverySmallSizeReadBack) {
   for (const uint32_t group : {1, 2, 63, 64, 65, 127, 128, 129, 700}) {
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(absl::StrCat(group, " rows, ",
-                                magic_enum::enum_name(compression)));
+      SCOPED_TRACE(
+        absl::StrCat(group, " rows, ", magic_enum::enum_name(compression)));
       ASSERT_NO_FATAL_FAILURE(CheckWritten(
         TableOf(uint64_t{group} * 3 + group / 2 + 1, group, compression),
         /*every_read=*/group <= 129));
@@ -174,10 +174,11 @@ TEST_F(RowGroupsTest, RowGroupsOfEverySmallSizeReadBack) {
 }
 
 TEST_F(RowGroupsTest, RowGroupsAroundTheSizeOfABlockReadBack) {
-  for (const uint32_t group : {1023, 1024, 1025, 1151, 1153, 2047, 2049, 3000}) {
+  for (const uint32_t group :
+       {1023, 1024, 1025, 1151, 1153, 2047, 2049, 3000}) {
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(absl::StrCat(group, " rows, ",
-                                magic_enum::enum_name(compression)));
+      SCOPED_TRACE(
+        absl::StrCat(group, " rows, ", magic_enum::enum_name(compression)));
       ASSERT_NO_FATAL_FAILURE(CheckWritten(
         TableOf(uint64_t{group} * 2 + group / 2 + 1, group, compression),
         /*every_read=*/group == 1025));
@@ -198,10 +199,9 @@ TEST_F(RowGroupsTest, RowGroupsThatStartAnywhereReadBack) {
       starts.push_back(start);
       start += block.tuple_count;
     }
-    EXPECT_EQ(
-      (std::vector<uint64_t>{0, 1, 4, 1031, 1032, 5000, 5129, 12000, 12288,
-                             16384}),
-      starts);
+    EXPECT_EQ((std::vector<uint64_t>{0, 1, 4, 1031, 1032, 5000, 5129, 12000,
+                                     12288, 16384}),
+              starts);
     ASSERT_NO_FATAL_FAILURE(CheckTable(reader, table));
   }
 }
@@ -260,8 +260,8 @@ std::vector<NestedShape> NestedShapes() {
   const auto pair = LogicalType::STRUCT(
     {{"number", LogicalType::INTEGER}, {"text", LogicalType::VARCHAR}});
   const auto pairs = LogicalType::LIST(pair);
-  const auto inner = LogicalType::STRUCT(
-    {{"price", LogicalType::DOUBLE}, {"numbers", numbers}});
+  const auto inner =
+    LogicalType::STRUCT({{"price", LogicalType::DOUBLE}, {"numbers", numbers}});
   const auto fields = LogicalType::STRUCT(
     {{"id", LogicalType::BIGINT}, {"texts", texts}, {"inner", inner}});
   const auto vector = LogicalType::ARRAY(LogicalType::FLOAT, 3);
@@ -286,9 +286,9 @@ std::vector<NestedShape> NestedShapes() {
   const auto pair_at = [=](uint64_t row, uint64_t i) {
     return (row + i) % 9 == 4
              ? Value{pair}
-             : Value::STRUCT(pair,
-                             {Value::INTEGER(static_cast<int32_t>(row + i)),
-                              text(row, i)});
+             : Value::STRUCT(
+                 pair,
+                 {Value::INTEGER(static_cast<int32_t>(row + i)), text(row, i)});
   };
   return {
     {"lists of numbers", numbers,
@@ -299,9 +299,8 @@ std::vector<NestedShape> NestedShapes() {
      }},
     {"lists of texts", texts,
      [=](uint64_t row, uint32_t group) {
-       return NullOf(row, group)
-                ? Value{texts}
-                : texts_at(row, ElementsOf(row, group, 5000));
+       return NullOf(row, group) ? Value{texts}
+                                 : texts_at(row, ElementsOf(row, group, 5000));
      }},
     {"lists of nulls", numbers,
      [=](uint64_t row, uint32_t group) {
@@ -339,19 +338,19 @@ std::vector<NestedShape> NestedShapes() {
          {number(row, 0), row % 5 == 0 ? Value{texts} : texts_at(row, count),
           row % 6 == 1
             ? Value{inner}
-            : Value::STRUCT(
-                inner, {Value::DOUBLE(static_cast<double>(row % 1000) / 4),
-                        numbers_at(row, 4 * count)})});
+            : Value::STRUCT(inner,
+                            {Value::DOUBLE(static_cast<double>(row % 1000) / 4),
+                             numbers_at(row, 4 * count)})});
      }},
     {"lists of vectors", vectors,
      [=](uint64_t row, uint32_t group) {
        return list_of(vector, ElementsOf(row, group, 2000), [&](uint64_t i) {
          return i % 10 == 9
                   ? Value{vector}
-                  : Value::ARRAY(
-                      LogicalType::FLOAT,
-                      {Value::FLOAT(static_cast<float>(row)),
-                       Value::FLOAT(static_cast<float>(i) / 2), Value::FLOAT(1)});
+                  : Value::ARRAY(LogicalType::FLOAT,
+                                 {Value::FLOAT(static_cast<float>(row)),
+                                  Value::FLOAT(static_cast<float>(i) / 2),
+                                  Value::FLOAT(1)});
        });
      }},
   };
@@ -398,8 +397,8 @@ TEST_F(RowGroupsTest, ListsOfEveryTypeBesideRowGroupsWithoutElementsReadBack) {
       return Value::LIST(element, std::move(values));
     });
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(
-        absl::StrCat(type.ToString(), ", ", magic_enum::enum_name(compression)));
+      SCOPED_TRACE(absl::StrCat(type.ToString(), ", ",
+                                magic_enum::enum_name(compression)));
       ASSERT_NO_FATAL_FAILURE(
         CheckWritten({{type.ToString(), type, rows, compression, kGroup}},
                      /*every_read=*/true));
@@ -414,11 +413,13 @@ TEST_F(RowGroupsTest, MergedListsOfNoneAndOfThousandsOfElementsReadBack) {
     std::vector<Table> tables(2);
     for (const auto& shape : NestedShapes()) {
       for (uint64_t at = 0; at != tables.size(); ++at) {
-        tables[at].push_back(
-          {shape.name, shape.type, RowsOf(5000 + at * 317, [&](uint64_t row) {
-             return shape.value(row + at * 2000, kGroup);
-           }),
-           compression, kGroup});
+        tables[at].push_back({shape.name, shape.type,
+                              RowsOf(5000 + at * 317,
+                                     [&](uint64_t row) {
+                                       return shape.value(row + at * 2000,
+                                                          kGroup);
+                                     }),
+                              compression, kGroup});
       }
     }
     ASSERT_NO_FATAL_FAILURE(
@@ -458,7 +459,8 @@ std::vector<Shape> LongTexts() {
      }},
     {"one of three megabytes", LogicalType::VARCHAR,
      [=](uint64_t g) {
-       return text(g == 123 ? Letters(g, 3'000'000) : absl::StrCat("short ", g));
+       return text(g == 123 ? Letters(g, 3'000'000)
+                            : absl::StrCat("short ", g));
      }},
     {"bytes", LogicalType::BLOB,
      [](uint64_t g) {
@@ -493,9 +495,9 @@ TEST_F(RowGroupsTest, MergedVeryLongTextsReadBack) {
     for (const auto& shape : LongTexts()) {
       for (uint64_t at = 0; at != tables.size(); ++at) {
         tables[at].push_back(
-          {shape.name, shape.type, RowsOf(450 + at * 200, [&](uint64_t row) {
-             return shape.value(row + at * 60);
-           }),
+          {shape.name, shape.type,
+           RowsOf(450 + at * 200,
+                  [&](uint64_t row) { return shape.value(row + at * 60); }),
            compression, kGroup});
       }
     }
@@ -525,12 +527,11 @@ TEST_F(RowGroupsTest, PartsBeyondWhatMayWaitForTheirRowGroupReadBack) {
                             }),
                      Compression::Compact, kGroup});
   }
-  table.push_back({"too large to wait", LogicalType::VARCHAR,
-                   RowsOf(2 * kGroup,
-                          [&](uint64_t row) {
-                            return Value{Letters(row * 10 + 7, 150000)};
-                          }),
-                   Compression::Compact, kGroup});
+  table.push_back(
+    {"too large to wait", LogicalType::VARCHAR,
+     RowsOf(2 * kGroup,
+            [&](uint64_t row) { return Value{Letters(row * 10 + 7, 150000)}; }),
+     Compression::Compact, kGroup});
   table.push_back({"follows", LogicalType::VARCHAR, follower(1000),
                    Compression::Compact, kGroup});
   tests::IndexDir dir{TestEnv::MemoryRoot()};
@@ -556,36 +557,35 @@ TEST_F(RowGroupsTest, RowGroupsCutShortForMemoryReadBack) {
   const auto user = [](uint64_t row) { return Mix(row) % 700; };
   const auto list = LogicalType::LIST(LogicalType::BIGINT);
   const Table table{
-    {"user", LogicalType::BIGINT, RowsOf(kCount,
-                                         [&](uint64_t row) {
-                                           return Value::BIGINT(
-                                             static_cast<int64_t>(
-                                               Mix(user(row)) >> 1));
-                                         }),
+    {"user", LogicalType::BIGINT,
+     RowsOf(kCount,
+            [&](uint64_t row) {
+              return Value::BIGINT(static_cast<int64_t>(Mix(user(row)) >> 1));
+            }),
      Compression::Compact, kGroup},
-    {"follows", LogicalType::BIGINT, RowsOf(kCount,
-                                            [&](uint64_t row) {
-                                              return Value::BIGINT(
-                                                static_cast<int64_t>(
-                                                  Mix(user(row) + 1) >> 1));
-                                            }),
+    {"follows", LogicalType::BIGINT,
+     RowsOf(kCount,
+            [&](uint64_t row) {
+              return Value::BIGINT(
+                static_cast<int64_t>(Mix(user(row) + 1) >> 1));
+            }),
      Compression::Compact, kGroup},
     {"a text that follows", LogicalType::VARCHAR,
      RowsOf(kCount,
             [&](uint64_t row) {
-              return row % 11 == 0
-                       ? Value{LogicalType::VARCHAR}
-                       : Value{absl::StrCat("city ", Mix(user(row) + 2) % 5000)};
+              return row % 11 == 0 ? Value{LogicalType::VARCHAR}
+                                   : Value{absl::StrCat(
+                                       "city ", Mix(user(row) + 2) % 5000)};
             }),
      Compression::Compact, kGroup},
-    {"a list", list, RowsOf(kCount,
-                            [&](uint64_t row) {
-                              return Value::LIST(
-                                LogicalType::BIGINT,
-                                std::vector<Value>(
-                                  row % 4,
-                                  Value::BIGINT(static_cast<int64_t>(row))));
-                            }),
+    {"a list", list,
+     RowsOf(kCount,
+            [&](uint64_t row) {
+              return Value::LIST(
+                LogicalType::BIGINT,
+                std::vector<Value>(row % 4,
+                                   Value::BIGINT(static_cast<int64_t>(row))));
+            }),
      Compression::Compact, kGroup},
   };
   for (const std::vector<size_t>& tight :
@@ -616,9 +616,8 @@ TEST_F(RowGroupsTest, RowsAppendedThroughASelectionAreTheRowsSelected) {
   constexpr uint32_t kGroup = 500;
   auto shapes = Shapes();
   for (const auto& nested : NestedShapes()) {
-    shapes.push_back({nested.name, nested.type, [=](uint64_t row) {
-                        return nested.value(row, kGroup);
-                      }});
+    shapes.push_back({nested.name, nested.type,
+                      [=](uint64_t row) { return nested.value(row, kGroup); }});
   }
   for (const auto& shape : shapes) {
     SCOPED_TRACE(shape.name);
@@ -644,8 +643,8 @@ TEST_F(RowGroupsTest, RowsAppendedThroughASelectionAreTheRowsSelected) {
       dir.Seal(kSeg, *w.TakeReader());
     }
     irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
-    ASSERT_NO_FATAL_FAILURE(CheckReads(
-      {reader, reader.Ctx(), *reader.Column(kField), rows, kGroup}));
+    ASSERT_NO_FATAL_FAILURE(
+      CheckReads({reader, reader.Ctx(), *reader.Column(kField), rows, kGroup}));
   }
 }
 
@@ -664,8 +663,7 @@ TEST_F(RowGroupsTest, RowGroupsOfOneValueSurviveMerges) {
      Value::HUGEINT(duckdb::hugeint_t{2, 1})},
     {Value{"one"}, Value{Letters(1, 700)}},
     {Value{""}, Value{"\n"}},
-    {Value::BLOB_RAW(std::string(20, '\xFF')),
-     Value::BLOB_RAW(std::string{})},
+    {Value::BLOB_RAW(std::string(20, '\xFF')), Value::BLOB_RAW(std::string{})},
   };
   const auto value = [&](const Pair& pair, uint64_t row) {
     switch (row / kGroup) {

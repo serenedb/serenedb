@@ -559,12 +559,12 @@ TEST_P(RerankExactDistancesTest, Rerank) {
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(
-  Compression, RerankExactDistancesTest,
-  ::testing::ValuesIn(tests::kCompressions),
-  [](const auto& info) {
-    return std::string{magic_enum::enum_name(info.param)};
-  });
+INSTANTIATE_TEST_SUITE_P(Compression, RerankExactDistancesTest,
+                         ::testing::ValuesIn(tests::kCompressions),
+                         [](const auto& info) {
+                           return std::string{
+                             magic_enum::enum_name(info.param)};
+                         });
 
 TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
   constexpr irs::field_id kId = 1;

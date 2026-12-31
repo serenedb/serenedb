@@ -65,16 +65,11 @@ enum class Shape {
 };
 
 constexpr std::pair<Shape, const char*> kShapes[] = {
-  {Shape::Numbers, "numbers"},
-  {Shape::Steps, "steps"},
-  {Shape::EvenSteps, "even_steps"},
-  {Shape::Runs, "runs"},
-  {Shape::Decimals, "decimals"},
-  {Shape::Doubles, "doubles"},
-  {Shape::Categories, "categories"},
-  {Shape::Titles, "titles"},
-  {Shape::NullsSparse, "nulls_1pct"},
-  {Shape::NullsDense, "nulls_30pct"},
+  {Shape::Numbers, "numbers"},        {Shape::Steps, "steps"},
+  {Shape::EvenSteps, "even_steps"},   {Shape::Runs, "runs"},
+  {Shape::Decimals, "decimals"},      {Shape::Doubles, "doubles"},
+  {Shape::Categories, "categories"},  {Shape::Titles, "titles"},
+  {Shape::NullsSparse, "nulls_1pct"}, {Shape::NullsDense, "nulls_30pct"},
 };
 
 uint64_t Rows() {
@@ -202,9 +197,8 @@ std::filesystem::path BenchDir(Shape shape, irs::Compression compression) {
   if (const char* e = std::getenv("SDB_BENCH_DIR")) {
     root = e;
   }
-  auto dir =
-    root / absl::StrCat("column_point_read_", static_cast<int>(shape), "_",
-                        magic_enum::enum_name(compression));
+  auto dir = root / absl::StrCat("column_point_read_", static_cast<int>(shape),
+                                 "_", magic_enum::enum_name(compression));
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   return dir;

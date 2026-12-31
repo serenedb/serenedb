@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/vector/dictionary.hpp"
-
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -48,6 +46,7 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/meta/enum_name.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
 #include "iresearch/vector/string.hpp"
@@ -128,9 +127,8 @@ class DictionaryTest : public TestBase {
 
   static std::vector<Entry> ScanEntries(const Opened& opened,
                                         const Value& value) {
-    return ScanEntries(opened.column,
-                       std::make_shared<irs::ReadContext>(opened.reader),
-                       value);
+    return ScanEntries(
+      opened.column, std::make_shared<irs::ReadContext>(opened.reader), value);
   }
 };
 
@@ -207,8 +205,7 @@ TEST_F(DictionaryTest, VectorsOfADictionaryKeepNoScanAlive) {
     const auto entries = ScanEntries(opened.column, std::move(ctx), kStatus);
     EXPECT_TRUE(scanned.expired());
     ASSERT_EQ(1, entries.size());
-    const auto& heap =
-      entries.front()->data.GetBufferRef()->GetAuxiliaryData();
+    const auto& heap = entries.front()->data.GetBufferRef()->GetAuxiliaryData();
     ASSERT_NE(nullptr, heap);
     EXPECT_TRUE(duckdb::ImmutableStrings::Certified(*heap));
   }
@@ -301,8 +298,8 @@ TEST_F(DictionaryTest, SelectionsAndFiltersReadTheKeptDictionary) {
       filtered, anchor, STANDARD_VECTOR_SIZE, sel, hits, *filter,
       irs::NullCheckKind::None, passed);
     for (duckdb::idx_t i = 0; i != count; ++i) {
-      ASSERT_NO_FATAL_FAILURE(ExpectText(passed, sel.get_index(i),
-                                         anchor + sel.get_index(i), value));
+      ASSERT_NO_FATAL_FAILURE(
+        ExpectText(passed, sel.get_index(i), anchor + sel.get_index(i), value));
     }
     if (anchor == 0) {
       continue;
@@ -571,13 +568,12 @@ TEST_F(DictionaryTest, GathersThatTurnDenserOrSparserMatchTheTexts) {
   const std::vector<std::pair<std::string, std::function<uint64_t(uint64_t)>>>
     steps{
       {"every tenth", [](uint64_t) { return 10; }},
-      {"sparse, then every row",
-       [](uint64_t g) { return g < 3000 ? 10 : 1; }},
+      {"sparse, then every row", [](uint64_t g) { return g < 3000 ? 10 : 1; }},
       {"sparse, then sparser",
        [](uint64_t g) { return g % 20000 < 5000 ? 10 : 53; }},
       {"a few in every row group", [](uint64_t) { return 2111; }},
       {"runs", [](uint64_t g) { return g % 16 < 4 ? 1 : 23; }},
-    };
+  };
   for (const auto* value : {&distinct, &repeated}) {
     for (const bool has_room : {true, false}) {
       SCOPED_TRACE(absl::StrCat(value == &distinct ? "distinct" : "repeated",
@@ -695,9 +691,9 @@ TEST_F(DictionaryTest, FiltersLetGoOfTheRowGroupsTheyPassed) {
       expected += kStatus(anchor + i).has_value() ? 1 : 0;
     }
     duckdb::Vector out{opened.column.Type(), STANDARD_VECTOR_SIZE};
-    kept += opened.column.GatherFilter(state, anchor, span, sel, span,
-                                       *filter_state, irs::NullCheckKind::None,
-                                       out);
+    kept +=
+      opened.column.GatherFilter(state, anchor, span, sel, span, *filter_state,
+                                 irs::NullCheckKind::None, out);
     EXPECT_LE(state.segments.size(), 2) << "row " << anchor;
     EXPECT_LE(state.st.previous_states.size(), 1) << "row " << anchor;
   }
@@ -795,13 +791,11 @@ TEST_F(DictionaryTest, DictionariesTooLargeToHoldReadBack) {
       [&](const std::optional<std::string>& v) { return v && *v < from; });
     out.emplace_back(tests::NullChecked(true),
                      [](const std::optional<std::string>& v) { return !v; });
-    out.emplace_back(tests::Rowwise([](const duckdb::Value& v) {
-                       return !v.IsNull() &&
-                              duckdb::StringValue::Get(v)[4] == '7';
-                     }),
-                     [](const std::optional<std::string>& v) {
-                       return v && (*v)[4] == '7';
-                     });
+    out.emplace_back(
+      tests::Rowwise([](const duckdb::Value& v) {
+        return !v.IsNull() && duckdb::StringValue::Get(v)[4] == '7';
+      }),
+      [](const std::optional<std::string>& v) { return v && (*v)[4] == '7'; });
     return out;
   }();
   for (size_t i = 0; i != filters.size(); ++i) {

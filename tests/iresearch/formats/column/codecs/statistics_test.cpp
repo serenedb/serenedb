@@ -77,13 +77,12 @@ class ColumnStatisticsTest : public TestBase {
       stats.GetType().InternalType() == duckdb::PhysicalType::VARCHAR;
     duckdb::hugeint_t sum{0};
     for (const auto& value : given) {
-      const auto term =
-        texts ? duckdb::hugeint_t{static_cast<int64_t>(
-                  duckdb::StringValue::Get(value).size())}
-        : value.type().id() == duckdb::LogicalTypeId::DECIMAL
-          ? duckdb::IntegralValue::Get(value)
-          : value.DefaultCastAs(LogicalType::HUGEINT)
-              .GetValue<duckdb::hugeint_t>();
+      const auto term = texts ? duckdb::hugeint_t{static_cast<int64_t>(
+                                  duckdb::StringValue::Get(value).size())}
+                        : value.type().id() == duckdb::LogicalTypeId::DECIMAL
+                          ? duckdb::IntegralValue::Get(value)
+                          : value.DefaultCastAs(LogicalType::HUGEINT)
+                              .GetValue<duckdb::hugeint_t>();
       if (!duckdb::Hugeint::TryAddInPlace(sum, term)) {
         return;
       }
@@ -110,9 +109,8 @@ class ColumnStatisticsTest : public TestBase {
     EXPECT_EQ(longest, StringStats::MaxStringLength(stats));
     ASSERT_TRUE(StringStats::MinStringLength(stats).IsValid());
     EXPECT_EQ(shortest, StringStats::MinStringLength(stats).GetIndex());
-    EXPECT_EQ(
-      !ascii && stats.GetType().id() == duckdb::LogicalTypeId::VARCHAR,
-      StringStats::CanContainUnicode(stats));
+    EXPECT_EQ(!ascii && stats.GetType().id() == duckdb::LogicalTypeId::VARCHAR,
+              StringStats::CanContainUnicode(stats));
     ASSERT_TRUE(StringStats::HasMinMax(stats));
     const auto [least, most] = absl::c_minmax_element(texts);
     const auto low = StringStats::Min(stats);
@@ -139,8 +137,8 @@ class ColumnStatisticsTest : public TestBase {
       for (const auto& form :
            FilterForms(stats.GetType(), key[0], key[1], key[2])) {
         const auto verdict = form.filter.CheckStatistics(stats);
-        const auto passing = static_cast<size_t>(
-          absl::c_count_if(rows, [&](const Value& v) { return form.passes(v); }));
+        const auto passing = static_cast<size_t>(absl::c_count_if(
+          rows, [&](const Value& v) { return form.passes(v); }));
         SCOPED_TRACE(absl::StrCat(form.name, " ", key[0].ToString(), " ",
                                   key[1].ToString(), " ", key[2].ToString()));
         switch (verdict) {
@@ -190,8 +188,7 @@ class ColumnStatisticsTest : public TestBase {
           break;
         }
         const auto [least, most] = absl::c_minmax_element(given, Less);
-        EXPECT_TRUE(
-          Value::NotDistinctFrom(*least, NumericStats::Min(stats)))
+        EXPECT_TRUE(Value::NotDistinctFrom(*least, NumericStats::Min(stats)))
           << least->ToString() << " != " << NumericStats::Min(stats).ToString();
         EXPECT_TRUE(Value::NotDistinctFrom(*most, NumericStats::Max(stats)))
           << most->ToString() << " != " << NumericStats::Max(stats).ToString();
@@ -206,8 +203,8 @@ class ColumnStatisticsTest : public TestBase {
   static void Check(const Case& c) {
     SCOPED_TRACE(c.name);
     const auto rows = ExpectedRows(c);
-    const auto some = absl::c_find_if(
-      rows, [](const Value& v) { return !v.IsNull(); });
+    const auto some =
+      absl::c_find_if(rows, [](const Value& v) { return !v.IsNull(); });
     const auto other = some == rows.end() ? Value{c.type} : *some;
     for (const auto compression : kCompressions) {
       SCOPED_TRACE(magic_enum::enum_name(compression));
@@ -422,15 +419,17 @@ TEST_F(ColumnStatisticsTest, RowGroupsOfOneValueStoreNothingBesideIt) {
                ? Value::DATE(duckdb::date_t{static_cast<int32_t>(v)})
                : Int(type, v);
     };
-    const Case c{"one value or almost", type,
-                 [](uint64_t g) {
-                   return g / kGroup != 1 && (g / kGroup != 4 || g % 3 != 0);
-                 },
-                 [&](uint64_t g) {
-                   return value(g / kGroup == 2 && g % kGroup == 2000 ? 12
-                                                                      : 11);
-                 },
-                 kinds.size() * kGroup, kGroup};
+    const Case c{
+      "one value or almost",
+      type,
+      [](uint64_t g) {
+        return g / kGroup != 1 && (g / kGroup != 4 || g % 3 != 0);
+      },
+      [&](uint64_t g) {
+        return value(g / kGroup == 2 && g % kGroup == 2000 ? 12 : 11);
+      },
+      kinds.size() * kGroup,
+      kGroup};
     const auto rows = ExpectedRows(c);
     for (const auto compression :
          {irs::Compression::Default, irs::Compression::Compact}) {
@@ -447,8 +446,7 @@ TEST_F(ColumnStatisticsTest, RowGroupsOfOneValueStoreNothingBesideIt) {
           EXPECT_EQ(0, blocks[group].byte_size) << group;
         }
       }
-      ASSERT_NO_FATAL_FAILURE(
-        CheckWholeScan({r, r.Ctx(), *col, rows, kGroup}));
+      ASSERT_NO_FATAL_FAILURE(CheckWholeScan({r, r.Ctx(), *col, rows, kGroup}));
     }
   }
 }
@@ -549,9 +547,9 @@ TEST_F(ColumnStatisticsTest, NullsOfNestedColumnsAreCountedPerRowGroup) {
       size_t all_nulls = 0;
       for (const auto& block : blocks) {
         SCOPED_TRACE(first);
-        const auto nulls = static_cast<size_t>(absl::c_count_if(
-          std::span{rows}.subspan(first, block.tuple_count),
-          [](const Value& v) { return v.IsNull(); }));
+        const auto nulls = static_cast<size_t>(
+          absl::c_count_if(std::span{rows}.subspan(first, block.tuple_count),
+                           [](const Value& v) { return v.IsNull(); }));
         EXPECT_EQ(Kind::Nulls, block.codec->kind);
         EXPECT_EQ(nulls, block.statistics.NullCount().GetIndex());
         EXPECT_EQ(block.tuple_count - nulls,
@@ -578,19 +576,19 @@ TEST_F(ColumnStatisticsTest, VectorsOfOneValueAreConstantVectors) {
     const auto end = std::min<uint64_t>(pos + STANDARD_VECTOR_SIZE, kValues);
     return pos / kRun == (end - 1) / kRun;
   };
-  for (const LogicalType type :
-       {LogicalType::BOOLEAN, LogicalType::SMALLINT, LogicalType::BIGINT,
-        LogicalType::UBIGINT}) {
+  for (const LogicalType type : {LogicalType::BOOLEAN, LogicalType::SMALLINT,
+                                 LogicalType::BIGINT, LogicalType::UBIGINT}) {
     SCOPED_TRACE(type.ToString());
-    const Case c{"long runs", type, All,
-                 [&](uint64_t g) {
-                   return Int(type, static_cast<int64_t>(g / kRun % 2));
-                 },
-                 kValues, 16384};
+    const Case c{
+      "long runs",
+      type,
+      All,
+      [&](uint64_t g) { return Int(type, static_cast<int64_t>(g / kRun % 2)); },
+      kValues,
+      16384};
     const auto rows = ExpectedRows(c);
     tests::IndexDir dir{TestEnv::MemoryRoot()};
-    ASSERT_NO_FATAL_FAILURE(
-      WriteCase(dir, c, rows, irs::Compression::Default));
+    ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, irs::Compression::Default));
     irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(nullptr, col);

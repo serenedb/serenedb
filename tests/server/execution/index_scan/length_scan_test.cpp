@@ -63,9 +63,9 @@ constexpr uint64_t kRows = 8 * kRgSize;
 constexpr irs::field_id kS = 1;
 constexpr irs::field_id kNext = 2;
 
-class LengthScanTest : public TestBase,
-                       public testing::WithParamInterface<
-                         std::tuple<irs::Compression, bool>> {};
+class LengthScanTest
+  : public TestBase,
+    public testing::WithParamInterface<std::tuple<irs::Compression, bool>> {};
 
 TEST_P(LengthScanTest, LengthsAndEmptinessNeverReadTheTexts) {
   const auto compression = std::get<0>(GetParam());
@@ -106,14 +106,14 @@ TEST_P(LengthScanTest, LengthsAndEmptinessNeverReadTheTexts) {
 
   tests::ScriptedFileSystem fs{mem.Fs()};
   auto meta = mem.ReadMeta("seg");
-  const auto written = tests::MakeSegment(
-    1, kRows, kRows, 0,
-    std::make_unique<irs::SegmentReader>(
-      irs::format_utils::OpenInput(fs, mem.Root(),
-                                   irs::FileName("seg", irs::kColFile),
-                                   mem.Written("seg").Size(irs::kColFile), {},
-                                   duckdb::MappedFileAccess::SEQUENTIAL),
-      std::move(meta)));
+  const auto written =
+    tests::MakeSegment(1, kRows, kRows, 0,
+                       std::make_unique<irs::SegmentReader>(
+                         irs::format_utils::OpenInput(
+                           fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                           mem.Written("seg").Size(irs::kColFile), {},
+                           duckdb::MappedFileAccess::SEQUENTIAL),
+                         std::move(meta)));
   const auto segment = written.View();
   const auto& r = written.segment->Reader();
   irs::ReadContext ctx{r};

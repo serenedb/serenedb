@@ -90,8 +90,8 @@ class ColumnFiltersTest : public TestBase {
     if (sorted.empty()) {
       return;
     }
-    const auto vectors = (c.Rows() + STANDARD_VECTOR_SIZE - 1) /
-                         uint64_t{STANDARD_VECTOR_SIZE};
+    const auto vectors =
+      (c.Rows() + STANDARD_VECTOR_SIZE - 1) / uint64_t{STANDARD_VECTOR_SIZE};
     for (const auto cmp :
          {Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_LESSTHAN,
           Cmp::COMPARE_GREATERTHAN, Cmp::COMPARE_GREATERTHANOREQUALTO}) {
@@ -158,10 +158,10 @@ class ColumnFiltersTest : public TestBase {
     for (const auto cmp : {Cmp::COMPARE_EQUAL, Cmp::COMPARE_NOTEQUAL,
                            Cmp::COMPARE_LESSTHAN, Cmp::COMPARE_GREATERTHAN}) {
       const auto filter = tests::Compared(cmp, key);
-      for (const uint64_t read : {uint64_t{40}, uint64_t{700},
-                                  uint64_t{STANDARD_VECTOR_SIZE}}) {
-        SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(cmp), " after ", read,
-                                  " rows"));
+      for (const uint64_t read :
+           {uint64_t{40}, uint64_t{700}, uint64_t{STANDARD_VECTOR_SIZE}}) {
+        SCOPED_TRACE(
+          absl::StrCat(magic_enum::enum_name(cmp), " after ", read, " rows"));
         const auto filter_state = filter.State();
         auto state = c.Open();
         for (uint64_t anchor = 0; anchor < c.Rows();
@@ -280,11 +280,10 @@ TEST_F(ColumnFiltersTest, ConjunctionsOfRangesKeepTheirOverlap) {
   };
   const auto check = [&](const Case& c, const Value& lo, const Value& hi) {
     InEveryConfig(c, [&](const ColumnUnderTest& column) {
-      const auto at_least =
-        tests::RowwiseFilter::Passes{[&](const Value& v) {
-          return Holds(Cmp::COMPARE_GREATERTHANOREQUALTO, v, lo) &&
-                 Holds(Cmp::COMPARE_LESSTHAN, v, hi);
-        }};
+      const auto at_least = tests::RowwiseFilter::Passes{[&](const Value& v) {
+        return Holds(Cmp::COMPARE_GREATERTHANOREQUALTO, v, lo) &&
+               Holds(Cmp::COMPARE_LESSTHAN, v, hi);
+      }};
       std::vector<FilterForm> forms;
       forms.push_back(
         {"from the lower bound",
@@ -339,10 +338,9 @@ TEST_F(ColumnFiltersTest, BytesThatAreNoTextsCompareAsBytes) {
   };
   auto bumped = bytes(1);
   bumped.back() = static_cast<char>(bumped.back() + 1);
-  const Case c{"bytes of every value", LogicalType::BLOB, Periodic,
-               [&](uint64_t g) {
-                 return Value::BLOB_RAW(bytes((g * 7919) % 300));
-               }};
+  const Case c{
+    "bytes of every value", LogicalType::BLOB, Periodic,
+    [&](uint64_t g) { return Value::BLOB_RAW(bytes((g * 7919) % 300)); }};
   InEveryConfig(c, [&](const ColumnUnderTest& column) {
     for (const auto& key :
          {bytes(1), bumped, std::string(1, '\x80'), std::string{}}) {
@@ -353,9 +351,8 @@ TEST_F(ColumnFiltersTest, BytesThatAreNoTextsCompareAsBytes) {
           absl::StrCat(magic_enum::enum_name(cmp), " ", key.size(), " bytes"));
         const auto constant = Value::BLOB_RAW(key);
         ASSERT_NO_FATAL_FAILURE(CheckFilter(
-          column, {"", tests::Compared(cmp, constant), [&](const Value& v) {
-                     return Holds(cmp, v, constant);
-                   }}));
+          column, {"", tests::Compared(cmp, constant),
+                   [&](const Value& v) { return Holds(cmp, v, constant); }}));
       }
     }
   });
@@ -372,9 +369,8 @@ TEST_F(ColumnFiltersTest, KeysNoRowHoldsFindTheirNeighbours) {
           SCOPED_TRACE(
             absl::StrCat(magic_enum::enum_name(cmp), " ", key.ToString()));
           ASSERT_NO_FATAL_FAILURE(CheckFilter(
-            column, {"", tests::Compared(cmp, key), [&](const Value& v) {
-                       return Holds(cmp, v, key);
-                     }}));
+            column, {"", tests::Compared(cmp, key),
+                     [&](const Value& v) { return Holds(cmp, v, key); }}));
         }
       }
     });
@@ -382,11 +378,11 @@ TEST_F(ColumnFiltersTest, KeysNoRowHoldsFindTheirNeighbours) {
   const auto item = [](uint64_t k) {
     return absl::StrCat("item-", absl::Dec(3 * k, absl::kZeroPad7), "/x");
   };
-  check({"texts of a dictionary", LogicalType::VARCHAR, Periodic,
-         [&](uint64_t g) { return Value{item(Mix(g) % 1000)}; }},
-        {Value{item(127) + "~"}, Value{item(128)}, Value{item(0)},
-         Value{item(999)}, Value{"a"}, Value{"z"}, Value{""},
-         Value{item(500).substr(0, 9)}});
+  check(
+    {"texts of a dictionary", LogicalType::VARCHAR, Periodic,
+     [&](uint64_t g) { return Value{item(Mix(g) % 1000)}; }},
+    {Value{item(127) + "~"}, Value{item(128)}, Value{item(0)}, Value{item(999)},
+     Value{"a"}, Value{"z"}, Value{""}, Value{item(500).substr(0, 9)}});
   const auto blob = [](std::string_view text) {
     return Value::BLOB_RAW(std::string{text});
   };
@@ -406,9 +402,8 @@ TEST_F(ColumnFiltersTest, KeysNoRowHoldsFindTheirNeighbours) {
         {blob(""), blob("a"), blob(some.substr(0, 8)), blob(some.substr(0, 9)),
          blob(some.substr(0, 13)), blob(some),
          blob(absl::StrCat(some.substr(0, 16), zeros.substr(0, 1))),
-         blob(absl::StrCat(some.substr(0, 8), zeros.substr(0, 2))),
-         blob(zeros), blob("aaaaaaaatail-3"), blob("aaaaaaaatail-9"),
-         blob("b")});
+         blob(absl::StrCat(some.substr(0, 8), zeros.substr(0, 2))), blob(zeros),
+         blob("aaaaaaaatail-3"), blob("aaaaaaaatail-9"), blob("b")});
   check({"numbers with gaps", LogicalType::INTEGER, Periodic,
          [](uint64_t g) {
            return Value::INTEGER(static_cast<int32_t>(Mix(g) % 500 * 100));
@@ -464,18 +459,18 @@ TEST_F(ColumnFiltersTest, ListsOfKeysOfEverySizeMatchTheValues) {
   check({"numbers of every bit", LogicalType::BIGINT, All,
          [&](uint64_t g) { return number(Mix(g)); }},
         number);
-  check({"runs", LogicalType::SMALLINT, Periodic,
-         [](uint64_t g) {
-           return Value::SMALLINT(static_cast<int16_t>(g / 50 % 40));
-         }},
-        [](uint64_t i) {
-          return Value::SMALLINT(static_cast<int16_t>(1000 + i));
-        });
-  check({"prices", LogicalType::DOUBLE, Periodic,
-         [](uint64_t g) {
-           return Value::DOUBLE(static_cast<double>(1 + Mix(g) % 99999) / 100);
-         }},
-        [](uint64_t i) { return Value::DOUBLE(static_cast<double>(i) + 0.001); });
+  check(
+    {"runs", LogicalType::SMALLINT, Periodic,
+     [](uint64_t g) {
+       return Value::SMALLINT(static_cast<int16_t>(g / 50 % 40));
+     }},
+    [](uint64_t i) { return Value::SMALLINT(static_cast<int16_t>(1000 + i)); });
+  check(
+    {"prices", LogicalType::DOUBLE, Periodic,
+     [](uint64_t g) {
+       return Value::DOUBLE(static_cast<double>(1 + Mix(g) % 99999) / 100);
+     }},
+    [](uint64_t i) { return Value::DOUBLE(static_cast<double>(i) + 0.001); });
   for (const auto& type : std::vector<LogicalType>{
          LogicalType::UUID, LogicalType::DATE, LogicalType::BOOLEAN,
          LogicalType::HUGEINT, LogicalType::DECIMAL(38, 2)}) {

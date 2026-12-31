@@ -49,8 +49,8 @@
 namespace {
 
 using namespace tests::codecs;
-using irs::codecs::Kind;
 using irs::ColumnBlockMeta;
+using irs::codecs::Kind;
 
 constexpr irs::field_id kAfter = kField + 1;
 constexpr std::string_view kDamaged = "damaged";
@@ -61,7 +61,7 @@ struct Damage {
 };
 
 std::vector<Damage> DamagesOf(std::string_view what,
-                              uint64_t ColumnBlockMeta::*size) {
+                              uint64_t ColumnBlockMeta::* size) {
   const auto damage = [&](std::string_view how, auto&& make) {
     return Damage{absl::StrCat(what, how),
                   [=](ColumnBlockMeta& block) { make(block.*size); }};
@@ -72,8 +72,7 @@ std::vector<Damage> DamagesOf(std::string_view what,
     damage(" eight less",
            [](uint64_t& n) { n -= std::min<uint64_t>(n - 1, 8); }),
     damage(" eight more", [](uint64_t& n) { n += 8; }),
-    damage(" 64 less",
-           [](uint64_t& n) { n -= std::min<uint64_t>(n - 1, 64); }),
+    damage(" 64 less", [](uint64_t& n) { n -= std::min<uint64_t>(n - 1, 64); }),
     damage(" 64 more", [](uint64_t& n) { n += 64; }),
     damage(" halved", [](uint64_t& n) { n = (n + 1) / 2; }),
     damage(" doubled", [](uint64_t& n) { n *= 2; }),
@@ -157,26 +156,26 @@ class DamagedPartsTest : public TestBase {
       return scan;
     }
     const auto filter = tests::NullChecked(false);
-    const bool filtered = Refused(
-      dir, part, damage, field,
-      [&](irs::SegmentReader& r, const irs::ColumnReader& col) {
-        const auto filter_state = filter.State();
-        auto state = col.InitScan(r.Ctx());
-        const auto count = std::min<uint64_t>(
-          {col.RowCount(), rows.size(), STANDARD_VECTOR_SIZE});
-        duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-        for (duckdb::idx_t i = 0; i != count; ++i) {
-          sel.set_index(i, i);
-        }
-        duckdb::Vector out{col.Type(), STANDARD_VECTOR_SIZE};
-        const auto kept =
-          col.GatherFilter(state, 0, count, sel, count, *filter_state,
-                           irs::NullCheckKind::None, out);
-        for (duckdb::idx_t i = 0; i != kept; ++i) {
-          ASSERT_NO_FATAL_FAILURE(
-            expect(out, sel.get_index(i), sel.get_index(i)));
-        }
-      });
+    const bool filtered =
+      Refused(dir, part, damage, field,
+              [&](irs::SegmentReader& r, const irs::ColumnReader& col) {
+                const auto filter_state = filter.State();
+                auto state = col.InitScan(r.Ctx());
+                const auto count = std::min<uint64_t>(
+                  {col.RowCount(), rows.size(), STANDARD_VECTOR_SIZE});
+                duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+                for (duckdb::idx_t i = 0; i != count; ++i) {
+                  sel.set_index(i, i);
+                }
+                duckdb::Vector out{col.Type(), STANDARD_VECTOR_SIZE};
+                const auto kept =
+                  col.GatherFilter(state, 0, count, sel, count, *filter_state,
+                                   irs::NullCheckKind::None, out);
+                for (duckdb::idx_t i = 0; i != kept; ++i) {
+                  ASSERT_NO_FATAL_FAILURE(
+                    expect(out, sel.get_index(i), sel.get_index(i)));
+                }
+              });
     EXPECT_EQ(scan, filtered);
     return scan;
   }
@@ -282,7 +281,8 @@ TEST_F(DamagedPartsTest, TextsUnderAWrongRowCountNeverReadOutside) {
   ShapedTextCases(Check<CheckCounts>);
 }
 
-TEST_F(DamagedPartsTest, DatesDecimalsAndIdsUnderAWrongRowCountNeverReadOutside) {
+TEST_F(DamagedPartsTest,
+       DatesDecimalsAndIdsUnderAWrongRowCountNeverReadOutside) {
   OtherTypeCases(Check<CheckCounts>);
 }
 
@@ -294,19 +294,18 @@ TEST_F(DamagedPartsTest, NullsOfNestedColumnsOfTheWrongSizeAreRefused) {
       {"runs", NullRuns},
       {"rare", Rare},
       {"irregular", [](uint64_t g) { return Mix(g) % 2 == 0; }},
-    };
+  };
   for (const auto& [name, valid] : shapes) {
     SCOPED_TRACE(name);
     std::vector<Value> rows;
     for (uint64_t g = 0; g != 4096; ++g) {
-      rows.push_back(valid(g)
-                       ? Value::STRUCT(
-                           type, {Value::BIGINT(static_cast<int64_t>(g % 90))})
-                       : Value{type});
+      rows.push_back(
+        valid(g)
+          ? Value::STRUCT(type, {Value::BIGINT(static_cast<int64_t>(g % 90))})
+          : Value{type});
     }
     tests::IndexDir dir{TestEnv::MemoryRoot()};
-    ASSERT_NO_FATAL_FAILURE(
-      Write(dir, type, rows, irs::Compression::Default));
+    ASSERT_NO_FATAL_FAILURE(Write(dir, type, rows, irs::Compression::Default));
     const Choose nulls = [](irs::SegmentMeta& meta) -> ColumnBlockMeta& {
       return meta.columns.front().validity.front();
     };
@@ -397,8 +396,8 @@ TEST_F(DamagedPartsTest, PartsThatFollowAnotherAreRefusedWhenEitherIsDamaged) {
      }},
     {"numbers with exceptions", LogicalType::BIGINT,
      [&](uint64_t row) {
-       return Value::BIGINT(static_cast<int64_t>(
-         row % 90 == 7 ? row : Mix(user(row) + 1) >> 1));
+       return Value::BIGINT(
+         static_cast<int64_t>(row % 90 == 7 ? row : Mix(user(row) + 1) >> 1));
      }},
     {"the same numbers", LogicalType::BIGINT, key},
   };
@@ -416,11 +415,10 @@ TEST_F(DamagedPartsTest, PartsThatFollowAnotherAreRefusedWhenEitherIsDamaged) {
       rows.push_back(follower.follows(row));
     }
     tests::IndexDir dir{TestEnv::MemoryRoot()};
-    ASSERT_NO_FATAL_FAILURE(WriteRelated(dir, LogicalType::BIGINT, source,
-                                         follower.type, rows));
+    ASSERT_NO_FATAL_FAILURE(
+      WriteRelated(dir, LogicalType::BIGINT, source, follower.type, rows));
     auto meta = dir.ReadMeta(kSeg);
-    const auto field =
-      dependent(meta).source_size != 0 ? kAfter : kField;
+    const auto field = dependent(meta).source_size != 0 ? kAfter : kField;
     const auto& expected = field == kAfter ? rows : source;
     const Choose part = field == kAfter ? dependent : Choose{FirstPart};
     ASSERT_NE(0, part(meta).source_size);

@@ -65,9 +65,8 @@ Value Number(uint64_t value) {
 
 size_t Dependent(const irs::ColumnReader& column) {
   size_t dependent = static_cast<size_t>(
-    absl::c_count_if(column.DataBlocks(), [](const auto& block) {
-      return block.source_size != 0;
-    }));
+    absl::c_count_if(column.DataBlocks(),
+                     [](const auto& block) { return block.source_size != 0; }));
   column.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
     dependent += Dependent(sub.column);
   });
@@ -120,46 +119,43 @@ std::vector<Source> Sources() {
 Table FollowersOf(const Source& source, uint64_t rows, bool source_has_nulls) {
   const auto key = [&](uint64_t row) { return source.key(row); };
   Table table;
-  table.push_back(
-    {source.name, source.type, RowsOf(rows, [&](uint64_t row) {
-       return source_has_nulls && Mix(row + 9) % 10 == 0
-                ? Value{source.type}
-                : source.value(key(row));
-     })});
-  table.push_back({"a number", LogicalType::BIGINT,
-                   RowsOf(rows, [&](uint64_t row) {
-                     return Number(Mix(key(row) + 1) >> 1);
+  table.push_back({source.name, source.type, RowsOf(rows, [&](uint64_t row) {
+                     return source_has_nulls && Mix(row + 9) % 10 == 0
+                              ? Value{source.type}
+                              : source.value(key(row));
                    })});
+  table.push_back(
+    {"a number", LogicalType::BIGINT, RowsOf(rows, [&](uint64_t row) {
+       return Number(Mix(key(row) + 1) >> 1);
+     })});
   table.push_back(
     {"a number with exceptions", LogicalType::INTEGER,
      RowsOf(rows, [&](uint64_t row) {
        return Value::INTEGER(static_cast<int32_t>(
          row % 1000 == 7 ? Mix(row) % 100000 : Mix(key(row) + 2) % 90000));
      })});
-  table.push_back({"a text", LogicalType::VARCHAR,
-                   RowsOf(rows, [&](uint64_t row) {
-                     return Value{
-                       absl::StrCat("city ", Mix(key(row) + 3) % 5000)};
-                   })});
+  table.push_back(
+    {"a text", LogicalType::VARCHAR, RowsOf(rows, [&](uint64_t row) {
+       return Value{absl::StrCat("city ", Mix(key(row) + 3) % 5000)};
+     })});
   table.push_back(
     {"a text with nulls", LogicalType::VARCHAR, RowsOf(rows, [&](uint64_t row) {
        return key(row) % 11 == 0 || row % 97 == 0
                 ? Value{LogicalType::VARCHAR}
                 : Value{absl::StrCat("street ", Mix(key(row) + 4) % 9000)};
      })});
-  table.push_back({"a double", LogicalType::DOUBLE,
-                   RowsOf(rows, [&](uint64_t row) {
-                     return Value::DOUBLE(
-                       static_cast<double>(Mix(key(row) + 5) % 1000000) / 100);
-                   })});
   table.push_back(
-    {"a number with nulls", LogicalType::SMALLINT,
-     RowsOf(rows, [&](uint64_t row) {
-       return Mix(row + 6) % 13 == 0
-                ? Value{LogicalType::SMALLINT}
-                : Value::SMALLINT(
-                    static_cast<int16_t>(Mix(key(row) + 7) % 30000));
+    {"a double", LogicalType::DOUBLE, RowsOf(rows, [&](uint64_t row) {
+       return Value::DOUBLE(static_cast<double>(Mix(key(row) + 5) % 1000000) /
+                            100);
      })});
+  table.push_back({"a number with nulls", LogicalType::SMALLINT,
+                   RowsOf(rows, [&](uint64_t row) {
+                     return Mix(row + 6) % 13 == 0
+                              ? Value{LogicalType::SMALLINT}
+                              : Value::SMALLINT(static_cast<int16_t>(
+                                  Mix(key(row) + 7) % 30000));
+                   })});
   return table;
 }
 
@@ -190,9 +186,9 @@ TEST_F(RelatedColumnsTest, ColumnsThatFollowFromAnotherReadBack) {
         if (compression == Compression::Compact) {
           EXPECT_NE(0, DependentOf(reader, table));
         }
-        ASSERT_NO_FATAL_FAILURE(CheckTable(
-          reader, table,
-          compression == Compression::Compact && !source_has_nulls));
+        ASSERT_NO_FATAL_FAILURE(
+          CheckTable(reader, table,
+                     compression == Compression::Compact && !source_has_nulls));
       }
     }
   }
@@ -249,13 +245,12 @@ TEST_F(RelatedColumnsTest, EqualWideColumnsReadBack) {
   CheckEqualColumns({
     {"wide numbers", LogicalType::HUGEINT,
      [](uint64_t row) {
-       return Value::HUGEINT(duckdb::hugeint_t{
-         static_cast<int64_t>(Mix(row) % 50), Mix(row + 1)});
+       return Value::HUGEINT(
+         duckdb::hugeint_t{static_cast<int64_t>(Mix(row) % 50), Mix(row + 1)});
      }},
     {"unsigned wide numbers", LogicalType::UHUGEINT,
      [](uint64_t row) {
-       return Value::UHUGEINT(
-         duckdb::uhugeint_t{Mix(row) % 50, Mix(row + 1)});
+       return Value::UHUGEINT(duckdb::uhugeint_t{Mix(row) % 50, Mix(row + 1)});
      }},
     {"wide decimals", LogicalType::DECIMAL(38, 2),
      [](uint64_t row) {
@@ -332,12 +327,10 @@ TEST_F(RelatedColumnsTest, SourcesAndFollowersReadTheSameBytesInAnyOrder) {
 }
 
 TEST_F(RelatedColumnsTest, ColumnsOfDifferentTypesWithTheSameBytesReadBack) {
-  const auto wide = RowsOf(kAllRows, [](uint64_t row) {
-    return Number(Mix(row) % 3000);
-  });
-  const auto random = RowsOf(kAllRows, [](uint64_t row) {
-    return Number(Mix(row) >> 2);
-  });
+  const auto wide =
+    RowsOf(kAllRows, [](uint64_t row) { return Number(Mix(row) % 3000); });
+  const auto random =
+    RowsOf(kAllRows, [](uint64_t row) { return Number(Mix(row) >> 2); });
   for (const auto compression : kCompressions) {
     SCOPED_TRACE(magic_enum::enum_name(compression));
     Table table;
@@ -350,7 +343,8 @@ TEST_F(RelatedColumnsTest, ColumnsOfDifferentTypesWithTheSameBytesReadBack) {
           const auto number = value.GetValue<int64_t>();
           switch (type.id()) {
             case duckdb::LogicalTypeId::DOUBLE:
-              column.rows.push_back(Value::DOUBLE(std::bit_cast<double>(number)));
+              column.rows.push_back(
+                Value::DOUBLE(std::bit_cast<double>(number)));
               break;
             case duckdb::LogicalTypeId::TIMESTAMP:
               column.rows.push_back(
@@ -428,8 +422,7 @@ TEST_F(RelatedColumnsTest, RowsMissingInASkewedSourceKeepTheirValueElsewhere) {
       const auto m = Mix(row);
       const auto whole =
         m % most * (m >> 20 & 255) / 256 * (m >> 28 & 255) / 256;
-      return whole * unit + unit -
-             (whole == 0 || (m >> 40) % 10 >= 3 ? 1 : 5);
+      return whole * unit + unit - (whole == 0 || (m >> 40) % 10 >= 3 ? 1 : 5);
     };
     for (const auto compression :
          {Compression::Default, Compression::Compact}) {
@@ -440,9 +433,9 @@ TEST_F(RelatedColumnsTest, RowsMissingInASkewedSourceKeepTheirValueElsewhere) {
         {"an amount", LogicalType::INTEGER,
          RowsOf(kRowCount,
                 [&](uint64_t row) {
-                  return missing(row) ? Value{LogicalType::INTEGER}
-                                      : Value::INTEGER(
-                                          static_cast<int32_t>(amount(row)));
+                  return missing(row)
+                           ? Value{LogicalType::INTEGER}
+                           : Value::INTEGER(static_cast<int32_t>(amount(row)));
                 }),
          compression, kRowCount},
         {"follows", LogicalType::BIGINT,
@@ -468,13 +461,15 @@ TEST_F(RelatedColumnsTest, ExceptionsInBlocksNoEstimateSawLoseNothing) {
     SCOPED_TRACE(absl::StrCat(blocks, " of ", kBlocks, " blocks are others"));
     const auto key = [&](uint64_t row) {
       const auto block = row / 1024 % kBlocks;
-      return block % 5 != 0 && block % 5 != 4 && block / 5 * 3 + block % 5 <= blocks
+      return block % 5 != 0 && block % 5 != 4 &&
+                 block / 5 * 3 + block % 5 <= blocks
                ? row + 1000000
                : user(row);
     };
     Table table{
       {"user", LogicalType::BIGINT,
-       RowsOf(kLarge, [&](uint64_t row) { return Number(Mix(user(row)) >> 1); })},
+       RowsOf(kLarge,
+              [&](uint64_t row) { return Number(Mix(user(row)) >> 1); })},
       {"a number", LogicalType::BIGINT,
        RowsOf(kLarge,
               [&](uint64_t row) { return Number(Mix(key(row) + 1) >> 1); })},
@@ -514,15 +509,14 @@ void CheckStaysPlain(const Table& table) {
 
 TEST_F(RelatedColumnsTest, AColumnWithoutCompressionFollowsNoOther) {
   const auto user = [](uint64_t row) { return Mix(row) % 700; };
-  const Column follower{"follows", LogicalType::FLOAT,
-                        RowsOf(kAllRows,
-                               [&](uint64_t row) {
-                                 return Value::FLOAT(
-                                   static_cast<float>(Mix(user(row) + 1) %
-                                                      1000000) /
-                                   7);
-                               }),
-                        Compression::None};
+  const Column follower{
+    "follows", LogicalType::FLOAT,
+    RowsOf(kAllRows,
+           [&](uint64_t row) {
+             return Value::FLOAT(
+               static_cast<float>(Mix(user(row) + 1) % 1000000) / 7);
+           }),
+    Compression::None};
   CheckStaysPlain({
     {"user", LogicalType::BIGINT,
      RowsOf(kAllRows,
@@ -640,8 +634,8 @@ TEST_F(RelatedColumnsTest, MergesKeepTheLiveRowsOfEveryColumn) {
       }
     }
     for (const auto& [name, is_deleted] : deletes) {
-      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(compression),
-                                ", deleted: ", name));
+      SCOPED_TRACE(
+        absl::StrCat(magic_enum::enum_name(compression), ", deleted: ", name));
       ASSERT_NO_FATAL_FAILURE(CheckMergedRows({first, second}, is_deleted));
     }
   }
@@ -651,8 +645,9 @@ TEST_F(RelatedColumnsTest, MergesOnManyThreadsKeepEveryColumn) {
   std::vector<Table> tables(2);
   for (const size_t source : {0, 1, 4}) {
     for (size_t at = 0; at != tables.size(); ++at) {
-      absl::c_move(FollowersOf(Sources()[source], kAllRows - at * 9000, at != 0),
-                   std::back_inserter(tables[at]));
+      absl::c_move(
+        FollowersOf(Sources()[source], kAllRows - at * 9000, at != 0),
+        std::back_inserter(tables[at]));
     }
   }
   for (int round = 0; round != 3; ++round) {
@@ -706,19 +701,19 @@ TEST_F(RelatedColumnsTest, FieldsOfStructsAndListsFollowOtherColumns) {
      RowsOf(kAllRows,
             [&](uint64_t row) { return Number(Mix(user(row)) >> 1); })},
     {"a struct", pair,
-     RowsOf(kAllRows,
-            [&](uint64_t row) {
-              if (row % 101 == 0) {
-                return Value{pair};
-              }
-              return Value::STRUCT(
-                pair, {Value::INTEGER(
-                         static_cast<int32_t>(Mix(user(row) + 1) % 90000)),
-                       row % 13 == 0
-                         ? Value{LogicalType::VARCHAR}
-                         : Value{absl::StrCat("city ",
-                                              Mix(user(row) + 2) % 5000)}});
-            })},
+     RowsOf(
+       kAllRows,
+       [&](uint64_t row) {
+         if (row % 101 == 0) {
+           return Value{pair};
+         }
+         return Value::STRUCT(
+           pair,
+           {Value::INTEGER(static_cast<int32_t>(Mix(user(row) + 1) % 90000)),
+            row % 13 == 0
+              ? Value{LogicalType::VARCHAR}
+              : Value{absl::StrCat("city ", Mix(user(row) + 2) % 5000)}});
+       })},
     {"a list", list,
      RowsOf(kAllRows,
             [&](uint64_t row) {
@@ -789,8 +784,8 @@ std::vector<Shape> RandomShapes() {
        const auto m = Mix(k);
        const auto whole =
          m % 600 * (m >> 20 & 255) / 256 * (m >> 28 & 255) / 256;
-       return Value::INTEGER(static_cast<int32_t>(
-         whole * 16 + (Mix(k + 1) % 10 >= 3 ? 15 : 11)));
+       return Value::INTEGER(
+         static_cast<int32_t>(whole * 16 + (Mix(k + 1) % 10 >= 3 ? 15 : 11)));
      }},
     {"days", LogicalType::DATE,
      [](uint64_t k) {

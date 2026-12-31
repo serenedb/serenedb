@@ -72,8 +72,7 @@ inline void ExpectRow(const ColumnUnderTest& c, const duckdb::Vector& out,
                       duckdb::idx_t k, uint64_t g) {
   const auto got = out.GetValue(k);
   ASSERT_TRUE(duckdb::Value::NotDistinctFrom(got, c.rows[g]))
-    << "row " << g << ": " << got.ToString()
-    << " != " << c.rows[g].ToString();
+    << "row " << g << ": " << got.ToString() << " != " << c.rows[g].ToString();
 }
 
 inline void CheckWholeScan(const ColumnUnderTest& c) {
@@ -112,9 +111,8 @@ inline void CheckScans(const ColumnUnderTest& c) {
       }
     }
   }
-  for (const uint64_t skip :
-       {uint64_t{5}, uint64_t{STANDARD_VECTOR_SIZE},
-        uint64_t{c.rg_size} + 100}) {
+  for (const uint64_t skip : {uint64_t{5}, uint64_t{STANDARD_VECTOR_SIZE},
+                              uint64_t{c.rg_size} + 100}) {
     if (skip >= c.Rows()) {
       continue;
     }
@@ -339,8 +337,9 @@ inline std::vector<FilterForm> FilterForms(const duckdb::LogicalType& type,
   using Passes = FilterForm::Passes;
   using duckdb::Value;
   const auto compare = [&](duckdb::ExpressionType cmp, const Value& key) {
-    return FilterForm{"", tests::Compared(cmp, key),
-                      [cmp, key](const Value& v) { return Holds(cmp, v, key); }};
+    return FilterForm{
+      "", tests::Compared(cmp, key),
+      [cmp, key](const Value& v) { return Holds(cmp, v, key); }};
   };
   const auto rowwise = [&](Passes passes) {
     return FilterForm{"", tests::Rowwise(passes), passes};
@@ -355,16 +354,16 @@ inline std::vector<FilterForm> FilterForms(const duckdb::LogicalType& type,
     });
   };
   const auto both = [](FilterForm a, FilterForm b) {
-    return FilterForm{"",
-                      tests::Both(std::move(a.filter), std::move(b.filter)),
+    return FilterForm{"", tests::Both(std::move(a.filter), std::move(b.filter)),
                       [a = std::move(a.passes), b = std::move(b.passes)](
                         const Value& v) { return a(v) && b(v); }};
   };
   const auto either = [](FilterForm a, FilterForm b) {
-    return FilterForm{"",
-                      tests::Either(std::move(a.filter), std::move(b.filter)),
-                      [a = std::move(a.passes), b = std::move(b.passes)](
-                        const Value& v) { return a(v) || b(v); }};
+    return FilterForm{
+      "", tests::Either(std::move(a.filter), std::move(b.filter)),
+      [a = std::move(a.passes), b = std::move(b.passes)](const Value& v) {
+        return a(v) || b(v);
+      }};
   };
   std::vector<FilterForm> forms;
   const auto add = [&](std::string name, FilterForm form,
@@ -382,9 +381,8 @@ inline std::vector<FilterForm> FilterForms(const duckdb::LogicalType& type,
     add(absl::StrCat(name, " the most"), compare(cmp, hi));
   }
   add("equals null", compare(COMPARE_EQUAL, Value{type}));
-  add("distinct from a value", rowwise([lo](const Value& v) {
-        return !Value::NotDistinctFrom(v, lo);
-      }));
+  add("distinct from a value",
+      rowwise([lo](const Value& v) { return !Value::NotDistinctFrom(v, lo); }));
   add("is null", null(true));
   add("is null, checked on validity alone", null(true),
       irs::NullCheckKind::IsNull);
@@ -427,9 +425,8 @@ inline void CheckFilter(const ColumnUnderTest& c, const FilterForm& form,
     for (uint64_t anchor = 0; anchor < c.Rows();
          anchor += STANDARD_VECTOR_SIZE) {
       const duckdb::idx_t stride = strides != 0 ? strides
-                                   : anchor / STANDARD_VECTOR_SIZE % 4 != 3
-                                     ? 5
-                                     : 1;
+                                   : anchor / STANDARD_VECTOR_SIZE % 4 != 3 ? 5
+                                                                            : 1;
       const auto span =
         std::min<uint64_t>(c.Rows() - anchor, STANDARD_VECTOR_SIZE);
       duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -438,9 +435,8 @@ inline void CheckFilter(const ColumnUnderTest& c, const FilterForm& form,
         sel.set_index(count++, i);
       }
       duckdb::Vector out{c.Type(), STANDARD_VECTOR_SIZE};
-      const auto kept =
-        c.column.GatherFilter(state, anchor, span, sel, count, *filter_state,
-                              form.null_check, out);
+      const auto kept = c.column.GatherFilter(
+        state, anchor, span, sel, count, *filter_state, form.null_check, out);
       duckdb::idx_t next = 0;
       for (duckdb::idx_t i = 0; i < span; i += stride) {
         const bool got = next < kept && sel.get_index(next) == i;
@@ -453,8 +449,7 @@ inline void CheckFilter(const ColumnUnderTest& c, const FilterForm& form,
           ASSERT_TRUE(
             duckdb::Value::NotDistinctFrom(out.GetValue(i), c.rows[anchor + i]))
             << "row " << anchor + i << " holds " << out.GetValue(i).ToString()
-            << " for " << c.rows[anchor + i].ToString() << " stride "
-            << stride;
+            << " for " << c.rows[anchor + i].ToString() << " stride " << stride;
         }
       }
       ASSERT_EQ(next, kept);

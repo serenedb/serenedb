@@ -80,9 +80,9 @@ inline void WriteTable(const tests::IndexDir& dir, std::string_view name,
   w.SetRowGroupStarts(std::move(starts));
   std::vector<irs::ColumnWriter*> writers;
   for (size_t i = 0; i != table.size(); ++i) {
-    writers.push_back(&w.OpenColumn(IdOf(i), table[i].type,
-                                    {.row_group_size = table[i].group,
-                                     .compression = table[i].compression}));
+    writers.push_back(&w.OpenColumn(
+      IdOf(i), table[i].type,
+      {.row_group_size = table[i].group, .compression = table[i].compression}));
     if (opened) {
       opened(i, *writers.back());
     }

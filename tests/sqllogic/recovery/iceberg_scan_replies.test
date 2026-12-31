@@ -121,12 +121,14 @@ INSERT INTO rejected VALUES
   ('{"delete-files":{}}', 'ScanTasks property ''delete_files_tmp'' is not of type ''array'''),
   ('{"plan-tasks":{}}', 'ScanTasks property ''plan_tasks_tmp'' is not of type ''array'''),
   ('{"storage-credentials":{}}', 'Object5 property ''storage_credentials_tmp'' is not of type ''array'''),
-  ('{"storage-credentials":[{"prefix":"s3://radiant"}]}', 'StorageCredential required property ''config'' is missing'),
+  ('{"storage-credentials":[{"prefix":"s3://radiant"},{}]}', 'StorageCredential required property ''config'' is missing'),
   ('{"storage-credentials":[{"config":{}}]}', 'StorageCredential required property ''prefix'' is missing'),
   ('{"storage-credentials":[{"prefix":1,"config":{}}]}', 'StorageCredential property ''prefix'' is not of type ''string'''),
   ('{"storage-credentials":[{"prefix":"s3://dire","config":[]}]}', 'StorageCredential property ''config'' is not of type ''object'''),
   ('{"storage-credentials":[{"prefix":"s3://dire","config":{"k":false}}]}', 'StorageCredential property ''tmp'' is not of type ''string'''),
-  ('{"delete-files":[{}]}', 'DeleteFile discriminator ''content'' is missing'),
+  ('{"delete-files":[{},{"content":"data"}]}', 'DeleteFile discriminator ''content'' is missing'),
+  ('{"delete-files":[{"content":"position-deletes"}]}', 'ContentFile required property ''spec-id'' is missing'),
+  ('{"delete-files":[{"content":"equality-deletes"}]}', 'ContentFile required property ''spec-id'' is missing'),
   ('{"delete-files":[{"content":"data"}]}', 'DeleteFile has unknown discriminator value ''data''');
 
 statement ok
@@ -209,9 +211,9 @@ query
 SELECT count(*) AS plans FROM cases;
 ----
 plans
-60
+62
 
-loop i 1 61
+loop i 1 63
 
 statement ok
 COPY (SELECT reply::VARCHAR::BLOB FROM cases WHERE n = ${i}) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);

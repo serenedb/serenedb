@@ -45,7 +45,7 @@ db error: ERROR: CatalogConfig property '<slt:ignore>' is not of type 'object'
 
 
 statement ok
-EXECUTE configure('{"${field}":{"hero":false}}');
+EXECUTE configure('{"${field}":{"hero":false,"weather":"pord"}}');
 
 statement error
 ATTACH '' AS bad (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');

@@ -77,7 +77,7 @@ db error: ERROR: Puffin file '<slt:ignore>/loss.puffin' has invalid metadata: Pu
 
 
 statement ok
-EXECUTE write_blob('{"type":"ketchup"}');
+EXECUTE write_blob('{"type":"ketchup","compression-codec":"zstd"}');
 
 statement error
 SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));
@@ -86,7 +86,7 @@ db error: ERROR: Deletion vector Puffin blob type mismatch in Puffin file '<slt:
 
 
 statement ok
-EXECUTE write_blob('{"type":null}');
+EXECUTE write_footer('{"blobs":[{},{"type":"ketchup"}]}');
 
 statement error
 SELECT * FROM iceberg_scan_tasks(getvariable('tasks'));

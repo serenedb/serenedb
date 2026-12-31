@@ -159,7 +159,7 @@ db error: ERROR: GetNamespaceResponse property 'properties_tmp' is not of type '
 
 
 statement ok
-EXECUTE reply('/db', '{"namespace":["db"],"properties":{"temperature":false}}');
+EXECUTE reply('/db', '{"namespace":["db"],"properties":{"temperature":false,"weather":"pord"}}');
 
 statement error
 SELECT * FROM iceberg_schema_properties('doge.db');
@@ -204,7 +204,7 @@ db error: ERROR: LoadTableResult property 'config_tmp' is not of type 'object'
 
 
 statement ok
-EXECUTE reply('/db/tables/doom', '{"metadata":{"format-version":2,"table-uuid":"8e086f51-b33b-4667-9573-7357855bcafe"},"config":{"gank":false}}');
+EXECUTE reply('/db/tables/doom', '{"metadata":{"format-version":2,"table-uuid":"8e086f51-b33b-4667-9573-7357855bcafe"},"config":{"gank":false,"weather":"pord"}}');
 
 statement error
 SELECT * FROM doge.db.doom;

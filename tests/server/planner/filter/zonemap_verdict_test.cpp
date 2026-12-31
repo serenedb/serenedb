@@ -127,14 +127,13 @@ class ZonemapVerdictTest : public ::testing::Test {
       return;
     }
     duckdb::ExpressionIterator::EnumerateChildren(
-      *expr,
-      [&](std::unique_ptr<Expression>& child) { FoldConstants(child); });
+      *expr, [&](std::unique_ptr<Expression>& child) { FoldConstants(child); });
   }
 
   std::unique_ptr<Expression> OverX(std::string_view type,
                                     std::string_view text) {
-    auto expr = Bind(absl::StrCat("SELECT ", text, " FROM (SELECT CAST(NULL AS ",
-                                  type, ") AS x) t"));
+    auto expr = Bind(absl::StrCat(
+      "SELECT ", text, " FROM (SELECT CAST(NULL AS ", type, ") AS x) t"));
     FoldConstants(expr);
     ExpressionFilter::ReplaceExpressionRecursive(
       expr, BoundReferenceExpression{TypeOf(type), 0},
@@ -245,9 +244,8 @@ TEST_F(ZonemapVerdictTest, Casts) {
          {{"6"}, kNever},
          {{"5", "6"}, kUnknown},
          {{"NULL"}, kNever}});
-  Check(
-    "VARCHAR", "TRY_CAST(x AS INTEGER) = 5",
-    {{{"'5'"}, kAlways}, {{"'five'"}, kNever}, {{"'4'", "'6'"}, kUnknown}});
+  Check("VARCHAR", "TRY_CAST(x AS INTEGER) = 5",
+        {{{"'5'"}, kAlways}, {{"'five'"}, kNever}, {{"'4'", "'6'"}, kUnknown}});
   Check("DOUBLE", "CAST(x AS VARCHAR) <> '5'",
         {{{"0", "'-0'"}, kUnknown}, {{"5", "'nan'"}, kUnknown}});
 }
@@ -289,8 +287,9 @@ TEST_F(ZonemapVerdictTest, CaseAndCoalesce) {
 }
 
 TEST_F(ZonemapVerdictTest, TwoOperandsOfOneColumn) {
-  Check("INTEGER", "x + 1 > x",
-        {{{"5"}, kAlways}, {{"1", "5"}, kUnknown}, {{"5", "NULL"}, kTrueOrNull}});
+  Check(
+    "INTEGER", "x + 1 > x",
+    {{{"5"}, kAlways}, {{"1", "5"}, kUnknown}, {{"5", "NULL"}, kTrueOrNull}});
 }
 
 TEST_F(ZonemapVerdictTest, OptionalFiltersAnswerForTheirCondition) {
@@ -332,11 +331,11 @@ TEST_F(ZonemapVerdictTest, SeveralColumns) {
                                                       index);
   };
   const auto first_is_greater = [&] {
-    return BoundComparisonExpression::Create(ExpressionType::COMPARE_GREATERTHAN,
-                                             column(0), column(1));
+    return BoundComparisonExpression::Create(
+      ExpressionType::COMPARE_GREATERTHAN, column(0), column(1));
   };
-  const std::vector<duckdb::ProjectionIndex> columns{duckdb::ProjectionIndex{0},
-                                                     duckdb::ProjectionIndex{1}};
+  const std::vector<duckdb::ProjectionIndex> columns{
+    duckdb::ProjectionIndex{0}, duckdb::ProjectionIndex{1}};
   const auto verdict = [&](const duckdb::MultiColumnChecker& checker,
                            const std::vector<std::string_view>& first,
                            const std::vector<std::string_view>& second) {

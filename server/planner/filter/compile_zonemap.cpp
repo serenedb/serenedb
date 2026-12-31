@@ -208,9 +208,8 @@ class VariantZonemapChecker final : public ZonemapChecker {
       constant = VariantValue::GetValue(constant);
     }
     LogicalType comparison_type;
-    if (constant.IsNull() ||
-        !TryGetVariantComparisonStatsType(type, constant.type(),
-                                          comparison_type)) {
+    if (constant.IsNull() || !TryGetVariantComparisonStatsType(
+                               type, constant.type(), comparison_type)) {
       return;
     }
     if (auto cast_constant = constant.DefaultTryCastAs(comparison_type)) {
@@ -413,12 +412,11 @@ bool IsInListWithNull(const Expression& expr) {
   }
   const std::span children =
     downCast<BoundOperatorExpression>(expr).GetChildren();
-  return absl::c_any_of(children.subspan(1),
-                        [](const std::unique_ptr<Expression>& child) {
-                          const auto* value =
-                            BoundConstantExpression::TryGet(*child);
-                          return value && value->IsNull();
-                        });
+  return absl::c_any_of(
+    children.subspan(1), [](const std::unique_ptr<Expression>& child) {
+      const auto* value = BoundConstantExpression::TryGet(*child);
+      return value && value->IsNull();
+    });
 }
 
 CompileResult CompileNot(const BoundOperatorExpression& op,

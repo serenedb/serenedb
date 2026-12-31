@@ -69,13 +69,13 @@ static idx_t DynamicFilterSelect(DataChunk& args, ExpressionState& state,
   }
   FlatVector::SetSize(*local.constant, count);
 
-  return SelectFilteredRows(
-    count, sel, true_sel, false_sel, local.result_sel,
-    [&](SelectionVector& positions) {
-      return VectorOperations::Select(filter_data.comparison_type, input,
-                                      *local.constant, nullptr, count,
-                                      &positions, nullptr);
-    });
+  return SelectFilteredRows(count, sel, true_sel, false_sel, local.result_sel,
+                            [&](SelectionVector& positions) {
+                              return VectorOperations::Select(
+                                filter_data.comparison_type, input,
+                                *local.constant, nullptr, count, &positions,
+                                nullptr);
+                            });
 }
 
 ScalarFunction DynamicFilterScalarFun::GetFunction(

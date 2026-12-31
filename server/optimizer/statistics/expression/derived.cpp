@@ -318,9 +318,9 @@ std::unique_ptr<BaseStatistics> DerivedStatistics::CallStatisticsCallback(
   std::unique_ptr<Expression> replacement;
   FunctionStatisticsInput input(copy, copy.BindInfo(), _arguments,
                                 &replacement);
-  auto stats = downCast<BoundFunctionExpression>(_expr)
-                 .Function()
-                 .GetStatisticsCallback()(context, input);
+  auto stats =
+    downCast<BoundFunctionExpression>(_expr).Function().GetStatisticsCallback()(
+      context, input);
   if (replacement) {
     _rewritable.reset();
   }

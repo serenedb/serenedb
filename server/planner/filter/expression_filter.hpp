@@ -131,7 +131,8 @@ class ExpressionFilter : public TableFilter {
   static std::shared_ptr<DynamicFilterData> GetOptionalDynamicFilterData(
     const TableFilter& filter);
 
-  //! Plan-time statistics check: compiles a ZonemapChecker for this one question
+  //! Plan-time statistics check: compiles a ZonemapChecker for this one
+  //! question
   FilterPropagateResult CheckStatistics(ClientContext& context,
                                         const BaseStatistics& stats) const;
   //! Scan-time statistics check through the state's compiled ZonemapChecker

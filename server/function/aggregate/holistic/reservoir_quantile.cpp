@@ -317,51 +317,16 @@ struct ReservoirQuantileScalarOperation : public ReservoirQuantileOperation {
   }
 };
 
-AggregateFunction GetReservoirQuantileAggregateFunction(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::INT8:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<int8_t>, int8_t, int8_t,
-        ReservoirQuantileScalarOperation>(LogicalType::TINYINT,
-                                          LogicalType::TINYINT);
+using ReservoirQuantileTypes = DecimalTypes::With<int8_t, float, double>;
 
-    case PhysicalType::INT16:
+AggregateFunction GetReservoirQuantileAggregateFunction(
+  const LogicalType& type) {
+  return irs::Resolve<ReservoirQuantileTypes>(
+    type.InternalType(), [&]<typename T> {
       return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<int16_t>, int16_t, int16_t,
-        ReservoirQuantileScalarOperation>(LogicalType::SMALLINT,
-                                          LogicalType::SMALLINT);
-
-    case PhysicalType::INT32:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<int32_t>, int32_t, int32_t,
-        ReservoirQuantileScalarOperation>(LogicalType::INTEGER,
-                                          LogicalType::INTEGER);
-
-    case PhysicalType::INT64:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<int64_t>, int64_t, int64_t,
-        ReservoirQuantileScalarOperation>(LogicalType::BIGINT,
-                                          LogicalType::BIGINT);
-
-    case PhysicalType::INT128:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<hugeint_t>, hugeint_t, hugeint_t,
-        ReservoirQuantileScalarOperation>(LogicalType::HUGEINT,
-                                          LogicalType::HUGEINT);
-    case PhysicalType::FLOAT:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<float>, float, float,
-        ReservoirQuantileScalarOperation>(LogicalType::FLOAT,
-                                          LogicalType::FLOAT);
-    case PhysicalType::DOUBLE:
-      return AggregateFunction::UnaryAggregate<
-        ReservoirQuantileState<double>, double, double,
-        ReservoirQuantileScalarOperation>(LogicalType::DOUBLE,
-                                          LogicalType::DOUBLE);
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unimplemented reservoir quantile aggregate"));
-  }
+        ReservoirQuantileState<T>, T, T, ReservoirQuantileScalarOperation>(
+        type, type);
+    });
 }
 
 template<typename CHILD_TYPE>
@@ -400,48 +365,14 @@ struct ReservoirQuantileListOperation : public ReservoirQuantileOperation {
   }
 };
 
-template<typename INPUT_TYPE, typename SAVE_TYPE>
-AggregateFunction GetTypedReservoirQuantileListAggregateFunction(
-  const LogicalType& type) {
-  using STATE = ReservoirQuantileState<SAVE_TYPE>;
-  using OP = ReservoirQuantileListOperation<INPUT_TYPE>;
-  return AggregateFunction::UnaryAggregate<STATE, INPUT_TYPE, list_entry_t, OP>(
-    type, LogicalType::LIST(type));
-}
-
 AggregateFunction GetReservoirQuantileListAggregateFunction(
   const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-      return GetTypedReservoirQuantileListAggregateFunction<int8_t, int8_t>(
-        type);
-    case LogicalTypeId::SMALLINT:
-      return GetTypedReservoirQuantileListAggregateFunction<int16_t, int16_t>(
-        type);
-    case LogicalTypeId::INTEGER:
-      return GetTypedReservoirQuantileListAggregateFunction<int32_t, int32_t>(
-        type);
-    case LogicalTypeId::BIGINT:
-      return GetTypedReservoirQuantileListAggregateFunction<int64_t, int64_t>(
-        type);
-    case LogicalTypeId::HUGEINT:
-      return GetTypedReservoirQuantileListAggregateFunction<hugeint_t,
-                                                            hugeint_t>(type);
-    case LogicalTypeId::FLOAT:
-      return GetTypedReservoirQuantileListAggregateFunction<float, float>(type);
-    case LogicalTypeId::DOUBLE:
-      return GetTypedReservoirQuantileListAggregateFunction<double, double>(
-        type);
-    case LogicalTypeId::DECIMAL:
-      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
-        return GetTypedReservoirQuantileListAggregateFunction<T, T>(type);
-      });
-    default:
-      // TODO: Add quantitative temporal types
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("Unimplemented reservoir quantile list aggregate"));
-  }
+  return irs::Resolve<ReservoirQuantileTypes>(
+    type.InternalType(), [&]<typename T> {
+      return AggregateFunction::UnaryAggregate<
+        ReservoirQuantileState<T>, T, list_entry_t,
+        ReservoirQuantileListOperation<T>>(type, LogicalType::LIST(type));
+    });
 }
 
 double CheckReservoirQuantile(const Value& quantile_val) {
@@ -498,17 +429,9 @@ static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
 void SetDecimalImplementation(BoundAggregateFunction& function,
                               const LogicalType& decimal_type, bool is_list) {
   auto declared_arguments = function.GetArguments();
-  if (is_list) {
-    function.ReplaceImplementation(
-      GetReservoirQuantileListAggregateFunction(decimal_type));
-  } else {
-    irs::Resolve<DecimalTypes>(decimal_type.InternalType(), [&]<typename T> {
-      function.ReplaceImplementation(
-        AggregateFunction::UnaryAggregate<ReservoirQuantileState<T>, T, T,
-                                          ReservoirQuantileScalarOperation>(
-          decimal_type, decimal_type));
-    });
-  }
+  function.ReplaceImplementation(
+    is_list ? GetReservoirQuantileListAggregateFunction(decimal_type)
+            : GetReservoirQuantileAggregateFunction(decimal_type));
   for (idx_t i = function.GetArguments().size(); i < declared_arguments.size();
        i++) {
     function.GetArguments().push_back(declared_arguments[i]);
@@ -555,7 +478,7 @@ std::unique_ptr<FunctionData> BindReservoirQuantileDecimal(
   return bind_data_ptr;
 }
 
-AggregateFunction GetReservoirQuantileAggregate(PhysicalType type) {
+AggregateFunction GetReservoirQuantileAggregate(const LogicalType& type) {
   auto fun = GetReservoirQuantileAggregateFunction(type);
   fun.SetBindCallback(BindReservoirQuantile);
   fun.SetSerializeCallback(ReservoirQuantileBindData::Serialize);
@@ -582,7 +505,7 @@ AggregateFunction GetReservoirQuantileListAggregate(const LogicalType& type) {
 void DefineReservoirQuantile(AggregateFunctionSet& set,
                              const LogicalType& type) {
   //    Two versions: type, scalar/list
-  auto fun = GetReservoirQuantileAggregate(type.InternalType());
+  auto fun = GetReservoirQuantileAggregate(type);
   fun.GetSignature().AddParameter("sample_size", LogicalType::INTEGER,
                                   Value::INTEGER(DEFAULT_SAMPLE_SIZE));
   set.AddFunction(fun);

@@ -35,6 +35,7 @@ class BufferedFileWriter : public WriteStream {
   BufferedFileWriter(FileSystem& fs, const std::string& path,
                      const FileOpenFlags& open_flags = DEFAULT_OPEN_FLAGS,
                      QueryContext context = QueryContext());
+  explicit BufferedFileWriter(FileHandle& handle);
   //! Writes [path] as a new file from start to end through [writer], which its
   //! file system gave for it (FileSystem::OpenFileWriter), and keeps the CRC32C
   //! of the bytes written. A stream destroyed before it closes aborts the write

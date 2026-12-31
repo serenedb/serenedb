@@ -655,6 +655,27 @@ TEST_F(LogTest, ASnapshotListsTheSegmentsItHolds) {
   EXPECT_THROW(std::ignore = Log::ReadSegments(*_fs, path), irs::SqlException);
 }
 
+TEST_F(LogTest, ASnapshotHoldsRecordsOfEverySize) {
+  constexpr size_t kWindow = size_t{64} << 10;
+  constexpr size_t kSizes[]{
+    1, kWindow - 9, kWindow, 100, 3 * kWindow + 1, size_t{9} << 20, 7,
+  };
+  std::vector<std::string> holds;
+  for (const auto size : kSizes) {
+    auto& payload = holds.emplace_back(size, '\0');
+    for (size_t i = 0; i != size; ++i) {
+      payload[i] = static_cast<char>(holds.size() * 31 + i * 7 + i / 251);
+    }
+  }
+  {
+    auto log = Open();
+    Snapshot(*log, log->Append(Bytes(Payload('A'))), holds);
+    EXPECT_EQ(log->SnapshotBytes(), std::filesystem::file_size(SnapshotPath()));
+  }
+  Open();
+  EXPECT_EQ(_records, holds);
+}
+
 TEST_F(LogTest, ACleanSnapshotIsReadWithTheLogThatGoesOnFromIt) {
   {
     auto log = Open();

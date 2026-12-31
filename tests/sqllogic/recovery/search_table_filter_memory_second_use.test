@@ -308,14 +308,14 @@ SET sdb_faults = 'filter_memory_one_hash';
 foreach run 1 2 3
 
 query
-SELECT (SELECT max(id) FROM fms_alike WHERE line LIKE '%red%') AS red, (SELECT max(id) FROM fms_alike WHERE line LIKE '%blue%') AS blue,
-  (SELECT max(line) FROM fms_alike WHERE id = 7) AS seven, (SELECT max(line) FROM fms_alike WHERE id = 19000) AS last;
+SELECT (SELECT sum(id) FROM fms_alike WHERE line LIKE '%red%') AS red, (SELECT sum(id) FROM fms_alike WHERE line LIKE '%blue%') AS blue,
+  (SELECT line FROM fms_alike WHERE id = 7) AS seven, (SELECT line FROM fms_alike WHERE id = 19000) AS last;
 ----
 red	blue	seven	last
 5000	15000	grey7	grey19000
 
 query
-SELECT (SELECT max(id) FROM fms_alike WHERE other LIKE '%red%') AS other,
+SELECT (SELECT sum(id) FROM fms_alike WHERE other LIKE '%red%') AS other,
   (SELECT count(*) FROM fms_alike_idx WHERE s.a LIKE '%v1234%') AS a, (SELECT count(*) FROM fms_alike_idx WHERE s.b LIKE '%v1234%') AS b;
 ----
 other	a	b

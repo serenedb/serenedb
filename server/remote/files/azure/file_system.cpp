@@ -291,15 +291,7 @@ duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
       return duckdb::FileExistence::EXISTS;
     }
     if (_service == Service::Blob) {
-      duckdb::OpenFileInfo marker{path};
-      auto handle =
-        CreateHandle(marker,
-                     duckdb::FileFlags::FILE_FLAGS_READ |
-                       duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS,
-                     opener);
-      handle->metadata_only = true;
-      Initialize(*handle, opener);
-      if (!handle->not_found) {
+      if (!OpenMetadata(path, opener)->not_found) {
         return duckdb::FileExistence::EXISTS;
       }
       ListPage page;
@@ -308,14 +300,8 @@ duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
                ? duckdb::FileExistence::MISSING
                : duckdb::FileExistence::EXISTS;
     }
-    duckdb::OpenFileInfo file{std::string{url::WithoutSlashes(directory)}};
-    auto handle =
-      CreateHandle(file,
-                   duckdb::FileFlags::FILE_FLAGS_READ |
-                     duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS,
-                   opener);
-    handle->metadata_only = true;
-    Initialize(*handle, opener);
+    const auto handle =
+      OpenMetadata(std::string{url::WithoutSlashes(directory)}, opener);
     return !handle->not_found && handle->meta.directory
              ? duckdb::FileExistence::EXISTS
              : duckdb::FileExistence::MISSING;

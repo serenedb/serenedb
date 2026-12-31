@@ -35,7 +35,6 @@ struct BoundLimitNode;
 class ClientContext;
 class ColumnDataCollection;
 class PipelineBroadcastExchange;
-class PhysicalHashAggregate;
 class PhysicalRecursiveCTEStateScan;
 class RandomEngine;
 class SampleOptions;
@@ -245,11 +244,9 @@ class PhysicalPlanGenerator {
   std::unique_ptr<PhysicalPlan> physical_plan;
   reference_set_t<const PhysicalOperator> non_repeatable_operators;
   bool subtree_has_side_effects = false;
-  std::vector<std::reference_wrapper<LogicalOperator>> path;
 
  private:
   PhysicalOperator& CreatePlanInternal(LogicalOperator& op);
-  bool ReadsTextsOfAllGroups(const PhysicalHashAggregate& group_by) const;
   PhysicalOperator& ResolveAndPlan(std::unique_ptr<LogicalOperator> logical);
   std::unique_ptr<PhysicalPlan> PlanInternal(LogicalOperator& logical);
   void DropUnusedCTEOrders();

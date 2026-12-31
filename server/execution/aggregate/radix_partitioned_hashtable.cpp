@@ -972,7 +972,7 @@ void RadixHTLocalSinkState::CreateTable(
 
 void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
   gstate.sinking_threads.fetch_add(1, std::memory_order_relaxed);
-  if (!gstate.radix_ht.op.copies_texts) {
+  if (!gstate.radix_ht.ReadsTextsOfAllGroups()) {
     ht->ReferToStrings(gstate.string_reference_limits, pipeline);
   }
   local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());

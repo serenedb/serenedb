@@ -194,9 +194,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalOperator& op) {
     default:
       break;
   }
-  path.push_back(op);
   auto& result = CreatePlanInternal(op);
-  path.pop_back();
   if (!repeatable || subtree_has_side_effects) {
     non_repeatable_operators.insert(result);
   }

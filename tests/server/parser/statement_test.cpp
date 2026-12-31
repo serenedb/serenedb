@@ -63,6 +63,44 @@ TEST(StatementTest, TextOfAPragmaEndsWithItsNamedParameters) {
             "PRAGMA f(1, 2, 3, a = 4, b = 5);");
 }
 
+TEST(StatementTest, WindowFrameIsPrintedWithBothBounds) {
+  struct Case {
+    std::string_view written;
+    std::string_view printed;
+  };
+  constexpr Case kCases[]{
+    {"RANGE UNBOUNDED PRECEDING", ""},
+    {"RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW", ""},
+    {"RANGE UNBOUNDED PRECEDING EXCLUDE TIES",
+     " RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE TIES"},
+    {"ROWS UNBOUNDED PRECEDING",
+     " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"},
+    {"ROWS 1 PRECEDING", " ROWS BETWEEN 1 PRECEDING AND CURRENT ROW"},
+    {"GROUPS CURRENT ROW EXCLUDE CURRENT ROW",
+     " GROUPS BETWEEN CURRENT ROW AND CURRENT ROW EXCLUDE CURRENT ROW"},
+    {"RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING",
+     " ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING"},
+    {"RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING",
+     " RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING"},
+    {"ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING",
+     " ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING"},
+    {"RANGE BETWEEN 1 PRECEDING AND 2 FOLLOWING",
+     " RANGE BETWEEN 1 PRECEDING AND 2 FOLLOWING"},
+    {"GROUPS BETWEEN 1 FOLLOWING AND 2 FOLLOWING EXCLUDE GROUP",
+     " GROUPS BETWEEN 1 FOLLOWING AND 2 FOLLOWING EXCLUDE GROUP"},
+  };
+  for (const auto& [written, printed] : kCases) {
+    SCOPED_TRACE(written);
+    auto parser = duckdb::Parser::GetBuiltinParser();
+    parser.ParseQuery(
+      absl::StrCat("SELECT sum(a) OVER (ORDER BY b ", written, ") FROM t"));
+    ASSERT_EQ(parser.statements.size(), 1);
+    const auto text = parser.statements[0]->ToString();
+    EXPECT_TRUE(text.contains(absl::StrCat("(ORDER BY b", printed, ")")))
+      << text;
+  }
+}
+
 std::string EnumeratedConstants(duckdb::QueryNode& query) {
   std::string constants;
   duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(

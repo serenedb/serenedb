@@ -14,6 +14,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <string>
+#include <string_view>
+
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -47,6 +50,15 @@ enum class WindowExcludeMode : uint8_t {
 };
 
 const char* ToString(WindowBoundary value);
+
+struct WindowFrameBound {
+  std::string offset;
+  std::string_view words;
+  std::string_view units;
+};
+
+WindowFrameBound FrameBoundOf(WindowBoundary boundary,
+                              const BaseExpression* offset, bool is_start);
 
 //! The WindowExpression represents a window function in the query.
 class WindowExpression : public ParsedExpression {
@@ -127,19 +139,6 @@ class WindowExpression : public ParsedExpression {
 
   std::vector<FunctionArgument>& GetArgumentsMutable() { return arguments; }
 
-  static std::string_view ToUnits(const WindowBoundary boundary,
-                                  const WindowBoundary rows,
-                                  const WindowBoundary range,
-                                  const WindowBoundary groups) {
-    if (boundary == rows) {
-      return "ROWS";
-    } else if (boundary == range) {
-      return "RANGE";
-    } else {
-      return "GROUPS";
-    }
-  }
-
   template<typename T>
   static std::string ToString(const T& entry, std::string_view function_name) {
     const auto& arguments = [&] -> const auto& {
@@ -153,101 +152,21 @@ class WindowExpression : public ParsedExpression {
     auto& partitions = entry.Partitions();
     auto& orders = entry.OrderBy();
 
-    // Rows/Range
-    std::string_view units = "ROWS";
-    std::string from;
-    auto window_start = entry.WindowStart();
-    auto window_end = entry.WindowEnd();
-    auto& start_expr = entry.StartExpr();
-    auto& end_expr = entry.EndExpr();
-    switch (window_start) {
-      case WindowBoundary::CURRENT_ROW_RANGE:
-      case WindowBoundary::CURRENT_ROW_ROWS:
-      case WindowBoundary::CURRENT_ROW_GROUPS:
-        from = "CURRENT ROW";
-        units = ToUnits(window_start, WindowBoundary::CURRENT_ROW_ROWS,
-                        WindowBoundary::CURRENT_ROW_RANGE,
-                        WindowBoundary::CURRENT_ROW_GROUPS);
-        break;
-      case WindowBoundary::UNBOUNDED_PRECEDING:
-        if (window_end != WindowBoundary::CURRENT_ROW_RANGE) {
-          from = "UNBOUNDED PRECEDING";
-        }
-        break;
-      case WindowBoundary::EXPR_PRECEDING_ROWS:
-      case WindowBoundary::EXPR_PRECEDING_RANGE:
-      case WindowBoundary::EXPR_PRECEDING_GROUPS:
-        from = absl::StrCat(start_expr->ToString(), " PRECEDING");
-        units = ToUnits(window_start, WindowBoundary::EXPR_PRECEDING_ROWS,
-                        WindowBoundary::EXPR_PRECEDING_RANGE,
-                        WindowBoundary::EXPR_PRECEDING_GROUPS);
-        break;
-      case WindowBoundary::EXPR_FOLLOWING_ROWS:
-      case WindowBoundary::EXPR_FOLLOWING_RANGE:
-      case WindowBoundary::EXPR_FOLLOWING_GROUPS:
-        from = absl::StrCat(start_expr->ToString(), " FOLLOWING");
-        units = ToUnits(window_start, WindowBoundary::EXPR_FOLLOWING_ROWS,
-                        WindowBoundary::EXPR_FOLLOWING_RANGE,
-                        WindowBoundary::EXPR_FOLLOWING_GROUPS);
-        break;
-      case WindowBoundary::UNBOUNDED_FOLLOWING:
-      case WindowBoundary::INVALID:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Unrecognized FROM in WindowExpression"));
+    const auto exclude_clause = entry.WindowExclude();
+    // if we have an explicit EXCLUDE we always need to fill in from/to
+    const bool has_frame =
+      exclude_clause != WindowExcludeMode::NO_OTHER ||
+      entry.WindowStart() != WindowBoundary::UNBOUNDED_PRECEDING ||
+      entry.WindowEnd() != WindowBoundary::CURRENT_ROW_RANGE;
+    WindowFrameBound from;
+    WindowFrameBound to;
+    if (has_frame) {
+      from = FrameBoundOf(entry.WindowStart(), entry.StartExpr().get(), true);
+      to = FrameBoundOf(entry.WindowEnd(), entry.EndExpr().get(), false);
     }
-
-    std::string to;
-    switch (window_end) {
-      case WindowBoundary::CURRENT_ROW_RANGE:
-        if (window_start != WindowBoundary::UNBOUNDED_PRECEDING) {
-          to = "CURRENT ROW";
-          units = "RANGE";
-        }
-        break;
-      case WindowBoundary::CURRENT_ROW_ROWS:
-      case WindowBoundary::CURRENT_ROW_GROUPS:
-        to = "CURRENT ROW";
-        units = ToUnits(window_end, WindowBoundary::CURRENT_ROW_ROWS,
-                        WindowBoundary::CURRENT_ROW_RANGE,
-                        WindowBoundary::CURRENT_ROW_GROUPS);
-        break;
-      case WindowBoundary::UNBOUNDED_PRECEDING:
-        to = "UNBOUNDED PRECEDING";
-        break;
-      case WindowBoundary::UNBOUNDED_FOLLOWING:
-        to = "UNBOUNDED FOLLOWING";
-        break;
-      case WindowBoundary::EXPR_PRECEDING_ROWS:
-      case WindowBoundary::EXPR_PRECEDING_RANGE:
-      case WindowBoundary::EXPR_PRECEDING_GROUPS:
-        to = absl::StrCat(end_expr->ToString(), " PRECEDING");
-        units = ToUnits(window_end, WindowBoundary::EXPR_PRECEDING_ROWS,
-                        WindowBoundary::EXPR_PRECEDING_RANGE,
-                        WindowBoundary::EXPR_PRECEDING_GROUPS);
-        break;
-      case WindowBoundary::EXPR_FOLLOWING_ROWS:
-      case WindowBoundary::EXPR_FOLLOWING_RANGE:
-      case WindowBoundary::EXPR_FOLLOWING_GROUPS:
-        to = absl::StrCat(end_expr->ToString(), " FOLLOWING");
-        units = ToUnits(window_end, WindowBoundary::EXPR_FOLLOWING_ROWS,
-                        WindowBoundary::EXPR_FOLLOWING_RANGE,
-                        WindowBoundary::EXPR_FOLLOWING_GROUPS);
-        break;
-      case WindowBoundary::INVALID:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Unrecognized TO in WindowExpression"));
-    }
-    auto exclude_clause = entry.WindowExclude();
-    if (exclude_clause != WindowExcludeMode::NO_OTHER) {
-      // if we have an explicit EXCLUDE we always need to fill in from/to
-      if (from.empty()) {
-        from = "UNBOUNDED PRECEDING";
-      }
-      if (to.empty()) {
-        to = "CURRENT ROW";
-        units = "RANGE";
-      }
-    }
+    const auto units = !to.units.empty()     ? to.units
+                       : !from.units.empty() ? from.units
+                                             : std::string_view{"ROWS"};
 
     const auto exclude_mode = [&] -> std::string_view {
       switch (exclude_clause) {
@@ -262,8 +181,6 @@ class WindowExpression : public ParsedExpression {
       }
     }();
 
-    const bool has_frame = !from.empty() || !to.empty();
-    const bool has_range = !from.empty() && !to.empty();
     // Only one DISTINCT is allowed (on the first argument)
     return absl::StrCat(
       function_name, "(",
@@ -284,11 +201,8 @@ class WindowExpression : public ParsedExpression {
       orders.empty() ? std::string()
                      : absl::StrJoin(orders, ", ", ToStringFormatter()),
       has_frame && (!partitions.empty() || !orders.empty()) ? " " : "",
-      has_frame ? units : "",
-      has_range   ? " BETWEEN "
-      : has_frame ? " "
-                  : "",
-      from, has_range ? " AND " : "", to,
+      has_frame ? units : "", has_frame ? " BETWEEN " : "", from.offset,
+      from.words, has_frame ? " AND " : "", to.offset, to.words,
       exclude_clause != WindowExcludeMode::NO_OTHER ? " EXCLUDE " : "",
       exclude_mode, ")");
   }

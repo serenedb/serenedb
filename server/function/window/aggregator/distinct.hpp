@@ -20,8 +20,7 @@ class WindowDistinctAggregator : public WindowAggregator {
   static bool CanAggregate(const BoundWindowExpression& wexpr);
 
   WindowDistinctAggregator(const BoundWindowExpression& wexpr,
-                           WindowSharedExpressions& shared,
-                           ClientContext& client);
+                           WindowSharedExpressions& shared);
 
   // Build
   std::unique_ptr<GlobalSinkState> GetGlobalState(
@@ -40,10 +39,6 @@ class WindowDistinctAggregator : public WindowAggregator {
   void Evaluate(ExecutionContext& context, const DataChunk& bounds,
                 Vector& result, idx_t count, idx_t row_idx,
                 OperatorSinkInput& sink) const override;
-
-  //! Context for sorting
-  ClientContext& context;
-  const bool counts_links;
 };
 
 }  // namespace duckdb

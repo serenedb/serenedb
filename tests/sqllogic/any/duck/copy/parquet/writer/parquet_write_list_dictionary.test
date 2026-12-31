@@ -1,0 +1,46 @@
+show-column-names false
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE lists AS
+SELECT i,
+       CASE WHEN i % 17 = 0 THEN NULL ELSE list_transform(range(length), lambda j: CASE WHEN (i + j) % 7 = 0 THEN NULL ELSE (i * j) % 100 END) END AS numbers,
+       list_transform(range(length), lambda j: CASE WHEN (i + j) % 11 = 0 THEN NULL ELSE 'a text of more than twelve bytes ' || (i * j) % 90 END) AS texts,
+       list_transform(range(length // 4), lambda j: {'a': j % 5, 'b': [(i + j) % 9, NULL, j % 3]}) AS nested,
+       (i % 60)::DOUBLE AS plain
+FROM (SELECT i, CASE WHEN i < 8192 THEN i % 40 ELSE i % 8 END AS length FROM range(10000) r(i)) t;
+
+foreach version v1 v2
+
+foreach pages 4096 1000000
+
+statement ok
+COPY lists TO '${__TEST_DIR__}/lists_${version}_${pages}.parquet' (FORMAT parquet, PARQUET_VERSION ${version}, DATA_PAGE_SIZE_LIMIT ${pages}, ROW_GROUP_SIZE 4096);
+
+query
+SELECT count(*),
+       count(*) FILTER (WHERE r.numbers IS NOT DISTINCT FROM l.numbers),
+       count(*) FILTER (WHERE r.texts IS NOT DISTINCT FROM l.texts),
+       count(*) FILTER (WHERE r.nested IS NOT DISTINCT FROM l.nested),
+       count(*) FILTER (WHERE r.plain IS NOT DISTINCT FROM l.plain)
+FROM lists l JOIN '${__TEST_DIR__}/lists_${version}_${pages}.parquet' r USING (i);
+----
+10000	10000	10000	10000	10000
+
+query rowsort
+SELECT path_in_schema, count(*) FILTER (WHERE contains(encodings, 'DICTIONARY'))
+FROM parquet_metadata('${__TEST_DIR__}/lists_${version}_${pages}.parquet')
+WHERE path_in_schema LIKE 'numbers%' OR path_in_schema LIKE 'texts%'
+GROUP BY path_in_schema;
+----
+numbers, list, element	3
+texts, list, element	3
+
+endloop
+
+endloop

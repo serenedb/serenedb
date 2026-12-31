@@ -23,6 +23,7 @@
 #include "server/parser/expression/case.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
+#include "server/parser/expression_map.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -302,7 +303,9 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
     // bind the aggregate
     FunctionBinder function_binder(binder);
     auto window_bound_aggregate = function_binder.BindAggregateFunction(
-      func, std::move(arguments), error, nullptr);
+      func, std::move(arguments), error, nullptr,
+      window.Distinct() ? AggregateType::DISTINCT
+                        : AggregateType::NON_DISTINCT);
     // No function found, throw an error
     if (!window_bound_aggregate) {
       SetLocation(*error, window);
@@ -386,8 +389,12 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
     sql_type, std::move(aggregate), std::move(window_func),
     std::move(bind_info));
   result->GetChildrenMutable() = std::move(children);
-  result->PartitionsMutable().append_range(
-    std::views::as_rvalue(bound_partitions));
+  expression_set_t distinct_partitions;
+  for (auto& bound_partition : bound_partitions) {
+    if (distinct_partitions.insert(ExpressionKey(*bound_partition)).second) {
+      result->PartitionsMutable().push_back(std::move(bound_partition));
+    }
+  }
   result->IgnoreNullsMutable() = window.IgnoreNulls();
   result->DistinctMutable() = window.Distinct();
 

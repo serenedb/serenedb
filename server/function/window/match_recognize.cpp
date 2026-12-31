@@ -29,6 +29,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/function/match_recognize.hpp"
 #include "server/function/window/aggregator/aggregate_states.hpp"
+#include "server/function/window/boundaries_state.hpp"
 #include "server/function/window/functions.hpp"
 #include "server/function/window/match_recognize_matcher.hpp"
 #include "server/function/window/shared_expressions.hpp"
@@ -452,16 +453,11 @@ static void PrepareHashGroup(WindowMatchRecognizeGlobalState& gstate) {
   }
   gstate.prepared = true;
 
-  idx_t partition_start = 0;
-  for (idx_t payload_idx = 1; payload_idx <= gstate.payload_count;
-       payload_idx++) {
-    const auto at_end = payload_idx == gstate.payload_count;
-    if (!at_end && !gstate.partition_mask.RowIsValid(payload_idx)) {
-      continue;
-    }
-    gstate.partitions.emplace_back(partition_start, payload_idx - 1);
-    partition_start = payload_idx;
-  }
+  WindowBoundariesState::VisitPartitions(
+    gstate.partition_mask, 0, gstate.payload_count,
+    [&](const idx_t begin, const idx_t end) {
+      gstate.partitions.emplace_back(begin, end - 1);
+    });
 }
 
 //! Decides whether a row can be a given symbol. Conditions that do not depend

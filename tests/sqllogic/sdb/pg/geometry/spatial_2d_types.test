@@ -146,7 +146,7 @@ SELECT ST_Length(line) AS length, ST_AsText(ST_Centroid(line)) AS centroid, ST_D
 FROM (VALUES (1, 'LINESTRING EMPTY'::GEOMETRY::LINESTRING_2D), (2, 'LINESTRING(0 0)'::GEOMETRY::LINESTRING_2D)) t(id, line) ORDER BY id;
 ----
 length	centroid	line_to_point	point_to_line	points	spheroid
-0	POINT EMPTY	0	0	0	0
+0	POINT EMPTY	NULL	NULL	0	0
 0	POINT (0 0)	5	5	1	0
 
 query
@@ -157,7 +157,7 @@ SELECT ST_AsText(ST_Centroid('LINESTRING(3 3, 3 3)'::GEOMETRY::LINESTRING_2D)) A
        ST_AsText(ST_Centroid('LINESTRING Z (3 3 1, 3 3 5)'::GEOMETRY)) AS vertical_line;
 ----
 line	polygon_without_area	polygon_of_points	empty_polygon	vertical_line
-POINT (3 3)	POINT (2 0)	POINT (3 3)	POINT EMPTY	POINT Z (3 3 1)
+POINT (3 3)	POINT (2 0)	POINT (3 3)	POINT EMPTY	POINT (3 3)
 
 query
 SELECT ST_Distance(ST_Point2D(0, 0), 'LINESTRING(0 0, 0.0000008 0)'::GEOMETRY::LINESTRING_2D) AS shorter_than_a_micrometre,
@@ -235,11 +235,11 @@ id	empty	geometry_empty	points	holes
 3	f	f	4	0
 
 query
-SELECT ST_NPoints(box) AS points, ST_NPoints(box::GEOMETRY) AS geometry_points, ST_NumPoints(box) AS alias, ST_NPoints({'min_x': 0, 'min_y': NULL, 'max_x': 1, 'max_y': 1}::BOX_2D) AS unknown, ST_NPoints(NULL::BOX_2D) AS missing
+SELECT ST_NPoints(box) AS points, ST_NPoints(box::GEOMETRY) AS geometry_points, ST_NumPoints(box) AS line_points, ST_NPoints({'min_x': 0, 'min_y': NULL, 'max_x': 1, 'max_y': 1}::BOX_2D) AS unknown, ST_NPoints(NULL::BOX_2D) AS missing
 FROM (SELECT ST_Extent('LINESTRING(0 0, 2 3)'::GEOMETRY) AS box) t;
 ----
-points	geometry_points	alias	unknown	missing
-5	5	5	NULL	NULL
+points	geometry_points	line_points	unknown	missing
+5	5	NULL	NULL	NULL
 
 query
 SELECT ST_FlipCoordinates(ST_Extent('LINESTRING(1 2, 3 4)'::GEOMETRY)) AS flipped_box, ST_Extent('LINESTRING(0.1 -0.2, 100000 1e300)'::GEOMETRY)::VARCHAR AS box_text;

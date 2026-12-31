@@ -1,0 +1,27 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement count 1
+COPY (SELECT repeat('ez', 1048577) AS spam) TO '${__TEST_DIR__}/all_chat.csv' (FORMAT csv, HEADER false);
+
+statement count 1
+COPY (SELECT 'gg' AS reply) TO '${__TEST_DIR__}/team_chat.csv' (FORMAT csv, HEADER false);
+
+query
+SELECT parse_filename(filename) AS channel, size, length(content) = size AS intact, right(trim(content, chr(10)), 2) AS ending
+FROM read_text(['${__TEST_DIR__}/all_chat.csv', '${__TEST_DIR__}/team_chat.csv'])
+ORDER BY channel;
+----
+channel	size	intact	ending
+all_chat.csv	2097155	t	ez
+team_chat.csv	3	t	gg
+
+query
+SELECT parse_filename(filename) AS channel, size
+FROM read_text(['${__TEST_DIR__}/all_chat.csv', '${__TEST_DIR__}/team_chat.csv'])
+WHERE size < 4;
+----
+channel	size
+team_chat.csv	3

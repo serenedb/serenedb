@@ -93,8 +93,6 @@ class Transaction final {
   }
   bool HadQuery() const noexcept { return _queried; }
   void Queried() noexcept { _first_query = !std::exchange(_queried, true); }
-  uint64_t Statements() const noexcept { return _statements; }
-  void CountStatement() noexcept { ++_statements; }
   bool KeepsSnapshot() const noexcept {
     return _keeps_snapshot ||
            (_queried && _isolation == Isolation::RepeatableRead);
@@ -107,7 +105,8 @@ class Transaction final {
   void EndStatement(duckdb::ClientContext& context);
 
   void Apply(duckdb::ClientContext& context, Operations operations);
-  void ClaimLayout(const Object& relation, const search::LayoutChange& change);
+  search::LayoutPtr ClaimLayout(const Object& relation,
+                                const search::LayoutChange& change);
   bool HasClaim(const search::Store& store) const;
   void ClaimReindex(duckdb::ClientContext& context, const Object& index);
   void ClaimPlace(const Object& place);
@@ -219,7 +218,6 @@ class Transaction final {
   std::atomic<Tick> _snapshot;
   std::optional<Tick> _held;
   const duckdb::timestamp_tz_t _start;
-  uint64_t _statements = 0;
   Isolation _isolation;
   bool _read_only;
   bool _deferrable = false;

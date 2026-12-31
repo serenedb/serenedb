@@ -1,0 +1,196 @@
+# The printed definition of a view, a default or a check gives the same object when it is run again, also with an empty search_path as in a dump
+
+control substitution on
+
+statement ok
+CREATE SCHEMA dra_other;
+
+
+statement ok
+CREATE TABLE dra_t (x INT, b INT, c INT);
+
+
+statement count 3
+INSERT INTO dra_t VALUES (1, 10, 100), (2, 20, 200), (3, 30, 300);
+
+
+statement ok
+CREATE TYPE dra_mood AS ENUM ('a', 'b');
+
+
+statement ok
+CREATE TYPE _dra_mood_x AS ENUM ('x');
+
+
+statement ok
+CREATE TYPE dra_mood_x AS ENUM ('y');
+
+
+statement ok
+CREATE ROLE "Dra_Bob";
+
+
+statement ok
+CREATE MACRO sum(a) AS coalesce(sum(a), 0) * 100;
+
+
+statement ok
+CREATE FUNCTION upper(TEXT) RETURNS TEXT LANGUAGE sql RETURN 'own';
+
+
+statement ok
+CREATE FUNCTION upper(TEXT, INT) RETURNS TEXT LANGUAGE sql RETURN 'own with two';
+
+
+statement ok
+CREATE FUNCTION dra_other.reverse(TEXT) RETURNS TEXT LANGUAGE sql RETURN 'other';
+
+
+statement ok
+CREATE MACRO dra_two(a) AS TABLE SELECT a AS a, a + 1 AS c;
+
+
+# One table twice, where a column has another name on each side
+statement ok
+CREATE VIEW dra_v_self AS SELECT z, y, (SELECT count(*) FROM dra_t t2(w) WHERE w >= z) AS n FROM dra_t t1(z) JOIN dra_t t3(y) ON z = y + 1;
+
+
+statement ok
+CREATE VIEW dra_v_exists AS SELECT z FROM dra_t t1(z) WHERE EXISTS (SELECT 1 FROM dra_t t2(y) WHERE y > z);
+
+
+statement ok
+CREATE VIEW dra_v_half AS SELECT x, b, e FROM dra_t r JOIN dra_t s(d, e, f) ON x = d WHERE f > 100;
+
+
+# Functions of one's own that are called like built-in ones
+statement ok
+CREATE VIEW dra_v_functions AS SELECT public.sum(x) AS own_sum, sum(x) AS built_in, public.upper('abc') AS own_upper, upper('abc') AS upper, public.upper('abc', 1) AS two, dra_other.reverse('abc') AS other, reverse('abc') AS reverse FROM dra_t;
+
+
+# Several fields of one set-returning call, and one macro twice in FROM
+statement ok
+CREATE VIEW dra_v_rows AS SELECT (dra_two(5)).a AS a, (dra_two(5)).c AS c;
+
+
+statement ok
+CREATE VIEW dra_v_star AS SELECT (dra_two(5)).*;
+
+
+statement ok
+CREATE VIEW dra_v_twice AS SELECT * FROM dra_two(1), dra_two(10), dra_two(100);
+
+
+# Names inside of texts
+statement ok
+CREATE VIEW dra_v_texts AS SELECT '"Dra_Bob"'::regrole::text AS role, json_transform('{"x": "a"}', '{"x": "dra_mood"}') AS j, from_json('["a"]', '["dra_mood"]') AS l;
+
+
+# Array types whose usual name is taken
+statement ok
+CREATE VIEW dra_v_arrays AS SELECT '{x}'::__dra_mood_x AS x, '{y}'::_dra_mood_x_1 AS y, '_dra_mood_x_1'::regtype AS t;
+
+
+# Outputs that the printed text would name otherwise
+statement ok
+CREATE VIEW dra_v_names AS SELECT NULL !~~ 'a' ESCAPE '$', ({'CityName': 'Rom'})."cityname", 'ab' !~~ 'b%' ESCAPE '$' AS not_like;
+
+
+statement ok
+CREATE VIEW dra_v_repeated AS SELECT a, "a:1", b FROM (SELECT unnest({'a': 42, 'b': {'a': 88, 'b': 99}}, recursive := true));
+
+
+statement ok
+CREATE VIEW dra_v_single AS SELECT * FROM (SELECT x FROM dra_t) s;
+
+
+foreach view self exists half functions rows star twice texts arrays names repeated single
+
+statement ok
+CREATE TABLE dra_rows_${view} AS SELECT * FROM dra_v_${view};
+
+endloop
+
+
+query
+SELECT relname AS view, pg_get_viewdef(oid) AS definition FROM pg_class WHERE relname LIKE 'dra\_v\_%' ORDER BY relname;
+----
+view	definition
+dra_v_arrays	SELECT CAST('{x}' AS public.__dra_mood_x) AS x, CAST('{y}' AS public._dra_mood_x_1) AS y, CAST('public._dra_mood_x_1' AS regtype) AS t;
+dra_v_exists	SELECT z FROM dra_t AS t1(z) WHERE EXISTS(SELECT 1 FROM dra_t AS t2(y) WHERE (y > z));
+dra_v_functions	SELECT public.sum(x) AS own_sum, pg_catalog.sum(x) AS built_in, public.upper('abc') AS own_upper, pg_catalog.upper('abc') AS upper, upper('abc', 1) AS two, dra_other.reverse('abc') AS other, reverse('abc') AS reverse FROM dra_t;
+dra_v_half	SELECT x, b, e FROM (dra_t AS r INNER JOIN dra_t AS s(d, e, f) ON ((x = d))) WHERE (f > 100);
+dra_v_names	SELECT (NULL !~~ 'a' ESCAPE '$'), (struct_pack("CityName" := 'Rom'))."CityName" AS cityname, ('ab' !~~ 'b%' ESCAPE '$') AS not_like;
+dra_v_repeated	SELECT a, "a:1", b FROM (SELECT unnest(struct_pack(a := 42, b := struct_pack(a := 88, b := 99)), recursive := true));
+dra_v_rows	SELECT (dra_two(5)).a AS a, (dra_two(5)).c AS c;
+dra_v_self	SELECT z, y, (SELECT count(*) FROM dra_t AS t2(w) WHERE (w >= z)) AS n FROM (dra_t AS t1(z) INNER JOIN dra_t AS t3(y) ON ((z = (y + 1))));
+dra_v_single	SELECT * FROM (SELECT x FROM dra_t) AS s;
+dra_v_star	SELECT (dra_two(5)).a AS a, (dra_two(5)).c AS c;
+dra_v_texts	SELECT CAST(CAST('"Dra_Bob"' AS regrole) AS text) AS role, json_transform('{"x": "a"}', '{"x": "dra_mood"}') AS j, from_json('["a"]', '["dra_mood"]') AS l;
+dra_v_twice	SELECT * FROM (SELECT * FROM (SELECT a, c FROM dra_two(1)) AS dra_two , (SELECT a, c FROM dra_two(10)) AS dra_two_1 , (SELECT a, c FROM dra_two(100)) AS dra_two_2) AS dra_v_twice(a, c, a_1, c_1, a_2, c_2);
+
+
+statement ok
+CREATE TABLE dra_columns AS SELECT table_name, ordinal_position, column_name, data_type FROM information_schema.columns WHERE table_name LIKE 'dra\_v\_%';
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/dra_export';
+
+
+foreach view self exists half functions rows star twice texts arrays names repeated single
+
+statement ok
+DROP VIEW dra_v_${view};
+
+endloop
+
+
+# The views come back from the text alone
+system ok
+grep "CREATE VIEW" "$__TEST_DIR__/dra_export/schema.sql" > "$__TEST_DIR__/dra_export/views.sql" && mv "$__TEST_DIR__/dra_export/views.sql" "$__TEST_DIR__/dra_export/schema.sql" && : > "$__TEST_DIR__/dra_export/load.sql"
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/dra_export';
+
+
+foreach view self exists half functions rows star twice texts arrays names repeated single
+
+query
+SELECT (SELECT count(*) FROM (SELECT * FROM dra_v_${view} EXCEPT ALL SELECT * FROM dra_rows_${view}) q) AS more, (SELECT count(*) FROM (SELECT * FROM dra_rows_${view} EXCEPT ALL SELECT * FROM dra_v_${view}) q) AS fewer;
+----
+more	fewer
+0	0
+
+endloop
+
+
+query
+SELECT count(*) AS other_columns FROM (SELECT table_name, ordinal_position, column_name, data_type FROM information_schema.columns WHERE table_name LIKE 'dra\_v\_%' EXCEPT SELECT * FROM dra_columns) q;
+----
+other_columns
+0
+
+
+query
+SELECT * FROM dra_v_self ORDER BY z;
+----
+z	y	n
+2	1	2
+3	2	1
+
+
+query
+SELECT * FROM dra_v_functions;
+----
+own_sum	built_in	own_upper	upper	two	other	reverse
+600	6	own	ABC	own with two	other	cba
+
+
+statement ok
+DROP VIEW dra_v_texts;
+
+
+statement ok
+DROP ROLE "Dra_Bob";

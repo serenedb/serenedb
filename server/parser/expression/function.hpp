@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/types/name/identifier.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/reference.hpp"
@@ -57,9 +58,13 @@ class FunctionArgument {
     return {name, expression ? expression->Copy() : nullptr};
   }
 
-  bool Equals(const FunctionArgument& other) const {
+  bool operator==(const FunctionArgument& other) const {
     return name == other.name &&
            ParsedExpression::Equals(expression, other.expression);
+  }
+  template<typename H>
+  friend H AbslHashValue(H state, const FunctionArgument& argument) {
+    return H::combine(std::move(state), argument.name, argument.expression);
   }
 
   std::string ToString() const {
@@ -155,7 +160,7 @@ class FunctionExpression : public ParsedExpression {
   std::string ToString() const final;
   std::unique_ptr<ParsedExpression> Copy() const final;
   bool Equals(const ParsedExpression& other) const final;
-  hash_t NodeHash() const final;
+  absl::HashState HashTo(absl::HashState state) const final;
 
   void Serialize(Serializer& serializer) const final;
   static std::unique_ptr<ParsedExpression> Deserialize(

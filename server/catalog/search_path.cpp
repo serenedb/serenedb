@@ -39,7 +39,7 @@ namespace {
 PathEntry EntryOf(std::span<const duckdb::Identifier> parts) {
   PathEntry entry{.schema = std::string{parts.back()}};
   if (parts.size() == 2) {
-    entry.place = std::string{parts.front()};
+    entry.place = parts.front();
   } else if (entry.schema == kUserSchema) {
     entry.type = PathEntry::Type::User;
   } else if (entry.schema == kTemporarySchema) {

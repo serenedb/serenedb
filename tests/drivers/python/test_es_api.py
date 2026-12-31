@@ -224,6 +224,22 @@ def test_invalid_mapping_field(conn):
     assert body["error"]["type"] == "mapper_parsing_exception"
 
 
+def test_a_mapping_names_a_field_once(conn):
+    conn.request(
+        "PUT",
+        "/drv_es_twice",
+        body='{"mappings":{"properties":'
+             '{"a":{"type":"text"},"a":{"type":"long"}}}}',
+        headers={"Content-Type": "application/json"},
+    )
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    assert response.status == 400
+    assert body["error"]["type"] == "mapper_parsing_exception"
+    assert "duplicate key 'a'" in body["error"]["reason"]
+    assert _request(conn, "GET", "/drv_es_twice/_mapping")[0] == 404
+
+
 def test_malformed_body(conn):
     conn.request(
         "PUT",
@@ -254,6 +270,27 @@ def test_cat_indices(conn, index):
     assert row["health"] == "green"
     assert row["status"] == "open"
     assert row["docs.count"] == "0"
+
+
+def test_an_index_name_with_a_quote_is_quoted_in_every_answer(conn):
+    name = 'drv_es_a"b'
+    path = "/drv_es_a%22b"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as sql:
+        sql.execute('CREATE TABLE es."drv_es_a""b" '
+                    '("_id" text PRIMARY KEY, "_source" json, x int)')
+        try:
+            mapping = {"properties": {"x": {"type": "integer"}}}
+            assert _request(conn, "GET", f"{path}/_mapping") == (
+                200, {name: {"mappings": mapping}})
+            status, body = _request(conn, "GET", path)
+            assert status == 200
+            assert body[name]["mappings"] == mapping
+            assert body[name]["settings"]["index"]["provided_name"] == name
+            status, body = _request(conn, "GET", "/_cat/indices?format=json")
+            assert status == 200
+            assert name in [row["index"] for row in body]
+        finally:
+            sql.execute('DROP TABLE es."drv_es_a""b"')
 
 
 # --- write path: _bulk / _doc / _refresh / get / count ----------------------

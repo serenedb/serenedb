@@ -25,6 +25,8 @@
 #include <variant>
 #include <vector>
 
+#include "server/network/pg/wire.hpp"
+
 namespace sdb::replication {
 
 enum class TupleColKind : char {
@@ -45,12 +47,12 @@ class PgTupleReader {
 
   uint16_t Count() const noexcept { return _count; }
   bool HasNext() const noexcept { return _index < _count; }
+  std::string_view Rest() const noexcept { return _tuple.Rest(); }
   PgColumn Next();
 
  private:
-  std::string_view _buf;
-  size_t _pos = 0;
-  uint16_t _count = 0;
+  irs::pg::WireReader _tuple;
+  uint16_t _count;
   uint16_t _index = 0;
 };
 

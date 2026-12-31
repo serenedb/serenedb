@@ -347,5 +347,29 @@ TEST(PgWire, FormatDiagnosticTruncatesLongLines) {
             "ERROR:  m\nLINE 1: ..." + tail + "' + x\n" + Caret(69));
 }
 
+TEST(PgWire, ReaderStopsAtTheFirstMissingByte) {
+  const std::string message{"\x01\x02\x03name\0\xff\xfftail", 14};
+  WireReader reader{message};
+  EXPECT_EQ(reader.Read<char>(), 1);
+  EXPECT_EQ(reader.Read<uint16_t>(), 0x0203);
+  EXPECT_EQ(reader.Text(), "name");
+  EXPECT_EQ(reader.Read<int16_t>(), -1);
+  EXPECT_EQ(reader.Take(2), "ta");
+  EXPECT_EQ(reader.Rest(), "il");
+  EXPECT_TRUE(reader.Ok());
+  EXPECT_EQ(reader.Read<uint32_t>(), 0u);
+  EXPECT_FALSE(reader.Ok());
+  EXPECT_EQ(reader.Rest(), "");
+  EXPECT_EQ(reader.Read<char>(), 0);
+  EXPECT_FALSE(reader.Ok());
+
+  WireReader unterminated{"name"};
+  EXPECT_EQ(unterminated.Text(), "");
+  EXPECT_FALSE(unterminated.Ok());
+  WireReader empty{""};
+  EXPECT_EQ(empty.Take(0), "");
+  EXPECT_TRUE(empty.Ok());
+}
+
 }  // namespace
 }  // namespace irs::pg

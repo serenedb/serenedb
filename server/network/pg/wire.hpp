@@ -56,6 +56,57 @@ struct FrameResult {
 FrameResult ParseFrame(std::string_view input, FrameKind kind,
                        uint32_t max_len) noexcept;
 
+class WireReader {
+ public:
+  explicit WireReader(std::string_view message) noexcept : _rest{message} {}
+
+  bool Ok() const noexcept { return _ok; }
+  std::string_view Rest() const noexcept { return _rest; }
+
+  std::string_view Take(size_t size) noexcept {
+    if (_rest.size() < size) [[unlikely]] {
+      return Fail();
+    }
+    const auto taken = _rest.substr(0, size);
+    _rest.remove_prefix(size);
+    return taken;
+  }
+
+  std::string_view Text() noexcept {
+    const auto end = _rest.find('\0');
+    if (end == std::string_view::npos) [[unlikely]] {
+      return Fail();
+    }
+    const auto text = _rest.substr(0, end);
+    _rest.remove_prefix(end + 1);
+    return text;
+  }
+
+  template<typename T>
+  T Read() noexcept {
+    const auto* data = Take(sizeof(T)).data();
+    return data ? absl::big_endian::Load<T>(data) : T{};
+  }
+
+ private:
+  std::string_view Fail() noexcept {
+    _rest = {};
+    _ok = false;
+    return {};
+  }
+
+  std::string_view _rest;
+  bool _ok = true;
+};
+
+[[noreturn]] void ThrowMalformed(std::string_view message);
+
+inline void RequireRead(const WireReader& reader, std::string_view message) {
+  if (!reader.Ok()) [[unlikely]] {
+    ThrowMalformed(message);
+  }
+}
+
 uint32_t StartupCode(std::string_view payload) noexcept;
 
 inline constexpr std::string_view kNull{"\0", 1};

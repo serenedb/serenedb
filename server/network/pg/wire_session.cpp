@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/six_trace.hpp"
 #include "server/network/pg/wire_session.hpp"
 
 #include <absl/algorithm/container.h>
@@ -830,6 +831,7 @@ void PgWireSession::CommitAndReportReady() {
         return 'T';
     }
   }();
+  six::Note("ready", 2);
   WriteReadyForQuery(this->_send, status);
   this->KickSend();
 }
@@ -1146,6 +1148,7 @@ yaclib::Task<LoginStatus> PgWireSession::AuthenticateScram(
 }
 
 yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
+  six::Note("asked", 2);
   while (!query.empty() && query.back() == '\0') {
     query.remove_suffix(1);
   }

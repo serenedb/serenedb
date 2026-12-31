@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/six_trace.hpp"
 #include "server/execution/pipeline/executor.hpp"
 
 #include <absl/synchronization/mutex.h>
@@ -304,6 +305,7 @@ void Executor::Initialize(std::unique_ptr<PhysicalOperator> physical_plan_p) {
 }
 
 void Executor::InitializeInternal(PhysicalOperator& plan) {
+  six::Note("planned", 2);
   auto& scheduler = irs::Runtime::Get().Scheduler();
   // Initialize runs synchronously on the query driver's thread; events it
   // schedules may skip the worker wake (Event::SetTasks).

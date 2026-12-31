@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/six_trace.hpp"
 #include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
 
 #include <absl/algorithm/container.h>
@@ -462,6 +463,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   std::atomic<idx_t> judged_groups{0};
   std::atomic<idx_t> judged_rows{0};
   std::atomic<idx_t> sinking_threads{0};
+  std::atomic<idx_t> stored_rows{0};
   double inverse_estimates ABSL_GUARDED_BY(lock) = 0;
   idx_t estimate_count ABSL_GUARDED_BY(lock) = 0;
   idx_t estimates_in_order ABSL_GUARDED_BY(lock) = 0;
@@ -548,6 +550,7 @@ void RadixHTGlobalSinkState::StartLimit() {
   limit_use = LimitUse::CUTS_GROUPS;
   judged_rows = DConstants::INVALID_INDEX;
   sinking_threads = 0;
+  stored_rows = 0;
   if (!first_groups && !group_bound) {
     return;
   }
@@ -839,6 +842,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   LookupRest lookup_rest;
   idx_t rested_rows = 0;
   idx_t expected_groups = 0;
+  idx_t counted_rows = 0;
   double planned_groups = 0;
   idx_t least_capacity = 0;
   idx_t grown_capacity = 0;
@@ -942,6 +946,7 @@ void RadixHTLocalSinkState::ResetForReuse(
   lookup_rest = {};
   rested_rows = 0;
   expected_groups = 0;
+  counted_rows = 0;
   last_judgement = 0;
   judged_groups = 0;
   if (!ht) {
@@ -957,6 +962,7 @@ void RadixHTLocalSinkState::ResetForReuse(
 void RadixHTLocalSinkState::CreateTable(
   ClientContext& context, const RadixPartitionedHashTable& radix_ht,
   RadixHTGlobalSinkState& gstate) {
+  const six::Scope scope{"table", static_cast<int64_t>(gstate.config.sink_capacity)};
   ht = radix_ht.CreateHT(context, gstate.config.sink_capacity,
                          gstate.config.GetRadixBits());
   StartTable(gstate);
@@ -1811,6 +1817,38 @@ static void KeepWithinLimit(ClientContext& context,
   }
 }
 
+static bool ExpectsManyRowsOfGuess(RadixHTGlobalSinkState& gstate,
+                                   RadixHTLocalSinkState& lstate) {
+  static constexpr idx_t TABLES_PER_PARTITION = 3;
+  if (six::guess.empty() || gstate.Pruning() ||
+      gstate.radix_ht.op.group_limit.limit.IsValid()) {
+    return false;
+  }
+  const auto& config = gstate.config;
+  const auto rows = lstate.ht->GetMaterializedCount();
+  const auto many = TABLES_PER_PARTITION *
+                    RadixPartitioning::NumberOfPartitions(config.GetRadixBits()) *
+                    config.sink_capacity;
+  const auto table =
+    GroupedAggregateHashTable::ResizeThreshold(config.sink_capacity);
+  if (six::guess.starts_with("all")) {
+    if (lstate.counted_rows > rows) {
+      lstate.counted_rows = 0;
+    }
+    const auto added = rows - std::exchange(lstate.counted_rows, rows);
+    const auto least =
+      six::guess == "all2" ? table * gstate.number_of_threads : 0;
+    return gstate.stored_rows.fetch_add(added) + added >
+           std::max<idx_t>(many, least);
+  }
+  const auto threads = six::guess.starts_with("sink")
+                         ? std::min<idx_t>(gstate.number_of_threads,
+                                           gstate.sinking_threads)
+                         : gstate.number_of_threads;
+  return rows * threads > many &&
+         (six::guess.ends_with("1") || rows > table);
+}
+
 static bool ExpectsManyRows(const RadixHTGlobalSinkState& gstate,
                             const GroupedAggregateHashTable& ht) {
   static constexpr idx_t TABLES_PER_PARTITION = 3;
@@ -1865,7 +1903,9 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
       width = ht.GetPartitionedData().SizeInBytes() / rows;
     }
     config.RaiseRadixBits(width);
-  } else if (ExpectsManyRows(gstate, ht)) {
+  } else if (!combine && (ExpectsManyRows(gstate, ht) ||
+                          (gstate.likely_rows != gstate.input_rows &&
+                           ExpectsManyRowsOfGuess(gstate, lstate)))) {
     config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);
   }
 
@@ -1877,6 +1917,8 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
   // We're out-of-sync with the global radix bits, repartition
   const auto reads_rows_again =
     !combine && gstate.radix_ht.op.group_limit.limit.IsValid();
+  const six::Scope scope{combine ? "move at end" : "move",
+                         static_cast<int64_t>(ht.GetMaterializedCount())};
   ht.SetRadixBits(global_radix_bits);
   ht.Repartition(reads_rows_again
                    ? TupleDataPinProperties::KEEP_EVERYTHING_PINNED
@@ -2147,6 +2189,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   if (!lstate.ht) {
     return;
   }
+  const six::Scope scope{"combine", static_cast<int64_t>(lstate.ht->GetMaterializedCount())};
   if (auto pruning = gstate.Pruning(); pruning && pruning->Samples()) {
     pruning->Sample(*lstate.ht);
   }
@@ -2262,6 +2305,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
 void RadixPartitionedHashTable::Finalize(ClientContext& context,
                                          GlobalSinkState& gstate_p) const {
   auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
+  const six::Scope scope{"finalize"};
   const absl::MutexLock guard{gstate.lock};
   D_ASSERT(!gstate.finalized);
 
@@ -2352,6 +2396,8 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
     gstate.count_before_combining++;
   }
 
+  six::Note("stored", 2, static_cast<int64_t>(gstate.count_before_combining));
+  six::Note("partitions", 2, static_cast<int64_t>(gstate.partitions.size()));
   // Minimum of combining one partition at a time
   gstate.temporary_memory_state->SetMinimumReservation(
     gstate.stored_allocators_size + gstate.max_partition_size);
@@ -2798,6 +2844,7 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState& sink,
   D_ASSERT(task == RadixHTSourceTaskType::FINALIZE);
   D_ASSERT(scan_status != RadixHTScanStatus::IN_PROGRESS);
   auto& partition = *sink.partitions[task_idx];
+  const six::Scope scope{"merge", partition.data ? static_cast<int64_t>(partition.data->Count()) : 0};
 
   // When a partition holds exported states, it gets a fresh HT so that its
   // arena can be released as soon as the partition has been scanned

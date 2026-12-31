@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/six_trace.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
@@ -50,6 +51,8 @@ void ExecutorTask::Reschedule(std::shared_ptr<Task> self) {
 }
 
 TaskExecutionResult ExecutorTask::Execute(TaskExecutionMode mode) {
+  const auto type = TaskType();
+  const six::Scope scope{type.c_str()};
   try {
     if (thread_context) {
       TaskExecutionResult result;

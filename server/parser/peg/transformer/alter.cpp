@@ -144,36 +144,6 @@ AlterTarget PEGTransformerFactory::TransformRoutineTarget(
     .type = type, .if_exists = if_exists.value_or(false), .object = routine};
 }
 
-ObjectType PEGTransformerFactory::TransformOwnedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformOwnedPlaceType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformRenamedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformRenamedPlaceType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformMovedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformRoutineKind(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
 ObjectName PEGTransformerFactory::TransformRoutineSignature(
   PEGTransformer& transformer, const QualifiedName& name,
   const std::optional<std::vector<LogicalType>>& arguments) {

@@ -236,6 +236,13 @@ class TransformGenerator:
                 "ParseResult &parse_result",
                 [f"return PEGTransformerFactory::Transform{rule_name}(transformer, {argument});"],
             )
+        choice_transform = self.rule_types[rule_name].choice_transform
+        if choice_transform:
+            return self.add_function(
+                rule_name,
+                "ParseResult &parse_result",
+                [f"return PEGTransformerFactory::{choice_transform}(GetChoiceResult(parse_result));"],
+            )
         transform = "TransformChoice"
         for alternative in ast.alternatives:
             if isinstance(alternative, ReferenceNode) and alternative.name in self.syntax_only_rules:

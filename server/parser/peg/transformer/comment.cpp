@@ -94,20 +94,10 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentPlace(
   return CommentOn(TargetOf(type, false, name));
 }
 
-ObjectType PEGTransformerFactory::TransformCommentPlaceType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentNamed(
   PEGTransformer& transformer, const ObjectType& type,
   const QualifiedName& name) {
   return CommentOn(TargetOf(type, false, name));
-}
-
-ObjectType PEGTransformerFactory::TransformCommentNamedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
 }
 
 Value PEGTransformerFactory::TransformStringLiteralValue(

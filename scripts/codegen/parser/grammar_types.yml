@@ -6,6 +6,7 @@
 # Structure:
 #   <CategoryName>:
 #     type: "<C++ return type>"   # exact type as it appears in the declaration
+#     choice_transform: <name>    # optional, the function that all choices here share
 #     rules:                      # grammar rule names that return this type
 #       - RuleName
 #       - RuleName: <constant>    # a rule that always returns the same value
@@ -17,8 +18,10 @@
 #     Identifier is the text in quotes, any other is a C++ expression (true, -1,
 #     JoinType::LEFT, "{.cycle = true}") of the types transformer.hpp includes.
 #     A rule that holds a value of another rule can't have one
-#   - a choice returns what its alternative returns: a literal its text in lower
-#     case, an excluded rule an empty value
+#   - a choice in a category with a choice_transform returns
+#     PEGTransformerFactory::<choice_transform>(<the ParseResult of its alternative>)
+#   - any other choice returns what its alternative returns: a literal its text in
+#     lower case, an excluded rule an empty value
 #   - a rule that holds one value of the rule's type returns this value. Literals,
 #     Parens() and excluded rules hold none, List() and + hold a vector. A rule with
 #     an optional part, even if that is only a literal, needs a function
@@ -1118,6 +1121,7 @@ TriggerFiring:
 
 ObjectType:
   type: "ObjectType"
+  choice_transform: ObjectTypeOf
   rules:
     - CommentNamedType
     - CommentPlaceType

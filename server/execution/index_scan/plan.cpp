@@ -150,20 +150,24 @@ irs::NullCheckKind DetectNullCheck(const duckdb::Expression& expr) {
 }
 
 void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
+  static constexpr auto kBits = duckdb::ValidityMask::BITS_PER_VALUE;
   const auto* data = duckdb::FlatVector::GetData<float>(distances);
-  bool missing = false;
-  for (duckdb::idx_t i = 0; i != count; ++i) {
-    missing |= std::isnan(data[i]);
-  }
-  if (!missing) {
-    return;
-  }
-  auto& validity = duckdb::FlatVector::ValidityMutable(distances);
-  validity.Initialize(count);
-  for (duckdb::idx_t i = 0; i != count; ++i) {
-    if (std::isnan(data[i])) {
-      validity.SetInvalid(i);
+  uint64_t* words = nullptr;
+  for (duckdb::idx_t first = 0; first < count; first += kBits) {
+    const auto rows = std::min<duckdb::idx_t>(kBits, count - first);
+    uint64_t missing = 0;
+    for (duckdb::idx_t i = 0; i != rows; ++i) {
+      missing |= uint64_t{std::isnan(data[first + i])} << i;
     }
+    if (missing == 0) {
+      continue;
+    }
+    if (!words) {
+      auto& validity = duckdb::FlatVector::ValidityMutable(distances);
+      validity.Initialize(count);
+      words = validity.GetData();
+    }
+    words[first / kBits] = ~missing;
   }
 }
 

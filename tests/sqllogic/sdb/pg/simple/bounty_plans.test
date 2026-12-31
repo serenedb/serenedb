@@ -1,0 +1,43 @@
+control substitution on
+
+
+query
+WITH replay AS (
+    SELECT json_serialize_plan(
+        'SELECT lttb(tick::double, gold::double, 1 + 2), lttb(tick::double, gold::double, 5)
+         FROM (VALUES (1, 322), (2, 9001)) AS bounty(tick, gold)',
+        skip_default := true, optimize := true
+    ) AS plan
+)
+SELECT plan ->> 'error' AS failed,
+       plan::text LIKE '%"function_data":{"n":3}%' AS highlights,
+       plan::text LIKE '%"function_data":{"n":5}%' AS recap
+FROM replay;
+----
+failed	highlights	recap
+false	t	t
+
+
+statement ok
+COPY (SELECT 'Pudge' AS hero, 'pord weather' AS excuse)
+TO '${__TEST_DIR__}/missed_hook.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW missed_hook AS SELECT * FROM read_parquet('${__TEST_DIR__}/missed_hook.parquet');
+
+
+query
+SELECT json_serialize_plan(
+    'EXPLAIN CREATE INDEX blame_support ON missed_hook USING inverted(hero, excuse)'
+) ->> 'error_message' AS reason;
+----
+reason
+Operator 'LOGICAL_BUILD_INDEX' does not support serialization
+
+
+query
+SELECT count(*) AS created FROM pg_indexes WHERE indexname = 'blame_support';
+----
+created
+0

@@ -1,0 +1,55 @@
+control substitution on
+
+statement ok
+COPY (SELECT i AS id, i % 3 AS team, i * 10 AS gold, 'Pudge #' || i AS captain, 'ward #' || (i % 5) AS item
+      FROM range(1000) t(i)) TO '${__TEST_DIR__}/draft.parquet' (FORMAT parquet);
+
+query
+SELECT team, captain, item FROM read_single_parquet_file('${__TEST_DIR__}/draft.parquet')
+QUALIFY row_number() OVER (PARTITION BY team ORDER BY gold DESC) = 1 ORDER BY team;
+----
+team	captain	item
+0	Pudge #999	ward #4
+1	Pudge #997	ward #2
+2	Pudge #998	ward #3
+
+query
+EXPLAIN (FORMAT compact)
+SELECT draft.team, captain, item
+FROM read_single_parquet_file('${__TEST_DIR__}/draft.parquet') AS draft
+JOIN (VALUES (0::BIGINT), (0), (1), (2)) AS tips(team) USING (team)
+QUALIFY row_number() OVER (PARTITION BY draft.team ORDER BY gold DESC) <= 2
+ORDER BY draft.team, captain;
+----
+QUERY PLAN
+<slt:ignore>Join Type: INNER; Conditions: file_row_number = file_row_number<slt:ignore>arg_max<slt:ignore>Join Type: INNER; Conditions: team = team<slt:ignore>
+
+query
+SELECT draft.team, captain, item
+FROM read_single_parquet_file('${__TEST_DIR__}/draft.parquet') AS draft
+JOIN (VALUES (0::BIGINT), (0), (1), (2)) AS tips(team) USING (team)
+QUALIFY row_number() OVER (PARTITION BY draft.team ORDER BY gold DESC) <= 2
+ORDER BY draft.team, captain;
+----
+team	captain	item
+0	Pudge #999	ward #4
+0	Pudge #999	ward #4
+1	Pudge #994	ward #4
+1	Pudge #997	ward #2
+2	Pudge #995	ward #0
+2	Pudge #998	ward #3
+
+query
+SELECT team, captain, item, row_number() OVER (PARTITION BY team ORDER BY gold DESC) AS place
+FROM read_single_parquet_file('${__TEST_DIR__}/draft.parquet')
+WHERE gold <= 65
+QUALIFY place <= 2
+ORDER BY team, place;
+----
+team	captain	item	place
+0	Pudge #6	ward #1	1
+0	Pudge #3	ward #3	2
+1	Pudge #4	ward #4	1
+1	Pudge #1	ward #1	2
+2	Pudge #5	ward #0	1
+2	Pudge #2	ward #2	2

@@ -45,6 +45,8 @@ enum WildcardMatch : uint8_t {
   kEscape = '\\',  // escape control symbol, e.g. "\%" issues literal "%"
 };
 
+bytes_view Unescape(bytes_view in, bstring& out);
+
 std::string LikeRegexp(std::string_view pattern, bool ignore_case);
 
 }  // namespace irs

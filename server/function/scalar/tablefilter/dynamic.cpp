@@ -13,9 +13,8 @@
 
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/types/value_operations.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar/tablefilter/helpers.hpp"
@@ -40,36 +39,6 @@ static std::unique_ptr<FunctionLocalState> DynamicFilterInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
   return std::make_unique<DynamicFilterLocalState>();
-}
-
-static idx_t SelectDynamicFilter(const Vector& input,
-                                 ExpressionType comparison_type,
-                                 const Vector& constant,
-                                 SelectionVector& result_sel, idx_t count) {
-  switch (comparison_type) {
-    case ExpressionType::COMPARE_EQUAL:
-      return VectorOperations::Equals(input, constant, nullptr, count,
-                                      &result_sel, nullptr);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return VectorOperations::NotEquals(input, constant, nullptr, count,
-                                         &result_sel, nullptr);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return VectorOperations::GreaterThan(input, constant, nullptr, count,
-                                           &result_sel, nullptr);
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return VectorOperations::GreaterThanEquals(input, constant, nullptr,
-                                                 count, &result_sel, nullptr);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return VectorOperations::LessThan(input, constant, nullptr, count,
-                                        &result_sel, nullptr);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return VectorOperations::LessThanEquals(input, constant, nullptr, count,
-                                              &result_sel, nullptr);
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unknown comparison type for DynamicFilter: ",
-                              magic_enum::enum_name(comparison_type)));
-  }
 }
 
 static idx_t DynamicFilterSelect(DataChunk& args, ExpressionState& state,
@@ -101,49 +70,37 @@ static idx_t DynamicFilterSelect(DataChunk& args, ExpressionState& state,
   }
   FlatVector::SetSize(*local.constant, count);
 
-  auto& result_true_sel =
-    GetFilterResultSelection(count, sel, true_sel, local.result_sel);
-  const auto approved_count =
-    SelectDynamicFilter(input, filter_data.comparison_type, *local.constant,
-                        result_true_sel, count);
-  return TranslateSelection(count, sel, result_true_sel, approved_count,
-                            true_sel, false_sel);
+  return SelectFilteredRows(count, sel, true_sel, false_sel, local.result_sel,
+                            [&](SelectionVector& positions) {
+                              return VectorOperations::Select(
+                                filter_data.comparison_type, input,
+                                *local.constant, nullptr, count, &positions,
+                                nullptr);
+                            });
 }
 
 ScalarFunction DynamicFilterScalarFun::GetFunction(
   const LogicalType& input_type) {
-  ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN, nullptr,
-                      TableFilterFunctions::Bind);
-  func.GetSignature().GetParameter(0).SetName("col");
-  func.SetInitStateCallback(DynamicFilterInitLocalState);
-  func.SetSelectCallback(DynamicFilterSelect);
-  func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  func.SetFilterPruneCallback(DynamicFilterScalarFun::FilterPrune);
-  func.SetSerializeCallback(TableFilterFunctionSerialize);
-  func.SetToStringCallback(TableFilterFunctionToString);
-  return func;
+  return MakeTableFilterFunction(NAME, input_type, DynamicFilterInitLocalState,
+                                 DynamicFilterSelect, FilterPrune);
 }
 
 FilterPropagateResult DynamicFilterScalarFun::FilterPrune(
   const FunctionStatisticsPruneInput& input) {
-  if (!input.bind_data) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& data = downCast<DynamicFilterFunctionData>(*input.bind_data);
-  if (!data.filter_data) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  const auto constant = data.filter_data->Constant().Newest();
-  if (!constant) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto column_stats = input.ChildStats(0);
-  if (!column_stats || column_stats->GetType() != constant->type()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return ZonemapChecker::CompileComparison(data.filter_data->comparison_type,
-                                           *constant)
-    ->Check(*column_stats, nullptr);
+  return PruneByColumn<DynamicFilterFunctionData>(
+    input, [](const DynamicFilterFunctionData& data,
+              const BaseStatistics& column_stats) {
+      if (!data.filter_data) {
+        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      }
+      const auto constant = data.filter_data->Constant().Newest();
+      if (!constant || column_stats.GetType() != constant->type()) {
+        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      }
+      return ZonemapChecker::CompileComparison(
+               data.filter_data->comparison_type, *constant)
+        ->Check(column_stats, nullptr);
+    });
 }
 
 std::string DynamicFilterScalarFun::ToString(

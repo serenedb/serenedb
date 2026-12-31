@@ -57,6 +57,9 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
                       OperatorSinkInput& input,
                       DataChunk& aggregate_input_chunk,
                       const std::vector<idx_t>& filter) const;
+  SinkResultType SinkSelected(ExecutionContext& context, DataChunk& chunk,
+                              const SelectionVector& selected, idx_t count,
+                              OperatorSinkInput& input) const;
   SinkResultType SinkGroups(ExecutionContext& context, DataChunk& groups,
                             OperatorSinkInput& input, DataChunk& payload,
                             const std::vector<idx_t>& filter) const;

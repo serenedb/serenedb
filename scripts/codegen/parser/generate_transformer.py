@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -101,6 +102,14 @@ def load_grammar_rules(statements_dir):
     return rules
 
 
+def cpp_constant(cpp_type, constant):
+    if cpp_type in TEXT_TYPES:
+        if not isinstance(constant, str):
+            raise UnsupportedRule(f"needs its text in quotes, YAML reads it as {constant}")
+        return json.dumps(constant)
+    return str(constant).lower() if isinstance(constant, bool) else str(constant)
+
+
 class TransformGenerator:
     def __init__(self, rules, keyword_rules, rule_types, excluded_rules, matcher_overrides, bodies):
         self.rules = rules
@@ -159,12 +168,15 @@ class TransformGenerator:
         if rule_name not in self.rule_types:
             raise UnsupportedRule("has no return type in grammar_types.yml")
         cpp_type = self.rule_types[rule_name].cpp_type
+        constant = self.rule_types[rule_name].constant
         body = self.bodies.get(rule_name)
+        if constant is not None:
+            if body:
+                raise UnsupportedRule("has both a constant and a hand-written transform")
+            return self.generate_without_values(rule_name, ast, cpp_constant(cpp_type, constant))
         if body and body.takes_nothing():
-            if not is_syntax_only_rule_body(ast, self.syntax_only_rules):
-                raise UnsupportedRule("holds values that its hand-written transform does not take")
-            return self.add_function(
-                rule_name, "ParseResult &", [f"return PEGTransformerFactory::Transform{rule_name}(transformer);"]
+            return self.generate_without_values(
+                rule_name, ast, f"PEGTransformerFactory::Transform{rule_name}(transformer)"
             )
         if isinstance(ast, ChoiceNode):
             return self.generate_choice(rule_name, cpp_type, ast, body)
@@ -173,6 +185,11 @@ class TransformGenerator:
         if isinstance(ast, LiteralNode) and cpp_type == "std::string" and not body:
             return self.add_function(rule_name, "ParseResult &", [f'return "{ast.text}";'])
         return self.generate_sequence(rule_name, ast, body)
+
+    def generate_without_values(self, rule_name, ast, result):
+        if not is_syntax_only_rule_body(ast, self.syntax_only_rules):
+            raise UnsupportedRule("holds values that its constant or hand-written transform does not take")
+        return self.add_function(rule_name, "ParseResult &", [f"return {result};"])
 
     def add_function(self, rule_name, parse_result_parameter, lines):
         function = f"Run{rule_name}"
@@ -219,6 +236,13 @@ class TransformGenerator:
                 "ParseResult &parse_result",
                 [f"return PEGTransformerFactory::Transform{rule_name}(transformer, {argument});"],
             )
+        choice_transform = self.rule_types[rule_name].choice_transform
+        if choice_transform:
+            return self.add_function(
+                rule_name,
+                "ParseResult &parse_result",
+                [f"return PEGTransformerFactory::{choice_transform}(GetChoiceResult(parse_result));"],
+            )
         transform = "TransformChoice"
         for alternative in ast.alternatives:
             if isinstance(alternative, ReferenceNode) and alternative.name in self.syntax_only_rules:
@@ -247,6 +271,8 @@ class TransformGenerator:
         args = plan_sequence(ast, self.syntax_only_rules)
         lines = ["auto &list_pr = downCast<ListParseResult>(parse_result);"]
         if not body:
+            if not args:
+                raise UnsupportedRule("holds no value and needs a constant or a hand-written transform")
             if len(args) != 1 or args[0].is_optional or self.value_type(args[0].value) != info.cpp_type:
                 raise UnsupportedRule("needs a hand-written transform")
             lines.append(f"return {self.value_expr(args[0].value)};")

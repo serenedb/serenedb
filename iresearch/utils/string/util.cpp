@@ -80,6 +80,17 @@ std::string StringUtil::Repeat(std::string_view str, idx_t n) {
   return absl::StrJoin(std::views::repeat(str, n), "");
 }
 
+void StringUtil::AppendDigitGroups(std::string& out, std::string_view digits,
+                                   char separator) {
+  while (digits.size() > 3) {
+    const auto group = (digits.size() - 1) % 3 + 1;
+    out += digits.substr(0, group);
+    out += separator;
+    digits.remove_prefix(group);
+  }
+  out += digits;
+}
+
 bool StringUtil::TryParseQuotedString(std::string_view str, idx_t& pos,
                                       std::string& result, char quote) {
   if (pos >= str.size() || str[pos] != quote) {

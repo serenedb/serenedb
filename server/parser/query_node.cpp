@@ -16,7 +16,6 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/keyword_helper.hpp"
 #include "server/parser/query_node/recursive_cte.hpp"
 #include "server/parser/query_node/select.hpp"
@@ -144,41 +143,6 @@ bool QueryNode::WritesInWith() const {
         return false;
     }
   });
-}
-
-bool QueryNode::Equals(const QueryNode* other) const {
-  StackDepth::Check();
-  if (!other) {
-    return false;
-  }
-  if (this == other) {
-    return true;
-  }
-  if (other->type != this->type) {
-    return false;
-  }
-
-  if (modifiers.size() != other->modifiers.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < modifiers.size(); i++) {
-    if (!modifiers[i]->Equals(*other->modifiers[i])) {
-      return false;
-    }
-  }
-  return absl::c_equal(
-    cte_map.map, other->cte_map.map, [](const auto& left, const auto& right) {
-      return left.first == right.first && left.second->Equals(*right.second);
-    });
-}
-
-void QueryNode::CopyProperties(QueryNode& other) const {
-  for (auto& modifier : modifiers) {
-    other.modifiers.push_back(modifier->Copy());
-  }
-  for (auto& kv : cte_map.map) {
-    other.cte_map.map[kv.first] = kv.second->Copy();
-  }
 }
 
 }  // namespace duckdb

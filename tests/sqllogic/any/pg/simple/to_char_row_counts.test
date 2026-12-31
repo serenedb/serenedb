@@ -1,0 +1,21 @@
+control substitution on
+
+# to_char writes 8 rows at a time, so every number of rows left over has to give the same texts
+
+foreach n 1 2 3 4 5 6 7 8 9 12 15 16 17 255 256 257 260 511
+
+query
+SELECT count(*) = ${n} AS all_rows,
+       bool_and(to_char(t, 'HH24:MI:SS') = clock) AS eight_bytes,
+       bool_and(to_char(t, 'YYYY-MM-DD HH24:MI:SS') = '2024-02-29 ' || clock) AS nineteen_bytes,
+       bool_and(to_char(t, 'FMHH24 "past" FMMI') = s / 3600 || ' past ' || s / 60 % 60) AS names,
+       bool_and(to_char(t, 'FMHH24 "hours after midnight"') = s / 3600 || ' hours after midnight') AS long_names
+FROM (SELECT s, timestamp '2024-02-29' + s * interval '1 second' AS t,
+             lpad((s / 3600)::text, 2, '0') || ':' || lpad((s / 60 % 60)::text, 2, '0') || ':' || lpad((s % 60)::text, 2, '0') AS clock
+      FROM (SELECT i * 4321 % 86400 AS s FROM generate_series(1, ${n}) AS i) seconds) moments;
+----
+all_rows	eight_bytes	nineteen_bytes	names	long_names
+t	t	t	t	t
+
+
+endloop

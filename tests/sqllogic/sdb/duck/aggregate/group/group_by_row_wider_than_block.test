@@ -1,0 +1,27 @@
+show-column-names false
+
+# description: A GROUP BY whose row does not fit into a block is refused with an error
+
+statement ok
+CREATE TABLE wide AS
+PIVOT (SELECT i, i % 3 AS g FROM range(300) t(i)) ON i USING sum(i) GROUP BY g;
+
+query
+SELECT g, list_sum([*COLUMNS(* EXCLUDE (g))]) FROM (
+	SELECT g::DOUBLE AS g, approx_count_distinct(COLUMNS('^1?[0-9]?[0-9]$')) FROM wide GROUP BY 1
+) ORDER BY g;
+----
+0	67
+1	67
+2	66
+
+statement error
+SELECT g::DOUBLE AS g, approx_count_distinct(COLUMNS(* EXCLUDE (g))) FROM wide GROUP BY 1;
+----
+db error: ERROR: Too many columns: tuple width exceeds block size of 262136
+
+
+query
+SELECT count(*) FROM wide;
+----
+3

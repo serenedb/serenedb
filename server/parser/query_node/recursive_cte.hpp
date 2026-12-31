@@ -39,7 +39,7 @@ class RecursiveCTENode : public QueryNode {
   //! Convert the query node to a string
   std::string ToString() const override;
 
-  bool Equals(const QueryNode* other) const override;
+  bool Equals(const QueryNode& other) const override;
   //! Create a copy of this SelectNode
   std::unique_ptr<QueryNode> Copy() const override;
 

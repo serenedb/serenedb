@@ -239,13 +239,11 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
   }
   const auto values = catalog::ValuesOf(&context, *secret);
   auto get = [&](std::string_view key, std::string_view fallback) {
-    duckdb::Value v;
-    if (values->TryGetValue(key, v) && !v.IsNull()) {
-      if (auto value = v.ToString(); !value.empty()) {
-        return value;
-      }
+    auto value = values->Text(key);
+    if (value.empty()) {
+      value = fallback;
     }
-    return std::string{fallback};
+    return value;
   };
   auto base_url = get("base_url", api.base_url);
   if (!irs::http::SecureUrl(base_url) &&

@@ -566,7 +566,6 @@ void RadixHTGlobalSinkState::SizeForThreads(ClientContext& context_p,
 }
 
 idx_t RadixHTGlobalSinkState::MinimumReservation() const {
-  auto tuples_per_block = block_alloc_size / radix_ht.GetLayout().GetRowWidth();
   idx_t ht_count =
     LossyNumericCast<idx_t>(static_cast<double>(config.sink_capacity) /
                             GroupedAggregateHashTable::LOAD_FACTOR);
@@ -574,7 +573,7 @@ idx_t RadixHTGlobalSinkState::MinimumReservation() const {
     config.MaximumSinkRadixBits(config.row_width));
   auto count_per_partition = ht_count / num_partitions;
   auto blocks_per_partition =
-    (count_per_partition + tuples_per_block) / tuples_per_block;
+    radix_ht.GetLayout().BlocksFor(count_per_partition, block_alloc_size);
   if (!radix_ht.GetLayout().AllConstant()) {
     blocks_per_partition += 1;
   }
@@ -1909,6 +1908,18 @@ SinkResultType RadixPartitionedHashTable::Sink(
     downCast<RadixHTLocalSinkState>(input.local_state).group_chunk;
   PopulateGroupChunk(group_chunk, chunk);
   return SinkGroups(context, group_chunk, input, payload_input, filter);
+}
+
+SinkResultType RadixPartitionedHashTable::SinkSelected(
+  ExecutionContext& context, DataChunk& chunk, const SelectionVector& selected,
+  const idx_t count, OperatorSinkInput& input) const {
+  D_ASSERT(!grouping_set.empty());
+  auto& group_chunk =
+    downCast<RadixHTLocalSinkState>(input.local_state).group_chunk;
+  PopulateGroupChunk(group_chunk, chunk);
+  group_chunk.Slice(selected, count);
+  DataChunk empty_chunk;
+  return SinkGroups(context, group_chunk, input, empty_chunk, {});
 }
 
 SinkResultType RadixPartitionedHashTable::SinkGroups(

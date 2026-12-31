@@ -1,0 +1,80 @@
+control substitution on
+
+statement ok
+CREATE TABLE sales AS
+SELECT i::INTEGER AS i, (i % 3)::INTEGER AS region, (i % 10 * (i % 3))::INTEGER AS amount,
+       (i % 7)::INTEGER AS price, CASE WHEN i % 4 > 0 THEN (i % 5)::INTEGER END AS rating
+FROM range(20000) t(i);
+
+statement ok
+SET disabled_optimizers = 'distinct_aggregate_rewrite';
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(DISTINCT amount) AS amounts, sum(DISTINCT amount) AS total,
+       count(DISTINCT amount) FILTER (WHERE i % 2 = 0) AS even_amounts,
+       sum(DISTINCT amount) FILTER (WHERE i % 2 = 0) AS even_total,
+       max(DISTINCT price) FILTER (WHERE price < 5) AS cheap,
+       count(DISTINCT price) FILTER (WHERE price > 9) AS dear,
+       count(DISTINCT rating) AS ratings, sum(DISTINCT rating) AS rating_total,
+       regr_count(DISTINCT price, rating) AS pairs,
+       round(regr_sxy(DISTINCT price, rating), 6) = 0 AS are_independent,
+       count(*) AS n
+FROM sales;
+----
+amounts	total	even_amounts	even_total	cheap	dear	ratings	rating_total	pairs	are_independent	n
+15	115	7	48	4	0	5	10	35	t	20000
+
+query
+SELECT region, count(DISTINCT amount) AS amounts, sum(DISTINCT amount) AS total,
+       count(DISTINCT amount) FILTER (WHERE i % 2 = 0) AS even_amounts,
+       sum(DISTINCT amount) FILTER (WHERE i % 2 = 0) AS even_total,
+       max(DISTINCT price) FILTER (WHERE price < 5) AS cheap,
+       count(DISTINCT price) FILTER (WHERE price > 9) AS dear,
+       count(DISTINCT rating) AS ratings, sum(DISTINCT rating) AS rating_total,
+       regr_count(DISTINCT price, rating) AS pairs,
+       round(regr_sxy(DISTINCT price, rating), 6) = 0 AS are_independent,
+       count(*) AS n
+FROM sales
+GROUP BY region
+ORDER BY region;
+----
+region	amounts	total	even_amounts	even_total	cheap	dear	ratings	rating_total	pairs	are_independent	n
+0	1	0	1	0	4	0	5	10	35	t	6667
+1	10	45	5	20	4	0	5	10	35	t	6667
+2	10	90	5	40	4	0	5	10	35	t	6666
+
+query
+SELECT region, price, count(DISTINCT amount) AS amounts, sum(DISTINCT amount) AS total,
+       count(DISTINCT rating) FILTER (WHERE rating > 1) AS good,
+       sum(DISTINCT rating) FILTER (WHERE rating > 1) AS good_total
+FROM sales
+WHERE price < 2
+GROUP BY GROUPING SETS ((region), (price), ())
+ORDER BY region NULLS LAST, price NULLS LAST;
+----
+region	price	amounts	total	good	good_total
+0	NULL	1	0	3	9
+1	NULL	10	45	3	9
+2	NULL	10	90	3	9
+NULL	0	15	115	3	9
+NULL	1	15	115	3	9
+NULL	NULL	15	115	3	9
+
+query
+SELECT count(*) AS groups, sum(prices) AS prices, sum(total) AS total, sum(late_prices) AS late_prices,
+       sum(late_total) AS late_total, count(late_total) AS late_groups
+FROM (SELECT i % 5000 AS g, count(DISTINCT price) AS prices, sum(DISTINCT price) AS total,
+             count(DISTINCT price) FILTER (WHERE i % 5000 >= 2500) AS late_prices,
+             sum(DISTINCT price) FILTER (WHERE i % 5000 >= 2500) AS late_total
+      FROM sales
+      GROUP BY g) AS per_group;
+----
+groups	prices	total	late_prices	late_total	late_groups
+5000	20000	59997	10000	29997	2500
+
+endloop

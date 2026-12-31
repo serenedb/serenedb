@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE readings AS
+SELECT * FROM (VALUES (1, 3, 1), (2, NULL, 2), (1, 1, 5), (3, 2, 3), (2, NULL, NULL), (1, 3, 7)) AS t(g, x, y);
+
+query
+SELECT g, histogram(x) AS counts, histogram(x, [2, 4]) AS bins, approx_top_k(x, 2) AS most,
+       min(x, 2) AS least, arg_max(x, y, 2) AS latest
+FROM readings GROUP BY g ORDER BY g;
+----
+g	counts	bins	most	least	latest
+1	{"(1,1)","(3,2)"}	{"(2,1)","(4,2)"}	{3,1}	{1,3}	{3,1}
+2	NULL	NULL	NULL	NULL	NULL
+3	{"(2,1)"}	{"(2,1)","(4,0)"}	{2}	{2}	{2}
+
+query
+SELECT g, histogram(x) OVER w AS counts, histogram(x, [2, 4]) OVER w AS bins,
+       approx_top_k(x, 2) OVER w AS most, min(x, 2) OVER w AS least
+FROM readings WINDOW w AS (PARTITION BY g) ORDER BY g, y;
+----
+g	counts	bins	most	least
+1	{"(1,1)","(3,2)"}	{"(2,1)","(4,2)"}	{3,1}	{1,3}
+1	{"(1,1)","(3,2)"}	{"(2,1)","(4,2)"}	{3,1}	{1,3}
+1	{"(1,1)","(3,2)"}	{"(2,1)","(4,2)"}	{3,1}	{1,3}
+2	NULL	NULL	NULL	NULL
+2	NULL	NULL	NULL	NULL
+3	{"(2,1)"}	{"(2,1)","(4,0)"}	{2}	{2}

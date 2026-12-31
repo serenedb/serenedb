@@ -24,7 +24,6 @@ class ListColumnReader : public ColumnReader {
   ListColumnReader(const ParquetReader& reader,
                    const ParquetColumnSchema& schema,
                    std::unique_ptr<ColumnReader> child_column_reader_p);
-  ColumnReader& GetChildReader() { return *child_column_reader; }
 
   idx_t Read(ColumnReaderInput& input, Vector& result) override;
 

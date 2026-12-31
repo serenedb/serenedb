@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -49,13 +50,12 @@ bool ConvertFieldsToVariant(
     auto& blob_offset = blob_offset_data[result_index];
 
     if (source_validity.RowIsValid(index)) {
-      WriteVariantMetadata<WRITE_DATA>(
+      WriteValue<WRITE_DATA>(
         result, result_index, values_offset_data, blob_offset,
         values_index_selvec, i,
-        HAS_KEYS ? VariantLogicalType::OBJECT : VariantLogicalType::ARRAY);
-      WriteContainerData<WRITE_DATA>(result.variant, result_index, blob_offset,
-                                     children.size(),
-                                     children_offset_data[result_index]);
+        HAS_KEYS ? VariantLogicalType::OBJECT : VariantLogicalType::ARRAY,
+        VariantNestedData{UnsafeNumericCast<uint32_t>(children.size()),
+                          children_offset_data[result_index]});
 
       if constexpr (WRITE_DATA) {
         idx_t children_index = variant.children_data[result_index].offset +
@@ -66,7 +66,8 @@ bool ConvertFieldsToVariant(
             // safe)
             for (auto& [name, _] :
                  StructType::GetChildTypes(source.vec.GetType())) {
-              dictionary_indices.push_back(result.GetOrCreateIndex(
+              dictionary_indices.push_back(VariantUtils::GetOrCreateIndex(
+                result.dictionary,
                 string_t(name.c_str(), NumericCast<uint32_t>(name.size()))));
             }
           }
@@ -146,12 +147,11 @@ bool ConvertElementsToVariant(
 
     if (source_validity.RowIsValid(index)) {
       const list_entry_t entry = entry_of(index);
-      WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data,
-                                       blob_offset, values_index_selvec, i,
-                                       VariantLogicalType::ARRAY);
-      WriteContainerData<WRITE_DATA>(result.variant, result_index, blob_offset,
-                                     entry.length,
-                                     children_offset_data[result_index]);
+      WriteValue<WRITE_DATA>(
+        result, result_index, values_offset_data, blob_offset,
+        values_index_selvec, i, VariantLogicalType::ARRAY,
+        VariantNestedData{UnsafeNumericCast<uint32_t>(entry.length),
+                          children_offset_data[result_index]});
       WriteArrayChildren<WRITE_DATA>(
         result.variant, result.variant.children_data[result_index],
         children_offset_data[result_index], entry, result_index, sel);

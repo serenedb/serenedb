@@ -66,6 +66,8 @@ struct MatchRecognizeSubset {
   std::string name;
   std::vector<std::string> members;
 
+  bool operator==(const MatchRecognizeSubset&) const = default;
+
   void Serialize(Serializer& serializer) const;
   static MatchRecognizeSubset Deserialize(Deserializer& deserializer);
 };
@@ -147,7 +149,7 @@ class MatchRecognizeRef : public TableRef {
   std::string ToString() const override;
   bool Equals(const TableRef& other_p) const override;
 
-  std::unique_ptr<TableRef> Copy() override;
+  std::unique_ptr<TableRef> Copy() const override;
 
   //! Deserializes a blob back into a MatchRecognizeRef
   void Serialize(Serializer& serializer) const override;

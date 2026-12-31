@@ -30,35 +30,6 @@ namespace duckdb {
 // cleanly handle both separator types
 static inline bool IsPathSeparator(char c) { return c == '/' || c == '\\'; }
 
-// Appends "normal" segments, ignores ".", and consumes trailing segment via
-// "..", popping "<segment>/.."
-static void MaybeAppendSegment(std::vector<std::string>& segments,
-                               std::string_view::const_iterator begin,
-                               std::string_view::const_iterator end) {
-  if (end == begin || (end == begin + 1 && *begin == '.')) {
-    return;
-  }
-  const std::string segment(begin, end);
-  if (segment == ".." && !segments.empty() && segments.back() != "..") {
-    segments.pop_back();
-  } else {
-    segments.push_back(segment);
-  }
-}
-
-static void SegmentAndNormalizePath(std::string_view::const_iterator begin,
-                                    std::string_view::const_iterator end,
-                                    std::vector<std::string>& segments) {
-  auto prev_pos = begin;
-  for (auto pos = prev_pos; pos != end; pos++) {
-    if (IsPathSeparator(*pos)) {
-      MaybeAppendSegment(segments, prev_pos, pos);
-      prev_pos = pos + 1;
-    }
-  }
-  MaybeAppendSegment(segments, prev_pos, end);
-}
-
 // ---------------------------------------------------------------------------
 // Public methods (order matches path.hpp)
 // ---------------------------------------------------------------------------
@@ -216,20 +187,10 @@ Path Path::Join(const Path& rhs) const {
   const auto seg_prefix = std::ranges::starts_with(rhs.segments, lhs.segments);
 #endif
   if (!rhs.IsAbsolute() && !rhs.HasDrive()) {
-    lhs.segments.append_range(rhs.segments);
-    std::vector<std::string> result;
-    result.reserve(lhs.segments.size());
-    for (auto& seg : lhs.segments) {
-      if (seg == ".." && !result.empty() && result.back() != "..") {
-        result.pop_back();
-      } else {
-        result.push_back(std::move(seg));
-      }
+    lhs.segments.reserve(lhs.segments.size() + rhs.segments.size());
+    for (const auto& segment : rhs.segments) {
+      AppendSegment(lhs.segments, segment, lhs.is_absolute);
     }
-    while (lhs.IsAbsolute() && !result.empty() && result.front() == "..") {
-      result.erase(result.begin());
-    }
-    lhs.segments = std::move(result);
   } else if (auth_is_eq && seg_prefix && lhs.scheme == rhs.scheme &&
              lhs.anchor == rhs.anchor) {
     if (lhs.segments.size() < rhs.segments.size()) {
@@ -282,18 +243,16 @@ void Path::NormalizeSegments(std::string_view raw, size_t path_offset) {
     }
   }
 
-  std::vector<std::string> raw_segs;
   D_ASSERT(path_offset <= raw.size());
-  SegmentAndNormalizePath(
-    raw.begin() + static_cast<std::string_view::difference_type>(path_offset),
-    raw.end(), raw_segs);
-  segments.clear();
-  for (auto& seg : raw_segs) {
-    if (IsAbsolute() && segments.empty() && seg == "..") {
-      continue;  // drop leading ".." on absolute paths (can't go above root)
+  D_ASSERT(segments.empty());
+  auto begin = path_offset;
+  for (auto pos = begin; pos < raw.size(); pos++) {
+    if (IsPathSeparator(raw[pos])) {
+      AppendSegment(segments, raw.substr(begin, pos - begin), is_absolute);
+      begin = pos + 1;
     }
-    segments.push_back(std::move(seg));
   }
+  AppendSegment(segments, raw.substr(begin), is_absolute);
 }
 
 //

@@ -105,8 +105,7 @@ class PEGTransformer {
     : options(options_p), tokens(tokens_p) {}
 
  public:
-  //! Bridges between string-typed and Identifier-typed rule results, and takes
-  //! a rule's strings as Identifiers.
+  //! Bridges between string-typed and Identifier-typed rule results.
   template<typename T>
   T Transform(ParseResult& parse_result) {
     if constexpr (std::is_same_v<T, std::string> ||
@@ -135,11 +134,6 @@ class PEGTransformer {
     } else if constexpr (std::is_same_v<T, Identifier>) {
       if (transform.template Returns<std::string>()) {
         return Identifier(Run<std::string>(transform, parse_result));
-      }
-    } else if constexpr (std::is_same_v<T, std::vector<Identifier>>) {
-      if (transform.template Returns<std::vector<std::string>>()) {
-        return StringsToIdentifiers(
-          Run<std::vector<std::string>>(transform, parse_result));
       }
     }
     ThrowUnexpectedResult(parse_result);

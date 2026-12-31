@@ -36,27 +36,28 @@
 
 namespace duckdb {
 
-std::shared_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(
-  PhysicalType type, capacity_t capacity) {
-  if (type == PhysicalType::LIST) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("VectorBuffer::CreateStandardVector requires full list type"));
+std::shared_ptr<VectorBuffer> VectorBuffer::Create(const LogicalType& type,
+                                                   capacity_t capacity) {
+  const auto internal_type = type.InternalType();
+  switch (internal_type) {
+    case PhysicalType::STRUCT:
+      return std::make_shared<VectorStructBuffer>(type, capacity);
+    case PhysicalType::LIST:
+      return std::make_shared<VectorListBuffer>(capacity, type);
+    case PhysicalType::ARRAY:
+      return std::make_shared<VectorArrayBuffer>(type, capacity);
+    case PhysicalType::VARCHAR:
+      return std::make_shared<VectorStringBuffer>(capacity);
+    default: {
+      const auto type_size = GetTypeIdSize(internal_type);
+      if (type_size == 0) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Trying to create buffer for zero-length type"));
+      }
+      return std::make_shared<StandardVectorBuffer>(capacity, type_size);
+    }
   }
-  if (type == PhysicalType::VARCHAR) {
-    return std::make_shared<VectorStringBuffer>(capacity);
-  }
-  return std::make_shared<StandardVectorBuffer>(capacity, GetTypeIdSize(type));
-}
-
-std::shared_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(
-  const LogicalType& type, capacity_t capacity) {
-  if (type.InternalType() == PhysicalType::LIST) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("VectorBuffer::CreateStandardVector not supported for list"));
-  }
-  return VectorBuffer::CreateStandardVector(type.InternalType(), capacity);
 }
 
 void VectorBuffer::SetVectorSize(idx_t new_size) {
@@ -353,6 +354,15 @@ void VectorBuffer::Append(const Vector& source, const SelectionVector& sel,
 
 void VectorBuffer::SetValue(const LogicalType& type, idx_t index,
                             const Value& val) {
+  if (!val.IsNull() && val.type() != type) {
+    SetValueInternal(type, index, val.DefaultCastAs(type));
+    return;
+  }
+  SetValueInternal(type, index, val);
+}
+
+void VectorBuffer::SetValueInternal(const LogicalType& type, idx_t index,
+                                    const Value& val) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                   ERR_MSG("SetValue not supported for this buffer type"));
 }

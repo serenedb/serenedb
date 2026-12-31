@@ -496,23 +496,14 @@ using TimestampTzBinCore =
 using TimestampTzNsBinCore =
   Int64WireCore<duckdb::timestamp_tz_ns_t, TimestampNanosToWire>;
 
+template<typename T>
 struct TimeBinCore {
-  using Value = duckdb::dtime_t;
+  using Value = T;
   static constexpr uint32_t kMaxBytes = 8;
   static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value time) {
-    absl::big_endian::Store64(dst, time.value);
-    return 8;
-  }
-};
-
-struct TimeNsBinCore {
-  using Value = duckdb::dtime_ns_t;
-  static constexpr uint32_t kMaxBytes = 8;
-  static constexpr bool kFixed = true;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value time) {
-    absl::big_endian::Store64(dst, time.value / (duckdb::dtime_ns_t::PRECISION /
-                                                 duckdb::dtime_t::PRECISION));
+    absl::big_endian::Store64(
+      dst, time.value / (T::PRECISION / duckdb::dtime_t::PRECISION));
     return 8;
   }
 };
@@ -1252,9 +1243,10 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
     case DATE:
       return visit.template operator()<DateBinCore, kDate>();
     case TIME:
-      return visit.template operator()<TimeBinCore, kTime>();
+      return visit.template operator()<TimeBinCore<duckdb::dtime_t>, kTime>();
     case TIME_NS:
-      return visit.template operator()<TimeNsBinCore, kTime>();
+      return visit
+        .template operator()<TimeBinCore<duckdb::dtime_ns_t>, kTime>();
     case TIME_TZ:
       return visit.template operator()<TimeTzBinCore, kTimetz>();
     case TIMESTAMP_SEC:

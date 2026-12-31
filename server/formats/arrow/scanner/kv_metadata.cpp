@@ -125,13 +125,13 @@ void Function(ClientContext& context, TableFunctionInput& input,
     state.file_name = file.path;
     state.rows.clear();
     state.next_row = 0;
-    FileIPCStreamFactory factory(context, file);
-    factory.InitReader();
+    const FileIPCStreamFactory factory(context, file);
+    auto& reader = *factory.reader;
     // The footer is the schema of record of a file, which the scan reads first
     // too
-    static_cast<IPCFileStreamReader&>(*factory.reader).TryReadFooter();
+    reader.TryReadFooter();
     std::vector<Value> path;
-    CollectMetadata(factory.reader->GetBaseSchema(), path, state.rows);
+    CollectMetadata(reader.GetBaseSchema(), path, state.rows);
   }
   idx_t count =
     std::min<idx_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.next_row);

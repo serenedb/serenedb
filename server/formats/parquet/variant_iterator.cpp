@@ -11,8 +11,6 @@
 
 #include "server/formats/parquet/variant_iterator.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <cmath>
 #include <string_view>
 #include <type_traits>
@@ -523,16 +521,12 @@ ParquetObjectIterator::ParquetObjectIterator(
   const VariantChildren children(data, end);
   ordered_entries.reserve(children.Count());
   for (idx_t i = 0; i < children.Count(); i++) {
-    ordered_entries.push_back(ParquetObjectEntry{
+    ordered_entries.push_back({
       string_t(metadata.Key(children.KeyId(i))),
       ParquetVariantNode::MakeBinary(state, children.Child(i), end),
     });
   }
-  const auto by_key = [](const ParquetObjectEntry& a,
-                         const ParquetObjectEntry& b) { return a.key < b.key; };
-  if (!absl::c_is_sorted(ordered_entries, by_key)) {
-    absl::c_sort(ordered_entries, by_key);
-  }
+  SortVariantEntries(ordered_entries);
 }
 
 void ParquetVariantIterator::EmitBinary(const_data_ptr_t data,

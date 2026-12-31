@@ -77,9 +77,9 @@ static bool PartitionedExecutionGetColumns(
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
       const auto& agg = downCast<LogicalAggregate>(op);
-      if (agg.grouping_sets.size() > 1 || !agg.grouping_functions.empty() ||
-          agg.groups.empty() || agg.group_limit.limit.IsValid() ||
-          agg.group_limit.needs_order || agg.group_limit.filter) {
+      if (!agg.HasOneGrouping() || agg.groups.empty() ||
+          agg.group_limit.limit.IsValid() || agg.group_limit.needs_order ||
+          agg.group_limit.filter) {
         return false;  // Only regular grouped aggregations
       }
       for (auto& group : agg.groups) {

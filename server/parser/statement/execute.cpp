@@ -23,15 +23,13 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/meta/copy_of.hpp"
 
 namespace duckdb {
 
 ExecuteStatement::ExecuteStatement(const ExecuteStatement& other)
   : StatementOf{other}, name{other.name}, bound_values{other.bound_values} {
-  named_values.reserve(other.named_values.size());
-  for (const auto& [parameter, value] : other.named_values) {
-    named_values.emplace(parameter, value->Copy());
-  }
+  irs::utils::CopyEntries(other.named_values, named_values);
 }
 
 std::string ExecuteStatement::ToString() const {

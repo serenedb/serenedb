@@ -1,0 +1,26 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+CALL enable_logging('ParquetPrefetch');
+
+query
+SELECT count(*) AS stones, sum(price) AS dollars
+FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/incorrect_index_page_offsets.parquet')
+WHERE carat > 0.25;
+----
+stones	dollars
+3	1006
+
+query
+SELECT count(*) FILTER (WHERE strategy <> 'none') AS prefetched, count(*) AS row_groups
+FROM sdb_logs_parsed('ParquetPrefetch')
+WHERE file_path LIKE '%incorrect_index_page_offsets.parquet';
+----
+prefetched	row_groups
+1	1

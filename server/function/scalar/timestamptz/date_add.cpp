@@ -13,6 +13,8 @@
 
 #include <optional>
 
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time.hpp"
@@ -21,11 +23,13 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/transaction.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/interval_shift.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/scalar_fast.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -240,7 +244,9 @@ struct ICUDateAdd : public ICUDateFunc {
     TZCalendar calendar(*info.calendar, info.cal_setting);
 
     // Subtract argument from current_date (at midnight)
-    const auto end_date = CurrentMidnight(calendar.GetCalendar(), state);
+    const auto end_date = Truncate(
+      info.zone.get(), calendar.GetCalendar(), DatePartSpecifier::DAY,
+      sdb::ConnectionContext::Get(state.GetContext()).Transaction().Start());
 
     UnaryExecutor::Execute<TA, TR>(args.data[0], result, [&](TA start_date) {
       return OP::template Operation<timestamp_tz_t, TA, TR>(

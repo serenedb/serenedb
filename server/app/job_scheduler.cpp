@@ -157,7 +157,7 @@ duckdb::timestamp_t NextRun(const catalog::JobSchedule& schedule,
 }
 
 size_t HistorySize() {
-  return duckdb::Settings::Get<"sdb_job_history_size", size_t>(
+  return duckdb::Settings::Get<duckdb::SdbJobHistorySizeSetting>(
     irs::Runtime::Get().Config());
 }
 
@@ -479,7 +479,7 @@ void JobState::RunWork(Work& work, duckdb::ClientContext* caller) {
   if (caller) {
     depth += ConnectionContext::Get(*caller).job_depth;
     const auto max_depth =
-      duckdb::Settings::Get<"sdb_job_max_depth", uint32_t>(*caller);
+      duckdb::Settings::Get<duckdb::SdbJobMaxDepthSetting>(*caller);
     if (depth > max_depth) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),

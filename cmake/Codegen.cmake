@@ -200,11 +200,6 @@ function(sdb_server_codegen)
     )
 
     sdb_serialization_codegen(server)
-    sdb_codegen(
-        generate_util.py
-        OUTPUT ${generated}/parser/expression_util.gen.cpp
-        DEPENDS ${SDB_CODEGEN}/serialization/server/parsed_expression.json
-    )
 
     set(peg ${source}/parser/peg)
     file(
@@ -326,10 +321,7 @@ function(sdb_server_codegen)
         DEPENDS ${iceberg_api} ${iceberg_generator}
     )
 
-    target_sources(
-        sereneserver
-        PRIVATE ${generated}/parser/expression_util.gen.cpp ${iceberg_sources}
-    )
+    target_sources(sereneserver PRIVATE ${iceberg_sources})
     sdb_unity_sources(
         sereneserver
         serialization

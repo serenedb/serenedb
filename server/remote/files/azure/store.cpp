@@ -21,9 +21,7 @@
 #include "server/remote/files/azure/store.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -90,12 +88,6 @@ bool CultureLess(std::string_view lhs, std::string_view rhs) noexcept {
     ++i;
     ++j;
   }
-}
-
-std::string BlockId(uint32_t index) {
-  char bytes[sizeof(index)];
-  absl::big_endian::Store32(bytes, index);
-  return absl::Base64Escape({bytes, sizeof(bytes)});
 }
 
 std::string Quoted(std::string_view etag) {
@@ -576,7 +568,7 @@ UploadPart AzureStore::Upload(std::string_view key, std::string_view,
     call.query.emplace_back("position", absl::StrCat(offset));
     part.id = absl::StrCat(number);
   } else {
-    part.id = BlockId(number - 1);
+    part.id = Base64BigEndian(number - 1);
     call.query.emplace_back("comp", "block");
     call.query.emplace_back("blockid", part.id);
   }

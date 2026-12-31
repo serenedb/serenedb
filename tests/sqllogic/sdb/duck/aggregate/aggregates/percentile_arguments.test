@@ -1,0 +1,118 @@
+control substitution on
+
+statement ok
+CREATE TABLE readings AS SELECT (i * 7 % 10)::INTEGER AS v FROM range(10) t(i);
+
+foreach function quantile_disc quantile_cont approx_quantile reservoir_quantile
+
+query
+SELECT ${function}(v, [1, 0, 1])::INTEGER[] AS of_a_list,
+       ${function}(v, array_value(1, 0))::INTEGER[] AS of_an_array,
+       ${function}(v, [])::INTEGER[] AS of_nothing,
+       ${function}(v, 1)::INTEGER AS of_one,
+       ${function}(v, [1, 0]) FILTER (WHERE v > 9) AS of_no_rows
+FROM readings;
+----
+of_a_list	of_an_array	of_nothing	of_one	of_no_rows
+{9,0,9}	{9,0}	{}	9	NULL
+
+statement error
+SELECT ${function}(v, NULL::INTEGER[]) FROM readings;
+----
+db error: ERROR: The "<slt:ignore>" argument in function "<slt:ignore>" must not be NULL<slt:ignore>
+
+
+statement error (22004)
+SELECT ${function}(v, [0.5, NULL]) FROM readings;
+
+
+statement error (22003)
+SELECT ${function}(v, [0.5, 'nan'::FLOAT]) FROM readings;
+
+
+statement error (22003)
+SELECT ${function}(v, [0.5, 1.5]) FROM readings;
+
+
+endloop
+
+foreach function quantile_disc quantile_cont
+
+statement error
+SELECT ${function}(v, [0.5, NULL]) FROM readings;
+----
+db error: ERROR: QUANTILE parameter cannot be NULL
+
+
+statement error
+SELECT ${function}(v, 'nan'::FLOAT) FROM readings;
+----
+db error: ERROR: QUANTILE parameter cannot be NaN
+
+
+statement error
+SELECT ${function}(v, [0.5, 1.5]) FROM readings;
+----
+db error: ERROR: QUANTILE can only take parameters in the range [-1, 1]
+
+
+statement error
+SELECT ${function}(v, -1.5) FROM readings;
+----
+db error: ERROR: QUANTILE can only take parameters in the range [-1, 1]
+
+
+statement error
+SELECT ${function}(v, [-0.5, 0.5]) FROM readings;
+----
+db error: ERROR: QUANTILE parameters must have consistent signs
+
+
+endloop
+
+statement error
+SELECT approx_quantile(v, [0.5, NULL]) FROM readings;
+----
+db error: ERROR: APPROXIMATE QUANTILE parameter cannot be NULL
+
+
+statement error
+SELECT approx_quantile(v, 'nan'::FLOAT) FROM readings;
+----
+db error: ERROR: APPROXIMATE QUANTILE parameter cannot be NaN
+
+
+statement error
+SELECT approx_quantile(v, [0.5, 1.5]) FROM readings;
+----
+db error: ERROR: APPROXIMATE QUANTILE can only take parameters in range [0, 1]
+
+
+statement error
+SELECT approx_quantile(v, -0.5) FROM readings;
+----
+db error: ERROR: APPROXIMATE QUANTILE can only take parameters in range [0, 1]
+
+
+statement error
+SELECT reservoir_quantile(v, [0.5, NULL]) FROM readings;
+----
+db error: ERROR: RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL
+
+
+statement error
+SELECT reservoir_quantile(v, 'nan'::FLOAT) FROM readings;
+----
+db error: ERROR: RESERVOIR_QUANTILE parameter cannot be NaN
+
+
+statement error
+SELECT reservoir_quantile(v, [0.5, 1.5]) FROM readings;
+----
+db error: ERROR: RESERVOIR_QUANTILE can only take parameters in the range [0, 1]
+
+
+statement error
+SELECT reservoir_quantile(v, -0.5) FROM readings;
+----
+db error: ERROR: RESERVOIR_QUANTILE can only take parameters in the range [0, 1]

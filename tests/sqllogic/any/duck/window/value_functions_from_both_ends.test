@@ -1,0 +1,76 @@
+control substitution on
+
+statement ok
+CREATE TABLE readings AS
+SELECT i::INTEGER AS i, (i - i % 100)::INTEGER AS peer, (i * 7919 % 6000)::INTEGER AS k,
+       CASE WHEN i % 3 <> 0 THEN i::INTEGER END AS v
+FROM range(6000) t(i);
+
+foreach exclusion GROUP TIES
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE first_known IS DISTINCT FROM lowest) AS wrong_first,
+       count(*) FILTER (WHERE last_known IS DISTINCT FROM highest) AS wrong_last
+FROM (SELECT first_value(v ORDER BY k IGNORE NULLS) OVER w AS first_known,
+             last_value(v ORDER BY k IGNORE NULLS) OVER w AS last_known,
+             arg_min(v, k) FILTER (WHERE v IS NOT NULL) OVER w AS lowest,
+             arg_max(v, k) FILTER (WHERE v IS NOT NULL) OVER w AS highest
+      FROM readings
+      WINDOW w AS (ORDER BY peer ROWS BETWEEN 2500 PRECEDING AND 500 FOLLOWING EXCLUDE ${exclusion})) AS frames;
+----
+n	wrong_first	wrong_last
+6000	0	0
+
+query
+SELECT count(*) AS n, count(third) > 0 AS has_third,
+       count(*) FILTER (WHERE third IS DISTINCT FROM known[3]) AS wrong_third
+FROM (SELECT nth_value(v, 3 ORDER BY k IGNORE NULLS) OVER w AS third,
+             list(v ORDER BY k) FILTER (WHERE v IS NOT NULL) OVER w AS known
+      FROM readings
+      WHERE i < 600
+      WINDOW w AS (ORDER BY peer ROWS BETWEEN 60 PRECEDING AND 3 FOLLOWING EXCLUDE ${exclusion})) AS frames;
+----
+n	has_third	wrong_third
+600	t	0
+
+endloop
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE first_known IS DISTINCT FROM lowest) AS wrong_first,
+       count(*) FILTER (WHERE last_known IS DISTINCT FROM highest) AS wrong_last,
+       count(*) FILTER (WHERE first_by_row IS DISTINCT FROM least_row) AS wrong_first_by_row,
+       count(*) FILTER (WHERE last_by_row IS DISTINCT FROM greatest_row) AS wrong_last_by_row
+FROM (SELECT first_value(v ORDER BY k IGNORE NULLS) OVER w AS first_known,
+             last_value(v ORDER BY k IGNORE NULLS) OVER w AS last_known,
+             first_value(v IGNORE NULLS) OVER w AS first_by_row,
+             last_value(v IGNORE NULLS) OVER w AS last_by_row,
+             arg_min(v, k) FILTER (WHERE v IS NOT NULL) OVER w AS lowest,
+             arg_max(v, k) FILTER (WHERE v IS NOT NULL) OVER w AS highest,
+             min(v) OVER w AS least_row,
+             max(v) OVER w AS greatest_row
+      FROM readings
+      WINDOW w AS (ORDER BY i ROWS BETWEEN 2500 PRECEDING AND 500 FOLLOWING EXCLUDE CURRENT ROW)) AS frames;
+----
+n	wrong_first	wrong_last	wrong_first_by_row	wrong_last_by_row
+6000	0	0	0	0
+
+query
+SELECT i, first_value(v ORDER BY k DESC IGNORE NULLS) OVER w AS first_known,
+       last_value(v ORDER BY k DESC IGNORE NULLS) OVER w AS last_known,
+       nth_value(v, 2 ORDER BY k DESC IGNORE NULLS) OVER w AS second_known
+FROM readings
+WHERE i < 8
+WINDOW w AS (ORDER BY i ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
+ORDER BY i;
+----
+i	first_known	last_known	second_known
+0	NULL	NULL	NULL
+1	1	1	NULL
+2	2	1	1
+3	2	1	1
+4	2	4	4
+5	5	4	4
+6	5	4	4
+7	5	7	7

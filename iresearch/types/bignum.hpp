@@ -163,25 +163,6 @@ bool Bignum::BignumToInt(const bignum_t& blob, T& result) {
   return true;
 }
 
-//! ----------------------------------- (u)Integral Cast
-//! ----------------------------------- //
-struct IntCastToBignum {
-  template<typename SRC>
-  static bignum_t Operation(SRC input, StringHeap& heap) {
-    return IntToBignum(heap, input);
-  }
-};
-
-//! ----------------------------------- (u)HugeInt Cast
-//! ----------------------------------- //
-struct HugeintCastToBignum {
-  template<typename SRC>
-  static inline bignum_t Operation(SRC input, StringHeap& heap) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Unsupported type for cast to BIGNUM"));
-  }
-};
-
 struct TryCastToBignum {
   template<typename SRC, typename DST>
   static inline bool Operation(SRC input, DST& result, Vector& result_vector,

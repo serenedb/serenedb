@@ -1,0 +1,49 @@
+[
+  {
+    "name": "max_logical_replication_workers",
+    "description": "How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. Server-wide, superuser only.",
+    "type": "UINTEGER",
+    "scope": "global",
+    "default_function": true,
+    "on_callbacks": [
+      "set"
+    ]
+  },
+  {
+    "name": "max_sync_workers_per_subscription",
+    "description": "How many tables one subscription copies at the same time during its initial synchronization. Server-wide, superuser only.",
+    "type": "UINTEGER",
+    "scope": "global",
+    "default_value": "2"
+  },
+  {
+    "name": "wal_receiver_status_interval",
+    "description": "How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.",
+    "type": "VARCHAR",
+    "reads_as": "int64_t",
+    "number": "DurationNumber",
+    "scope": "global",
+    "default_value": "10s",
+    "check": "ServerDuration<1000>"
+  },
+  {
+    "name": "wal_receiver_timeout",
+    "description": "Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.",
+    "type": "VARCHAR",
+    "reads_as": "int64_t",
+    "number": "DurationNumber",
+    "scope": "global",
+    "default_value": "1min",
+    "check": "ServerDuration<1>"
+  },
+  {
+    "name": "wal_retrieve_retry_interval",
+    "description": "How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.",
+    "type": "VARCHAR",
+    "reads_as": "int64_t",
+    "number": "DurationNumber",
+    "scope": "global",
+    "default_value": "5s",
+    "check": "ServerDuration<1>"
+  }
+]

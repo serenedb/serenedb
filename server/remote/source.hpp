@@ -45,6 +45,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/instance_directory.hpp"
@@ -192,8 +193,8 @@ struct RemoteOrder {
   bool operator==(const RemoteOrder&) const = default;
 
   uint32_t column = 0;
-  bool descending = false;
-  bool nulls_first = false;
+  duckdb::OrderType direction = duckdb::OrderType::ASCENDING;
+  duckdb::OrderByNullType nulls = duckdb::OrderByNullType::NULLS_LAST;
 };
 
 struct ReadRequest {

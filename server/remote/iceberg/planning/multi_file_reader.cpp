@@ -15,6 +15,7 @@
 
 #include <cstdint>
 
+#include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -58,13 +59,8 @@ OpenFileInfo IcebergMultiFileReader::FileInfo(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Iceberg data file requires a path and nonnegative size"));
   }
-  OpenFileInfo result(path);
-  result.extended_info = std::make_shared<ExtendedOpenFileInfo>();
+  auto result = ImmutableFile(path, static_cast<idx_t>(size));
   auto& options = result.extended_info->options;
-  result.extended_info->file_size = NumericCast<idx_t>(size);
-  options["validate_external_file_cache"] = Value::BOOLEAN(false);
-  result.extended_info->etag = std::string();
-  result.extended_info->last_modified = timestamp_t(0);
   if (first_row_id) {
     options["first_row_id"] = Value::BIGINT(*first_row_id);
   }

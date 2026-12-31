@@ -30,6 +30,7 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/formats/term_dict/cursor.hpp"
+#include "iresearch/formats/term_dict/iterator.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
@@ -49,7 +50,7 @@ uint32_t BlocksOf(const BlockStore& store, const FieldHead& head) {
   return head.last_block - head.first_block + 1;
 }
 
-class TermIteratorImpl : public SeekTermIterator {
+class TermIteratorImpl : public TermIteratorBase<TermIteratorImpl, false> {
  public:
   explicit TermIteratorImpl(const TermReaderImpl& field) noexcept
     : _cursor{field} {}
@@ -57,12 +58,6 @@ class TermIteratorImpl : public SeekTermIterator {
   void ReadaheadUntil(uint32_t end) noexcept {
     _cursor.ReadaheadUntil(end, true);
   }
-
-  Attribute* GetMutable(TypeInfo::type_id type) noexcept final {
-    return type == irs::Type<TermAttr>::id() ? &_term : nullptr;
-  }
-
-  bytes_view value() const noexcept final { return _term.value; }
 
   bool next() final {
     switch (_position) {
@@ -77,40 +72,25 @@ class TermIteratorImpl : public SeekTermIterator {
         }
         break;
     }
-    _position = Position::At;
-    _term.value = _cursor.Term();
-    return true;
+    return StandAt(_cursor.Term());
   }
 
-  SeekResult seek_ge(bytes_view term) final { return Seek(term); }
-
-  bool seek(bytes_view term) final { return Seek(term) == SeekResult::Found; }
+  SeekResult seek_ge(bytes_view term) final {
+    const auto result = _cursor.SeekGe(term);
+    if (result == SeekResult::End) {
+      End();
+      return result;
+    }
+    StandAt(_cursor.Term());
+    return result;
+  }
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
   PostingPositions positions() const final { return _cursor.Positions(); }
 
  private:
-  SeekResult Seek(bytes_view term) {
-    const auto result = _cursor.SeekGe(term);
-    if (result == SeekResult::End) {
-      End();
-      return result;
-    }
-    _position = Position::At;
-    _term.value = _cursor.Term();
-    return result;
-  }
-
-  bool End() noexcept {
-    _position = Position::After;
-    _term.value = {};
-    return false;
-  }
-
   mutable Cursor _cursor;
-  TermAttr _term;
-  Position _position = Position::Before;
 };
 
 IRS_NO_INLINE void WalkBatch(const TermReaderImpl& field, uint32_t block,

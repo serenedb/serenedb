@@ -97,10 +97,28 @@ void CopyTexts(idx_t count, char** cursors, TEXT text_at) {
     if (text.empty()) {
       continue;
     }
-    memcpy(cursors[i], text.data(), text.size());
-    cursors[i] += text.size();
+    cursors[i] = PutText(cursors[i], text);
   }
 }
+
+struct ByteMark {
+  explicit ByteMark(std::string_view text) : byte(text[0]) {}
+
+  IRS_FORCE_INLINE char* Put(char* out) const {
+    *out = byte;
+    return out + 1;
+  }
+
+  char byte;
+};
+
+struct TextMark {
+  explicit TextMark(std::string_view text) : text(text) {}
+
+  IRS_FORCE_INLINE char* Put(char* out) const { return PutText(out, text); }
+
+  std::string_view text;
+};
 
 }  // namespace
 
@@ -130,14 +148,24 @@ void TextRenderedColumn::WriteAppended(const TextColumn& column, idx_t begin,
 TextColumn TextListColumn::Bind(const UnifiedVectorFormat& lists_p,
                                 const TextColumn& child_p,
                                 const TextListSyntax& syntax_p,
-                                idx_t array_size_p) {
+                                idx_t array_size) {
   lists = &lists_p;
-  array_size = array_size_p;
+  entries = {
+    .entries = array_size ? nullptr
+                          : UnifiedVectorFormat::GetData<list_entry_t>(lists_p),
+    .array_size = array_size,
+  };
   child = child_p;
   syntax = syntax_p;
+  const bool bytes = syntax.open.size() == 1 && syntax.close.size() == 1 &&
+                     syntax.separator.size() == 1;
   TextColumn column;
   column.size = SizeLists;
-  column.write = WriteLists;
+  if (bytes) {
+    column.write = WriteLists<ByteMark>;
+  } else {
+    column.write = WriteLists<TextMark>;
+  }
   column.state = this;
   return column;
 }
@@ -146,6 +174,7 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
                                idx_t count, uint32_t* sizes) {
   auto& self = *static_cast<TextListColumn*>(const_cast<void*>(column.state));
   const VectorRows rows(*self.lists);
+  const auto entries = self.entries;
   idx_t lo = std::numeric_limits<idx_t>::max();
   idx_t hi = 0;
   for (idx_t i = 0; i < count; i++) {
@@ -153,7 +182,7 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
     if (!rows.Valid(idx)) {
       continue;
     }
-    const auto entry = self.Entry(idx);
+    const auto entry = entries[idx];
     if (entry.length > 0) {
       lo = std::min<idx_t>(lo, entry.offset);
       hi = std::max<idx_t>(hi, entry.offset + entry.length);
@@ -171,7 +200,7 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
       sizes[i] = NumericCast<uint32_t>(self.syntax.null_text.size());
       continue;
     }
-    const auto entry = self.Entry(idx);
+    const auto entry = entries[idx];
     idx_t size = frame;
     if (entry.length > 0) {
       size += (entry.length - 1) * self.syntax.separator.size();
@@ -185,103 +214,42 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
   }
 }
 
+template<typename MARK>
 void TextListColumn::WriteLists(const TextColumn& column, idx_t begin,
                                 idx_t count, char** cursors) {
   auto& self = *static_cast<TextListColumn*>(const_cast<void*>(column.state));
   const VectorRows rows(*self.lists);
-  const auto& syntax = self.syntax;
-  idx_t run_first = DConstants::INVALID_INDEX;
-  idx_t run_end = 0;
-  bool contiguous = true;
-  for (idx_t i = 0; i < count && contiguous; i++) {
-    const auto idx = rows.Index(begin + i);
-    if (!rows.Valid(idx)) {
-      continue;
-    }
-    const auto entry = self.Entry(idx);
-    if (entry.length == 0) {
-      continue;
-    }
-    if (run_first == DConstants::INVALID_INDEX) {
-      run_first = entry.offset;
-    } else if (entry.offset != run_end) {
-      contiguous = false;
-    }
-    run_end = entry.offset + entry.length;
-  }
-  if (contiguous && run_first != DConstants::INVALID_INDEX) {
-    self.child_cursors.resize(run_end - run_first);
-    const auto sizes = self.child_sizes.data() + (run_first - self.child_first);
-    for (idx_t i = 0; i < count; i++) {
-      char*& cursor = cursors[i];
-      const auto idx = rows.Index(begin + i);
-      if (!rows.Valid(idx)) {
-        memcpy(cursor, syntax.null_text.data(), syntax.null_text.size());
-        cursor += syntax.null_text.size();
-        continue;
-      }
-      memcpy(cursor, syntax.open.data(), syntax.open.size());
-      cursor += syntax.open.size();
-      const auto entry = self.Entry(idx);
-      char* position = cursor;
-      for (idx_t k = entry.offset; k < entry.offset + entry.length; k++) {
-        self.child_cursors[k - run_first] = position;
-        position += sizes[k - run_first] + syntax.separator.size();
-      }
-    }
-    self.child.write(self.child, run_first, run_end - run_first,
-                     self.child_cursors.data());
-    for (idx_t i = 0; i < count; i++) {
-      char*& cursor = cursors[i];
-      const auto idx = rows.Index(begin + i);
-      if (!rows.Valid(idx)) {
-        continue;
-      }
-      const auto entry = self.Entry(idx);
-      if (entry.length > 0) {
-        const auto element =
-          self.child_cursors.data() + (entry.offset - run_first);
-        for (idx_t k = 0; k + 1 < entry.length; k++) {
-          memcpy(element[k], syntax.separator.data(), syntax.separator.size());
-        }
-        cursor = element[entry.length - 1];
-      }
-      memcpy(cursor, syntax.close.data(), syntax.close.size());
-      cursor += syntax.close.size();
-    }
-    return;
-  }
+  const auto entries = self.entries;
+  const auto null_text = self.syntax.null_text;
+  const MARK open(self.syntax.open);
+  const MARK close(self.syntax.close);
+  const MARK separator(self.syntax.separator);
+  const auto child_first = self.child_first;
+  const auto child_sizes = self.child_sizes.data();
+  self.child_cursors.resize(self.child_sizes.size());
+  TextListRuns runs(self.child, self.child_cursors.data());
   for (idx_t i = 0; i < count; i++) {
-    char*& cursor = cursors[i];
     const auto idx = rows.Index(begin + i);
     if (!rows.Valid(idx)) {
-      memcpy(cursor, syntax.null_text.data(), syntax.null_text.size());
-      cursor += syntax.null_text.size();
+      cursors[i] = PutText(cursors[i], null_text);
       continue;
     }
-    const auto entry = self.Entry(idx);
-    memcpy(cursor, syntax.open.data(), syntax.open.size());
-    cursor += syntax.open.size();
+    char* out = open.Put(cursors[i]);
+    const auto entry = entries[idx];
     if (entry.length > 0) {
-      self.child_cursors.resize(entry.length);
-      const auto first =
-        self.child_sizes.data() + (entry.offset - self.child_first);
-      char* position = cursor;
-      for (idx_t k = 0; k < entry.length; k++) {
-        self.child_cursors[k] = position;
-        position += first[k] + syntax.separator.size();
+      const auto elements = runs.Add(entry);
+      const auto sizes = child_sizes + (entry.offset - child_first);
+      elements[0] = out;
+      out += sizes[0];
+      for (idx_t k = 1; k < entry.length; k++) {
+        out = separator.Put(out);
+        elements[k] = out;
+        out += sizes[k];
       }
-      self.child.write(self.child, entry.offset, entry.length,
-                       self.child_cursors.data());
-      for (idx_t k = 0; k + 1 < entry.length; k++) {
-        memcpy(self.child_cursors[k], syntax.separator.data(),
-               syntax.separator.size());
-      }
-      cursor = self.child_cursors[entry.length - 1];
     }
-    memcpy(cursor, syntax.close.data(), syntax.close.size());
-    cursor += syntax.close.size();
+    cursors[i] = close.Put(out);
   }
+  runs.Write();
 }
 
 void TextRows::Measure(std::span<const TextColumn> columns, idx_t begin_p,

@@ -52,11 +52,6 @@ char ControlLetter(char c) {
   }
 }
 
-char* Put(char* out, std::string_view text) {
-  memcpy(out, text.data(), text.size());
-  return out + text.size();
-}
-
 }  // namespace
 
 TextEscaping::TextEscaping(std::string quote_p, uint32_t backslashes_p,
@@ -104,7 +99,7 @@ idx_t TextEscaping::EscapedLength(std::string_view raw) const {
 char* TextEscaping::EscapeTo(char* out, std::string_view raw) const {
   return WriteEscaped(out, raw, specials, [&](char* cursor, char c) {
     if (c == '"') {
-      return Put(cursor, quote);
+      return PutText(cursor, quote);
     }
     if (c == '\\') {
       memset(cursor, '\\', backslashes);
@@ -117,7 +112,7 @@ char* TextEscaping::EscapeTo(char* out, std::string_view raw) const {
 }
 
 char* TextEscaping::Write(char* out, std::string_view raw) const {
-  return identity ? Put(out, raw) : EscapeTo(out, raw);
+  return identity ? PutText(out, raw) : EscapeTo(out, raw);
 }
 
 std::string TextEscaping::Escape(std::string_view raw) const {
@@ -260,9 +255,9 @@ void TextQuotedColumn::WritePlain(const TextColumn& column, idx_t begin,
   for (idx_t i = 0; i < count; i++) {
     const auto idx = rows.Index(begin + i);
     cursors[i] =
-      Put(cursors[i], rows.Valid(idx)
-                        ? self.View<RENDERED>(begin + i - self.first, idx)
-                        : null_text);
+      PutText(cursors[i], rows.Valid(idx)
+                            ? self.View<RENDERED>(begin + i - self.first, idx)
+                            : null_text);
   }
 }
 
@@ -317,7 +312,7 @@ void TextQuotedColumn::Write(const TextColumn& column, idx_t begin, idx_t count,
     char*& out = cursors[i];
     const auto idx = rows.Index(begin + i);
     if (!rows.Valid(idx)) {
-      out = Put(out, framing.null_text);
+      out = PutText(out, framing.null_text);
       continue;
     }
     const idx_t slot = begin + i - self.first;
@@ -329,11 +324,11 @@ void TextQuotedColumn::Write(const TextColumn& column, idx_t begin, idx_t count,
     } else {
       const bool quoted = self.classes[slot];
       if (quoted) {
-        out = Put(out, framing.wrap);
+        out = PutText(out, framing.wrap);
       }
       out = framing.escaping->EscapeTo(out, text);
       if (quoted) {
-        out = Put(out, framing.wrap);
+        out = PutText(out, framing.wrap);
       }
     }
   }

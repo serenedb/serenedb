@@ -22,11 +22,13 @@
 
 #include <absl/algorithm/container.h>
 
+#include <cstring>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -61,6 +63,11 @@ struct TextColumn {
   std::string_view prefix;
   const UnifiedVectorFormat* framed = nullptr;
 };
+
+inline char* PutText(char* out, std::string_view text) {
+  memcpy(out, text.data(), text.size());
+  return out + text.size();
+}
 
 template<typename SIZE>
 char* PlaceTexts(const SIZE* sizes, idx_t count, char* out, char** cursors) {
@@ -160,6 +167,33 @@ class TextRenderedColumn {
   irs::ScratchVector<char*> ends;
 };
 
+class TextListRuns {
+ public:
+  TextListRuns(const TextColumn& child, char** cursors)
+    : child(child), cursors(cursors) {}
+
+  IRS_FORCE_INLINE char** Add(const list_entry_t& list) {
+    if (list.offset != end) {
+      Write();
+      first = list.offset;
+    }
+    end = list.offset + list.length;
+    return cursors + (list.offset - first);
+  }
+
+  IRS_FORCE_INLINE void Write() const {
+    if (end > first) {
+      child.write(child, first, end - first, cursors);
+    }
+  }
+
+ private:
+  const TextColumn& child;
+  char** cursors;
+  idx_t first = 0;
+  idx_t end = 0;
+};
+
 struct TextListSyntax {
   std::string_view open;
   std::string_view close;
@@ -175,23 +209,17 @@ class TextListColumn {
  private:
   static void SizeLists(const TextColumn& column, idx_t begin, idx_t count,
                         uint32_t* sizes);
+  template<typename MARK>
   static void WriteLists(const TextColumn& column, idx_t begin, idx_t count,
                          char** cursors);
 
-  list_entry_t Entry(idx_t idx) const {
-    if (array_size) {
-      return list_entry_t(idx * array_size, array_size);
-    }
-    return UnifiedVectorFormat::GetData<list_entry_t>(*lists)[idx];
-  }
-
   const UnifiedVectorFormat* lists = nullptr;
-  idx_t array_size = 0;
+  ListEntries entries;
   TextColumn child;
   TextListSyntax syntax;
   idx_t child_first = 0;
-  std::vector<uint32_t> child_sizes;
-  std::vector<char*> child_cursors;
+  irs::ScratchVector<uint32_t> child_sizes;
+  irs::ScratchVector<char*> child_cursors;
 };
 
 class TextRows {

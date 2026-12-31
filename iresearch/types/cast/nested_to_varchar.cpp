@@ -272,15 +272,6 @@ void ChooseNestedWriter(value_text::State& state,
   state.choice.non_negative = false;
 }
 
-struct ListEntries {
-  const list_entry_t* entries = nullptr;
-  idx_t array_size = 0;
-
-  list_entry_t operator[](idx_t idx) const {
-    return entries ? entries[idx] : list_entry_t(idx * array_size, array_size);
-  }
-};
-
 class NestedLists {
  public:
   explicit NestedLists(const Vector& lists) {

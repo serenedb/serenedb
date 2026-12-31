@@ -1,0 +1,23 @@
+show-column-names false
+
+control substitution on
+
+# description: read_markdown refuses a path with two crawls (**), as the other readers do
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+COPY (SELECT '# Pudge' AS c) TO '${__TEST_DIR__}/two_crawls.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT count(*) FROM read_markdown('${__TEST_DIR__}/**/two_crawls.md');
+----
+1
+
+statement error Cannot use multiple '\*\*' in one path
+SELECT count(*) FROM read_markdown('${__TEST_DIR__}/**/a/**/two_crawls.md');
+
+statement error Cannot use multiple '\*\*' in one path
+SELECT count(*) FROM read_markdown('${__TEST_DIR__}/**/a/**/');

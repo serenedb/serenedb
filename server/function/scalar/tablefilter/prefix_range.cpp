@@ -17,7 +17,6 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
@@ -536,12 +535,7 @@ bool PrefixRangeFilter::TryComputeSpan(const Value& lower_bound,
           return value.GetValueUnsafe<T>();
         }
       };
-      const auto lower = key_of(lower_bound);
-      auto span = lower;
-      if (!TrySubtractOperator::Operation(key_of(upper_bound), lower, span)) {
-        return false;
-      }
-      result = Uhugeint::Convert(span);
+      result = Uhugeint::Distance(key_of(upper_bound), key_of(lower_bound));
       return true;
     },
     [] { return false; });

@@ -16,11 +16,11 @@
 #include <cmath>
 
 #include "iresearch/io/buffer/manager.hpp"
-#include "iresearch/types/operator/cast.hpp"
-#include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/type_util.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -336,13 +336,11 @@ static FilterPropagateResult TemplatedBloomFilterPrune(
   if (min > max) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  T range_typed;
-  idx_t range;
-  if (!TrySubtractOperator::Operation(max, min, range_typed) ||
-      !TryCast::Operation(range_typed, range) ||
-      range >= STANDARD_VECTOR_SIZE) {
+  const auto distance = Uhugeint::Distance(max, min);
+  if (distance >= STANDARD_VECTOR_SIZE) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
+  const auto range = distance.lower;
 
   T val = min;
   idx_t hits = 0;

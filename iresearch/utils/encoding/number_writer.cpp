@@ -35,6 +35,7 @@
 
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/encoding/joined_bits.hpp"
 #include "iresearch/utils/encoding/number_estimate.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
 
@@ -179,6 +180,50 @@ Sample SampleOf(std::span<const U> values, const Facts<U>& facts) {
   sample.share = static_cast<double>(sample.values.size()) /
                  static_cast<double>(values.size());
   return sample;
+}
+
+using ClassCounts = std::array<uint16_t, kMostBins>;
+
+template<typename W>
+void ClassesOf(const W* values, size_t count, std::span<const W> lows,
+               uint8_t* classes, W* tops) noexcept {
+  W above[kBlockRows]{};
+  for (size_t at = 1; at < lows.size(); ++at) {
+    const W low = lows[at];
+    W top = tops[at - 1];
+    for (size_t i = 0; i != count; ++i) {
+      const bool is_above = values[i] >= low;
+      above[i] = static_cast<W>(above[i] + (is_above ? 1 : 0));
+      top = std::max(top, is_above ? W{0} : values[i]);
+    }
+    tops[at - 1] = top;
+  }
+  W top = tops[lows.size() - 1];
+  for (size_t i = 0; i != count; ++i) {
+    top = std::max(top, values[i]);
+    classes[i] = static_cast<uint8_t>(above[i]);
+  }
+  tops[lows.size() - 1] = top;
+}
+
+ClassCounts CountClasses(std::span<const uint8_t> classes) noexcept {
+  std::array<ClassCounts, 4> apart{};
+  size_t i = 0;
+  for (; i + 4 <= classes.size(); i += 4) {
+    ++apart[0][classes[i]];
+    ++apart[1][classes[i + 1]];
+    ++apart[2][classes[i + 2]];
+    ++apart[3][classes[i + 3]];
+  }
+  for (; i != classes.size(); ++i) {
+    ++apart[0][classes[i]];
+  }
+  for (size_t at = 1; at != apart.size(); ++at) {
+    for (size_t bin = 0; bin != kMostBins; ++bin) {
+      apart[0][bin] = static_cast<uint16_t>(apart[0][bin] + apart[at][bin]);
+    }
+  }
+  return apart[0];
 }
 
 struct Outside {
@@ -585,7 +630,9 @@ struct NumberWriter::State {
     const size_t n = values.size();
     const size_t blocks = facts.least.size();
     std::vector<uint64_t> bases(blocks);
-    std::vector<W> rests(n);
+    ScratchVector<W> rests(n);
+    W least = std::numeric_limits<W>::max();
+    W most = 0;
     for (size_t block = 0; block != blocks; ++block) {
       const U* from = values.data() + block * kBlockRows;
       W* to = rests.data() + block * kBlockRows;
@@ -603,6 +650,10 @@ struct NumberWriter::State {
           to[i] = static_cast<W>(from[i] - base);
         }
       }
+      for (size_t i = 0; i != rows; ++i) {
+        least = std::min(least, to[i]);
+        most = std::max(most, to[i]);
+      }
     }
     size_t free = 0;
     for (const uint8_t any : input.any) {
@@ -619,52 +670,55 @@ struct NumberWriter::State {
         picks.push_back(rests[i]);
       }
     }
-    W least = std::numeric_limits<W>::max();
-    W most = 0;
-    for (const W rest : rests) {
-      least = std::min(least, rest);
-      most = std::max(most, rest);
-    }
     picks.push_back(least);
     picks.push_back(most);
     SortNumbers(picks);
-    auto choice = SplitBins(picks, kMostBins - (holds ? 1 : 0), kCuts,
-                            BinPrice(picks.size(), n));
-    size_t bins = choice.lows.size();
+    const auto choice = SplitBins(picks, kMostBins - (holds ? 1 : 0), kCuts,
+                                  BinPrice(picks.size(), n));
+    const size_t ranges = choice.lows.size();
+    const size_t bins = ranges + (holds ? 1 : 0);
     std::array<W, kMostBins> lows{};
-    for (size_t bin = 0; bin != bins; ++bin) {
+    std::array<W, kMostBins> tops{};
+    for (size_t bin = 0; bin != ranges; ++bin) {
       lows[bin] = static_cast<W>(choice.lows[bin]);
     }
     lows[0] = least;
-    std::vector<uint8_t> ids(n);
-    for (size_t bin = 1; bin < bins; ++bin) {
-      const W low = lows[bin];
-      for (size_t i = 0; i != n; ++i) {
-        ids[i] = static_cast<uint8_t>(ids[i] + (rests[i] >= low ? 1 : 0));
-      }
-    }
     if (holds) {
-      lows[bins] = kFlip;
-      for (size_t i = 0; i != n; ++i) {
-        if (input.any[i] != 0) {
-          ids[i] = static_cast<uint8_t>(bins);
-          rests[i] = kFlip;
+      lows[ranges] = tops[ranges] = kFlip;
+    }
+    ScratchVector<uint8_t> ids(n);
+    std::vector<ClassCounts> in_block(blocks);
+    std::array<uint64_t, kMostBins> counts{};
+    for (size_t block = 0; block != blocks; ++block) {
+      const size_t begin = block * kBlockRows;
+      const size_t rows = RowsOf(block, n);
+      uint8_t* const id = ids.data() + begin;
+      W* const rest = rests.data() + begin;
+      const uint8_t* const any = holds ? input.any.data() + begin : nullptr;
+      if (holds) {
+        for (size_t i = 0; i != rows; ++i) {
+          rest[i] = any[i] != 0 ? least : rest[i];
         }
       }
-      ++bins;
-    }
-    std::array<uint64_t, kMostBins> counts{};
-    std::array<W, kMostBins> tops{};
-    for (size_t i = 0; i != n; ++i) {
-      const size_t id = ids[i];
-      ++counts[id];
-      tops[id] = std::max(tops[id], rests[i]);
+      ClassesOf<W>(rest, rows, {lows.data(), ranges}, id, tops.data());
+      if (holds) {
+        for (size_t i = 0; i != rows; ++i) {
+          id[i] = any[i] != 0 ? static_cast<uint8_t>(ranges) : id[i];
+          rest[i] = any[i] != 0 ? kFlip : rest[i];
+        }
+      }
+      in_block[block] = CountClasses({id, rows});
+      for (size_t bin = 0; bin != bins; ++bin) {
+        counts[bin] += in_block[block][bin];
+      }
     }
     std::array<uint8_t, kMostBins> widths{};
+    unsigned widest = 0;
     for (size_t bin = 0; bin != bins; ++bin) {
       if (counts[bin] != 0) {
         widths[bin] = static_cast<uint8_t>(
           WidthOf(static_cast<W>(tops[bin] - lows[bin])));
+        widest = std::max<unsigned>(widest, widths[bin]);
       }
     }
     const auto depths = DepthsFor({counts.data(), bins});
@@ -676,7 +730,7 @@ struct NumberWriter::State {
     const bool coded =
       bins > 2 && tree_bits < 0.98 * static_cast<double>(n) * id_bits;
     size_t thin = 0;
-    for (size_t bin = 1; bin < bins - (holds ? 1 : 0); ++bin) {
+    for (size_t bin = 1; bin < ranges; ++bin) {
       const auto bits_of = [&](size_t at) {
         return widths[at] + (coded ? depths[at] : 0U);
       };
@@ -684,9 +738,12 @@ struct NumberWriter::State {
     }
     if constexpr (kDelta) {
       for (size_t block = 0; block != blocks; ++block) {
-        if (!holds || !IsAny(input.any, block * kBlockRows)) {
-          ids[block * kBlockRows] = static_cast<uint8_t>(thin);
-          rests[block * kBlockRows] = lows[thin];
+        const size_t first = block * kBlockRows;
+        if (!holds || !IsAny(input.any, first)) {
+          --in_block[block][ids[first]];
+          ++in_block[block][thin];
+          ids[first] = static_cast<uint8_t>(thin);
+          rests[first] = lows[thin];
         }
       }
     }
@@ -694,15 +751,11 @@ struct NumberWriter::State {
     tree.Build(depths, bins);
     std::vector<uint64_t> offsets(blocks + 1);
     for (size_t block = 0; block != blocks; ++block) {
-      const size_t rows = RowsOf(block, n);
-      const uint8_t* id = ids.data() + block * kBlockRows;
-      std::array<uint32_t, kMostBins> here{};
-      for (size_t i = 0; i != rows; ++i) {
-        ++here[id[i]];
-      }
-      size_t bits = coded ? 0 : 8 * bitpack::PackedBytes(rows, id_bits);
+      size_t bits =
+        coded ? 0 : 8 * bitpack::PackedBytes(RowsOf(block, n), id_bits);
       for (size_t bin = 0; bin != bins; ++bin) {
-        bits += size_t{here[bin]} * (widths[bin] + (coded ? depths[bin] : 0U));
+        bits += size_t{in_block[block][bin]} *
+                (widths[bin] + (coded ? depths[bin] : 0U));
       }
       offsets[block + 1] = offsets[block] + (bits + 7) / 8;
     }
@@ -724,35 +777,28 @@ struct NumberWriter::State {
     WritePackedLine(offsets, out);
     const size_t begin = out.size();
     out.resize(begin + offsets.back() + 16);
-    auto* const data = out.data() + begin;
-    std::memset(data, 0, offsets.back() + 16);
+    const auto sides = tree.Sides();
     for (size_t block = 0; block != blocks; ++block) {
       const size_t rows = RowsOf(block, n);
-      const uint8_t* id = ids.data() + block * kBlockRows;
-      const W* rest = rests.data() + block * kBlockRows;
-      auto* const to = data + offsets[block];
+      const uint8_t* const id = ids.data() + block * kBlockRows;
+      const W* const rest = rests.data() + block * kBlockRows;
+      auto* const to = out.data() + begin + offsets[block];
       size_t bit = 0;
       if (coded) {
-        bit = tree.Pack({id, rows}, to, 0);
+        bit = tree.Pack(sides, {id, rows}, to, 0);
       } else {
         bitpack::PackBlock<uint8_t>(id, rows, id_bits, 0, to);
         bit = 8 * bitpack::PackedBytes(rows, id_bits);
       }
-      byte_type room[kBlockRows * 9 + 16];
       BitSink sink{to, bit};
-      const size_t size = offsets[block + 1] - offsets[block];
-      auto* target = to;
-      if (block + 1 != blocks) {
-        std::memcpy(room, to, bit / 8 + 1);
-        sink = BitSink{room, bit};
-        target = room;
-      }
-      for (size_t i = 0; i != rows; ++i) {
-        const size_t bin = id[i];
-        sink.Put(static_cast<W>(rest[i] - lows[bin]), widths[bin]);
-      }
-      if (target != to) {
-        std::memcpy(to, room, size);
+      if (widest <= 16) {
+        PutRests<uint16_t>(rest, id, rows, lows, widths, widest, sink);
+      } else if (widest <= 32) {
+        PutRests<uint32_t>(rest, id, rows, lows, widths, widest, sink);
+      } else {
+        for (size_t i = 0; i != rows; ++i) {
+          sink.Put(static_cast<W>(rest[i] - lows[id[i]]), widths[id[i]]);
+        }
       }
     }
     out.resize(begin + offsets.back());
@@ -763,6 +809,23 @@ struct NumberWriter::State {
     return {(kDelta ? 0.5 : 0.35) * static_cast<double>(n) +
               (coded ? 0.2 : 0.02) * static_cast<double>(n),
             holds};
+  }
+
+  template<typename Few, typename W>
+  static void PutRests(const W* rests, const uint8_t* ids, size_t count,
+                       const std::array<W, kMostBins>& lows,
+                       const std::array<uint8_t, kMostBins>& widths,
+                       unsigned widest, BitSink& sink) {
+    if (widest == 0) {
+      return;
+    }
+    Few few[kBlockRows];
+    Few few_widths[kBlockRows];
+    for (size_t i = 0; i != count; ++i) {
+      few[i] = static_cast<Few>(rests[i] - lows[ids[i]]);
+      few_widths[i] = widths[ids[i]];
+    }
+    PutJoined<kBlockRows>(sink, few, few_widths, count, widest);
   }
 
   template<typename U>

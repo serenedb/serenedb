@@ -37,7 +37,8 @@
 namespace irs::encoding {
 namespace {
 
-inline constexpr size_t kPicks = 512;
+inline constexpr size_t kPicks = 256;
+inline constexpr size_t kRowsForStride = 256;
 inline constexpr size_t kCell = 8;
 inline constexpr size_t kMostCuts = 256;
 inline constexpr double kCutSlack = 1.2;
@@ -728,7 +729,7 @@ class Estimator {
       return;
     }
     const auto piece = std::span{sample.values}.first(
-      std::min<size_t>(sample.ends[0], kPicks / 2));
+      std::min<size_t>(sample.ends[0], kRowsForStride));
     const size_t n = piece.size();
     const auto repeats = [&](size_t stride) {
       size_t equal = 0;

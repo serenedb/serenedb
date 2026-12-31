@@ -33,6 +33,36 @@
 namespace irs::encoding {
 namespace {
 
+constexpr auto kKeptFirst = [] {
+  std::array<std::array<uint8_t, 8>, 256> kept{};
+  for (size_t mask = 0; mask != kept.size(); ++mask) {
+    size_t size = 0;
+    for (uint8_t bit = 0; bit != 8; ++bit) {
+      if ((mask >> bit & 1) != 0) {
+        kept[mask][size++] = bit;
+      }
+    }
+  }
+  return kept;
+}();
+
+IRS_FORCE_INLINE uint8_t* KeepBytes(const simd::U8x32& from, uint32_t mask,
+                                    uint8_t* to) noexcept {
+  const auto words = std::bit_cast<std::array<uint64_t, 4>>(from);
+  for (const uint64_t word : words) {
+    const auto keep = static_cast<uint8_t>(mask);
+    uint64_t places;
+    std::memcpy(&places, kKeptFirst[keep].data(), sizeof(places));
+    const auto kept = std::bit_cast<std::array<uint64_t, 2>>(simd::Lookup16(
+      std::bit_cast<simd::U8x16>(std::array<uint64_t, 2>{word, 0}),
+      std::bit_cast<simd::U8x16>(std::array<uint64_t, 2>{places, 0})));
+    std::memcpy(to, kept.data(), sizeof(uint64_t));
+    to += std::popcount(keep);
+    mask >>= 8;
+  }
+  return to;
+}
+
 inline constexpr size_t kRoom = 64;
 
 IRS_FORCE_INLINE inline uint64_t BitsAt(const byte_type* in,
@@ -307,90 +337,97 @@ size_t PivotTree::Unpack(const byte_type* in, size_t bit, size_t count,
   return bit;
 }
 
-size_t PivotTree::Pack(std::span<const uint8_t> symbols, byte_type* out,
-                       size_t bit) const noexcept {
-  std::array<std::array<uint8_t, kMostSymbols>, kMostSymbols> goes_right{};
-  std::array<std::array<uint8_t, kMostSymbols>, kMostSymbols> holds{};
+PivotSides PivotTree::Sides() const noexcept {
+  PivotSides sides{};
+  std::array<uint16_t, kMostSymbols> held{};
   for (size_t i = _size; i-- != 0;) {
-    for (size_t side = 0; side != 2; ++side) {
-      const uint8_t child = _nodes[i].child[side];
-      for (size_t symbol = 0; symbol != kMostSymbols; ++symbol) {
-        const bool here = child >= kLeaf ? symbol + kLeaf == child
-                                         : holds[child][symbol] != 0;
-        if (here) {
-          holds[i][symbol] = 1;
-          goes_right[i][symbol] = static_cast<uint8_t>(side);
-        }
-      }
+    const auto holds = [&](uint8_t child) {
+      return child >= kLeaf ? static_cast<uint16_t>(1U << (child - kLeaf))
+                            : held[child];
+    };
+    const auto [left, right] = _nodes[i].child;
+    const uint16_t rights = holds(right);
+    held[i] = holds(left) | rights;
+    for (size_t symbol = 0; symbol != kMostSymbols; ++symbol) {
+      sides[i][symbol] = (rights >> symbol & 1) != 0 ? 0xFF : 0;
     }
   }
-  constexpr size_t kLevel = bitpack::kBlockValues + kRoom;
+  return sides;
+}
+
+size_t PivotTree::Pack(const PivotSides& sides,
+                       std::span<const uint8_t> symbols, byte_type* out,
+                       size_t bit) const noexcept {
+  constexpr size_t kTogether = sizeof(simd::U8x32);
+  constexpr size_t kLevel = bitpack::kBlockValues + kMostSymbols * kTogether;
+  SDB_ASSERT(symbols.size() <= bitpack::kBlockValues);
   alignas(64) uint8_t room[2][kLevel];
-  uint8_t spare[kLevel];
   std::array<std::span<const uint8_t>, kMostSymbols> parts;
   parts[0] = symbols;
   uint8_t* next = room[0];
   size_t level = 0;
   size_t level_end = 1;
-  uint64_t held = bit % 8 == 0 ? 0 : uint64_t{out[bit / 8]};
-  unsigned held_bits = bit % 8;
-  auto* to = out + bit / 8;
+  BitSink sink{out, bit};
   for (size_t i = 0; i != _size; ++i) {
     if (i == level_end) {
       ++level;
       next = room[level % 2];
-      level_end = i;
-      for (size_t j = i; j-- != 0;) {
-        for (const uint8_t child : _nodes[j].child) {
-          if (child < kLeaf) {
-            level_end = std::max<size_t>(level_end, child + 1);
-          }
-        }
-        if (level_end > i) {
-          break;
-        }
-      }
+      level_end = LevelEnd(i);
     }
     const auto part = parts[i];
-    const auto& right = goes_right[i];
+    const auto right = simd::Load<simd::U8x16>(sides[i].data());
     const auto [left_child, right_child] = _nodes[i].child;
-    uint8_t* left_to = left_child < kLeaf ? next : spare;
-    uint8_t right_room[kLevel];
-    uint8_t* right_to = right_room;
-    size_t rights = 0;
-    size_t lefts = 0;
-    for (size_t at = 0; at < part.size(); at += 32) {
-      const size_t count = std::min<size_t>(32, part.size() - at);
-      uint64_t word = 0;
-      for (size_t j = 0; j != count; ++j) {
-        const uint8_t symbol = part[at + j];
-        const uint64_t side = right[symbol];
-        word |= side << j;
-        left_to[lefts] = symbol;
-        right_to[rights] = symbol;
-        rights += side;
-        lefts += 1 - side;
+    const bool splits =
+      left_child < kLeaf || right_child < kLeaf;
+    uint8_t* const lefts = next;
+    uint8_t* left_to = lefts;
+    alignas(64) uint8_t rights[kLevel];
+    uint8_t* right_to = rights;
+    for (size_t at = 0; at < part.size(); at += kTogether) {
+      const size_t count = std::min(kTogether, part.size() - at);
+      simd::U8x32 here{};
+      if (count == kTogether) {
+        here = simd::Load<simd::U8x32>(part.data() + at);
+      } else {
+        std::memcpy(&here, part.data() + at, count);
       }
-      held |= word << held_bits;
-      std::memcpy(to, &held, sizeof(held));
-      held_bits += static_cast<unsigned>(count);
-      const unsigned whole = held_bits / 8;
-      to += whole;
-      held >>= 8 * whole;
-      held_bits %= 8;
+      const uint32_t all = ~uint32_t{0} >> (kTogether - count);
+      const uint32_t rightwards =
+        simd::MoveMask(std::bit_cast<simd::I8x32>(simd::Lookup16(right, here)) <
+                       0) &
+        all;
+      sink.Put(rightwards, static_cast<unsigned>(count));
+      if (splits) {
+        left_to = KeepBytes(here, ~rightwards & all, left_to);
+        right_to = KeepBytes(here, rightwards, right_to);
+      }
     }
+    const auto left_size = static_cast<size_t>(left_to - lefts);
     if (left_child < kLeaf) {
-      parts[left_child] = {next, lefts};
-      next += lefts;
+      parts[left_child] = {lefts, left_size};
+      next = left_to;
     }
     if (right_child < kLeaf) {
-      std::memcpy(next, right_room, rights);
-      parts[right_child] = {next, rights};
-      next += rights;
+      const auto right_size = static_cast<size_t>(right_to - rights);
+      std::memcpy(next, rights, right_size);
+      parts[right_child] = {next, right_size};
+      next += right_size;
     }
     bit += part.size();
   }
   return bit;
+}
+
+size_t PivotTree::LevelEnd(size_t node) const noexcept {
+  for (size_t i = node; i-- != 0;) {
+    const auto [left, right] = _nodes[i].child;
+    const size_t end = std::max(left < kLeaf ? left + 1U : 0U,
+                                right < kLeaf ? right + 1U : 0U);
+    if (end > node) {
+      return end;
+    }
+  }
+  return node;
 }
 
 }  // namespace irs::encoding

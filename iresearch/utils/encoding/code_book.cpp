@@ -28,6 +28,7 @@
 
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/encoding/joined_bits.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
 
 namespace irs::encoding {
@@ -37,6 +38,12 @@ inline constexpr byte_type kBinned = 0x80;
 
 constexpr unsigned WidthFor(size_t codes) noexcept {
   return static_cast<unsigned>(std::bit_width(codes - 1));
+}
+
+byte_type* Room(Buffer& out, size_t size) {
+  auto* const to = Grow(out, size + sizeof(uint64_t));
+  std::fill_n(to, size + sizeof(uint64_t), byte_type{0});
+  return to;
 }
 
 }  // namespace
@@ -118,6 +125,7 @@ double CodeBook::SetBins(std::span<const uint32_t> counts) {
   }
   _depths = DepthsFor({in_bin.data(), _bins});
   _tree.Build(_depths, _bins);
+  _sides = _tree.Sides();
   _table.Set({_lows.data(), _bins}, {_widths.data(), _bins});
   double bits = 0;
   for (size_t bin = 0; bin != _bins; ++bin) {
@@ -167,34 +175,47 @@ const byte_type* CodeBook::Open(const byte_type* in) {
 }
 
 void CodeBook::Pack(std::span<const uint16_t> codes, Buffer& out) const {
-  SDB_ASSERT(codes.size() <= kCodeChunk);
-  std::array<uint8_t, kCodeChunk> ids;
-  size_t bits = codes.size() * _bits;
-  if (_binned) {
-    bits = 0;
-    for (size_t i = 0; i != codes.size(); ++i) {
-      const uint8_t bin = BinOf(codes[i]);
-      ids[i] = bin;
-      bits += _widths[bin] + _depths[bin];
-    }
+  const size_t count = codes.size();
+  SDB_ASSERT(count <= kCodeChunk);
+  uint16_t rests[kCodeChunk];
+  uint16_t widths[kCodeChunk];
+  std::copy_n(codes.data(), count, rests);
+  if (!_binned) {
+    std::fill_n(widths, count, static_cast<uint16_t>(_bits));
+    const size_t size = (count * _bits + 7) / 8;
+    BitSink sink{Room(out, size), 0};
+    PutJoined<kCodeChunk>(sink, rests, widths, count, _bits);
+    out.resize(out.size() - sizeof(uint64_t));
+    return;
   }
-  const size_t begin = out.size();
-  const size_t size = (bits + 7) / 8;
-  auto* const to = Grow(out, size + sizeof(uint64_t));
-  std::fill_n(to, size + sizeof(uint64_t), byte_type{0});
-  if (_binned) {
-    BitSink sink{to, _tree.Pack({ids.data(), codes.size()}, to, 0)};
-    for (size_t i = 0; i != codes.size(); ++i) {
-      const uint8_t bin = ids[i];
-      sink.Put(static_cast<uint64_t>(codes[i] - _lows[bin]), _widths[bin]);
+  uint16_t bins[kCodeChunk]{};
+  std::fill_n(widths, count, uint16_t{_widths[0]});
+  size_t bits = count * (_widths[0] + _depths[0]);
+  unsigned widest = _widths[0];
+  for (size_t bin = 1; bin != _bins; ++bin) {
+    const uint16_t low = _lows[bin];
+    const auto step = static_cast<uint16_t>(low - _lows[bin - 1]);
+    const auto wider = static_cast<uint16_t>(_widths[bin] - _widths[bin - 1]);
+    uint16_t inside = 0;
+    for (size_t i = 0; i != count; ++i) {
+      const auto above = static_cast<uint16_t>(codes[i] >= low ? 0xFFFF : 0);
+      bins[i] = static_cast<uint16_t>(bins[i] - above);
+      rests[i] = static_cast<uint16_t>(rests[i] - (above & step));
+      widths[i] = static_cast<uint16_t>(widths[i] + (above & wider));
+      inside = static_cast<uint16_t>(inside - above);
     }
-  } else {
-    BitSink sink{to, 0};
-    for (const uint16_t code : codes) {
-      sink.Put(code, _bits);
-    }
+    bits += size_t{inside} * (_widths[bin] + _depths[bin]) -
+            size_t{inside} * (_widths[bin - 1] + _depths[bin - 1]);
+    widest = std::max<unsigned>(widest, _widths[bin]);
   }
-  out.resize(begin + size);
+  uint8_t ids[kCodeChunk];
+  for (size_t i = 0; i != count; ++i) {
+    ids[i] = static_cast<uint8_t>(bins[i]);
+  }
+  auto* const to = Room(out, (bits + 7) / 8);
+  BitSink sink{to, _tree.Pack(_sides, {ids, count}, to, 0)};
+  PutJoined<kCodeChunk>(sink, rests, widths, count, widest);
+  out.resize(out.size() - sizeof(uint64_t));
 }
 
 void CodeBook::Unpack(const byte_type* in, size_t count,

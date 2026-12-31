@@ -68,6 +68,7 @@ class CodeBook {
 
  private:
   PivotTree _tree;
+  PivotSides _sides{};
   BinTable<uint16_t> _table;
   SymbolDepths _depths{};
   std::array<uint16_t, kMostBins> _lows{};

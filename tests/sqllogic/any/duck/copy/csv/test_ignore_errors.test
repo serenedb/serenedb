@@ -85,10 +85,18 @@ DELETE FROM integers;
 statement ok
 COPY integers FROM '${TEST_RESOURCES}/duckdb/data/csv/test/error_invalid_type.csv' (HEADER, IGNORE_ERRORS)
 
+onlyif duckdb
 statement error
 COPY integers FROM '${TEST_RESOURCES}/duckdb/data/csv/test/error_invalid_type.csv' (HEADER)
 ----
 <slt:ignore>This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.<slt:ignore>
+
+
+skipif duckdb
+statement error
+COPY integers FROM '${TEST_RESOURCES}/duckdb/data/csv/test/error_invalid_type.csv' (HEADER)
+----
+db error: ERROR: invalid input syntax for type integer: "a"
 
 
 # too many columns provided

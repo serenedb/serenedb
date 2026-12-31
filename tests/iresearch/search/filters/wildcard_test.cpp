@@ -130,7 +130,7 @@ TEST(by_wildcard_test, boost) {
     irs::Filter::ptr q = irs::CreateByWildcard(
       kFieldId, irs::StringLayout::kStrings,
       irs::ViewCast<irs::byte_type>(std::string_view("bar*")), boost);
-    irs::Optimize(q);
+    irs::Optimize(q, {.scored = true});
     ASSERT_EQ(boost, q->GetBoost());
 
     // a segment without the field matches nothing, and nothing carries no

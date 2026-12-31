@@ -11,7 +11,11 @@
 
 #include "server/optimizer/join_order/relation_manager.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -99,12 +103,9 @@ bool RelationManager::AddRelation(LogicalOperator& op,
     relation_bindings.insert(column.binding.table_index);
   }
   for (auto& binding : relation_bindings) {
-    auto entry = relation_mapping.find(binding);
-    if (entry == relation_mapping.end()) {
-      relation_mapping.emplace(binding, relation_id);
-    } else {
-      D_ASSERT(entry->second == relation_id);
-    }
+    [[maybe_unused]] const auto entry =
+      relation_mapping.try_emplace(binding, relation_id).first;
+    D_ASSERT(entry->second == relation_id);
   }
   RegisterRelationBindings(op, relation_id, relation->stats);
   operator_relations[op] = relation_id;
@@ -146,12 +147,9 @@ void RelationManager::RegisterRelationBindings(LogicalOperator& op,
   for (idx_t column_idx = 0; column_idx < bindings.size(); column_idx++) {
     auto normalized =
       ColumnBinding(TableIndex(relation_id.index), ProjectionIndex(column_idx));
-    auto entry = normalized_bindings.find(bindings[column_idx]);
-    if (entry == normalized_bindings.end()) {
-      normalized_bindings.emplace(bindings[column_idx], normalized);
-    } else {
-      D_ASSERT(entry->second == normalized);
-    }
+    [[maybe_unused]] const auto entry =
+      normalized_bindings.try_emplace(bindings[column_idx], normalized).first;
+    D_ASSERT(entry->second == normalized);
   }
 }
 
@@ -453,7 +451,11 @@ static bool RemovesDuplicates(const LogicalOperator& op) {
 
 static bool PassesThrough(const LogicalOperator& op) {
   return op.children.size() == 1 && !OperatorNeedsRelation(op.type) &&
-         !OperatorIsNonReorderable(op.type);
+         !OperatorIsNonReorderable(op.type) &&
+         (op.type != LogicalOperatorType::LOGICAL_FILTER ||
+          absl::c_all_of(op.expressions, [](const auto& condition) {
+            return ExpressionContainsColumnRef(*condition);
+          }));
 }
 
 bool RelationManager::ExtractJoinRelations(
@@ -583,6 +585,7 @@ bool RelationManager::ExtractRelations(
       }
       return AddRelation(input_op, parent, *operator_stats);
     }
+    case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_LIMIT: {
       RelationStats stats;
       auto child_optimizer = optimizer.CreateChildOptimizer();
@@ -592,17 +595,22 @@ bool RelationManager::ExtractRelations(
         stats_complete = false;
         return false;
       }
-      auto& limit = downCast<LogicalLimit>(*op);
-      if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-        stats.cardinality =
-          std::min(limit.limit_val.GetConstantValue(), stats.cardinality);
-      }
-      limit.SetEstimatedCardinality(stats.cardinality);
-      if (!datasource_filters.empty()) {
+      const auto filter = [&] {
         stats.cardinality =
           std::max<idx_t>(1, LossyNumericCast<idx_t>(
                                static_cast<double>(stats.cardinality) *
                                RelationStatisticsHelper::DEFAULT_SELECTIVITY));
+      };
+      if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
+        filter();
+      } else if (auto& limit = downCast<LogicalLimit>(*op);
+                 limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
+        stats.cardinality =
+          std::min(limit.limit_val.GetConstantValue(), stats.cardinality);
+      }
+      op->SetEstimatedCardinality(stats.cardinality);
+      if (!datasource_filters.empty()) {
+        filter();
       }
       return AddRelation(input_op, parent, stats);
     }
@@ -809,7 +817,8 @@ bool RelationManager::ExtractRelations(
         // children
         cte_cardinality = child_2_card;
       } else {
-        throw InternalException("Unexpected CTE type in join order optimizer");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unexpected CTE type in join order optimizer"));
       }
       op->SetEstimatedCardinality(cte_cardinality);
       auto output_stats =
@@ -935,14 +944,13 @@ static bool BindingsAreSubset(const column_binding_set_t& bindings,
 
 optional_ptr<JoinRelationSet> RelationManager::GetJoinRelations(
   column_binding_set_t& column_bindings, JoinRelationSetManager& set_manager) {
-  optional_ptr<JoinRelationSet> ret = set_manager.GetEmptyJoinRelationSet();
-  for (auto& binding : column_bindings) {
+  std::vector<RelationIndex> relations;
+  relations.reserve(column_bindings.size());
+  for (const auto& binding : column_bindings) {
     // binding.table_index stores a RelationIndex wrapped in a TableIndex
-    optional_ptr<JoinRelationSet> binding_set =
-      set_manager.GetJoinRelation(RelationIndex(binding.table_index.index));
-    ret = set_manager.Union(*ret, *binding_set);
+    relations.emplace_back(binding.table_index.index);
   }
-  return *ret;
+  return set_manager.GetJoinRelation(relations);
 }
 
 bool RelationManager::ExtractBindings(
@@ -954,19 +962,16 @@ bool RelationManager::ExtractBindings(
     D_ASSERT(colref.Binding().table_index.IsValid());
     // map the base table index to the relation index used by the
     // JoinOrderOptimizer
-    if (expression.GetAlias() == "SUBQUERY" &&
-        relation_mapping.find(colref.Binding().table_index) ==
-          relation_mapping.end()) {
+    const auto relation = relation_mapping.find(colref.Binding().table_index);
+    if (relation != relation_mapping.end()) {
+      bindings.insert(relation->second);
+    } else if (expression.GetAlias() == "SUBQUERY") {
       // most likely a BoundSubqueryExpression that was created from an
       // uncorrelated subquery Here we return true and don't fill the bindings,
       // the expression can be reordered. A filter will be created using this
       // expression, and pushed back on top of the parent operator during plan
       // reconstruction
       return true;
-    }
-    if (relation_mapping.find(colref.Binding().table_index) !=
-        relation_mapping.end()) {
-      bindings.insert(relation_mapping[colref.Binding().table_index]);
     }
   }
   if (expression.GetExpressionType() == ExpressionType::BOUND_REF) {
@@ -1000,7 +1005,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     operator_conditions;
   expression_set_t filter_set;
   auto is_new_filter = [&](const Expression& expr) {
-    return expr.IsVolatile() || filter_set.insert(expr).second;
+    return expr.IsVolatile() || filter_set.emplace(expr).second;
   };
   auto normalize_conditions =
     [&](LogicalComparisonJoin& join,
@@ -1061,9 +1066,9 @@ JoinOrderExtraction RelationManager::ExtractEdges(
           } else if (semantic_left_bindings.count(binding)) {
             left_bindings.insert(binding);
           } else {
-            throw InternalException(
-              "Non-inner join condition references a binding outside both "
-              "inputs");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("Non-inner join condition references a "
+                                    "binding outside both inputs"));
           }
         }
       }
@@ -1275,9 +1280,10 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     }
     if (current.children.size() != 2 ||
         !JoinIsReorderable(current, in_recursive_cte)) {
-      throw InternalException(
-        "Could not map operator %s into the extracted join-order tree",
-        magic_enum::enum_name(current.type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Could not map operator ", magic_enum::enum_name(current.type),
+                " into the extracted join-order tree"));
     }
 
     auto left = extract_operator_tree(*current.children[0]);
@@ -1301,8 +1307,9 @@ JoinOrderExtraction RelationManager::ExtractEdges(
           operator_type = JoinOrderOperatorType::ANTI;
           break;
         default:
-          throw InternalException("Unexpected reorderable join type %s",
-                                  magic_enum::enum_name(join.join_type));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unexpected reorderable join type ",
+                                  magic_enum::enum_name(join.join_type)));
       }
     }
 

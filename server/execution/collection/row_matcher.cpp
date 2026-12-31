@@ -17,7 +17,8 @@
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -174,8 +175,10 @@ template<typename OP>
 static idx_t SelectComparison(const Vector&, const Vector&,
                               const SelectionVector&, idx_t, SelectionVector*,
                               SelectionVector*) {
-  throw NotImplementedException(
-    "Unsupported list comparison operand for RowMatcher::GetMatchFunction");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG(
+      "Unsupported list comparison operand for RowMatcher::GetMatchFunction"));
 }
 
 template<>
@@ -219,16 +222,16 @@ idx_t SelectComparison<GreaterThan>(const Vector& left, const Vector& right,
                                     const SelectionVector& sel, idx_t count,
                                     SelectionVector* true_sel,
                                     SelectionVector* false_sel) {
-  return VectorOperations::DistinctGreaterThan(left, right, &sel, count,
-                                               true_sel, false_sel);
+  return VectorOperations::GreaterThan(left, right, &sel, count, true_sel,
+                                       false_sel);
 }
 
 template<>
 idx_t SelectComparison<GreaterThanEquals>(
   const Vector& left, const Vector& right, const SelectionVector& sel,
   idx_t count, SelectionVector* true_sel, SelectionVector* false_sel) {
-  return VectorOperations::DistinctGreaterThanEquals(left, right, &sel, count,
-                                                     true_sel, false_sel);
+  return VectorOperations::GreaterThanEquals(left, right, &sel, count, true_sel,
+                                             false_sel);
 }
 
 template<>
@@ -236,8 +239,8 @@ idx_t SelectComparison<LessThan>(const Vector& left, const Vector& right,
                                  const SelectionVector& sel, idx_t count,
                                  SelectionVector* true_sel,
                                  SelectionVector* false_sel) {
-  return VectorOperations::DistinctLessThan(left, right, &sel, count, true_sel,
-                                            false_sel);
+  return VectorOperations::LessThan(left, right, &sel, count, true_sel,
+                                    false_sel);
 }
 
 template<>
@@ -245,8 +248,8 @@ idx_t SelectComparison<LessThanEquals>(const Vector& left, const Vector& right,
                                        const SelectionVector& sel, idx_t count,
                                        SelectionVector* true_sel,
                                        SelectionVector* false_sel) {
-  return VectorOperations::DistinctLessThanEquals(left, right, &sel, count,
-                                                  true_sel, false_sel);
+  return VectorOperations::LessThanEquals(left, right, &sel, count, true_sel,
+                                          false_sel);
 }
 
 template<bool NO_MATCH_SEL, typename OP>
@@ -367,9 +370,11 @@ MatchFunction RowMatcher::GetMatchFunction(const LogicalType& type,
           // Same logic as for lists
           return GetListMatchFunction<NO_MATCH_SEL>(predicate);
         default:
-          throw InternalException(
-            "Unsupported PhysicalType for RowMatcher::GetMatchFunction: %s",
-            magic_enum::enum_name(type.InternalType()));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unsupported PhysicalType for RowMatcher::GetMatchFunction: ",
+              magic_enum::enum_name(type.InternalType())));
       }
     });
 }
@@ -403,9 +408,10 @@ MatchFunction RowMatcher::GetMatchFunction(const ExpressionType predicate) {
       result.function = TemplatedMatch<NO_MATCH_SEL, T, LessThanEquals>;
       break;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported ExpressionType for RowMatcher::GetMatchFunction: ",
+                magic_enum::enum_name(predicate)));
   }
   return result;
 }
@@ -456,9 +462,11 @@ MatchFunction RowMatcher::GetStructMatchFunction(
       result.function = GenericNestedMatch<NO_MATCH_SEL, LessThanEquals>;
       return result;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetStructMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unsupported ExpressionType for RowMatcher::GetStructMatchFunction: ",
+          magic_enum::enum_name(predicate)));
   }
 
   result.child_functions.reserve(StructType::GetChildCount(type));
@@ -499,9 +507,11 @@ MatchFunction RowMatcher::GetListMatchFunction(const ExpressionType predicate) {
       result.function = GenericNestedMatch<NO_MATCH_SEL, LessThanEquals>;
       break;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetListMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unsupported ExpressionType for RowMatcher::GetListMatchFunction: ",
+          magic_enum::enum_name(predicate)));
   }
   return result;
 }

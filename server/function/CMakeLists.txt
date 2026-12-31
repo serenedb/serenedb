@@ -64,6 +64,7 @@ target_sources(
         aggregate/otel.cpp
         scalar/string/pg_formatting.cpp
         scalar/string/pg_string.cpp
+        scalar/string/string_format.cpp
         scalar/timestamptz/bucket.cpp
         scalar/timestamptz/current.cpp
         scalar/timestamptz/date_add.cpp
@@ -256,6 +257,7 @@ sdb_unity_sources(
     sereneserver
     function_scalar_date
     scalar/date/age.cpp
+    scalar/date/civil_read.cpp
     scalar/date/current.cpp
     scalar/date/date_diff.cpp
     scalar/date/date_part.cpp
@@ -350,7 +352,6 @@ sdb_unity_sources(
     scalar/string/concat_ws.cpp
     scalar/string/contains.cpp
     scalar/string/fast_reverse.cpp
-    scalar/string/fast_trim.cpp
     scalar/string/format_bytes.cpp
     scalar/string/hex.cpp
     scalar/string/hive_partition_component.cpp
@@ -456,12 +457,14 @@ sdb_unity_sources(
     window/aggregator/count.cpp
     window/aggregator/custom.cpp
     window/aggregator/distinct.cpp
+    window/aggregator/distinct_count.cpp
     window/aggregator/naive.cpp
     window/aggregator/segment_tree.cpp
     window/aggregator/sliding.cpp
     window/aggregator/tree_states.cpp
     window/boundaries_state.cpp
     window/collection.cpp
+    window/equal_rows.cpp
     window/executor.cpp
     window/index_sort.cpp
     window/match_recognize.cpp

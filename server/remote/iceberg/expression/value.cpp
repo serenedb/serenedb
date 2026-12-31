@@ -21,7 +21,8 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -32,7 +33,8 @@ static Value TransformPartitionValueFromBlob(const string_t& blob,
                                              const LogicalType& type) {
   auto result = IcebergValue::DeserializeValue(blob, type);
   if (result.HasError()) {
-    throw InvalidConfigurationException(result.GetError());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG(result.GetError()));
   }
   return result.GetValue();
 }
@@ -74,9 +76,10 @@ Value IcebergValue::TransformPartitionValue(const Value& value,
         return TransformPartitionValueFromBlob(value.GetValueUnsafe<string_t>(),
                                                type);
       }
-      throw NotImplementedException(
-        "TransformPartitionValue: Value: '%s' -> '%s'", value.ToString(),
-        type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("TransformPartitionValue: Value: '", value.ToString(), "' -> '",
+                type.ToString(), "'"));
     });
 }
 
@@ -239,8 +242,9 @@ static SerializeResult WriteBytes(const LogicalType& type, const Value& input) {
   const auto value = input.GetValue<T>();
   if constexpr (requires { T::infinity(); }) {
     if (!Value::IsFinite(value)) {
-      throw ConversionException("Cannot write infinity/-infinity for type %s",
-                                type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Cannot write infinity/-infinity for type ", type.ToString()));
     }
   }
   return SerializeResult(
@@ -309,8 +313,9 @@ SerializeResult IcebergValue::SerializeValue(
       const auto& hex = StringValue::Get(input_value);
       std::string bytes;
       if (!absl::HexStringToBytes(hex, &bytes)) {
-        throw ConversionException(
-          "Cannot write a blob bound from '%s': it is not a hex string", hex);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("Cannot write a blob bound from '", hex,
+                                "': it is not a hex string"));
       }
       return SerializeResult(
         column_type,

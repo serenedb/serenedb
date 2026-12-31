@@ -62,6 +62,7 @@
 #include "server/parser/statement/explain.hpp"
 #include "server/parser/statement/export.hpp"
 #include "server/parser/statement/insert.hpp"
+#include "server/parser/statement/lock.hpp"
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/merge_into.hpp"
 #include "server/parser/statement/pragma.hpp"
@@ -69,6 +70,7 @@
 #include "server/parser/statement/reindex.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/parser/statement/set.hpp"
+#include "server/parser/statement/set_constraints.hpp"
 #include "server/parser/statement/truncate.hpp"
 #include "server/parser/statement/update.hpp"
 #include "server/parser/statement/use.hpp"
@@ -86,6 +88,7 @@
 #include "server/parser/tableref/subquery.hpp"
 #include "server/parser/tableref/table_function.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -114,7 +117,7 @@ constexpr std::string_view kBuiltinSchema = "pg_catalog";
                                        : ERRCODE_UNDEFINED_OBJECT),
     ERR_MSG(set == NameSet::Functions ? "function " : "", name.ToString(),
             " does not exist"),
-    CURSOR_POS(location.CursorPosition()));
+    CURSOR_POS(location));
 }
 
 sdb::catalog::Oid BuiltinSchemaOf(const sdb::catalog::CatalogVersion& builtins,
@@ -204,6 +207,15 @@ BoundStatement Binder::Bind(SQLStatement& statement) {
       return Bind(downCast<VacuumStatement>(statement));
     case StatementType::REINDEX_STATEMENT:
       return Bind(downCast<ReindexStatement>(statement));
+    case StatementType::LOCK_STATEMENT:
+      return Bind(downCast<LockStatement>(statement));
+    case StatementType::SET_CONSTRAINTS_STATEMENT:
+      return Bind(downCast<SetConstraintsStatement>(statement));
+    case StatementType::DECLARE_CURSOR_STATEMENT:
+    case StatementType::FETCH_STATEMENT:
+    case StatementType::CLOSE_CURSOR_STATEMENT:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("cursors need a connection to the server"));
     case StatementType::DISCARD_STATEMENT:
       return Bind(downCast<DiscardStatement>(statement));
     case StatementType::DEALLOCATE_STATEMENT:
@@ -419,10 +431,28 @@ SortOrder Binder::ResolveOrder(const OrderByNode& order) const {
   return result;
 }
 
-void Binder::TakeTables(Binder& planned) {
-  auto& tables = *planned.global_binder_state;
-  global_binder_state->bound_tables = tables.bound_tables;
-  global_binder_state->bound_views = std::move(tables.bound_views);
+void Binder::TakeOver(Binder& planned) {
+  auto& state = *planned.global_binder_state;
+  global_binder_state->bound_tables = state.bound_tables;
+  global_binder_state->bound_views = std::move(state.bound_views);
+  global_binder_state->reads = std::move(state.reads);
+}
+
+void Binder::TakeReads(Binder& planned,
+                       std::unique_ptr<LogicalOperator> replaced) {
+  auto& reads = global_binder_state->reads;
+  reads = std::move(planned.global_binder_state->reads);
+  reads.next = 0;
+  reads.Keep(std::move(replaced));
+}
+
+bool Binder::TryAssumeResultType() const {
+  auto parameters = GetParameters();
+  if (!parameters || GetBindingMode() != BindingMode::PREPARE) {
+    return false;
+  }
+  parameters->assumes_result_types = true;
+  return true;
 }
 
 void Binder::MoveCorrelatedExpressions(Binder& other) {
@@ -748,6 +778,33 @@ void Binder::AllowLocation(std::string_view location) {
   if (!absl::c_linear_search(locations, allowed)) {
     locations.push_back(std::move(allowed));
   }
+}
+
+void Binder::AllowFilesOfView(const sdb::catalog::LocalRelation& index,
+                              const std::string& files) {
+  constexpr auto kReads = RoleCapability::ReadServerFiles;
+  const auto reads = [](const sdb::catalog::RoleAccess& role) {
+    return role.superuser || role.Uses(kReads);
+  };
+  auto& connection = sdb::ConnectionContext::Get(context);
+  const auto& view = *index.version->Find(index.object->header.parent);
+  if (reads(connection.Role()) ||
+      view.As<sdb::catalog::ViewDefinition>().security_invoker) {
+    return;
+  }
+  const auto& owner =
+    index.directory ? sdb::catalog::RoleAccess::System() : OwnerOf(view);
+  if (!reads(owner)) {
+    return;
+  }
+  SetAlwaysRequireRebind();
+  const sdb::ConnectionContext::AccessScope as_owner{
+    .role = &owner,
+    .secrets = sdb::catalog::SecretsOf::InstanceOnly,
+    .properties = &GetStatementProperties(),
+  };
+  const sdb::ConnectionContext::AccessScopeGuard guard{context, as_owner};
+  connection.CheckFileAccess(files, kReads);
 }
 
 std::unique_ptr<Expression> Binder::BindName(std::string_view text,

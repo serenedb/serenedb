@@ -20,6 +20,8 @@
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -194,7 +196,7 @@ TEST(PreparedHandleTest,
 
 auto BindOne(Connection& con, std::string_view sql) {
   auto statements = con.ExtractStatements(sql);
-  return con.context->BindStatement(std::move(statements.at(0)));
+  return con.context->DescribeExecution(std::move(statements.at(0)), nullptr);
 }
 
 TEST(PreparedHandleTest, BindReportsSchemaWithoutExecuting) {
@@ -254,6 +256,23 @@ TEST(PreparedHandleTest, BindingDuringStreamingPreservesAllRows) {
     EXPECT_FALSE(stream.HasError()) << stream.GetError();
     EXPECT_EQ(count, 50000);
   }
+}
+
+TEST(PreparedHandleTest, BindingDuringStreamingKeepsTheTimeLimit) {
+  Connection con;
+  con.Query("SET max_streaming_buffer_size = '1KB'")->ThrowIfError();
+  con.Query("SET max_execution_time = 500")->ThrowIfError();
+  QueryResultStream stream{
+    con.Submit("SELECT i FROM range_st(1000000000) t(i)")};
+  ASSERT_TRUE(stream.Fetch());
+  BindOne(con, "SELECT 1");
+  absl::SleepFor(absl::Milliseconds(600));
+  size_t chunks = 0;
+  while (chunks < 10000 && stream.Fetch()) {
+    ++chunks;
+  }
+  EXPECT_LT(chunks, 10000);
+  EXPECT_TRUE(stream.HasError());
 }
 
 TEST(PreparedHandleTest, RegistrationFollowsTheHandleLifetime) {

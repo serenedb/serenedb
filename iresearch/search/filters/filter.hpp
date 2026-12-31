@@ -217,9 +217,11 @@ class Filter {
 
   virtual ~Filter() = default;
 
-  IRS_FORCE_INLINE bool operator==(const Filter& rhs) const noexcept {
-    return equals(rhs);
+  bool operator==(const Filter& rhs) const noexcept {
+    return _boost == rhs._boost && _scorer == rhs._scorer && equals(rhs);
   }
+
+  bool SameClause(const Filter& rhs) const noexcept { return equals(rhs); }
 
   virtual QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const = 0;
@@ -256,6 +258,10 @@ class Filter {
   virtual void VisitChildren(ChildVisitor) {}
 
   virtual TermPredicate::ptr CompileTermPredicate() const { return nullptr; }
+
+  virtual TermPredicate::ptr CompileTermPredicateOver(const TermReader&) const {
+    return CompileTermPredicate();
+  }
 
   virtual TermIterator::ptr CompileTermIterator(const TermReader& reader) const;
 

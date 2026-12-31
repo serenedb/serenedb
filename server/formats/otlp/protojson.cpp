@@ -367,9 +367,9 @@ void ParseRequest(std::string_view json, utils::JsonParser& parser,
         irs::utils::ReadObject(src, out.resources, arg);
       }
     });
-  } catch (const std::exception& error) {
+  } catch (const irs::SqlError& error) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                    ERR_MSG("OTLP/JSON: ", error.what()));
+                    ERR_MSG("OTLP/JSON: ", error.Message()));
   }
 }
 

@@ -16,6 +16,8 @@
 #include "iresearch/types/cast/variant/primitive_to_variant.hpp"
 #include "iresearch/types/cast/variant/union_to_variant.hpp"
 #include "iresearch/types/cast/variant/variant_to_variant.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb::variant {
 

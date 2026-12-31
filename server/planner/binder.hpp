@@ -42,7 +42,6 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/lookup.hpp"
@@ -120,6 +119,7 @@ struct CommonTableExpressionInfo;
 struct CopyInfo;
 struct CopyOption;
 struct MergeRows;
+struct MergeValues;
 struct PivotColumnEntry;
 struct UnpivotEntry;
 enum class CopyToType : uint8_t;
@@ -209,6 +209,7 @@ struct MacroParameterUse {
 };
 
 struct MacroArgumentScan {
+  bool in_query = false;
   bool blocked = false;
   bool constant = true;
   bool has_parameter = false;
@@ -286,10 +287,15 @@ struct BodyScope : CastScope {
   bool trusted = false;
   bool restricted = false;
   bool trigger_body = false;
+  absl::InlinedVector<TableIndex, 1> writes;
   irs::containers::NodeHashMap<const sdb::catalog::Definition*, MacroBodyUse>
     uses;
   irs::containers::FlatHashMap<sdb::catalog::Oid, Value> constants;
   irs::containers::NodeHashMap<sdb::catalog::Oid, BodyScope*> bodies;
+
+  const std::shared_ptr<const sdb::catalog::RunScope>& GetRunScope() const {
+    return runs_in->run;
+  }
 };
 
 struct UnfoldedQuery {
@@ -329,6 +335,7 @@ struct WriteTarget {
   bool HasUnknownDefault(uint32_t column) const;
   bool KeepsGivenType(uint32_t column) const;
   [[noreturn]] void RefuseInsert(uint32_t column) const;
+  bool KeepsOwnValue(uint32_t column, InsertOverriding overriding) const;
   [[noreturn]] void RefuseValues(size_t expected, size_t given) const;
   void RequireStoredColumn() const;
   std::vector<uint32_t> Writable() const;
@@ -371,6 +378,10 @@ struct AssignedValues {
   std::vector<size_t> positions;
 };
 
+std::vector<std::unique_ptr<Expression>> TakeShared(
+  TableIndex row, TableIndex below,
+  std::span<std::unique_ptr<Expression>> values);
+
 using RowIndexes = IndexVector<idx_t, PhysicalIndex>;
 
 struct TriggerBase {
@@ -389,6 +400,7 @@ struct GlobalBinderState {
   }
 
   bool follows_types = false;
+  bool leaves_text_bodies = false;
   BindingMode mode = BindingMode::STANDARD_BINDING;
   uint32_t open_calls = 0;
   idx_t bound_tables = 0;
@@ -402,7 +414,7 @@ struct GlobalBinderState {
   StatementProperties prop;
   std::vector<std::unique_ptr<UsingColumnSet>> using_column_sets;
   optional_ptr<BoundParameterMap> parameters;
-  irs::containers::FlatHashMap<sdb::catalog::Oid, std::vector<TriggerEventType>>
+  irs::containers::NodeHashMap<sdb::catalog::Oid, std::vector<TriggerEventType>>
     expanded_triggers;
   irs::containers::FlatHashMap<const QueryNode*, TriggerBase> trigger_bases;
   const sdb::catalog::Object* created = nullptr;
@@ -416,7 +428,7 @@ struct GlobalBinderState {
   size_t texts_of_call = 0;
   std::vector<RelationInText> relations_in_texts;
   std::vector<CallSite> calls;
-  std::shared_ptr<PlanningReads> reads;
+  PlanningReads reads;
 };
 
 SeenRelation FullNameOf(const sdb::catalog::CatalogView& view,
@@ -428,6 +440,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   friend class ColumnQualifier;
   friend class ExpressionBinder;
   friend class RecursiveDependentJoinPlanner;
+  friend class SubqueryPlanner;
 
  public:
   static std::shared_ptr<Binder> CreateBinder(
@@ -451,7 +464,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   const sdb::catalog::CatalogView& View() const { return scope->lookup.View(); }
   BodyScope& Scope() const { return *scope; }
   const std::shared_ptr<const sdb::catalog::RunScope>& GetRunScope() const {
-    return scope->runs_in->run;
+    return scope->GetRunScope();
   }
   const sdb::catalog::RoleAccess& CheckAs() const;
   const sdb::catalog::RoleAccess& ActsAs() const {
@@ -503,6 +516,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::shared_ptr<const sdb::catalog::InstanceDirectory> directory);
   void AddBoundView(const sdb::catalog::Object& view);
 
+  void LeaveTextBodies() { global_binder_state->leaves_text_bodies = true; }
+  bool LeavesBodyOf(const sdb::catalog::FunctionDefinition& function) const;
   optional_ptr<DefinitionRecorder> GetRecorder() const {
     return global_binder_state->recorder;
   }
@@ -592,6 +607,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                           sdb::catalog::AclMode use,
                                           const NamedText* constant = nullptr);
   void AllowLocation(std::string_view location);
+  void AllowFilesOfView(const sdb::catalog::LocalRelation& index,
+                        const std::string& files);
   LogicalType GetNamedType(std::string_view text);
   std::unique_ptr<Expression> BindName(std::string_view text,
                                        std::unique_ptr<Expression> cast);
@@ -668,18 +685,14 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void SetAlwaysRequireRebind() {
     global_binder_state->prop.always_require_rebind = true;
   }
-  void UseReads(std::shared_ptr<PlanningReads> reads) {
-    global_binder_state->reads = std::move(reads);
-  }
-  std::shared_ptr<PlanningReads> TakeReads() {
-    return std::move(global_binder_state->reads);
-  }
+  PlanningReads& Reads() const { return global_binder_state->reads; }
   BindingMode GetBindingMode() const { return global_binder_state->mode; }
   bool IsRoot() const noexcept { return !parent; }
   void SetBindingMode(BindingMode mode) { global_binder_state->mode = mode; }
   optional_ptr<BoundParameterMap> GetParameters() const {
     return global_binder_state->parameters;
   }
+  bool TryAssumeResultType() const;
   void SetParameters(BoundParameterMap& parameters) {
     global_binder_state->parameters = parameters;
   }
@@ -763,9 +776,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     explicit CTEChain(Binder& root) : root{root} {}
 
     std::reference_wrapper<Binder> root;
-    irs::containers::FlatHashMap<Identifier, absl::InlinedVector<Link, 1>,
-                                 IdentifierHashFunction, IdentifierEquality>
-      bindings;
+    identifier_map_t<absl::InlinedVector<Link, 1>> bindings;
   };
 
   Binder(ClientContext& context, std::shared_ptr<Binder> parent,
@@ -782,7 +793,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const sdb::catalog::RoleAccess& role, const sdb::catalog::Object& relation,
     std::span<const sdb::catalog::Oid> columns, sdb::catalog::AclMode use);
 
-  void TakeTables(Binder& planned);
+  void TakeOver(Binder& planned);
+  void TakeReads(Binder& planned, std::unique_ptr<LogicalOperator> replaced);
 
   BoundStatement Bind(SelectStatement& stmt);
   BoundStatement Bind(InsertStatement& stmt);
@@ -811,6 +823,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement Bind(CopyDatabaseStatement& stmt);
   BoundStatement Bind(VacuumStatement& stmt);
   BoundStatement Bind(ReindexStatement& stmt);
+  BoundStatement Bind(LockStatement& stmt);
+  BoundStatement Bind(SetConstraintsStatement& stmt);
   BoundStatement Bind(DiscardStatement& stmt);
   BoundStatement Bind(DeallocateStatement& stmt);
   BoundStatement Bind(CheckpointStatement& stmt);
@@ -822,6 +836,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindNode(QueryNode& node);
   BoundStatement BindMain(QueryNode& node);
   BoundStatement BindWithCTEs(QueryNode& node);
+  void OrderWrites(std::span<const BoundCTEData> ctes, size_t first_write,
+                   BoundStatement& statement);
   BoundStatement BindNode(SelectNode& node);
   BoundStatement BindNode(SetOperationNode& node);
   BoundStatement BindNode(RecursiveCTENode& node);
@@ -856,12 +872,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);
   void DependOnRows(LogicalOperator& source);
   template<typename Read>
-  PlanningRead ReadNow(Read&& read) {
-    auto& reads = global_binder_state->reads;
-    if (!reads) {
-      reads = std::make_shared<PlanningReads>();
-    }
-    return reads->Next(std::forward<Read>(read));
+  PlanningRead ReadNow(BoundStatement query, Read&& read) {
+    query.plan = WithOpenCTEs(std::move(query.plan));
+    return Reads().Next(query.types, [&] { return read(std::move(query)); });
   }
 
   std::vector<const sdb::catalog::Object*> FiringTriggers(
@@ -922,6 +935,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindView(BaseTableRef& ref, sdb::catalog::Relation relation,
                           TableRefUse use, sdb::catalog::AclMode target,
                           const BoundAtClause* at);
+  BoundStatement BindSequence(BaseTableRef& ref,
+                              sdb::catalog::Relation relation);
   BoundStatement BindBody(const sdb::catalog::Object& view, BodyScope& body,
                           const BoundAtClause* at);
   std::vector<sdb::connector::RelationColumn> OutputOf(
@@ -1078,7 +1093,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const WriteTarget& target, std::span<const uint32_t> columns,
     std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
     RowIndexes& indexes);
+  static void Omit(const WriteTarget& target, uint32_t column,
+                   RowIndexes& indexes);
   void BindValuesList(ExpressionListRef& values, const WriteTarget& target,
+                      InsertOverriding overriding,
                       std::span<const uint32_t> columns, RowIndexes& indexes);
   std::vector<std::unique_ptr<Expression>> BindInsertedRow(
     const WriteTarget& target, const RowIndexes& indexes,
@@ -1116,6 +1134,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                        BoundMergeIntoAction& result);
   std::unique_ptr<BoundMergeIntoAction> BindMergeAction(MergeIntoAction& action,
                                                         const MergeRows& rows);
+  void PlanMergeValues(MergeValues& values, const MergeRows& rows,
+                       std::unique_ptr<LogicalOperator>& root);
 
   std::shared_ptr<Binder> parent;
   std::shared_ptr<GlobalBinderState> global_binder_state;

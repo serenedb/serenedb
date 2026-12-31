@@ -22,6 +22,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/empty_result.hpp"
 
 namespace duckdb {
@@ -98,6 +99,14 @@ void FilterPushdown::PushdownBarrierFilters(
     if (!single_column) {
       continue;
     }
+    const auto pushed =
+      get.table_filters.TryGetFilterByColumnIndex(bindings[0].column_index);
+    if (pushed &&
+        !ExpressionBarrier::Contains(*ExpressionFilter::GetExpressionFilter(
+                                        *pushed, "PushdownBarrierFilters")
+                                        .expr)) {
+      continue;
+    }
     if (combiner.TryPushdownGenericExpression(get, expr) !=
         FilterPushdownResult::PUSHED_DOWN_FULLY) {
       continue;
@@ -162,7 +171,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   };
   const bool assigns_ordinality = get.ordinality_idx.IsValid();
   if (options.offers_scan_filters && get.function.pushdown_complex_filter &&
-      !assigns_ordinality) {
+      !assigns_ordinality && !optimizer.BecomesSQL()) {
     // for the remaining filters, check if we can push any of them into the scan
     // as well
     std::vector<std::unique_ptr<Expression>> expressions;

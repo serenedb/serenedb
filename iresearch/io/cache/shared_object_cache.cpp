@@ -26,7 +26,8 @@
 #include "iresearch/io/buffer/pool_reservation.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 
 namespace duckdb {
@@ -44,8 +45,7 @@ struct SharedObjectCache::Slot {
 
 struct SharedObjectCache::Registry {
   absl::Mutex lock;
-  irs::containers::NodeHashMap<object_cache::Key, Slot, object_cache::KeyHash,
-                               object_cache::KeyEqual>
+  irs::containers::NodeHashMap<object_cache::Key, Slot, object_cache::KeyHash>
     slots;
 };
 
@@ -79,8 +79,7 @@ SharedObjectCache::SharedObjectCache()
 std::shared_ptr<ObjectCacheEntry> SharedObjectCache::ClaimSlot(
   object_cache::KeyView lookup) {
   const absl::MutexLock guard(&registry->lock);
-  auto* slot =
-    &registry->slots.try_emplace(object_cache::Key{lookup}).first->second;
+  auto* slot = &registry->slots.try_emplace(lookup).first->second;
   while (true) {
     if (auto live = slot->value.lock()) {
       return live;
@@ -108,9 +107,10 @@ std::shared_ptr<ObjectCacheEntry> SharedObjectCache::GetOrBuildInternal(
   try {
     auto built = build();
     if (!built) {
-      throw InternalException(
-        "SharedObjectCache: build returned no entry for key \"%s\"",
-        lookup.second);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("SharedObjectCache: build returned no entry for key \"",
+                lookup.second, "\""));
     }
     const idx_t size = built->GetEstimatedCacheMemory();
     Deleter deleter{registry,

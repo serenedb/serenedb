@@ -1159,7 +1159,7 @@ def test_a_deeply_nested_array_never_ends_the_server(conn, query, levels):
     conn.bind("", "", params=(param,), formats=(1,))
     conn.execute("")
     conn.sync()
-    assert sqlstates(conn.drain_to_ready()) in ([], ["54001"], ["22P02"])
+    assert sqlstates(conn.drain_to_ready()) in ([], ["54001"], ["42846"])
 
 
 def test_the_text_of_a_deeply_nested_array_never_ends_the_server(conn):
@@ -2513,6 +2513,70 @@ def test_paged_one_row_at_a_time(conn):
     vals = [int(first_field([("D", r)])) for r in collected]
     assert vals == list(range(1, 11)), vals
     assert suspends == 10, suspends
+
+
+def _numbers(msgs):
+    return [int(first_field([row])) for row in msgs if row[0] == "D"]
+
+
+@pytest.mark.parametrize("scroll", ["", "SCROLL"])
+def test_paged_fetch_moves_its_cursor_once(conn, scroll):
+    conn.run_ok("BEGIN")
+    conn.run_ok(f"DECLARE cur {scroll} CURSOR FOR SELECT i FROM generate_series(1, 20) AS t(i)")
+    conn.parse("", "FETCH 5 FROM cur")
+    conn.bind("fetched", "")
+    conn.describe("P", "fetched")
+    for _ in range(2):
+        conn.execute("fetched", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert types(msgs) == ["1", "2", "T", "D", "D", "s", "D", "D", "s", "Z"], msgs
+    assert _numbers(msgs) == [1, 2, 3, 4]
+
+    assert _numbers(conn.run_ok("FETCH NEXT FROM cur")) == [6]
+
+    conn.execute("fetched", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == [5] and tags(msgs) == [_cstr("FETCH 1")], msgs
+
+    msgs = conn.run_ok("MOVE 4 FROM cur")
+    assert not rows(msgs) and tags(msgs) == [_cstr("MOVE 4")], msgs
+    conn.parse("", "FETCH ALL FROM cur")
+    conn.bind("", "")
+    conn.execute("", max_rows=100)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == list(range(11, 21)), msgs
+    assert tags(msgs) == [_cstr("FETCH 10")], msgs
+    conn.run_ok("ROLLBACK")
+
+
+def test_a_declared_cursor_is_a_portal(conn):
+    conn.run_ok("BEGIN")
+    conn.parse("", "DECLARE cur CURSOR FOR SELECT i, 'row ' || i AS name FROM generate_series(1, $1) AS t(i)", (23,))
+    conn.bind("", "", (b"3",))
+    conn.describe("P")
+    conn.execute("")
+    conn.describe("P", "cur")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert types(msgs) == ["1", "2", "n", "C", "T", "Z"], msgs
+    assert [name for name, _, _ in row_description(msgs)] == ["i", "name"]
+
+    conn.execute("cur", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == [1, 2] and types(msgs)[-2] == "s", msgs
+    conn.execute("cur", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == [3] and tags(msgs) == [_cstr("SELECT 1")], msgs
+    conn.send("C", b"P" + _cstr("cur"))
+    conn.sync()
+    assert types(conn.drain_to_ready()) == ["3", "Z"]
+    assert sqlstates(conn.run("FETCH cur")) == ["34000"]
+    conn.run_ok("ROLLBACK")
 
 
 def test_paged_portal_stops_at_chunk_boundary(conn):
@@ -4726,8 +4790,14 @@ def test_search_index_whose_dictionary_plans_a_pivot(conn):
 
 
 @pytest.mark.parametrize("ended_by", ["cancel", "time limit"])
-@pytest.mark.parametrize("step, slow_read", [("describe", 2), ("describe", 3), ("execute", 2)])
-def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_read, ended_by):
+@pytest.mark.parametrize("steps, slow_read, before", [
+    (("describe statement",), 2, []),
+    (("describe",), 2, ["2"]),
+    (("execute",), 2, ["2"]),
+    (("describe", "execute"), 2, ["2"]),
+    (("describe", "execute"), 3, ["2", "T"]),
+])
+def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, steps, slow_read, before, ended_by):
     reads = "SELECT coalesce(last_value, 0) FROM pg_sequences WHERE sequencename = 'pivot_reads'"
     other = WireConn()
     try:
@@ -4737,10 +4807,15 @@ def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_re
             conn.run_ok("SET statement_timeout = '1s'")
         conn.parse("", "SELECT * FROM (PIVOT (SELECT pg_sleep(CASE WHEN nextval('pivot_reads') "
                        f">= {slow_read} THEN 60 END) IS NULL AS q) ON q USING count(*)), range($1::int)")
-        conn.bind("", "", params=(b"1",))
-        if step == "describe":
-            conn.describe("P", "")
+        conn.sync()
+        assert types(conn.drain_to_ready()) == ["1", "Z"]
+        if steps == ("describe statement",):
+            conn.describe("S", "")
         else:
+            conn.bind("", "", params=(b"1",))
+        if "describe" in steps:
+            conn.describe("P", "")
+        if "execute" in steps:
             conn.execute("")
         conn.sync()
         if ended_by == "cancel":
@@ -4750,7 +4825,7 @@ def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_re
                 time.sleep(0.05)
             conn.cancel()
         msgs = conn.drain_to_ready()
-        assert types(msgs) == ["1", "2", "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
+        assert types(msgs) == [*before, "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
         assert int(first_field(other.run_ok(reads))) == slow_read
     finally:
         other.run("DROP SEQUENCE IF EXISTS pivot_reads")

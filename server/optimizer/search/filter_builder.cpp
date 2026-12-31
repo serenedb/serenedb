@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <re2/regexp.h>
@@ -74,6 +75,7 @@
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/function/scalar/string/pg_string.hpp"
 #include "server/function/scalar/string/regexp.hpp"
+#include "server/function/scalar/timestamptz/zone_transitions.hpp"
 #include "server/function/search/search.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/function/search/ts_query_codec.hpp"
@@ -2596,6 +2598,9 @@ bool HoldsEveryValue(const duckdb::LogicalType& to,
     return HoldsEveryValue(irs::analysis::ElementType(to),
                            irs::analysis::ElementType(from));
   }
+  if (from.id() == duckdb::LogicalTypeId::VARCHAR) {
+    return !duckdb::BoundCastExpression::CastCanThrow(from, to, false);
+  }
   if (from.id() == to.id() && !from.IsNested() &&
       from.id() != duckdb::LogicalTypeId::DECIMAL &&
       from.id() != duckdb::LogicalTypeId::ENUM) {
@@ -2604,34 +2609,43 @@ bool HoldsEveryValue(const duckdb::LogicalType& to,
   return duckdb::LogicalType::DefaultForceMaxLogicalType(from, to) == to;
 }
 
+bool IsUnreadableArray(const duckdb::Value& value,
+                       const duckdb::LogicalType& type) {
+  if ((type.id() != duckdb::LogicalTypeId::LIST &&
+       type.id() != duckdb::LogicalTypeId::ARRAY) ||
+      value.type().id() != duckdb::LogicalTypeId::VARCHAR || value.IsNull()) {
+    return false;
+  }
+  const auto text =
+    absl::StripLeadingAsciiWhitespace(duckdb::StringValue::Get(value));
+  return text.starts_with('{') || text.starts_with('[');
+}
+
 }  // namespace
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
-  return duckdb::BoundConstantExpression::TryGet(
+  const auto* value = duckdb::BoundConstantExpression::TryGet(
     duckdb::BoundCastExpression::BelowCasts(
       expr, [](const auto& cast, const auto& child) {
         return HoldsEveryValue(cast.GetReturnType(), child.GetReturnType());
       }));
+  return value && IsUnreadableArray(*value, expr.GetReturnType()) ? nullptr
+                                                                  : value;
 }
 
 namespace {
 
 const SearchColumnInfo* LookupColumnRef(
   const FilterContext& ctx, const duckdb::BoundColumnRefExpression& ref) {
-  auto cache_it = ctx.column_cache.find(ref.Binding());
-  if (cache_it != ctx.column_cache.end()) {
-    SDB_ASSERT(cache_it->second.logical_type.id() !=
-                 duckdb::LogicalTypeId::VARCHAR ||
-               cache_it->second.tokenizer.analyzer);
-    return &cache_it->second;
+  const auto [cached, is_new] = ctx.column_cache.try_emplace(ref.Binding());
+  auto& info = cached->second;
+  if (is_new) {
+    info = ctx.column_getter(ref);
+    if (info) {
+      info->logical_type = irs::analysis::ElementType(info->logical_type);
+    }
   }
-  auto info = ctx.column_getter(ref);
-  if (!info) {
-    return nullptr;
-  }
-  info->logical_type = irs::analysis::ElementType(info->logical_type);
-  return &ctx.column_cache.emplace(ref.Binding(), *std::move(info))
-            .first->second;
+  return info ? &*info : nullptr;
 }
 
 bool KeyOnly(const SearchColumnInfo& info) {
@@ -3059,7 +3073,7 @@ std::optional<duckdb::Value> ExactColumnValue(duckdb::ClientContext& context,
   return std::move(cast.value);
 }
 
-void AddNumericRange(BoolTarget target, const FilterContext& ctx,
+static void AddRange(BoolTarget target, const FilterContext& ctx,
                      const SearchColumnInfo& info, const duckdb::Value* min,
                      bool min_strict, const duckdb::Value* max,
                      bool max_strict) {
@@ -3086,6 +3100,69 @@ void AddNumericRange(BoolTarget target, const FilterContext& ctx,
   auto& bounds = range.mutable_options()->range;
   SetNumericBound(bounds, false, std::move(lower));
   SetNumericBound(bounds, true, std::move(upper));
+}
+
+static std::optional<duckdb::LocalTimes> LocalTimesNotBefore(
+  duckdb::ClientContext& context, const duckdb::LogicalType& type,
+  const duckdb::Value* bound, bool strict) {
+  if (!bound || bound->type().id() != duckdb::LogicalTypeId::TIMESTAMP_TZ ||
+      type.id() == duckdb::LogicalTypeId::TIMESTAMP_TZ) {
+    return std::nullopt;
+  }
+  const auto instant = bound->GetValueUnsafe<duckdb::timestamp_tz_t>();
+  if (!duckdb::Value::IsFinite(instant)) {
+    return std::nullopt;
+  }
+  return duckdb::ICUZoneTransitions::NotBefore(
+    context, instant.value + (strict ? 1 : 0));
+}
+
+void AddNumericRange(BoolTarget target, const FilterContext& ctx,
+                     const SearchColumnInfo& info, const duckdb::Value* min,
+                     bool min_strict, const duckdb::Value* max,
+                     bool max_strict) {
+  const auto from =
+    LocalTimesNotBefore(ctx.client_context, info.logical_type, min, min_strict);
+  const auto until = LocalTimesNotBefore(ctx.client_context, info.logical_type,
+                                         max, !max_strict);
+  const auto local = [](int64_t micros) {
+    return duckdb::Value::TIMESTAMP(duckdb::timestamp_t{micros});
+  };
+  const auto local_min = from ? local(from->begin) : duckdb::Value{};
+  const auto local_max = until ? local(until->begin) : duckdb::Value{};
+  if (from) {
+    min = &local_min;
+    min_strict = false;
+  }
+  if (until) {
+    max = &local_max;
+    max_strict = true;
+  }
+  const bool min_gap = from && from->HaveGap();
+  const bool max_gap = until && until->HaveGap();
+  if (!min_gap && !max_gap) {
+    AddRange(target, ctx, info, min, min_strict, max, max_strict);
+    return;
+  }
+  const auto add_gap = [&](BoolTarget to, const duckdb::LocalTimes& times) {
+    const auto gap = local(times.gap);
+    const auto gap_end = local(times.gap_end);
+    AddRange(to, ctx, info, &gap, false, &gap_end, true);
+  };
+  const auto all = AddGroup(target, irs::Occur::Must);
+  if (min || !max_gap) {
+    AddRange(all, ctx, info, min, min_strict, max_gap ? nullptr : max,
+             max_strict);
+  }
+  if (min_gap) {
+    add_gap(Negate(all), *from);
+  }
+  if (max_gap) {
+    const auto any = AddGroup(all, irs::Occur::Should);
+    AddRange(any, ctx, info, nullptr, false, max, max_strict);
+    add_gap(any, *until);
+    SetMinMatch(*any.node, 1);
+  }
 }
 
 absl::Status SetupTermClause(irs::TermClause& clause,

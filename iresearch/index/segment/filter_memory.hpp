@@ -26,7 +26,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -75,11 +74,18 @@ class EmptyPlaces {
   uint64_t Vectors(uint64_t word) const noexcept {
     return _vectors[word].load(std::memory_order_relaxed);
   }
-  uint64_t Pieces(uint64_t vector) const noexcept;
+  uint64_t Pieces(uint64_t vector) const noexcept {
+    if (Vectors(vector / 64) >> (vector % 64) & 1) {
+      return ~uint64_t{0};
+    }
+    const auto* pieces = _pieces[vector / 64].load(std::memory_order_acquire);
+    return pieces ? pieces[vector % 64].load(std::memory_order_relaxed) : 0;
+  }
   void AddVectors(uint64_t word, uint64_t vectors) noexcept;
   void AddPieces(uint64_t vector, uint64_t pieces);
 
-  std::atomic<bool> kept{false};
+  std::atomic<bool> any{false};
+  std::atomic<bool> complete{false};
 
  private:
   using Word = std::atomic<uint64_t>;
@@ -102,13 +108,8 @@ class FilterMemory {
 
   using Places = std::shared_ptr<EmptyPlaces>;
 
-  struct Known {
-    Places places;
-    uint64_t filters = 0;
-  };
-
   struct Recalled {
-    containers::SmallVector<Known, 4> known;
+    containers::SmallVector<Places, 4> known;
     EmptyPlaces* all_filters = nullptr;
     containers::SmallVector<Places, 4> notes;
   };
@@ -151,20 +152,6 @@ class FilterMemory {
   uint64_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
 };
 
-class WholePieces {
- public:
-  WholePieces(uint64_t anchor, const duckdb::SelectionVector& given,
-              duckdb::idx_t count, uint64_t rows) noexcept;
-
-  uint64_t InWord(uint64_t word) const noexcept {
-    return word - _word < _pieces.size() ? _pieces[word - _word] : 0;
-  }
-
- private:
-  uint64_t _word;
-  std::array<uint64_t, 2> _pieces{};
-};
-
 class EmptyNotes {
  public:
   EmptyNotes() = default;
@@ -173,12 +160,13 @@ class EmptyNotes {
 
   explicit operator bool() const noexcept { return _places != nullptr; }
   void NotePieces() noexcept { _notes_pieces = true; }
-  bool NotesPieces() const noexcept { return _notes_pieces; }
-  WholePieces FindWhole(uint64_t anchor, const duckdb::SelectionVector& given,
-                        duckdb::idx_t count) const noexcept {
-    return {anchor, given, count, _rows};
+  uint64_t FindWhole(uint64_t anchor, duckdb::idx_t span,
+                     const duckdb::SelectionVector& given,
+                     duckdb::idx_t count) const noexcept {
+    return count == span              ? ~uint64_t{0}
+           : _places && _notes_pieces ? WholePieces(anchor, span, given, count)
+                                      : 0;
   }
-
   void NoMatch(uint64_t anchor, duckdb::idx_t span) {
     if (anchor != _end) {
       Write();
@@ -186,18 +174,34 @@ class EmptyNotes {
     }
     _end = anchor + span;
   }
-  void Match(uint64_t anchor) {
-    if (anchor == _end) {
-      Write();
+  void Note(uint64_t anchor, duckdb::idx_t span, uint64_t whole,
+            const duckdb::SelectionVector& sel, duckdb::idx_t passed) {
+    if (passed == 0 && whole == ~uint64_t{0}) {
+      NoMatch(anchor, span);
+    } else if (_notes_pieces && whole != 0 &&
+               passed * EmptyPlaces::kPieceRows < span) {
+      if (IsVector(anchor, span)) {
+        NoteVector(anchor / STANDARD_VECTOR_SIZE, whole, sel, passed);
+      } else {
+        NoteBetween(anchor, span, sel, passed);
+      }
     }
   }
-  void Note(uint64_t anchor, duckdb::idx_t span,
-            const duckdb::SelectionVector& sel, duckdb::idx_t passed,
-            const std::optional<WholePieces>& whole);
   void Write();
 
  private:
+  bool IsVector(uint64_t anchor, duckdb::idx_t span) const noexcept {
+    return anchor % STANDARD_VECTOR_SIZE == 0 &&
+           (span == STANDARD_VECTOR_SIZE || anchor + span == _rows);
+  }
+  uint64_t WholePieces(uint64_t anchor, duckdb::idx_t span,
+                       const duckdb::SelectionVector& given,
+                       duckdb::idx_t count) const noexcept;
   EmptyPlaces& Open();
+  void NoteVector(uint64_t vector, uint64_t whole,
+                  const duckdb::SelectionVector& sel, duckdb::idx_t passed);
+  void NoteBetween(uint64_t anchor, duckdb::idx_t span,
+                   const duckdb::SelectionVector& sel, duckdb::idx_t passed);
   void WritePieces(uint64_t begin, uint64_t end);
   void AddPieces(uint64_t vector, uint64_t pieces);
 
@@ -218,32 +222,29 @@ class EmptyRows {
     duckdb::idx_t kept = 0;
   };
 
-  void Recall(FilterMemory& memory, std::span<const FilterOnColumn> filters,
+  void Recall(FilterMemory& memory, std::vector<FilterOnColumn> filters,
               uint64_t rows, NotesFor notes_for);
+  void Complete() const;
 
   bool Any() const noexcept { return !_recalled.known.empty(); }
-  uint64_t KnownFor(size_t filter) const noexcept;
   size_t CountNotes() const noexcept { return _recalled.notes.size(); }
-  EmptyNotes Notes(std::span<const FilterOnColumn> filters,
-                   size_t at) const noexcept;
+  EmptyNotes Notes(size_t at) const noexcept;
 
   bool Hold(uint64_t begin, uint64_t end) const noexcept;
   uint64_t LiveUntil(uint64_t row) const noexcept;
   uint64_t SkipVectors(uint64_t row, uint64_t end) const noexcept;
-  uint64_t CountOthers(uint64_t begin, uint64_t end,
-                       uint64_t filters) const noexcept;
-  Others KeepOthers(uint64_t anchor, duckdb::idx_t span,
-                    duckdb::SelectionVector& sel, duckdb::idx_t count,
-                    uint64_t filters) const;
+  Others CountOthers(uint64_t begin, uint64_t end) const noexcept;
+  duckdb::idx_t KeepOthers(uint64_t anchor, duckdb::idx_t span,
+                           duckdb::SelectionVector& sel,
+                           duckdb::idx_t count) const;
 
  private:
   uint64_t Vectors(uint64_t word) const noexcept;
-  uint64_t Pieces(uint64_t vector,
-                  uint64_t filters = ~uint64_t{0}) const noexcept;
+  uint64_t Pieces(uint64_t vector) const noexcept;
   uint64_t NextVector(uint64_t vector, uint64_t end) const noexcept;
-  uint64_t Next(uint64_t row, uint64_t end) const noexcept;
 
   FilterMemory* _memory = nullptr;
+  std::vector<FilterOnColumn> _filters;
   uint64_t _rows = 0;
   FilterMemory::Recalled _recalled;
 };

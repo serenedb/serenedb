@@ -126,6 +126,14 @@ irs::NotesFor NotesOfScan(const ScanGlobalState& g,
   return came_before ? irs::NotesFor::AllFilters : irs::NotesFor::Nothing;
 }
 
+bool NotesEveryRow(const ScanGlobalState& g) {
+  return g.Bind().ReadsEveryRow() && !g.sampling.do_system_sample &&
+         g.pushed_filters->GetMultiColumnFilters().empty() &&
+         absl::c_all_of(g.col_filters, [](const ScanGlobalState::ColFilter& f) {
+           return f.lasting != nullptr;
+         });
+}
+
 void ClassifySegments(ScanGlobalState& g) {
   const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
   absl::Cleanup classified = [&] {
@@ -145,7 +153,7 @@ void ClassifySegments(ScanGlobalState& g) {
   const bool lasts = FindLastingFilters(g);
   const auto notes =
     lasts ? NotesOfScan(g, init_states) : irs::NotesFor::Nothing;
-  std::vector<irs::FilterOnColumn> lasting;
+  g.completes_notes = notes != irs::NotesFor::Nothing && NotesEveryRow(g);
   for (uint32_t si = 0; si < g.total_segments; ++si) {
     const auto& segment = g.reader[si];
     ClassifySegmentColFilters(segment, g, g.col_filters, init_states, cls);
@@ -155,8 +163,8 @@ void ClassifySegments(ScanGlobalState& g) {
       auto& memory = segment.Base().Reader().Filters();
       if (notes != irs::NotesFor::Nothing || (lasts && !memory.Empty())) {
         g.known_empty.resize(g.total_segments);
-        irs::CollectLastingFilters(cls.active, lasting);
-        g.known_empty[si].Recall(memory, lasting, segment.Docs(), notes);
+        g.known_empty[si].Recall(memory, irs::LastingFilters(cls.active),
+                                 segment.Docs(), notes);
       }
     }
   }

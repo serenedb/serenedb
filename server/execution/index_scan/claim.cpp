@@ -1083,6 +1083,9 @@ bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (!g.units.Finish(l.unit)) {
     return false;
   }
+  if (g.completes_notes) {
+    g.known_empty[l.unit.seg].Complete();
+  }
   if (auto& folds = g.segments[l.unit.seg].folds) {
     folds->Clear();
   }

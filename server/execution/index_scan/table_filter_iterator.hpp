@@ -117,8 +117,8 @@ struct ColFilterSpec {
   const ColumnPatch* updates = nullptr;
 };
 
-void CollectLastingFilters(std::span<const ColFilterSpec> specs,
-                           std::vector<FilterOnColumn>& filters);
+std::vector<FilterOnColumn> LastingFilters(
+  std::span<const ColFilterSpec> specs);
 
 class ColFilterChain;
 
@@ -200,7 +200,9 @@ class ColFilterChain {
     // end holds no value and fails the filter.
     bool row_gather = false;
     const LastingFilter* lasting = nullptr;
-    uint64_t known = 0;
+    uint64_t counted_until = 0;
+    bool slow = false;
+    bool leaves_out = false;
     duckdb::FilterPropagateResult verdict =
       duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Per-block zonemap verdict, computed once per block: windows ascend, so
@@ -233,8 +235,7 @@ class ColFilterChain {
     _rows.clear();
     _known = nullptr;
     _live_rows = 0;
-    _remembers = Remembers::Nothing;
-    _lasting.clear();
+    _notes_for = NotesFor::Nothing;
     _empty = {};
   }
   // The column whose blocks bound a window; null when only row-gather
@@ -367,17 +368,17 @@ class ColFilterChain {
     std::vector<ColFilterLeaf> leaves;
   };
 
-  enum class Remembers : uint8_t {
-    Nothing,
-    Vectors,
-    Pieces,
-  };
-
-  template<Remembers R>
+  Col& InOrder(duckdb::idx_t i) noexcept {
+    return _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
+  }
+  template<NotesFor For>
   duckdb::idx_t ApplyFilters(uint64_t anchor, duckdb::idx_t span,
                              duckdb::SelectionVector& sel,
                              duckdb::idx_t survivors,
                              duckdb::DataChunk* output);
+  duckdb::idx_t ApplyFilter(Col& f, uint64_t anchor, duckdb::idx_t span,
+                            duckdb::SelectionVector& sel,
+                            duckdb::idx_t survivors, duckdb::DataChunk* output);
   duckdb::idx_t FilterAndNote(uint64_t anchor, duckdb::idx_t span,
                               duckdb::SelectionVector& sel,
                               duckdb::idx_t survivors,
@@ -385,9 +386,6 @@ class ColFilterChain {
   duckdb::idx_t LeaveOut(Col& f, uint64_t anchor, duckdb::idx_t span,
                          duckdb::SelectionVector& sel,
                          duckdb::idx_t survivors) const;
-  const Col& AppliedFirst() const noexcept {
-    return _cols[_adaptive ? _adaptive->GetPermutation().front() : 0];
-  }
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
@@ -400,9 +398,8 @@ class ColFilterChain {
   const EmptyRows* _known = nullptr;
   uint64_t _live_begin = 0;
   uint64_t _live_rows = 0;
-  Remembers _remembers = Remembers::Nothing;
-  bool _all_last = false;
-  std::vector<FilterOnColumn> _lasting;
+  NotesFor _notes_for = NotesFor::Nothing;
+  bool _has_deletes = false;
   EmptyNotes _empty;
   duckdb::FilterExecutor* _dense = nullptr;
   detail::PointRead _point_reads = detail::PointRead::None;

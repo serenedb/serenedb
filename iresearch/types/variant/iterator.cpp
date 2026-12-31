@@ -75,34 +75,19 @@ VariantIterator::VariantIterator(const Vector& unshredded_vec,
 //===--------------------------------------------------------------------===//
 // Root / row validity
 //===--------------------------------------------------------------------===//
-VariantNode VariantIterator::Root(idx_t row) const {
-  //! The unshredded root value lives at values[0]
-  const PlainVariantNode unshredded_root(unshredded, row, 0);
-  if (is_shredded) {
-    //! The shredded component's top-level validity is the authoritative row
-    //! validity (a SQL-NULL row has the whole shredded struct set to NULL).
-    //! This must be checked separately because ResolveShredded only inspects
-    //! the typed_value / untyped_value_index of a wrapper, never the wrapper's
-    //! own struct validity.
-    if (!ShreddedIsValid(shredded_format, row)) {
-      return VariantNode();
-    }
-    auto root =
-      VariantNode::ResolveShredded(unshredded_root, shredded_format, row);
-    //! a root value is never "missing" - treat any such case as a SQL NULL
-    return root.IsMissing() ? VariantNode() : root;
+VariantNode VariantIterator::ShreddedRoot(idx_t row) const {
+  //! The shredded component's top-level validity is the authoritative row
+  //! validity (a SQL-NULL row has the whole shredded struct set to NULL). This
+  //! must be checked separately because ResolveShredded only inspects the
+  //! typed_value / untyped_value_index of a wrapper, never the wrapper's own
+  //! struct validity.
+  if (!ShreddedIsValid(shredded_format, row)) {
+    return VariantNode();
   }
-  return unshredded.RowIsValid(row) ? VariantNode(unshredded_root)
-                                    : VariantNode();
-}
-
-bool VariantIterator::RowIsValid(idx_t row) const {
-  //! A VARIANT is never NULL at the root via a VARIANT_NULL value (that is
-  //! reserved for nested values) - a root that resolves to NULL is a genuine
-  //! SQL NULL. This matches the semantics of unshredding, where a shredded
-  //! value whose typed leaf is NULL (with no unshredded leftover) becomes a SQL
-  //! NULL.
-  return !Root(row).IsNull();
+  auto root = VariantNode::ResolveShredded(PlainVariantNode(unshredded, row, 0),
+                                           shredded_format, row);
+  //! a root value is never "missing" - treat any such case as a SQL NULL
+  return root.IsMissing() ? VariantNode() : root;
 }
 
 //===--------------------------------------------------------------------===//

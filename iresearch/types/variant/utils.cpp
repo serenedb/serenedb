@@ -26,18 +26,6 @@
 
 namespace duckdb {
 
-std::vector<std::string> VariantUtils::GetObjectKeys(
-  const UnifiedVariantVectorData& variant, idx_t row,
-  const VariantNestedData& nested_data) {
-  std::vector<std::string> object_keys;
-  for (idx_t child_idx = 0; child_idx < nested_data.child_count; child_idx++) {
-    auto child_key_id =
-      variant.GetKeysIndex(row, nested_data.children_idx + child_idx);
-    object_keys.push_back(variant.GetKey(row, child_key_id).GetString());
-  }
-  return object_keys;
-}
-
 void VariantUtils::FindChildValues(
   const UnifiedVariantVectorData& variant,
   const VariantPathComponent& component, const SelectionVector& rows,

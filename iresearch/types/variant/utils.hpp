@@ -22,25 +22,6 @@ namespace duckdb {
 class VariantIterator;
 
 struct VariantUtils {
-  static const_data_ptr_t GetValueData(const UnifiedVariantVectorData& variant,
-                                       idx_t row, uint32_t value_index) {
-    return PlainVariantNode(variant, row, value_index).GetDataPointer();
-  }
-  static VariantDecimalData DecodeDecimalData(
-    const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index) {
-    return PlainVariantNode(variant, row, value_index).GetDecimal();
-  }
-  static VariantNestedData DecodeNestedData(
-    const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index) {
-    return PlainVariantNode(variant, row, value_index).GetNestedData();
-  }
-  static string_t DecodeStringData(const UnifiedVariantVectorData& variant,
-                                   idx_t row, uint32_t value_index) {
-    return PlainVariantNode(variant, row, value_index).GetString();
-  }
-  static std::vector<std::string> GetObjectKeys(
-    const UnifiedVariantVectorData& variant, idx_t row,
-    const VariantNestedData& nested_data);
   static void FindChildValues(const UnifiedVariantVectorData& variant,
                               const VariantPathComponent& component,
                               const SelectionVector& rows, idx_t count,

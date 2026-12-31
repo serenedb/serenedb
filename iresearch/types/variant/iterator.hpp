@@ -77,6 +77,8 @@ class VariantIterator {
   VariantNode Root(idx_t row) const;
 
  private:
+  VariantNode ShreddedRoot(idx_t row) const;
+
   //! The "core": the unshredded component
   RecursiveUnifiedVectorFormat unshredded_format;
   UnifiedVariantVectorData unshredded;
@@ -217,6 +219,25 @@ class VariantNode {
   friend class VariantArrayIterator;
   friend class VariantObjectIterator;
 };
+
+inline VariantNode VariantIterator::Root(idx_t row) const {
+  if (is_shredded) {
+    return ShreddedRoot(row);
+  }
+  //! The unshredded root value lives at values[0]
+  return unshredded.RowIsValid(row)
+           ? VariantNode(PlainVariantNode(unshredded, row, 0))
+           : VariantNode();
+}
+
+inline bool VariantIterator::RowIsValid(idx_t row) const {
+  //! A VARIANT is never NULL at the root via a VARIANT_NULL value (that is
+  //! reserved for nested values) - a root that resolves to NULL is a genuine
+  //! SQL NULL. This matches the semantics of unshredding, where a shredded
+  //! value whose typed leaf is NULL (with no unshredded leftover) becomes a SQL
+  //! NULL.
+  return !Root(row).IsNull();
+}
 
 //! Lazily iterates the element values of an ARRAY VariantNode. Random-access:
 //! no child cursor is materialized until it is dereferenced.

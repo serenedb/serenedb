@@ -20,8 +20,6 @@
 
 #include "server/formats/encoding/encode.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include <bit>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -38,19 +36,14 @@ namespace {
   ThrowCopyError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE, CopyInvalidUtf8(utf8));
 }
 
-[[noreturn]] void ThrowNotInLatin1(std::string_view utf8) {
+[[noreturn]] void ThrowNotLatin1(std::string_view utf8) {
   const idx_t valid =
     irs::utf8_utils::ValidPrefixLength(utf8.data(), utf8.size());
   for (idx_t at = 0; at < valid;) {
     const auto lead = static_cast<uint8_t>(utf8[at]);
     const idx_t length = irs::utf8_utils::ClassifyLead(lead).claimed;
     if (length > 2 || (length == 2 && lead > 0xC3)) {
-      ThrowCopyError(
-        ERRCODE_UNTRANSLATABLE_CHARACTER,
-        absl::StrCat(
-          "character with byte sequence ",
-          irs::utf8_utils::ByteSequence(utf8.substr(at, length)),
-          " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\""));
+      ThrowNotInLatin1(utf8.substr(at));
     }
     at += length;
   }
@@ -58,6 +51,16 @@ namespace {
 }
 
 }  // namespace
+
+void ThrowNotInLatin1(std::string_view utf8) {
+  const auto length =
+    irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(utf8.front())).claimed;
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
+    ERR_MSG("character with byte sequence ",
+            irs::utf8_utils::ByteSequence(utf8.substr(0, length)),
+            " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\""));
+}
 
 std::optional<TextEncoding> CopyOutputEncoding(std::string_view name) {
   const auto* const found = FindNamedEncoding(name);
@@ -101,7 +104,7 @@ void CopyEncoder::EncodeComplete(std::string_view data,
         return old + written;
       });
       if (written == 0) {
-        ThrowNotInLatin1(data);
+        ThrowNotLatin1(data);
       }
       return;
     }

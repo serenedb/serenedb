@@ -565,7 +565,7 @@ void BindContext::RemoveUsingBinding(UsingColumnSet& set) {
     }
     entry->second.erase(set);
     if (entry->second.empty()) {
-      using_columns.erase(column.name);
+      using_columns.erase(entry);
     }
   }
   std::erase_if(output,

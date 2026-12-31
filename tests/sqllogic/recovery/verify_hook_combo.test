@@ -1,0 +1,26 @@
+statement ok
+SET debug_verification = true;
+
+query
+SELECT combo, caster, start_tick, end_tick, total_damage
+FROM (VALUES (1, 'Pudge', 100), (2, 'Pudge', 200), (3, 'Pudge', 322),
+             (4, 'Rubick', 100), (5, 'Rubick', 90), (6, 'Rubick', 322),
+             (7, 'Chinchopa', 50), (8, 'Chinchopa', 100),
+             (9, 'Chinchopa', 150), (10, 'Chinchopa', 420)) casts(tick, hero, damage)
+MATCH_RECOGNIZE (
+    ORDER BY tick
+    MEASURES match_number() AS combo, first(hook.hero) AS caster,
+             first(hook.tick) AS start_tick, last(ult.tick) AS end_tick, sum(damage) AS total_damage
+    ONE ROW PER MATCH
+    PATTERN (hook rot{1,2} ult) SUBSET setup = (hook, rot)
+    DEFINE hook AS damage <= 100,
+           rot AS hero = hook.hero AND damage > last(setup.damage, 1),
+           ult AS hero = hook.hero AND damage > sum(setup.damage)
+) ORDER BY combo;
+----
+combo	caster	start_tick	end_tick	total_damage
+1	Pudge	1	3	622
+2	Chinchopa	7	10	720
+
+statement ok
+RESET debug_verification;

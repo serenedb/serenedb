@@ -71,6 +71,7 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
 
   auto remove = std::make_unique<LogicalDelete>(target.relation, GetRunScope(),
                                                 GenerateTableIndex());
+  scope->writes.push_back(remove->table_index);
   remove->row_id_handling = node.using_clauses.empty()
                               ? RowIdHandling::ASSUME_UNIQUE
                               : RowIdHandling::KEEP_FIRST;

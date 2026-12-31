@@ -1,0 +1,122 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode(json('{
+  "/v1/namespaces/db/tables/draft":{"metadata":{
+    "format-version":3, "table-uuid":"11111111-2222-3333-4444-555555555555",
+    "location":"${__TEST_DIR__}/draft", "last-sequence-number":0, "last-updated-ms":1, "last-column-id":4,
+    "current-schema-id":0, "schemas":[{"type":"struct","schema-id":0,"fields":[
+      {"id":1,"name":"hero","required":true,"type":"string"},
+      {"id":2,"name":"winrate","required":false,"type":"decimal(4,2)"},
+      {"id":3,"name":"profile","required":false,"type":{"type":"struct","fields":[
+        {"id":4,"name":"lane","required":true,"type":"string"}
+      ]}}
+    ]}],
+    "partition-specs":[{"spec-id":0,"fields":[]}], "default-spec-id":0, "last-partition-id":999,
+    "sort-orders":[{"order-id":0,"fields":[]}], "default-sort-order-id":0, "next-row-id":0
+  }}
+}')::VARCHAR)) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS dire (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement error
+ALTER TABLE dire.db.draft ADD COLUMN pudge INTEGER NOT NULL;
+----
+db error: ERROR: Adding columns with constraints is not supported for Iceberg tables
+
+
+statement error
+ALTER TABLE dire.db.draft ADD COLUMN inventory VARCHAR[];
+----
+db error: ERROR: ADD COLUMN for Nested Types not supported for Iceberg tables
+
+
+statement error
+ALTER TABLE dire.db.draft ADD COLUMN profile.slots INTEGER[6];
+----
+db error: ERROR: Array type not supported in Iceberg type. Please cast to LIST
+
+
+statement error
+ALTER TABLE dire.db.draft ALTER COLUMN profile.lane SET DEFAULT 'mid';
+----
+db error: ERROR: Setting a default value on a nested field is not supported for Iceberg tables
+
+
+statement error
+ALTER TABLE dire.db.draft ALTER COLUMN profile.lane DROP NOT NULL;
+----
+db error: ERROR: Dropping a NOT NULL constraint on a nested field is not supported for Iceberg tables
+
+
+statement error
+ALTER TABLE dire.db.draft ALTER COLUMN hooks SET DEFAULT 0;
+----
+db error: ERROR: Table "draft" does not have a column with name "hooks"
+
+
+statement error
+ALTER TABLE dire.db.draft ALTER COLUMN winrate TYPE INTEGER;
+----
+db error: ERROR: Column 'winrate' of type 'DECIMAL(4,2)' can't be altered to type 'INTEGER'
+
+
+statement error
+ALTER TABLE dire.db.draft ALTER COLUMN winrate TYPE DECIMAL(5,1);
+----
+db error: ERROR: Column 'winrate' of type 'DECIMAL(4,2)' can't be altered to type 'DECIMAL(5,1)'(DECIMAL evolution has to preserve the original scale, for reference: DECIMAL(width, scale))
+
+
+statement error
+ALTER TABLE dire.db.draft ALTER COLUMN winrate TYPE INTEGER USING round(winrate);
+----
+db error: ERROR: ALTER TYPE with a USING expression is not supported for Iceberg tables
+
+
+statement error
+ALTER TABLE dire.db.draft DROP COLUMN hero CASCADE;
+----
+db error: ERROR: DROP COLUMN with CASCADE is not supported for Iceberg tables
+
+
+statement error
+ALTER TABLE dire.db.draft SET ('format-version' = 'Chinchopa');
+----
+db error: ERROR: Can't cast 'format-version' property (Chinchopa) to INTEGER
+
+
+statement error
+ALTER TABLE dire.db.draft SET ('weather' = NULL);
+----
+db error: ERROR: NULL is not supported as a valid option for 'weather'
+
+
+statement error
+SELECT * FROM iceberg_view_metadata('dire.db.draft');
+----
+db error: ERROR: "dire.db.draft" is not a view
+
+
+statement error
+SELECT * FROM iceberg_table_properties(NULL::VARCHAR);
+----
+db error: ERROR: iceberg_table_properties: the name must not be null
+
+
+statement ok
+DETACH dire;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

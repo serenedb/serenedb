@@ -1,0 +1,31 @@
+query
+SELECT ST_AsText(ST_Union_Agg('POINT (3 2)'::GEOMETRY)) AS sentry,
+       ST_AsText(ST_Intersection_Agg('POINT (3 2)'::GEOMETRY)) AS observer
+FROM range(4097);
+----
+sentry	observer
+POINT (3 2)	POINT (3 2)
+
+query
+WITH wards AS (
+    SELECT tick, CASE tick
+        WHEN 128 THEN ST_MakeEnvelope(0, 0, 4, 4)
+        WHEN 2048 THEN ST_MakeEnvelope(2, 0, 6, 4)
+    END AS vision
+    FROM range(4097) AS replay(tick)
+), minimap AS (
+    SELECT tick, ST_Union_Agg(vision) OVER game AS full_map,
+           ST_Intersection_Agg(vision) OVER game AS double_ward
+    FROM wards
+    WINDOW game AS (ORDER BY tick ROWS BETWEEN 2048 PRECEDING AND CURRENT ROW)
+)
+SELECT tick, ST_Area(full_map) AS visible, ST_Area(double_ward) AS common
+FROM minimap WHERE tick IN (0, 128, 2048, 2176, 2177, 4096) ORDER BY tick;
+----
+tick	visible	common
+0	NULL	NULL
+128	16	16
+2048	24	8
+2176	24	8
+2177	16	16
+4096	16	16

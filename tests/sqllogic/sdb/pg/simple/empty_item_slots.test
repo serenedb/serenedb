@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT hero, backpack, NULL::INT[] AS courier, wanted
+    FROM (VALUES
+        ('Pudge', [NULL::INT, NULL], 322),
+        ('Riki', NULL::INT[], NULL),
+        ('Chinchopa', []::INT[], 42),
+        ('Rubick', [NULL::INT], NULL)
+    ) d(hero, backpack, wanted)
+) TO '${__TEST_DIR__}/empty_item_slots.parquet' (FORMAT parquet);
+
+query
+SELECT hero, list_position(backpack, NULL::INT) AS first_free,
+       list_position(backpack, wanted) AS requested, list_position(courier, wanted) AS delivered
+FROM read_parquet('${__TEST_DIR__}/empty_item_slots.parquet') ORDER BY hero;
+----
+hero	first_free	requested	delivered
+Chinchopa	NULL	NULL	NULL
+Pudge	1	NULL	NULL
+Riki	NULL	NULL	NULL
+Rubick	1	1	NULL
+
+query
+SELECT hero FROM read_parquet('${__TEST_DIR__}/empty_item_slots.parquet')
+WHERE list_contains(courier, 322) OR list_contains(backpack, 322);
+----
+hero
+
+query
+SELECT hero FROM read_parquet('${__TEST_DIR__}/empty_item_slots.parquet')
+WHERE list_position(backpack, 322) IS NULL AND list_position(backpack, NULL::INT) IS NOT NULL
+ORDER BY hero;
+----
+hero
+Pudge
+Rubick

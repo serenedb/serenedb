@@ -14,7 +14,7 @@
 #     in list_sort or rounded
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true, 'max_extra_lines': 80};
+SET profiling_renderer_settings = {'max_extra_lines': 80};
 
 
 statement ok

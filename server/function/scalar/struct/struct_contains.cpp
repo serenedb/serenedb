@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -79,20 +78,12 @@ static void TemplatedStructSearch(const Vector& input_vector,
     const bool target_valid = target_format.validity.RowIsValid(target_row_idx);
 
     // We are finished if we are not looking for NULL, and the target is NULL.
-    const auto finished = !FIND_NULLS && !target_valid;
-    // We did not find the target (finished, or struct is empty).
-    if (finished) {
-      if (!target_valid || return_pos) {
-        result_data.WriteNull();
-      } else {
-        result_data.WriteValue(RETURN_TYPE(false));
-      }
+    if (!FIND_NULLS && !target_valid) {
+      result_data.WriteNull();
       continue;
     }
 
-    bool found = false;
-    RETURN_TYPE found_value{};
-
+    idx_t position = 0;
     for (idx_t member_idx = 0; member_idx < member_count; member_idx++) {
       auto& member_data_ptr = member_data_ptrs[member_idx];
       if (!member_data_ptr) {
@@ -109,24 +100,10 @@ static void TemplatedStructSearch(const Vector& input_vector,
                              target_data[target_row_idx]);
 
       if (is_null || both_valid_and_match) {
-        found = true;
-        if (return_pos) {
-          found_value = UnsafeNumericCast<int32_t>(member_idx + 1);
-        } else {
-          found_value = RETURN_TYPE(true);
-        }
+        position = member_idx + 1;
       }
     }
-
-    if (!found) {
-      if (return_pos) {
-        result_data.WriteNull();
-      } else {
-        result_data.WriteValue(RETURN_TYPE(false));
-      }
-    } else {
-      result_data.WriteValue(found_value);
-    }
+    WriteSearchResult(result_data, position);
   }
 }
 
@@ -161,26 +138,15 @@ static void StructSearchOp(const Vector& input_vector,
                            std::span<const Vector> members,
                            const Vector& target, const idx_t count,
                            Vector& result) {
-  const auto& target_type = target.GetType().InternalType();
-  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
-    target_type,
+  ResolveSearchedType(
+    target.GetType().InternalType(),
     [&]<typename T> IRS_FORCE_INLINE {
-      return TemplatedStructSearch<T, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
+      TemplatedStructSearch<T, RETURN_TYPE, FIND_NULLS>(input_vector, members,
+                                                        target, count, result);
     },
     [&] {
-      switch (target_type) {
-        case PhysicalType::STRUCT:
-        case PhysicalType::LIST:
-        case PhysicalType::ARRAY:
-          return StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members,
-                                                         target, count, result);
-        default:
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INTERNAL_ERROR),
-            ERR_MSG("This function has not been implemented for logical type ",
-                    magic_enum::enum_name(target_type)));
-      }
+      StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members, target,
+                                              count, result);
     });
 }
 

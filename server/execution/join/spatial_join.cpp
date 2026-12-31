@@ -489,8 +489,8 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(
   JoinType join_type, idx_t estimated_cardinality, bool has_const_distance,
   double const_distance,
   std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets)
-  : PhysicalJoin(physical_plan, op, PhysicalOperatorType::EXTENSION, join_type,
-                 estimated_cardinality),
+  : PhysicalJoin(physical_plan, op, PhysicalOperatorType::SPATIAL_JOIN,
+                 join_type, estimated_cardinality),
     has_const_distance(has_const_distance),
     const_distance(const_distance),
     condition(std::move(condition_p)),

@@ -650,6 +650,17 @@ struct RangeBinCore {
   }
 };
 
+// Streamed: measure the body then backpatch its length.
+template<typename Render>
+IRS_FORCE_INLINE void WriteSized(duckdb::message::Writer& writer,
+                                 Render&& render) {
+  auto* length = writer.Alloc(4);
+  const auto before = writer.Written();
+  render();
+  absl::big_endian::Store32(length,
+                            static_cast<int32_t>(writer.Written() - before));
+}
+
 struct MultirangeBinCore {
   static void Render(SerializationContext& context, const RUVF& vdata,
                      duckdb::idx_t row) {
@@ -658,12 +669,9 @@ struct MultirangeBinCore {
                               static_cast<int32_t>(size));
     const auto& ranges = vdata.children[0];
     for (duckdb::idx_t i = 0; i < size; ++i) {
-      auto* length = context.writer->Alloc(4);
-      const auto before = context.writer->Written();
-      RangeBinCore::Render(context, ranges,
-                           ranges.unified.sel->get_index(offset + i));
-      absl::big_endian::Store32(
-        length, static_cast<int32_t>(context.writer->Written() - before));
+      const auto range = ranges.unified.sel->get_index(offset + i);
+      WriteSized(*context.writer,
+                 [&] { RangeBinCore::Render(context, ranges, range); });
     }
   }
 };
@@ -792,32 +800,21 @@ template<typename Core>
 bool SerializeField(SerializationContext& ctx, const RUVF& v,
                     duckdb::idx_t row) {
   const auto idx = v.unified.sel->get_index(row);
-  const bool valid = v.unified.validity.RowIsValid(idx);
+  if (!v.unified.validity.RowIsValid(idx)) {
+    absl::big_endian::Store32(ctx.writer->Alloc(4), -1);
+    return true;
+  }
   if constexpr (SizedCore<Core>) {
     // One reservation holds the fused [int32 len][body].
-    if (!valid) {
-      absl::big_endian::Store32(ctx.writer->Alloc(4), -1);
-      return true;
-    }
     ctx.writer->Write(4 + Core::kMaxBytes, [&](uint8_t* d) {
       const auto n = SizedRenderer<Core>(ctx, v)(d + 4, idx);
       absl::big_endian::Store32(d, static_cast<int32_t>(n));
       return 4 + n;
     });
-    return false;
   } else {
-    // Streamed: measure the body then backpatch its length.
-    auto* len = ctx.writer->Alloc(4);
-    if (!valid) {
-      absl::big_endian::Store32(len, -1);
-      return true;
-    }
-    const auto before = ctx.writer->Written();
-    RenderStreamed<Core>(ctx, v, idx);
-    absl::big_endian::Store32(
-      len, static_cast<int32_t>(ctx.writer->Written() - before));
-    return false;
+    WriteSized(*ctx.writer, [&] { RenderStreamed<Core>(ctx, v, idx); });
   }
+  return false;
 }
 
 bool SerializeNullColumn(SerializationContext& ctx, const RUVF&,

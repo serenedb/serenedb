@@ -158,13 +158,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
                                             type, std::move(printed));
 }
 
-std::vector<GenericCopyOption>
-PEGTransformerFactory::TransformExplainOptionList(
-  PEGTransformer& transformer,
-  const std::vector<GenericCopyOption>& explain_option) {
-  return explain_option;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformExplainBooleanKeyword(
   PEGTransformer& transformer) {

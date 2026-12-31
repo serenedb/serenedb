@@ -20,15 +20,9 @@
 
 #include "server/parser/sql_utils.hpp"
 
-#include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/numbers.h>
-#include <absl/strings/strip.h>
-
 #include <cstring>
 
 #include "iresearch/types/name/quoting.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/parser/keyword_helper.hpp"
 
@@ -101,21 +95,6 @@ std::string QuoteLiteral(std::string_view value) {
   std::string out;
   AppendLiteral(out, value);
   return out;
-}
-
-int32_t ParseInt4(std::string_view text) {
-  int32_t value = 0;
-  if (absl::SimpleAtoi(text, &value)) {
-    return value;
-  }
-  if (absl::c_all_of(absl::StripPrefix(text, "-"), absl::ascii_isdigit)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("value \"", text, "\" is out of range for type integer"));
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-    ERR_MSG("invalid input syntax for type integer: \"", text, "\""));
 }
 
 }  // namespace sdb::pg

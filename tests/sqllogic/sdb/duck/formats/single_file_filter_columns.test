@@ -1,0 +1,56 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+COPY (SELECT i, 'row ' || i AS s, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/filter_columns.csv' (FORMAT csv, HEADER)
+
+statement ok
+COPY (SELECT i, 'row ' || i AS s, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/filter_columns.json' (FORMAT json)
+
+statement ok
+COPY (SELECT i, 'row ' || i AS s, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/filter_columns.parquet' (FORMAT parquet)
+
+statement ok
+COPY (SELECT i, 'row ' || i AS s, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/filter_columns.avro' (FORMAT avro)
+
+statement ok
+COPY (SELECT i, 'row ' || i AS s, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/filter_columns.arrow' (FORMAT arrow)
+
+foreach format csv json parquet avro arrow
+
+query
+SELECT s FROM read_single_${format}_file('${__TEST_DIR__}/filter_columns.${format}') WHERE i = 3
+----
+row 3
+
+query
+SELECT i FROM read_single_${format}_file('${__TEST_DIR__}/filter_columns.${format}') WHERE s = 'row 4'
+----
+4
+
+query
+SELECT i, j FROM read_single_${format}_file('${__TEST_DIR__}/filter_columns.${format}') WHERE j > 4 ORDER BY i
+----
+3	6
+4	8
+
+query
+SELECT s, j FROM read_single_${format}_file('${__TEST_DIR__}/filter_columns.${format}') WHERE i > 2 ORDER BY j
+----
+row 3	6
+row 4	8
+
+query
+SELECT count(*) FROM read_single_${format}_file('${__TEST_DIR__}/filter_columns.${format}') WHERE j > 4
+----
+2
+
+query
+SELECT count(*)
+FROM (SELECT file_row_number FROM read_single_${format}_file('${__TEST_DIR__}/filter_columns.${format}') WHERE i = 3) a
+JOIN (SELECT file_row_number FROM read_${format}('${__TEST_DIR__}/filter_columns.${format}') WHERE i = 3) b USING (file_row_number)
+----
+1
+
+endloop

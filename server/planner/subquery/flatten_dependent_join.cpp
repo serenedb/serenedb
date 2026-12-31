@@ -2034,6 +2034,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
   }
   ColumnBindingRewrite::ApplyToOperatorBindings(limit,
                                                 result.replacement_graph);
+  RewriteCorrelatedBindings(limit, result.bindings);
   auto child = std::move(plan->children[0]);
   auto child_column_count = child->GetColumnBindings().size();
 

@@ -223,6 +223,41 @@ c	last	rows
 3	2	4
 
 
+query
+SELECT u.id, p.id AS post FROM locs_users AS u LEFT JOIN LATERAL (SELECT id FROM locs_posts WHERE user_id = u.id ORDER BY id LIMIT u.id OFFSET 1) AS p ON true ORDER BY u.id, p.id;
+----
+id	post
+1	2
+2	5
+3	NULL
+
+
+query
+SELECT u.id, x.id AS post FROM locs_users AS u, LATERAL (SELECT id FROM locs_posts UNION ALL SELECT -id FROM locs_posts ORDER BY 1 LIMIT u.id - 1) AS x ORDER BY u.id, x.id;
+----
+id	post
+2	-5
+3	-5
+3	-4
+
+
+query
+SELECT u.id, u.id IN (SELECT id FROM locs_posts ORDER BY id DESC LIMIT u.id) AS late, (SELECT id FROM locs_posts ORDER BY id LIMIT 1 OFFSET u.id) AS next FROM locs_users AS u ORDER BY u.id;
+----
+id	late	next
+1	f	2
+2	f	3
+3	t	4
+
+
+query
+SELECT u.id, x.id AS post FROM locs_users AS u JOIN LATERAL (SELECT id, user_id FROM locs_posts ORDER BY id LIMIT u.id + 1) AS x ON x.user_id = u.id JOIN locs_users AS v ON v.id = u.id WHERE v.id < 3 ORDER BY u.id, x.id;
+----
+id	post
+1	1
+1	2
+
+
 statement ok
 CREATE FUNCTION locs_first(n INT) RETURNS TABLE (x INT) LANGUAGE sql AS $$ SELECT s.x FROM generate_series(1, 5) AS s(x) ORDER BY s.x LIMIT n $$;
 

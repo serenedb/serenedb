@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "server/formats/copy/temp_file.hpp"
+
 namespace duckdb {
 
 class ClientContext;
@@ -25,6 +27,22 @@ enum class CopyOutputOwnership : uint8_t {
   PRESERVE,
   //! Remove the path if the query fails.
   REMOVE_ON_FAILURE,
+};
+
+class CopyOutputFile {
+ public:
+  CopyOutputFile(ClientContext& context, const std::string& target,
+                 CopyTempFile temp_file);
+
+  const std::string& Path() const noexcept {
+    return _temporary.empty() ? _target : _temporary;
+  }
+  void MoveToTarget() const;
+
+ private:
+  ClientContext& _context;
+  const std::string& _target;
+  std::string _temporary;
 };
 
 class CopyOutputLifecycle {

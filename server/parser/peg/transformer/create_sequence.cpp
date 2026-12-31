@@ -67,6 +67,17 @@ void PEGTransformerFactory::Merge(SequenceOptions& merged,
   Take("Owned by value", merged.owned_by, added.owned_by);
 }
 
+void PEGTransformerFactory::Merge(SequenceChange& merged,
+                                  const SequenceChange& added) {
+  Merge(merged.options, added.options);
+  if (added.restart) {
+    if (std::exchange(merged.restart, true)) {
+      ThrowRedundantOptions();
+    }
+    merged.restart_with = added.restart_with;
+  }
+}
+
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSequenceStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
   const QualifiedName& name,

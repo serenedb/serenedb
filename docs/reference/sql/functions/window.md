@@ -169,7 +169,7 @@ Every function here except `dense_rank` takes an `ORDER BY` inside its parenthes
 
 <div className="docs-table-properties">
 
-| **Description** | Returns `expr`, with each `NULL` replaced by a value interpolated in a straight line between the nearest non-`NULL` values before and after it, using the sort values as the X axis. `NULL` values at either end of the partition are extrapolated from the nearest two values. `expr` and the sort value must support arithmetic, and the ordering must have exactly one key. Where no value can be computed, the `NULL` stays. |
+| **Description** | Returns `expr`, with each `NULL` replaced by a value interpolated in a straight line between the nearest non-`NULL` values before and after it, using the sort values as the X axis. `NULL` values at either end of the partition are extrapolated from the nearest two values. `expr` and the sort value must support arithmetic, and the ordering must have exactly one key. Where no value can be computed, or it doesn't fit the type of `expr`, the `NULL` stays. |
 | :--- | :--- |
 | **Return type** | Same type as `expr` |
 | **Example** | `fill(column)` |
@@ -374,6 +374,8 @@ A `RANGE` frame covers the rows whose sort value lies within a distance of the c
 
 #### `GROUPS` Framing
 
+With `GROUPS BETWEEN CURRENT ROW AND CURRENT ROW` or `RANGE BETWEEN CURRENT ROW AND CURRENT ROW`, each peer group has its own frame. An aggregate argument that must be constant within a frame, such as the number of values in `max(value, n)`, can differ between peer groups.
+
 A `GROUPS` frame counts groups of peers: rows with the same `ORDER BY` value. Over both stores, ordered by `day`, `GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW` takes the current day and the day with data before it, however many rows each day has, without date arithmetic:
 
 <SqlLogicTest id="reference/sql/functions/window/groups_frame" />
@@ -394,6 +396,8 @@ All rows of one day get the same value, because they are peers.
 -   `NO OTHERS`: removes nothing, the default.
 
 <SqlLogicTest id="reference/sql/functions/window/exclude_options" />
+
+With `GROUPS CURRENT ROW` or `RANGE CURRENT ROW`, `EXCLUDE GROUP` leaves an empty frame. Every row gets zero for `count(*)` and `NULL` for `max(value, n)`.
 
 `EXCLUDE` applies to aggregate window functions and to `first_value`, `last_value` and `nth_value`, with the aggregates `first` and `last` among them.
 

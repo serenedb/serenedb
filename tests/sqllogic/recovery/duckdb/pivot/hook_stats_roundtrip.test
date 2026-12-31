@@ -1,0 +1,70 @@
+control substitution on
+
+statement ok
+CREATE TABLE hooks (player VARCHAR, lane VARCHAR, minute INTEGER, hits INTEGER);
+
+statement ok
+INSERT INTO hooks VALUES
+    ('Chinchopa', 'mid', 1, 2), ('Chinchopa', 'mid', 2, 1),
+    ('Pudge', 'mid', 1, 0), ('Pudge', 'safe', 2, 3);
+
+foreach method copy reparse serialize
+
+onlyif method=copy
+statement ok
+SET sdb_faults = 'verify_statement_copy';
+
+onlyif method=reparse
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+onlyif method=serialize
+statement ok
+SET sdb_faults = 'verify_statement_serialize';
+
+query
+SELECT player, "Mid lane", "Safe lane" FROM hooks
+PIVOT (sum(hits) FOR lane IN ('mid' AS "Mid lane", 'safe' AS "Safe lane") GROUP BY player)
+ORDER BY player;
+----
+player	Mid lane	Safe lane
+Chinchopa	3	NULL
+Pudge	0	3
+
+query
+SELECT * FROM hooks PIVOT (
+    sum(hits) FOR (lane, minute) IN (('mid', 1) AS opening, ('safe', 2) AS comeback)
+) AS scoreboard(hero, first_hooks, late_hooks)
+ORDER BY hero;
+----
+hero	first_hooks	late_hooks
+Chinchopa	2	NULL
+Pudge	0	3
+
+query
+WITH board AS (
+    SELECT * FROM hooks PIVOT (sum(hits) FOR lane IN ('mid', 'safe') GROUP BY player)
+)
+SELECT player, lane, landed FROM board
+UNPIVOT INCLUDE NULLS (landed FOR lane IN (mid, safe))
+ORDER BY player, lane;
+----
+player	lane	landed
+Chinchopa	mid	3
+Chinchopa	safe	NULL
+Pudge	mid	0
+Pudge	safe	3
+
+query
+SELECT * FROM (VALUES ('Pudge', 4, 1, 6, 3)) AS board(hero, throws1, hits1, throws2, hits2)
+UNPIVOT ((attempts, hits) FOR phase IN ((throws1, hits1) AS early, (throws2, hits2) AS late))
+ORDER BY phase;
+----
+hero	phase	attempts	hits
+Pudge	early	4	1
+Pudge	late	6	3
+
+statement ok
+RESET sdb_faults;
+
+endloop

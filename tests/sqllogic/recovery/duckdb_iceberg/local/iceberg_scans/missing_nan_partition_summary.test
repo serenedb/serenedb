@@ -240,6 +240,13 @@ endloop
 foreach op > >=
 
 query
+SELECT count(*) = CASE WHEN '${flag}' = 'false' THEN 0 ELSE 2 END AS matching_files
+FROM iceberg_scan_plan('${__TEST_DIR__}/nan_${type}_${flag}.metadata.json', row_filter = 'x ${op} 5');
+----
+matching_files
+t
+
+query
 SELECT count(*) = CASE WHEN '${flag}' = 'false' THEN 0 ELSE 2 END
 FROM iceberg_scan('${__TEST_DIR__}/nan_${type}_${flag}.metadata.json') WHERE x ${op} 5;
 ----

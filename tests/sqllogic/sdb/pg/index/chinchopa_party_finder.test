@@ -1,0 +1,101 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY pings AS split_text_csv(' ') WITH (frequency, position, offset);
+
+statement ok
+CREATE TABLE party(hero TEXT PRIMARY KEY, message TEXT, ready BOOLEAN, mmr INTEGER, items TEXT[]);
+
+statement count 4
+INSERT INTO party VALUES
+    ('Pudge', 'hook mid miss', false, 322, ['blink', 'boots', 'blink']),
+    ('Chinchopa', 'hook miss smoke', true, 1337, ['boots', 'blink']),
+    ('Invoker', 'mid smoke', NULL, 4000, ['quas', 'wex', 'exort']),
+    ('Riki', 'smoke', false, 42, NULL);
+
+statement ok
+CREATE INDEX pings_idx ON party USING inverted (message pings, ready, mmr) INCLUDE (hero);
+
+query
+SELECT length(list_sort(minhash(items, 2))) AS spells,
+       length(list_sort(minhash(items, 4))) AS reserve,
+       string_agg(hero, ',' ORDER BY hero) AS teammates
+FROM party
+GROUP BY list_sort(minhash(items, 2)), list_sort(minhash(items, 4))
+ORDER BY teammates;
+----
+spells	reserve	teammates
+2	2	Chinchopa,Pudge
+2	3	Invoker
+NULL	NULL	Riki
+
+statement ok
+SET VARIABLE calls = ts_phrase('hook') || ts_phrase('mid');
+
+statement ok
+SET VARIABLE ranks = ts_phrase('smoke') || ts_phrase('miss');
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter,search_constant_folding,statistics_propagation';
+
+query
+SELECT hero FROM pings_idx
+WHERE message @@ (getvariable('calls') || ts_phrase('smoke'))::min_match(2)
+ORDER BY hero;
+----
+hero
+Chinchopa
+Invoker
+Pudge
+
+query
+SELECT hero FROM pings_idx
+WHERE message @@ (getvariable('calls') || getvariable('ranks'))::min_match(3)
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+
+statement error
+SELECT hero FROM pings_idx
+WHERE message @@ (getvariable('calls') || getvariable('ranks'))::min_match(5);
+----
+db error: ERROR: ::min_match(5) on an OR of 4 branches
+HINT: K must be between 1 and the number of `||` branches.
+
+
+statement error
+SELECT hero FROM pings_idx WHERE message @@ ts_any(ts_tokenize(items, 'pings'));
+----
+db error: ERROR: ts_tokenize array form requires a constant text array
+HINT: Example: ts_any(ts_tokenize(['quick', 'brown'])). Tokenises each list element through the column analyzer.
+
+
+query
+SELECT hero, bm25(pings_idx.tableoid) AS bonus
+FROM pings_idx
+WHERE (ready <= FALSE)::score('constant(2)')
+   OR (mmr NOT IN (42, 1337, 5000))::score('constant(3)')
+ORDER BY hero;
+----
+hero	bonus
+Invoker	3
+Pudge	5
+Riki	2
+
+query
+SELECT hero FROM pings_idx
+WHERE (ready <= TRUE)::score('constant(2)')
+  AND NOT ((mmr BETWEEN 42 AND 322)::boost(2))
+ORDER BY hero;
+----
+hero
+Chinchopa
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+RESET VARIABLE calls;
+
+statement ok
+RESET VARIABLE ranks;

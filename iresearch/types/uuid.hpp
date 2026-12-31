@@ -37,21 +37,34 @@ class BaseUUID {
   static void ToString(hugeint_t input, char* buf);
   static void BytesToString(const uint8_t* bytes, char* buf);
 
+  static uint64_t UpperBits(hugeint_t input) {
+    return static_cast<uint64_t>(input.upper) ^ (uint64_t{1} << 63);
+  }
+
   //! Convert a uhugeint_t object to a uuid value
-  static hugeint_t FromUHugeint(uhugeint_t input);
+  static hugeint_t FromUHugeint(uhugeint_t input) {
+    return {
+      static_cast<int64_t>(input.upper ^ (uint64_t{1} << 63)),
+      input.lower,
+    };
+  }
   //! Convert a uuid value to a uhugeint_t object
-  static uhugeint_t ToUHugeint(hugeint_t input);
+  static uhugeint_t ToUHugeint(hugeint_t input) {
+    return {UpperBits(input), input.lower};
+  }
 
   //! Convert 16-byte binary data to UUID (hugeint_t)
   static hugeint_t FromBlob(const_data_ptr_t input) {
-    hugeint_t result;
-    result.upper = static_cast<int64_t>(absl::big_endian::Load64(input) ^
-                                        (uint64_t(1) << 63));
-    result.lower = absl::big_endian::Load64(input + sizeof(uint64_t));
-    return result;
+    return FromUHugeint({
+      absl::big_endian::Load64(input),
+      absl::big_endian::Load64(input + sizeof(uint64_t)),
+    });
   }
   //! Convert UUID (hugeint_t) to 16-byte binary data
-  static void ToBlob(hugeint_t input, data_ptr_t output);
+  static void ToBlob(hugeint_t input, data_ptr_t output) {
+    absl::big_endian::Store64(output, UpperBits(input));
+    absl::big_endian::Store64(output + sizeof(uint64_t), input.lower);
+  }
 
   //! Convert a hugeint object to a uuid style string
   static std::string ToString(hugeint_t input) {

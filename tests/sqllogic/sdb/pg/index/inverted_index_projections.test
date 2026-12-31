@@ -198,7 +198,7 @@ IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Projections: id
   Index Filter:
     Or
       Terms {Field: tag(string); Values: 'a' [constant(value=3)]}
-      Terms {Field: kind(string); Values: 'x' (2)}
+      Terms {Field: kind(string); Values: 'x'}
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM prj_union WHERE (tag = 'a')::score(NULL);
@@ -310,10 +310,10 @@ TOP_N (est=1) Top: 1; Order By: id ASC
   UNION
     IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (id < ?); Projections: id
       Index Filter:
-        Term {Field: tag(string); Value: a; Boost: 2}
+        Term {Field: tag(string); Value: a}
     IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Column Filter: optional: Dynamic Filter (id < ?); Projections: id
       Index Filter:
-        Term {Field: tag(string); Value: a; Boost: 2}
+        Term {Field: tag(string); Value: a}
 
 # Marks combine with the view's own match, with each other, under NOT and in a group.
 query
@@ -446,7 +446,7 @@ PROJECTION (est=1) Projections: #0
     PROJECTION (est=1) Projections: id, q
       IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Projections: id
         Index Filter:
-          Term {Field: tag(string); Value: a; Boost: 2}
+          Term {Field: tag(string); Value: a}
 
 # Operators between the mark and the view.
 statement ok
@@ -577,7 +577,7 @@ PROJECTION (est=1) Projections: tag, CAST(#1 AS BIGINT)
     FILTER (est=1) Expression: (sdb_inverted_index_term$tag IS NOT NULL)
       IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); TsDict: tag; Projections: sdb_inverted_index_term$tag, sdb_inverted_index_term_count$tag
         Index Filter:
-          Term {Field: tag(string); Value: a; Boost: 2}
+          Term {Field: tag(string); Value: a}
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM prj_v WHERE (tag = 'a')::boost(2);

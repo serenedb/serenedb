@@ -1,0 +1,52 @@
+control substitution on
+
+statement count 2
+COPY (SELECT * FROM (VALUES
+    ('pudge', 42, 322, 65536, 9223372036854775808, 1.5),
+    ('riki', 7, 1010, 90000, 9223372036854775809, 0.5)
+) board(hero, hooks, tips, gold, reports, odds))
+TO '${__TEST_DIR__}/laning.csv' (FORMAT csv, HEADER true);
+
+statement count 2
+COPY (SELECT * FROM (VALUES
+    ('chinchopa', 322, 40000, 4294967296, '100000000000000000000000000000000000000000', '100000000000000000000000000000000000000000'),
+    ('sniper', 200, 50000, 8589934592, '100000000000000000000000000000000000000001', '200000000000000000000000000000000000000000')
+) board(hero, hooks, tips, gold, reports, odds))
+TO '${__TEST_DIR__}/late_game.csv' (FORMAT csv, HEADER true);
+
+query
+SELECT DISTINCT typeof(hooks) AS hooks, typeof(tips) AS tips, typeof(gold) AS gold,
+       typeof(reports) AS reports, typeof(odds) AS odds
+FROM read_csv(['${__TEST_DIR__}/laning.csv', '${__TEST_DIR__}/late_game.csv'], header = true,
+              auto_type_candidates = ['TINYINT','SMALLINT','INTEGER','BIGINT','HUGEINT','BIGNUM','FLOAT','DOUBLE']);
+----
+hooks	tips	gold	reports	odds
+SMALLINT	INTEGER	BIGINT	BIGNUM	DOUBLE
+
+query
+SELECT hero, hooks, tips, gold, reports::TEXT AS reports, odds > 1e40 AS impossible
+FROM read_csv(['${__TEST_DIR__}/late_game.csv', '${__TEST_DIR__}/laning.csv'], header = true,
+              auto_type_candidates = ['TINYINT','SMALLINT','INTEGER','BIGINT','HUGEINT','BIGNUM','FLOAT','DOUBLE'])
+ORDER BY hero;
+----
+hero	hooks	tips	gold	reports	impossible
+chinchopa	322	40000	4294967296	100000000000000000000000000000000000000000	t
+pudge	42	322	65536	9223372036854775808	f
+riki	7	1010	90000	9223372036854775809	f
+sniper	200	50000	8589934592	100000000000000000000000000000000000000001	t
+
+statement count 1
+COPY (SELECT 'techies' AS hero, '1.5' AS hooks, '2.5' AS tips, '3.5' AS gold,
+             '4.5' AS reports, '5.5' AS odds)
+TO '${__TEST_DIR__}/lost.csv' (FORMAT csv, HEADER true);
+
+query
+SELECT hero, hooks, tips, gold, reports > 1e18 AS boosted
+FROM read_csv(['${__TEST_DIR__}/laning.csv', '${__TEST_DIR__}/lost.csv'], header = true,
+              auto_type_candidates = ['TINYINT','SMALLINT','INTEGER','BIGINT','HUGEINT','DOUBLE'])
+ORDER BY hero;
+----
+hero	hooks	tips	gold	boosted
+pudge	42	322	65536	t
+riki	7	1010	90000	t
+techies	1.5	2.5	3.5	f

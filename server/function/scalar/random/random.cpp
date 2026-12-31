@@ -30,19 +30,15 @@
 namespace duckdb {
 namespace {
 
-uint64_t UpperBits(hugeint_t uuid) {
-  return static_cast<uint64_t>(uuid.upper) ^ (uint64_t{1} << 63);
-}
-
 std::optional<uint32_t> VersionOf(hugeint_t uuid) {
   const bool standard = uuid.lower >> 62 == 0b10;
-  return standard
-           ? std::optional(static_cast<uint32_t>(UpperBits(uuid) >> 12 & 0xF))
-           : std::nullopt;
+  return standard ? std::optional(static_cast<uint32_t>(
+                      BaseUUID::UpperBits(uuid) >> 12 & 0xF))
+                  : std::nullopt;
 }
 
 std::optional<timestamp_t> TimestampOf(hugeint_t uuid) {
-  const auto bits = UpperBits(uuid);
+  const auto bits = BaseUUID::UpperBits(uuid);
   switch (VersionOf(uuid).value_or(0)) {
     case 1: {
       constexpr int64_t gregorian_to_unix_epoch =

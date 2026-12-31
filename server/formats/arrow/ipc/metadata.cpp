@@ -50,17 +50,6 @@ BlockCodec ArrowIpcBlockCodec(ArrowIpcCodec codec) {
   }
 }
 
-const char* ArrowIpcCodecName(ArrowIpcCodec codec) {
-  switch (codec) {
-    case ArrowIpcCodec::ZSTD:
-      return "zstd";
-    case ArrowIpcCodec::LZ4_FRAME:
-      return "lz4";
-    default:
-      return "uncompressed";
-  }
-}
-
 namespace {
 
 [[noreturn]] void ThrowIpc(std::string_view message,
@@ -1109,8 +1098,9 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage& message,
         if (!decompressor->TryDecompress(
               ArrowIpcBlockCodec(message.codec), pointer, size, target.get(),
               static_cast<idx_t>(uncompressed), error)) {
-          ThrowIpc(absl::StrCat("failed to decompress a buffer with ",
-                                ArrowIpcCodecName(message.codec), ": ", error));
+          ThrowIpc(absl::StrCat(
+            "failed to decompress a buffer with ",
+            BlockCodecName(ArrowIpcBlockCodec(message.codec)), ": ", error));
         }
         pointer = target.get();
         size = static_cast<idx_t>(uncompressed);

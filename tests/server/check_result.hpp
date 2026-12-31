@@ -11,15 +11,31 @@
 
 #pragma once
 
+#include <absl/synchronization/notification.h>
+#include <absl/time/time.h>
 #include <gtest/gtest.h>
 
 #include <cstddef>
 #include <initializer_list>
+#include <memory>
 
 #include "iresearch/types/value.hpp"
 #include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_state.hpp"
 
 namespace duckdb::test {
+
+inline QueryResultState RunUntilObservable(QueryResult& result) {
+  while (true) {
+    auto wake = std::make_shared<absl::Notification>();
+    const auto state = result.ExecuteTask([wake] { wake->Notify(); });
+    if (IsObservable(state) ||
+        (state != QueryResultState::NOT_READY &&
+         !wake->WaitForNotificationWithTimeout(absl::Seconds(10)))) {
+      return state;
+    }
+  }
+}
 
 inline void CheckColumn(QueryResult& result, size_t column,
                         std::initializer_list<Value> expected) {

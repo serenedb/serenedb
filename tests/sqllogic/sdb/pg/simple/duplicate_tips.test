@@ -1,0 +1,49 @@
+statement ok
+CREATE TABLE teams(team INT, color TEXT, captain TEXT);
+
+statement ok
+CREATE TABLE tips(team INT, coins INT);
+
+statement count 4
+INSERT INTO teams VALUES (1, 'Radiant', 'Pudge'), (1, 'Radiant', 'Chen'), (2, 'Dire', 'Chinchopa'), (3, 'Spectator', 'Riki');
+
+statement count 24
+INSERT INTO tips SELECT i % 4, CASE WHEN i % 4 <> 3 THEN i + 1 END FROM range(24) t(i);
+
+statement ok
+SET disabled_optimizers = 'build_side_probe_side';
+
+query
+EXPLAIN (FORMAT compact)
+SELECT color, captain, sum(coins) AS total, count(coins) AS paid
+FROM teams RIGHT JOIN tips USING (team)
+GROUP BY color, captain ORDER BY captain NULLS LAST;
+----
+QUERY PLAN
+<slt:ignore>combine_aggr<slt:ignore>Join Type: RIGHT<slt:ignore>EXPORT_STATE<slt:ignore>
+
+query
+SELECT color, captain, sum(coins) AS total, count(coins) AS paid
+FROM teams RIGHT JOIN tips USING (team)
+GROUP BY color, captain ORDER BY captain NULLS LAST;
+----
+color	captain	total	paid
+Radiant	Chen	72	6
+Dire	Chinchopa	78	6
+Radiant	Pudge	72	6
+Spectator	Riki	NULL	0
+NULL	NULL	66	6
+
+query
+SELECT tips.team, min(captain) AS first_captain, count(captain) AS tips_received
+FROM teams RIGHT JOIN tips USING (team)
+GROUP BY tips.team ORDER BY tips.team;
+----
+team	first_captain	tips_received
+0	NULL	0
+1	Chen	12
+2	Chinchopa	6
+3	Riki	6
+
+statement ok
+RESET disabled_optimizers;

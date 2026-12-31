@@ -41,6 +41,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "server/formats/otlp/model.hpp"
 #include "server/formats/otlp/protobuf.hpp"
 #include "server/formats/otlp/protojson.hpp"

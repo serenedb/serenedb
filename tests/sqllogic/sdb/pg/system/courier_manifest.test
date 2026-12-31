@@ -1,0 +1,35 @@
+statement ok
+ATTACH ':memory:' AS jungle;
+
+statement ok
+CREATE TABLE jungle.public.courier (hero TEXT);
+
+query
+SELECT to_regclass('pg_temp.jungle.public.courier') AS crew,
+       to_regclass('pg_temp.jungle.public.courier') = to_regclass('jungle.public.courier') AS same_table,
+       to_regtype('pg_temp.jungle.public.courier') = to_regtype('jungle.public.courier') AS same_row;
+----
+crew	same_table	same_row
+pg_temp.jungle.public.courier	t	t
+
+query
+SELECT to_regproc('pg_temp.sqrt') AS ward, to_regprocedure('pg_temp.sqrt(float8)') AS root,
+       to_regcollation('pg_temp."C"') AS lane;
+----
+ward	root	lane
+NULL	NULL	NULL
+
+statement error
+SELECT to_regclass('ranked.jungle.public.courier');
+----
+db error: ERROR: improper relation name (too many dotted names): ranked.jungle.public.courier
+
+
+statement error
+SELECT to_regclass('pg_temp.ranked.jungle.public.courier');
+----
+db error: ERROR: improper relation name (too many dotted names): pg_temp.ranked.jungle.public.courier
+
+
+statement ok
+DETACH jungle;

@@ -1,0 +1,51 @@
+statement ok
+SET SESSION enable_optimizer = false;
+
+query
+SELECT list_slice(['pord weather', '322', '17', 'Chinchopa'], 2, 3)::INT[2] AS hooks,
+       NULL::INT[]::INT[2] IS NULL AS missing_list,
+       NULL::INT[2]::BIGINT[2] IS NULL AS missing_pair;
+----
+hooks	missing_list	missing_pair
+{322,17}	t	t
+
+query
+SELECT hero, flatten(list_select(rounds, [3, 1, 3, 2])) AS highlights
+FROM (VALUES ('Pudge', [[1, NULL], NULL, [322, 17]]),
+             ('Chinchopa', NULL),
+             ('Invoker', [[], [], []])) t(hero, rounds)
+ORDER BY hero;
+----
+hero	highlights
+Chinchopa	NULL
+Invoker	{}
+Pudge	{322,17,1,NULL,322,17}
+
+statement ok
+RESET enable_optimizer;
+
+statement ok
+PREPARE slot_swap AS SELECT map_concat($1, MAP {'Pudge': 322})::TEXT AS draft;
+
+query
+EXECUTE slot_swap(MAP {'Pudge': 1, 'Chinchopa': 2});
+----
+draft
+{Pudge=322, Chinchopa=2}
+
+statement error
+SELECT map_concat(MAP {'Pudge': 322}, MAP {'Chinchopa': 'pord weather'});
+----
+db error: ERROR: 'value' type of map differs between arguments, expected 'MAP(VARCHAR, INTEGER)', found 'MAP(VARCHAR, VARCHAR)' instead
+
+
+statement error
+SELECT switch(1::BIGINT, map(range(1, 3), ['Pudge', 'Chinchopa']));
+----
+db error: ERROR: Expected a list function
+
+
+statement error
+SELECT switch('Pudge', map([], []), 322);
+----
+db error: ERROR: No values provided for SWITCH expression

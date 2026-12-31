@@ -134,7 +134,6 @@ remove_iceberg_table_properties
 repeat
 repeat_row
 repl_src
-scan_arrow_ipc
 sdb_available_metrics
 sdb_clear_server_cache
 sdb_columns

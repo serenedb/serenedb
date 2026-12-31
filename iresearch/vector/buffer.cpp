@@ -353,6 +353,15 @@ void VectorBuffer::Append(const Vector& source, const SelectionVector& sel,
 
 void VectorBuffer::SetValue(const LogicalType& type, idx_t index,
                             const Value& val) {
+  if (!val.IsNull() && val.type() != type) {
+    SetValueInternal(type, index, val.DefaultCastAs(type));
+    return;
+  }
+  SetValueInternal(type, index, val);
+}
+
+void VectorBuffer::SetValueInternal(const LogicalType& type, idx_t index,
+                                    const Value& val) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                   ERR_MSG("SetValue not supported for this buffer type"));
 }

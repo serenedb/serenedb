@@ -35,6 +35,8 @@ namespace irs::encoding {
 inline constexpr size_t kBlockRows = bitpack::kBlockValues;
 inline constexpr size_t kMaskWords = kBlockRows / 64;
 inline constexpr size_t kMarkBlocks = 8;
+inline constexpr size_t kPlacePrice = 1;
+inline constexpr size_t kListRoom = kBlockRows + 8;
 
 constexpr size_t BlocksOf(size_t rows) noexcept {
   return (rows + kBlockRows - 1) / kBlockRows;
@@ -61,19 +63,20 @@ constexpr SetShape ShapeFor(size_t count, size_t rows) noexcept {
     return shape;
   }
   const size_t places = std::min(count, rows - count);
-  size_t least = rows;
-  for (unsigned low = 0; (rows >> low) != 0; ++low) {
+  size_t least = places + rows - 1;
+  for (unsigned low = 1; (rows >> low) != 0; ++low) {
     const size_t bits = places * (low + 1) + ((rows - 1) >> low);
     if (bits < least) {
       least = bits;
-      shape.form = SetForm::Places;
       shape.low_bits = static_cast<uint8_t>(low);
     }
   }
-  if (shape.form == SetForm::Places) {
+  if (least + places * kPlacePrice < rows) {
+    shape.form = SetForm::Places;
     shape.inverted = places != count;
     shape.places = static_cast<uint16_t>(places);
   } else {
+    least = rows;
     shape.form = SetForm::Bitmap;
     shape.places = static_cast<uint16_t>(count);
   }

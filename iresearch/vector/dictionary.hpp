@@ -119,6 +119,27 @@ class SelectionDataHolder : public AuxiliaryDataHolder {
   std::shared_ptr<SelectionData> selection_data;
 };
 
+//! Tells when enough rows came to pay for state kept for each entry of the
+//! dictionaries that they come with
+class DictionaryBudget {
+ public:
+  void AddRows(idx_t count) { rows += count; }
+
+  bool Take(idx_t entries) {
+    const auto price = entries / ENTRIES_PER_ROW;
+    if (rows < price) {
+      return false;
+    }
+    rows -= price;
+    return true;
+  }
+
+ private:
+  static constexpr idx_t ENTRIES_PER_ROW = 16;
+
+  idx_t rows = 0;
+};
+
 struct DictionaryVector {
   static constexpr idx_t MOST_REUSED_ENTRIES = 200000;
 

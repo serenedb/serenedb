@@ -35,7 +35,7 @@ namespace irs {
 
 class TextRuns {
  public:
-  static constexpr size_t kRunBytes = size_t{1} << 18;
+  static constexpr size_t kRunBytes = size_t{1} << 19;
 
   struct Merged {
     std::vector<uint32_t> ids;

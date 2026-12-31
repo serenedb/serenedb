@@ -116,7 +116,7 @@ std::vector<uint32_t> RunNumbers(PartCursor in, size_t rows,
   if (level.kind == NumberKind::Runs) {
     RowSet starts;
     starts.Open(in, rows);
-    uint16_t listed[kBlockRows + 1];
+    uint16_t listed[kListRoom];
     for (size_t block = 0; block != BlocksOf(rows); ++block) {
       const auto place = starts.Locate(block);
       starts.List(block, place, listed);

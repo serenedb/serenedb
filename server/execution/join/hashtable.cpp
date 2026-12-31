@@ -2210,10 +2210,13 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
   auto& offsets = DictionaryVector::SelVector(dict_col);
   D_ASSERT(probe_state.dict_state);
   auto& dict_state = *probe_state.dict_state;
-
+  dict_state.budget.AddRows(keys.size());
   if (dict_state.dictionary_id.empty() ||
       dict_state.dictionary_id != dictionary_id) {
     // new dictionary - initialize the per-id cache
+    if (!dict_state.budget.Take(dict_size)) {
+      return false;
+    }
     if (dict_size > dict_state.capacity) {
       dict_state.dictionary_results =
         std::make_unique_for_overwrite<uint64_t[]>(dict_size);

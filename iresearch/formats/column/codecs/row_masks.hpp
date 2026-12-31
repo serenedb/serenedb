@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <span>
 
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/filter/executor.hpp"
 #include "iresearch/formats/column/filter/masks.hpp"
 #include "iresearch/utils/bits/words.hpp"
@@ -79,6 +80,40 @@ IRS_FORCE_INLINE void ForEachValid(const uint64_t* valid, const Piece& piece,
       continue;
     }
     ForEachSetBit(some, [&](uint32_t bit) IRS_FORCE_INLINE { f(i + bit); });
+  }
+}
+
+template<typename RowOf, typename F>
+IRS_FORCE_INLINE void ForEachBlockOf(duckdb::idx_t count, RowOf&& row_of,
+                                     F&& f) {
+  using encoding::kBlockRows;
+  for (duckdb::idx_t i = 0; i < count;) {
+    const uint64_t block = row_of(i) / kBlockRows;
+    const auto most = std::min<duckdb::idx_t>(count, i + kBlockRows);
+    auto end = i + 1;
+    while (end != most && row_of(end) / kBlockRows == block) {
+      ++end;
+    }
+    f(block, i, end);
+    i = end;
+  }
+}
+
+template<typename RowOf, typename ToOf>
+IRS_FORCE_INLINE void PickNulls(const uint64_t* valid, duckdb::idx_t from,
+                                duckdb::idx_t end, RowOf&& row_of,
+                                ToOf&& to_of, duckdb::ValidityMask& out) {
+  using encoding::kBlockRows;
+  std::array<uint32_t, kBlockRows> nulls;
+  SDB_ASSERT(end - from <= nulls.size());
+  size_t count = 0;
+  for (auto i = from; i != end; ++i) {
+    const auto at = row_of(i) % kBlockRows;
+    nulls[count] = static_cast<uint32_t>(to_of(i));
+    count += ~(valid[at / 64] >> at % 64) & 1;
+  }
+  for (size_t i = 0; i != count; ++i) {
+    out.SetInvalid(nulls[i]);
   }
 }
 
@@ -188,6 +223,13 @@ class RowNulls {
   std::array<Kept, 2> _kept;
 };
 
+inline uint64_t RowsAtThisRate(const ColumnSegment& segment,
+                               const ColumnScanState& state,
+                               duckdb::idx_t rows, duckdb::idx_t count) {
+  const uint64_t left = segment.count - state.GetPositionInSegment();
+  return left * rows / count;
+}
+
 inline constexpr size_t kMostPieces =
   STANDARD_VECTOR_SIZE / encoding::kBlockRows + 1;
 
@@ -200,28 +242,78 @@ inline bool AnySelected(const duckdb::SelectionVector& sel,
   return next < sel_count && sel.get_index(next) < piece.done + piece.rows;
 }
 
+struct BlockVerdicts {
+  static constexpr uint64_t kNone = ~uint64_t{0};
+
+  uint64_t block = kNone;
+  std::array<uint64_t, encoding::kMaskWords + 1> mask{};
+};
+
+class RowKeeper {
+ public:
+  RowKeeper(duckdb::idx_t count, duckdb::SelectionVector& sel,
+            duckdb::idx_t& sel_count)
+    : _sel{sel}, _sel_count{sel_count}, _count{count},
+      _every{sel_count == count} {
+    if (_every) {
+      _words.fill(0);
+    }
+  }
+
+  bool Wants(const Piece& piece) const {
+    return _every || (_next != _sel_count &&
+                      _sel.get_index(_next) < piece.done + piece.rows);
+  }
+
+  bool Keep(const Piece& piece, uint64_t* mask) {
+    if (_every) {
+      const duckdb::ValidityMask kept{mask, STANDARD_VECTOR_SIZE};
+      if (kept.CountValid(piece.at, piece.at + piece.rows) == 0) {
+        return false;
+      }
+      duckdb::ValidityMask{_words.data(), STANDARD_VECTOR_SIZE}.SliceInPlace(
+        kept, piece.done, piece.at, piece.rows);
+      return true;
+    }
+    auto* const rows = _sel.data();
+    const auto size = _sel_count;
+    const auto end = piece.done + piece.rows;
+    const auto shift = piece.at - piece.done;
+    const auto before = _kept;
+    auto kept = _kept;
+    auto next = _next;
+    for (; next != size && rows[next] < end; ++next) {
+      const auto row = rows[next];
+      const auto at = row + shift;
+      rows[kept] = row;
+      kept += mask[at / 64] >> at % 64 & 1;
+    }
+    _next = next;
+    _kept = kept;
+    return kept != before;
+  }
+
+  void Finish() {
+    _sel_count =
+      _every ? duckdb::MaskToSelection(_words.data(), _count, _sel) : _kept;
+  }
+
+ private:
+  duckdb::SelectionVector& _sel;
+  duckdb::idx_t& _sel_count;
+  duckdb::idx_t _count;
+  duckdb::idx_t _next = 0;
+  duckdb::idx_t _kept = 0;
+  bool _every;
+  std::array<uint64_t, duckdb::MASK_WORDS> _words;
+};
+
 inline void KeepNulls(const uint64_t* valid, bool kept,
                       std::span<uint64_t, encoding::kMaskWords> mask) {
   const uint64_t nulls = kept ? ~uint64_t{0} : 0;
   for (size_t word = 0; word != mask.size(); ++word) {
     mask[word] = (mask[word] & valid[word]) | (nulls & ~valid[word]);
   }
-}
-
-inline void KeepSelected(const duckdb::ValidityMask& kept, duckdb::idx_t count,
-                         duckdb::SelectionVector& sel,
-                         duckdb::idx_t& sel_count) {
-  if (sel_count == count) {
-    sel_count = duckdb::MaskToSelection(kept.GetData(), count, sel);
-    return;
-  }
-  duckdb::idx_t next = 0;
-  for (duckdb::idx_t i = 0; i < sel_count; ++i) {
-    const auto row = sel.get_index(i);
-    sel.set_index(next, row);
-    next += kept.RowIsValidUnsafe(row) ? 1 : 0;
-  }
-  sel_count = next;
 }
 
 inline bool KeepsNull(duckdb::FilterExecutor& executor,

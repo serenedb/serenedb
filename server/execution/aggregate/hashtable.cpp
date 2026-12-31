@@ -669,12 +669,18 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
     }
   }
   auto& dict_state = state.dict_state;
+  dict_state.budget.AddRows(groups.size());
   if (dict_state.dictionary_id.empty() ||
       dict_state.dictionary_id != dictionary_id) {
     // new dictionary - initialize the index state
     const auto has_aggregates = !layout_ptr->GetAggregates().empty();
-    dict_state.address_tag += FIRST_ADDRESS_TAG;
-    if (dict_size > dict_state.capacity || dict_state.address_tag == 0) {
+    const auto next_tag = dict_state.address_tag + FIRST_ADDRESS_TAG;
+    const bool allocates = dict_size > dict_state.capacity || next_tag == 0;
+    if ((allocates || !has_aggregates) && !dict_state.budget.Take(dict_size)) {
+      return optional_idx();
+    }
+    dict_state.address_tag = next_tag;
+    if (allocates) {
       if (has_aggregates) {
         dict_state.dictionary_addresses =
           std::make_unique<uint64_t[]>(dict_size);

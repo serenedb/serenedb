@@ -41,6 +41,10 @@ IRS_FORCE_INLINE inline uint64_t BitsAt(const byte_type* in, size_t bit,
   return value & ~uint64_t{0} >> (64 - bits);
 }
 
+template<typename T>
+void UnpackFrom(const byte_type* in, size_t bit, unsigned bits, size_t count,
+                T* out) noexcept;
+
 class BitSink {
  public:
   BitSink(byte_type* out, size_t bit) noexcept
@@ -83,6 +87,9 @@ class PackedLine {
              ? line
              : line + BitsAt(_rest, index * _bits, _bits);
   }
+
+  template<typename T>
+  void Copy(size_t first, size_t count, T* out) const noexcept;
 
   bool Constant() const noexcept { return _bits == 0 && _step == 0; }
 

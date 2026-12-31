@@ -163,19 +163,18 @@ class WideScan final : public SegmentScanState {
   }
 
   template<typename RowOf, typename ToOf>
-  void Pick(idx_t count, duckdb::Vector& result, RowOf&& row_of, ToOf&& to_of) {
+  void Pick(idx_t count, duckdb::Vector& result, RowOf row_of, ToOf to_of) {
     auto* const out = duckdb::FlatVector::GetDataMutableUnsafe<T>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
-    for (idx_t i = 0; i < count; ++i) {
-      const uint64_t row = row_of(i);
-      const auto to = to_of(i);
-      const auto at = row % kBlockRows;
-      out[to] = _fields.Join(Block(row / kBlockRows), at);
-      const auto* const valid = _nulls.Valid(row / kBlockRows);
-      if (valid && (valid[at / 64] >> at % 64 & 1) == 0) {
-        validity.SetInvalid(to);
+    ForEachBlockOf(count, row_of, [&](uint64_t block, idx_t from, idx_t end) {
+      const auto fields = Block(block);
+      for (auto i = from; i != end; ++i) {
+        out[to_of(i)] = _fields.Join(fields, row_of(i) % kBlockRows);
       }
-    }
+      if (const auto* const valid = _nulls.Valid(block)) {
+        PickNulls(valid, from, end, row_of, to_of, validity);
+      }
+    });
   }
 
   void Describe(std::string& out) const {
@@ -224,8 +223,11 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t,
   const uint64_t first = state.GetPositionInSegment();
   utils::downCast<WideScan<T>>(*state.scan_state)
     .Pick(
-      sel_count, result, [&](idx_t i) { return first + sel.get_index(i); },
-      [&](idx_t i) { return offset + i; });
+      sel_count, result,
+      [first, rows = sel.data()](idx_t i) IRS_FORCE_INLINE {
+        return first + rows[i];
+      },
+      [offset](idx_t i) IRS_FORCE_INLINE { return offset + i; });
 }
 
 template<typename T>
@@ -243,7 +245,8 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
     .GetOrCreateSegmentState<WideScan<T>>(
       [&] { return std::make_unique<WideScan<T>>(segment); })
     .Pick(
-      count, result, [&](idx_t i) { return uint64_t{rows[i]}; },
+      count, result,
+      [rows](idx_t i) IRS_FORCE_INLINE { return uint64_t{rows[i]}; },
       [&](idx_t i) { return offset + result_sel.get_index(i); });
 }
 

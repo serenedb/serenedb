@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -28,6 +29,37 @@
 #include "iresearch/utils/encoding/number_writer.hpp"
 
 namespace irs::encoding {
+
+struct ReadNanos {
+  static constexpr double kLine = 0.02;
+  static constexpr double kPlace = 0.7;
+  static constexpr double kDictionary = 0.19;
+  static constexpr double kLists = 0.17;
+  static constexpr double kTuples = 0.05;
+  static constexpr double kCut = 0.05;
+  static constexpr double kStride = 0.25;
+  static constexpr double kPowers = 0.09;
+  static constexpr double kDivisor = 0.5;
+  static constexpr double kPlain = 0.38;
+  static constexpr double kTree = 0.32;
+  static constexpr double kSum = 0.12;
+
+  static constexpr double Packed(double outside) noexcept {
+    return 0.05 + 1.2 * outside;
+  }
+
+  static constexpr double Delta(double outside) noexcept {
+    return 0.1 + 1.9 * outside;
+  }
+
+  static constexpr double Runs(double runs) noexcept {
+    return std::min(0.08 + 1.1 * runs, 0.25);
+  }
+
+  static constexpr double Usual(double others) noexcept {
+    return 0.07 + kPlace * others;
+  }
+};
 
 struct Sample {
   std::vector<uint64_t> values;

@@ -69,7 +69,7 @@ using codecs::Kind;
 
 constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::kPageSize;
 constexpr size_t kBlocksAhead = 32;
-constexpr duckdb::idx_t kSlicedShare = 5;
+constexpr duckdb::idx_t kSlicedShare = 8;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
                    uint64_t size) noexcept {

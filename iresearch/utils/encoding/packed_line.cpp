@@ -24,6 +24,8 @@
 #include <bit>
 #include <limits>
 
+#include "iresearch/utils/compression/bitpacking.hpp"
+
 namespace irs::encoding {
 namespace {
 
@@ -133,5 +135,50 @@ void WritePackedLine(std::span<const uint64_t> values, Buffer& out) {
     to += bitpack::PackedBytes(n, line.bits);
   }
 }
+
+template<typename T>
+void UnpackFrom(const byte_type* in, size_t bit, unsigned bits, size_t count,
+                T* IRS_RESTRICT out) noexcept {
+  constexpr size_t kFew = 16;
+  if (bits == 0) {
+    std::fill_n(out, count, T{0});
+  } else if (count < kFew || bits > 8 * sizeof(T)) {
+    for (size_t i = 0; i != count; ++i) {
+      out[i] = static_cast<T>(BitsAt(in, bit + i * bits, bits));
+    }
+  } else {
+    duckdb::bitpacking::UnpackValues<T>(in + bit / 8, bit % 8, out, count,
+                                        bits);
+  }
+}
+
+template<typename T>
+void PackedLine::Copy(size_t first, size_t count,
+                      T* IRS_RESTRICT out) const noexcept {
+  UnpackFrom(_rest, first * _bits, _bits, count, out);
+  const auto step = static_cast<T>(_step);
+  auto line = static_cast<T>(_base + first * _step);
+  if (line == 0 && step == 0) {
+    return;
+  }
+  for (size_t i = 0; i != count; ++i) {
+    out[i] = static_cast<T>(out[i] + line);
+    line = static_cast<T>(line + step);
+  }
+}
+
+template void UnpackFrom(const byte_type*, size_t, unsigned, size_t,
+                         uint8_t*) noexcept;
+template void UnpackFrom(const byte_type*, size_t, unsigned, size_t,
+                         uint16_t*) noexcept;
+template void UnpackFrom(const byte_type*, size_t, unsigned, size_t,
+                         uint32_t*) noexcept;
+template void UnpackFrom(const byte_type*, size_t, unsigned, size_t,
+                         uint64_t*) noexcept;
+
+template void PackedLine::Copy(size_t, size_t, uint8_t*) const noexcept;
+template void PackedLine::Copy(size_t, size_t, uint16_t*) const noexcept;
+template void PackedLine::Copy(size_t, size_t, uint32_t*) const noexcept;
+template void PackedLine::Copy(size_t, size_t, uint64_t*) const noexcept;
 
 }  // namespace irs::encoding

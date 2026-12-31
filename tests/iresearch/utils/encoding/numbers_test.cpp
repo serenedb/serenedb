@@ -315,7 +315,7 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
         kept[i / 64] = (i % 64 == 0 ? 0 : kept[i / 64]) | bit << i % 64;
       }
     };
-    if (numbers->Filter(block, keep, mask.data())) {
+    if (numbers->Filter(block, numbers->Size(), keep, mask.data())) {
       for (size_t i = 0; i != RowsOf(block, rows); ++i) {
         if (!is_any(begin + i)) {
           ASSERT_EQ(values[begin + i] <= pivot,

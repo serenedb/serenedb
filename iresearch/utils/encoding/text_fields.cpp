@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/encoding/sampling.hpp"
 #include "iresearch/utils/encoding/text_fields.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -38,7 +39,6 @@ namespace {
 
 inline constexpr size_t kLongestShape = 255;
 inline constexpr size_t kSampledTexts = 128;
-inline constexpr size_t kScatter = 2654435761;
 inline constexpr size_t kMostFields = 12;
 inline constexpr size_t kLargestGap = 4;
 inline constexpr size_t kWordChars = 8;
@@ -364,7 +364,7 @@ std::optional<TextShape> ShapeOf(std::span<const std::string_view> texts) {
   const size_t taken = std::min(texts.size(), kSampledTexts);
   const size_t stride = texts.size() / std::max<size_t>(taken, 1);
   const auto sampled = [&](size_t i) {
-    return texts[i * stride + i * kScatter % stride];
+    return texts[ScatteredAt(i, stride)];
   };
   std::array<uint16_t, kLongestShape + 1> sizes{};
   for (size_t i = 0; i != taken; ++i) {

@@ -20,7 +20,10 @@
 
 #include "iresearch/utils/sort/text_runs.hpp"
 
+#include <absl/base/internal/endian.h>
+
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstring>
 #include <utility>
@@ -31,6 +34,8 @@
 
 namespace irs {
 namespace {
+
+inline constexpr size_t kPastEnd = 8;
 
 uint32_t SharedFrom(std::string_view a, std::string_view b,
                     size_t known) noexcept {
@@ -45,65 +50,117 @@ class TextMerger {
     const char* at;
     const Item* item;
     const Item* end;
+    uint32_t size = 0;
 
-    std::string_view Text() const noexcept { return {at, item->size}; }
+    std::string_view Text() const noexcept { return {at, size}; }
   };
 
   explicit TextMerger(std::vector<Cursor> cursors)
     : _cursors{std::move(cursors)},
+      _none{static_cast<uint32_t>(_cursors.size())},
       _leaves{std::bit_ceil(_cursors.size())},
       _losers(_leaves) {
+    for (auto& cursor : _cursors) {
+      cursor.size = cursor.item->size;
+    }
+    _cursors.push_back({.at = kPastEvery.data(), .size = kPastEvery.size()});
     std::vector<Contender> winners(2 * _leaves);
     for (uint32_t i = 0; i != _leaves; ++i) {
-      winners[_leaves + i] = {.run = i < _cursors.size() ? i : kNoRun,
-                              .shared = 0};
+      winners[_leaves + i] = Enter(std::min(i, _none), 0);
     }
     for (size_t node = _leaves - 1; node != 0; --node) {
-      auto winner = winners[2 * node];
       _losers[node] = winners[2 * node + 1];
-      Play(winner, _losers[node]);
-      winners[node] = winner;
+      winners[node] = Play(winners[2 * node], _losers[node]);
     }
     _winner = winners[1];
   }
 
   template<typename Take>
   void Run(size_t count, Take&& take) {
+    auto winner = _winner;
     for (size_t i = 0; i != count; ++i) {
-      auto& cursor = _cursors[_winner.run];
-      take(*cursor.item, cursor.Text(), _winner.shared);
-      cursor.at += cursor.item->size;
+      auto& cursor = _cursors[winner.run];
+      take(*cursor.item, cursor.Text(), winner.shared);
+      cursor.at += cursor.size;
       ++cursor.item;
-      size_t node = (_leaves + _winner.run) / 2;
-      if (cursor.item == cursor.end) {
-        _winner.run = kNoRun;
+      size_t node = (_leaves + winner.run) / 2;
+      if (cursor.item == cursor.end) [[unlikely]] {
+        winner = Enter(_none, 0);
       } else {
-        _winner.shared = cursor.item->shared;
+        cursor.size = cursor.item->size;
+        winner = Enter(winner.run, cursor.item->shared);
       }
       for (; node != 0; node /= 2) {
-        Play(_winner, _losers[node]);
+        winner = Play(winner, _losers[node]);
       }
     }
+    _winner = winner;
   }
 
  private:
-  static constexpr uint32_t kNoRun = ~uint32_t{0};
+  static constexpr size_t kWord = sizeof(uint64_t);
+  static constexpr auto kPastEvery = [] {
+    std::array<char, 2 * kWord> bytes;
+    bytes.fill('\xFF');
+    return bytes;
+  }();
+  static constexpr auto kFirstBytes = [] {
+    std::array<uint64_t, kWord + 1> masks{};
+    for (size_t bytes = 1; bytes != masks.size(); ++bytes) {
+      masks[bytes] = ~uint64_t{0} << (64 - 8 * bytes);
+    }
+    return masks;
+  }();
 
   struct Contender {
-    uint32_t run = kNoRun;
+    uint64_t next = 0;
     uint32_t shared = 0;
+    uint32_t run = 0;
   };
 
-  IRS_FORCE_INLINE void Play(Contender& winner, Contender& loser) noexcept {
-    if (loser.run == kNoRun) {
-      return;
+  IRS_FORCE_INLINE uint64_t NextOf(uint32_t run,
+                                   uint32_t shared) const noexcept {
+    const auto& cursor = _cursors[run];
+    return absl::big_endian::Load64(cursor.at + shared) &
+           kFirstBytes[std::min<size_t>(cursor.size - shared, kWord)];
+  }
+
+  IRS_FORCE_INLINE Contender Enter(uint32_t run,
+                                   uint32_t shared) const noexcept {
+    return {.next = NextOf(run, shared), .shared = shared, .run = run};
+  }
+
+  IRS_FORCE_INLINE Contender Play(Contender a, Contender& loser) noexcept {
+    const Contender b = loser;
+    const uint64_t differing = a.next ^ b.next;
+    const bool same = a.shared == b.shared;
+    if (same && differing == 0) [[unlikely]] {
+      return ReadOn(a, loser);
     }
-    if (winner.run == kNoRun || winner.shared < loser.shared) {
+    const auto swaps = static_cast<bool>(
+      static_cast<unsigned>(a.shared < b.shared) |
+      (static_cast<unsigned>(same) & static_cast<unsigned>(b.next < a.next)));
+    const Contender winner{.next = swaps ? b.next : a.next,
+                           .shared = swaps ? b.shared : a.shared,
+                           .run = swaps ? b.run : a.run};
+    const uint32_t run = swaps ? a.run : b.run;
+    const uint32_t least = swaps ? a.shared : b.shared;
+    const auto more = static_cast<uint32_t>(std::countl_zero(differing)) / 8;
+    const uint32_t shared =
+      same && run != _none
+        ? std::min(least + more, _cursors[winner.run].size)
+        : least;
+    loser = {.next = NextOf(run, shared), .shared = shared, .run = run};
+    return winner;
+  }
+
+  IRS_NO_INLINE Contender ReadOn(Contender winner, Contender& loser) noexcept {
+    if (loser.run == _none) {
+      return winner;
+    }
+    if (winner.run == _none) {
       std::swap(winner, loser);
-      return;
-    }
-    if (winner.shared != loser.shared) {
-      return;
+      return winner;
     }
     const auto a = _cursors[winner.run].Text();
     const auto b = _cursors[loser.run].Text();
@@ -115,10 +172,12 @@ class TextMerger {
     if (!stays) {
       std::swap(winner, loser);
     }
-    loser.shared = shared;
+    loser = Enter(loser.run, shared);
+    return winner;
   }
 
   std::vector<Cursor> _cursors;
+  uint32_t _none;
   size_t _leaves;
   std::vector<Contender> _losers;
   Contender _winner;
@@ -149,7 +208,7 @@ void TextRuns::Add(std::span<duckdb::string_t> texts, uint32_t first_id) {
   const auto order = SortTexts(texts.data(), _sorting, texts.size());
   run.items.clear();
   run.items.reserve(texts.size());
-  run.bytes.resize(bytes);
+  run.bytes.resize(bytes + kPastEnd);
   auto* to = run.bytes.data();
   std::string_view last;
   for (const auto& item : order) {

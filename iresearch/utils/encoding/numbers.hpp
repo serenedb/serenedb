@@ -133,7 +133,8 @@ class Numbers : public NullSource {
 
   virtual bool Bounds(size_t block, ValueRange<U>& range) { return false; }
 
-  virtual bool Filter(size_t block, KeepValues<U> keep, uint64_t* mask) {
+  virtual bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
+                      uint64_t* mask) {
     return false;
   }
 

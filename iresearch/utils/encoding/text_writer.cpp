@@ -66,6 +66,18 @@ size_t DropEnds(byte_type* text, size_t size) noexcept {
   return kept;
 }
 
+template<typename Used>
+void SortByCount(std::vector<Used>& used) {
+  std::vector<uint64_t> keys(used.size());
+  absl::c_transform(used, keys.begin(), [](const Used& piece) {
+    return uint64_t{~piece.count} << 32 | piece.code;
+  });
+  absl::c_sort(keys);
+  absl::c_transform(keys, used.begin(), [](uint64_t key) {
+    return Used{static_cast<uint32_t>(~key >> 32), static_cast<uint32_t>(key)};
+  });
+}
+
 }  // namespace
 
 void TextWriter::Share(const TextInput& input, const SharePrices& prices) {
@@ -82,37 +94,39 @@ void TextWriter::Share(const TextInput& input, const SharePrices& prices) {
   _finder.Find(_shared, prices, _beginnings);
 }
 
-template<typename Take>
-size_t TextWriter::VisitPages(std::span<const std::string_view> texts,
-                              Take&& take) const {
-  const auto& nodes = _beginnings.nodes;
-  std::vector<std::string_view> parts;
+size_t TextWriter::MeasurePages(std::span<const std::string_view> texts) {
+  const auto& [nodes, runs] = _beginnings;
+  _measured.resize(PagesOf(texts.size()));
   size_t all = 0;
-  size_t node = nodes.size();
-  size_t run = 0;
-  for (size_t page = 0; page != PagesOf(texts.size()); ++page) {
-    const size_t first = page * kPageTexts;
-    const size_t end = std::min(texts.size(), first + kPageTexts);
-    parts.clear();
+  auto node = static_cast<uint32_t>(nodes.size());
+  uint32_t run = 0;
+  for (size_t page = 0; page != _measured.size(); ++page) {
+    const size_t end = std::min(texts.size(), (page + 1) * kPageTexts);
+    auto& measured = _measured[page];
+    measured.nodes_end = node;
     size_t bytes = 0;
-    const auto add = [&](std::string_view text) {
-      if (!text.empty()) {
-        parts.push_back(text);
-        bytes += text.size() + 1;
-      }
+    const auto add = [&](size_t size) IRS_FORCE_INLINE {
+      bytes += size + (size != 0 ? 1 : 0);
     };
     for (; node != 0 && nodes[node - 1].first < end; --node) {
       const auto& own = nodes[node - 1];
-      add(texts[own.first].substr(0, own.bytes)
-            .substr(_beginnings.BytesOf(own.parent)));
+      add(own.bytes - _beginnings.BytesOf(own.parent));
     }
-    for (size_t i = first; i != end; ++i) {
-      while (_beginnings.runs[run].end <= i) {
+    measured.nodes = measured.nodes_end - node;
+    for (size_t i = page * kPageTexts; i != end;) {
+      while (runs[run].end <= i) {
         ++run;
       }
-      add(texts[i].substr(_beginnings.BytesOf(_beginnings.runs[run].node)));
+      if (i == page * kPageTexts) {
+        measured.run = run;
+      }
+      const size_t shared = _beginnings.BytesOf(runs[run].node);
+      for (const size_t stop = std::min<size_t>(end, runs[run].end); i != stop;
+           ++i) {
+        add(texts[i].size() - shared);
+      }
     }
-    take(page, parts, bytes);
+    measured.bytes = bytes;
     all += bytes;
   }
   return all;
@@ -120,21 +134,46 @@ size_t TextWriter::VisitPages(std::span<const std::string_view> texts,
 
 size_t TextWriter::TakeSample(std::span<const std::string_view> texts,
                               double share) {
-  const size_t all = VisitPages(texts, [](size_t, const auto&, size_t) {});
+  const auto& [nodes, runs] = _beginnings;
+  const size_t all = MeasurePages(texts);
   const auto wanted = std::clamp(static_cast<double>(all) * share, kLeastSample,
                                  kMostSample);
   const double taken = std::min(1.0, wanted / static_cast<double>(all + 1));
   auto& [bytes, ends, order] = _sample;
   ends.clear();
   size_t size = 0;
-  VisitPages(texts, [&](size_t page, const std::vector<std::string_view>& parts,
-                        size_t page_bytes) {
+  for (size_t page = 0; page != _measured.size(); ++page) {
+    const auto& measured = _measured[page];
     const auto most = static_cast<size_t>(
-      std::ceil(static_cast<double>(page_bytes) * taken));
+      std::ceil(static_cast<double>(measured.bytes) * taken));
+    const size_t first = page * kPageTexts;
+    const size_t parts =
+      measured.nodes + std::min(texts.size() - first, kPageTexts);
     const size_t begin = size;
     size_t here = 0;
-    for (size_t i = 0; i != parts.size() && here < most; ++i) {
-      const auto text = parts[(page * kPartStep + i) % parts.size()];
+    uint32_t run = measured.run;
+    size_t at = page * kPartStep % parts;
+    for (size_t i = 0; i != parts && here < most; ++i) {
+      std::string_view text;
+      if (at < measured.nodes) {
+        const auto& own = nodes[measured.nodes_end - 1 - at];
+        text = texts[own.first].substr(0, own.bytes);
+        text.remove_prefix(_beginnings.BytesOf(own.parent));
+      } else {
+        const size_t row = first + at - measured.nodes;
+        while (runs[run].end <= row) {
+          ++run;
+        }
+        text = texts[row];
+        text.remove_prefix(_beginnings.BytesOf(runs[run].node));
+      }
+      if (++at == parts) {
+        at = 0;
+        run = measured.run;
+      }
+      if (text.empty()) {
+        continue;
+      }
       if (size + text.size() + kTextSlack > bytes.size()) {
         bytes.resize(2 * bytes.size() + text.size() + kTextSlack);
       }
@@ -147,7 +186,7 @@ size_t TextWriter::TakeSample(std::span<const std::string_view> texts,
     if (size != begin) {
       ends.push_back(static_cast<uint32_t>(size));
     }
-  });
+  }
   bytes.resize(size + kTextSlack);
   std::memset(bytes.data() + size, kTextEnd, kTextSlack);
   const size_t chunks = ends.size();
@@ -424,9 +463,7 @@ void TextWriter::Number(const TextConfig& config, const CodeBits& bits,
                         PiecePool& pool) {
   const double most = config.binned * bits.fixed;
   _book.SetFixed(_used.size());
-  absl::c_sort(_used, [](const Used& a, const Used& b) {
-    return a.count != b.count ? a.count > b.count : a.code < b.code;
-  });
+  SortByCount(_used);
   if (_used.size() > kMostBins && bits.least < most) {
     std::vector<uint32_t> counts(_used.size());
     absl::c_transform(_used, counts.begin(),

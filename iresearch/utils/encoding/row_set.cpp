@@ -28,45 +28,29 @@
 namespace irs::encoding {
 namespace {
 
-inline constexpr size_t kWindowBits = 56;
-
-IRS_FORCE_INLINE inline uint64_t Window(const byte_type* in, size_t bit,
-                                        size_t end) noexcept {
-  const size_t bits = std::min(kWindowBits, end - bit);
-  return ReadAs<uint64_t>(in + bit / 8) >> bit % 8 &
-         ((uint64_t{1} << bits) - 1);
-}
-
-template<typename Visit>
-IRS_FORCE_INLINE void VisitPlaces(const byte_type* in, const SetShape& shape,
-                                  Visit&& visit) noexcept {
+size_t ListPlaces(const byte_type* in, const SetShape& shape,
+                  uint16_t* IRS_RESTRICT rows) noexcept {
   const unsigned low_bits = shape.low_bits;
   const size_t places = shape.places;
-  uint16_t lows[kBlockRows / 2 + 32];
-  if (low_bits != 0) {
-    duckdb::bitpacking::UnpackValues<uint16_t>(in, 0, lows, places, low_bits);
-  } else {
-    std::fill_n(lows, places, uint16_t{0});
-  }
   const size_t first = places * low_bits;
   const size_t end = size_t{8} * shape.bytes;
-  size_t index = 0;
-  for (size_t bit = first; bit < end; bit += kWindowBits) {
-    ForEachSetBit(Window(in, bit, end), [&](uint32_t at) IRS_FORCE_INLINE {
-      visit((bit - first + at - index) << low_bits | lows[index]);
-      ++index;
-    });
+  auto* to = rows;
+  for (size_t bit = first; bit < end; bit += 64) {
+    const auto bits = static_cast<unsigned>(std::min<size_t>(64, end - bit));
+    to = MaterializeBits<uint16_t>(static_cast<uint16_t>(bit - first),
+                                   BitsAt(in, bit, bits), to);
   }
+  uint16_t lows[kBlockRows / 2 + 32];
+  UnpackFrom(in, 0, low_bits, places, lows);
+  for (size_t i = 0; i != places; ++i) {
+    rows[i] = static_cast<uint16_t>((rows[i] - i) << low_bits | lows[i]);
+  }
+  return places;
 }
 
 size_t ListMask(const uint64_t* mask, size_t words, uint16_t* rows) noexcept {
-  size_t size = 0;
-  for (size_t w = 0; w != words; ++w) {
-    ForEachSetBit(mask[w], [&](uint32_t at) IRS_FORCE_INLINE {
-      rows[size++] = static_cast<uint16_t>(w * 64 + at);
-    });
-  }
-  return size;
+  return static_cast<size_t>(MaterializeWords<uint16_t>(0, mask, words, rows) -
+                             rows);
 }
 
 constexpr size_t WordsOf(size_t rows) noexcept { return (rows + 63) / 64; }
@@ -77,23 +61,37 @@ void FillMask(size_t rows, uint64_t* mask) noexcept {
   mask[words - 1] = TailMask(static_cast<uint32_t>(rows));
 }
 
+void MaskOf(std::span<const uint16_t> places, uint64_t* mask) noexcept {
+  size_t at = 0;
+  for (size_t w = 0; w != kMaskWords; ++w) {
+    uint64_t word = 0;
+    for (const size_t end = w * 64 + 64; at != places.size() && places[at] < end;
+         ++at) {
+      word |= uint64_t{1} << places[at] % 64;
+    }
+    mask[w] = word;
+  }
+}
+
 class SetBuilder {
  public:
   SetBuilder(std::span<const uint32_t> members, size_t rows)
     : _counts(BlocksOf(rows)),
       _before((_counts.size() + kMarkBlocks - 1) / kMarkBlocks),
       _offset(_before.size()) {
-    for (const uint32_t row : members) {
-      ++_counts[row / kBlockRows];
-    }
     size_t before = 0;
     for (size_t block = 0; block != _counts.size(); ++block) {
       if (block % kMarkBlocks == 0) {
         _before[block / kMarkBlocks] = before;
         _offset[block / kMarkBlocks] = _bytes;
       }
-      before += _counts[block];
-      _bytes += ShapeOf(_counts[block], RowsOf(block, rows)).bytes;
+      const size_t from = before;
+      for (const size_t end = (block + 1) * kBlockRows;
+           before != members.size() && members[before] < end;) {
+        ++before;
+      }
+      _counts[block] = before - from;
+      _bytes += ShapeOf(before - from, RowsOf(block, rows)).bytes;
     }
   }
 
@@ -112,46 +110,54 @@ class SetBuilder {
       const size_t size = RowsOf(block, rows);
       const size_t count = _counts[block];
       const auto shape = ShapeOf(count, size);
-      uint64_t mask[kMaskWords + 1] = {};
-      for (size_t i = 0; i != count; ++i) {
-        const size_t row = from[i] % kBlockRows;
-        mask[row / 64] |= uint64_t{1} << row % 64;
+      if (shape.bytes != 0) {
+        uint16_t places[kListRoom];
+        for (size_t i = 0; i != count; ++i) {
+          places[i] = static_cast<uint16_t>(from[i] % kBlockRows);
+        }
+        uint64_t mask[kMaskWords];
+        if (shape.form == SetForm::Bitmap || shape.inverted) {
+          MaskOf({places, count}, mask);
+        }
+        if (shape.form == SetForm::Bitmap) {
+          std::memcpy(to, mask, shape.bytes);
+        } else {
+          if (shape.inverted) {
+            uint64_t full[kMaskWords];
+            FillMask(size, full);
+            for (size_t w = 0; w != WordsOf(size); ++w) {
+              mask[w] ^= full[w];
+            }
+            ListMask(mask, WordsOf(size), places);
+          }
+          WritePlaces(shape, places, to);
+        }
       }
       from += count;
-      if (shape.form == SetForm::Bitmap) {
-        std::memcpy(to, mask, shape.bytes);
-      } else if (shape.form == SetForm::Places) {
-        WritePlaces(shape, size, mask, to);
-      }
       to += shape.bytes;
     }
   }
 
  private:
-  static void WritePlaces(const SetShape& shape, size_t rows, uint64_t* mask,
+  static void WritePlaces(const SetShape& shape, const uint16_t* places,
                           byte_type* to) noexcept {
-    const size_t words = WordsOf(rows);
-    if (shape.inverted) {
-      uint64_t full[kMaskWords];
-      FillMask(rows, full);
-      for (size_t w = 0; w != words; ++w) {
-        mask[w] ^= full[w];
-      }
-    }
-    uint16_t places[kBlockRows];
-    const size_t size = ListMask(mask, words, places);
-    std::memset(to, 0, shape.bytes);
-    const size_t highs = size * shape.low_bits;
-    const auto set = [&](size_t bit) {
-      to[bit / 8] = static_cast<byte_type>(to[bit / 8] | 1U << bit % 8);
-    };
+    constexpr size_t kGroup = 32;
+    constexpr size_t kMostPlaces = kBlockRows / 2 + kGroup;
+    const size_t size = shape.places;
+    const unsigned low_bits = shape.low_bits;
+    std::array<uint16_t, kMostPlaces> lows{};
     for (size_t i = 0; i != size; ++i) {
-      for (unsigned bit = 0; bit != shape.low_bits; ++bit) {
-        if ((places[i] >> bit & 1) != 0) {
-          set(i * shape.low_bits + bit);
-        }
-      }
-      set(highs + i + (places[i] >> shape.low_bits));
+      lows[i] = static_cast<uint16_t>(places[i] & ((1U << low_bits) - 1));
+    }
+    std::array<byte_type, sizeof(lows)> packed;
+    duckdb::bitpacking::Pack<uint16_t>(lows.data(), packed.data(), low_bits,
+                                       (size + kGroup - 1) / kGroup * kGroup);
+    std::memset(to, 0, shape.bytes);
+    std::memcpy(to, packed.data(), (size * low_bits + 7) / 8);
+    const size_t highs = size * low_bits;
+    for (size_t i = 0; i != size; ++i) {
+      const size_t bit = highs + i + (places[i] >> low_bits);
+      to[bit / 8] = static_cast<byte_type>(to[bit / 8] | 1U << bit % 8);
     }
   }
 
@@ -215,16 +221,21 @@ void RowSet::Mask(size_t block, const Place& place,
       mask[WordsOf(rows) - 1] = 0;
       std::memcpy(mask, place.data, shape.bytes);
       break;
-    case SetForm::Places:
+    case SetForm::Places: {
       if (shape.inverted) {
         FillMask(rows, mask);
       } else {
         std::fill_n(mask, WordsOf(rows), 0);
       }
-      VisitPlaces(place.data, shape, [&](size_t row) IRS_FORCE_INLINE {
-        mask[row / 64] ^= uint64_t{1} << row % 64;
-      });
+      uint16_t places[kListRoom];
+      const size_t size = ListPlaces(place.data, shape, places);
+      auto* const bytes = reinterpret_cast<byte_type*>(mask);
+      for (size_t i = 0; i != size; ++i) {
+        const size_t row = places[i];
+        bytes[row / 8] = static_cast<byte_type>(bytes[row / 8] ^ 1U << row % 8);
+      }
       break;
+    }
   }
 }
 
@@ -236,11 +247,7 @@ size_t RowSet::List(size_t block, const Place& place,
   const size_t size = RowsOf(block, _rows);
   const auto shape = ShapeOf(place.count, size);
   if (shape.form == SetForm::Places && !shape.inverted) {
-    size_t at = 0;
-    VisitPlaces(place.data, shape, [&](size_t row) IRS_FORCE_INLINE {
-      rows[at++] = static_cast<uint16_t>(row);
-    });
-    return at;
+    return ListPlaces(place.data, shape, rows);
   }
   uint64_t mask[kMaskWords];
   Mask(block, place, mask);
@@ -272,10 +279,12 @@ size_t RowSet::Rank(size_t row) const noexcept {
              static_cast<size_t>(std::popcount(mask[at / 64] & below));
     }
     case SetForm::Places: {
+      uint16_t places[kListRoom];
+      const size_t size = ListPlaces(place.data, shape, places);
       size_t rank = 0;
-      VisitPlaces(place.data, shape, [&](size_t member) IRS_FORCE_INLINE {
-        rank += member < at ? 1 : 0;
-      });
+      for (size_t i = 0; i != size; ++i) {
+        rank += places[i] < at ? 1 : 0;
+      }
       return place.before + (shape.inverted ? at - rank : rank);
     }
   }

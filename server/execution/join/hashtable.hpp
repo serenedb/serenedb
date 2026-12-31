@@ -376,6 +376,7 @@ class JoinHashTable {
 
     //! The current dictionary vector id (if any)
     std::string dictionary_id;
+    DictionaryBudget budget;
     //! Row pointers; zero marks a miss.
     std::unique_ptr<uint64_t[]> dictionary_results;
     std::unique_ptr<bool[]> found_entry;

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -42,10 +43,24 @@ inline constexpr auto kRunsInByte = [] {
   return runs;
 }();
 
+inline constexpr auto kFourRuns = [] {
+  std::array<std::array<uint32_t, 8>, 8> lanes{};
+  for (uint32_t mask = 0; mask != lanes.size(); ++mask) {
+    uint32_t run = 0;
+    for (uint32_t row = 0; row != 4; ++row) {
+      run += row == 0 ? 0 : mask >> (row - 1) & 1;
+      lanes[mask][2 * row] = 2 * run;
+      lanes[mask][2 * row + 1] = 2 * run + 1;
+    }
+  }
+  return lanes;
+}();
+
 template<typename U>
-IRS_FORCE_INLINE void ExpandEight(const U* values, uint64_t runs,
+IRS_FORCE_INLINE void ExpandEight(const U* values, size_t starts,
                                   U* out) noexcept {
   using simd::U8x16;
+  const uint64_t runs = kRunsInByte[starts];
   if constexpr (sizeof(U) == 1) {
     const auto from = simd::Load<U8x16>(values);
     const auto eight = std::bit_cast<simd::U64x2>(simd::Lookup16(
@@ -75,9 +90,37 @@ IRS_FORCE_INLINE void ExpandEight(const U* values, uint64_t runs,
     simd::Store(out, (simd::Permute(near, index & 7) & ~beyond) |
                        (last & beyond));
   } else {
-    for (size_t i = 0; i != 8; ++i) {
-      out[i] = values[runs >> 8 * i & 0xFF];
+#pragma clang loop unroll(full)
+    for (size_t four = 0; four != 2; ++four) {
+      const auto lanes = simd::Load<simd::U32x8>(
+        kFourRuns[starts >> (4 * four + 1) & 7].data());
+      const auto from =
+        simd::Load<simd::U32x8>(values + (runs >> 32 * four & 0xFF));
+      simd::Store(out + 4 * four, simd::Permute(from, lanes));
     }
+  }
+}
+
+inline constexpr size_t kFillRows = 4;
+
+template<typename U>
+void FillRuns(const uint16_t* starts, const U* values, size_t count,
+              size_t rows, U* IRS_RESTRICT out) noexcept {
+  constexpr size_t kStep = std::max<size_t>(16, 32 / sizeof(U));
+  size_t from = 0;
+  size_t run = 0;
+  for (; run != count && starts[run] + kStep <= rows; ++run) {
+    const size_t to = starts[run];
+    const U value = values[run];
+    for (size_t at = from; at < to; at += kStep) {
+      std::fill_n(out + at, kStep, value);
+    }
+    from = to;
+  }
+  for (; run <= count; ++run) {
+    const size_t to = run == count ? rows : starts[run];
+    std::fill(out + from, out + to, values[run]);
+    from = to;
   }
 }
 
@@ -87,7 +130,7 @@ void ExpandRuns(const uint64_t* mask, const U* values, size_t rows,
   size_t row = 0;
   for (; row + 8 <= rows; row += 8) {
     const size_t starts = mask[row / 64] >> row % 64 & 0xFF;
-    ExpandEight(values, kRunsInByte[starts], out + row);
+    ExpandEight(values, starts, out + row);
     values += std::popcount(starts);
   }
   for (; row != rows; ++row) {

@@ -63,7 +63,7 @@ void Check(const std::vector<uint32_t>& members, size_t rows) {
     ASSERT_EQ(next.data, place.data);
     std::array<uint64_t, kMaskWords> mask;
     set.Mask(block, place, mask.data());
-    std::array<uint16_t, kBlockRows + 1> listed;
+    std::array<uint16_t, kListRoom> listed;
     ASSERT_EQ(place.count, set.List(block, place, listed.data()));
     size_t at = 0;
     for (size_t i = 0; i != RowsOf(block, rows); ++i) {

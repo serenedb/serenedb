@@ -79,7 +79,7 @@ struct Texts::Others {
   size_t listed = ~size_t{0};
   size_t before = 0;
   size_t count = 0;
-  std::array<uint16_t, kBlockRows + 1> rows;
+  std::array<uint16_t, kListRoom> rows;
   Texts texts;
   size_t page = ~size_t{0};
   ScratchVector<char> bytes;

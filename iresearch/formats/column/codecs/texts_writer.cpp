@@ -36,6 +36,7 @@
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
+#include "iresearch/utils/encoding/sampling.hpp"
 #include "iresearch/utils/encoding/text_writer.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 
@@ -61,9 +62,9 @@ double SharedBytes(std::span<const string_t> texts, size_t looked,
                    Encoder& encoder) {
   std::vector<string_t> some;
   some.reserve(looked);
-  const size_t stride = texts.size() / looked;
-  for (size_t i = 0; some.size() != looked; i += stride) {
-    some.push_back(texts[i]);
+  const size_t step = texts.size() / looked;
+  for (size_t i = 0; i != looked; ++i) {
+    some.push_back(texts[encoding::ScatteredAt(i, step)]);
   }
   double shared = 0;
   const auto order = Sorted(some, encoder);
@@ -96,13 +97,13 @@ bool PaysDictionary(const DistinctTexts& values, Encoder& encoder) {
     static_cast<double>(values.RowBytes() - values.TextBytes()) +
     saved_by_sharing;
   size_t rising = 0;
-  size_t pairs = 0;
-  for (size_t i = 1; i < texts.size(); i += texts.size() / looked) {
-    rising += texts[i - 1] < texts[i] ? 1 : 0;
-    ++pairs;
+  for (size_t i = 0; i != looked; ++i) {
+    const auto at = std::max<size_t>(
+      encoding::ScatteredAt(i, texts.size() / looked), 1);
+    rising += texts[at - 1] < texts[at] ? 1 : 0;
   }
-  const double in_order = static_cast<double>(rising) /
-                          static_cast<double>(std::max<size_t>(pairs, 1));
+  const double in_order =
+    static_cast<double>(rising) / static_cast<double>(looked);
   const double code_bits =
     std::log2(entries) * std::min(1.0, 2 * (1 - in_order)) + 1;
   return saved * 8 * kCodedShare > rows * code_bits;

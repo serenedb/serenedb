@@ -36,6 +36,7 @@ inline constexpr double kSizeOnly = 1e9;
 struct NumberConfig {
   double bit_price = 0.3;
   double slack = 1.05;
+  size_t sampled_blocks = 2;
   bool looks_twice = false;
   uint32_t off = 0;
 
@@ -47,6 +48,7 @@ struct NumberConfig {
 inline constexpr NumberConfig kCompactNumbers{
   .bit_price = kSizeOnly,
   .slack = 1.2,
+  .sampled_blocks = 4,
   .looks_twice = true,
 };
 

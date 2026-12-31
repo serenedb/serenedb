@@ -58,7 +58,6 @@ namespace {
 using duckdb::FilterPropagateResult;
 using duckdb::idx_t;
 using duckdb::ScanVectorType;
-using duckdb::ValidityMask;
 using encoding::kBlockRows;
 using encoding::kMaskWords;
 using encoding::ValueRange;
@@ -79,25 +78,27 @@ class NumberPart {
 
   RowNulls& Nulls() noexcept { return _nulls; }
 
-  template<typename RowOf, typename Put>
-  IRS_FORCE_INLINE void Pick(idx_t count, RowOf&& row_of, Put&& put) {
+  template<typename RowOf, typename ToOf>
+  void Pick(idx_t count, RowOf row_of, ToOf to_of, duckdb::Vector& result) {
+    auto* const out = duckdb::FlatVector::GetDataMutableUnsafe<U>(result);
+    auto& validity = duckdb::FlatVector::ValidityMutable(result);
     auto& numbers = *_numbers;
     const size_t alone = numbers.AloneRows();
-    for (idx_t i = 0; i < count;) {
-      const uint64_t block = row_of(i) / kBlockRows;
-      auto end = i + 1;
-      while (end < count && row_of(end) / kBlockRows == block) {
-        ++end;
+    ForEachBlockOf(count, row_of, [&](uint64_t block, idx_t from, idx_t end) {
+      if (end - from > alone) {
+        const auto* const values = Block(block);
+        for (auto i = from; i != end; ++i) {
+          out[to_of(i)] = values[row_of(i) % kBlockRows];
+        }
+      } else {
+        for (auto i = from; i != end; ++i) {
+          out[to_of(i)] = numbers.At(row_of(i));
+        }
       }
-      const auto* valid = _nulls.Valid(block);
-      const auto* values = end - i > alone ? Block(block) : nullptr;
-      for (; i != end; ++i) {
-        const uint64_t row = row_of(i);
-        const auto at = row % kBlockRows;
-        put(i, values ? values[at] : numbers.At(row),
-            !valid || (valid[at / 64] >> at % 64 & 1) != 0);
+      if (const auto* const valid = _nulls.Valid(block)) {
+        PickNulls(valid, from, end, row_of, to_of, validity);
       }
-    }
+    });
   }
 
   void Describe(std::string& out) const {
@@ -159,7 +160,8 @@ class ValueFilter {
     }
   }
 
-  Found Find(encoding::Numbers<U>& numbers, uint64_t block, uint64_t* mask) {
+  Found Find(encoding::Numbers<U>& numbers, uint64_t block,
+             uint64_t candidates, uint64_t* mask) {
     if (const auto found = FoundBy(_any); found != Found::Unread) {
       return found;
     }
@@ -173,8 +175,9 @@ class ValueFilter {
     const auto keep = [&](const U* values, size_t count, uint64_t* kept) {
       Keep(values, count, kept);
     };
-    return !_dynamic && numbers.Filter(block, keep, mask) ? Found::Some
-                                                          : Found::Unread;
+    return !_dynamic && numbers.Filter(block, candidates, keep, mask)
+             ? Found::Some
+             : Found::Unread;
   }
 
   void Keep(const U* values, size_t count, uint64_t* mask) {
@@ -239,6 +242,12 @@ class ValueFilter {
   bool _range_known = false;
 };
 
+struct FoundPiece {
+  Piece piece;
+  Found found = Found::None;
+  std::array<uint64_t, kMaskWords> mask;
+};
+
 template<typename U>
 struct NumberScan final : SegmentScanState {
   NumberScan(const ColumnSegment& segment, U bias, SetBoundsFn<U> set_bounds)
@@ -247,6 +256,7 @@ struct NumberScan final : SegmentScanState {
   NumberPart<U> part;
   SetBoundsFn<U> set_bounds;
   std::unique_ptr<ValueFilter<U>> filter;
+  FoundPiece last;
 };
 
 template<typename T>
@@ -296,21 +306,6 @@ void Scan(const ColumnSegment&, ColumnScanState& state, idx_t count,
   part.Nulls().ReadValidity(first, count, result, offset);
 }
 
-template<typename U, typename RowOf>
-void PickInto(NumberPart<U>& part, idx_t count, RowOf&& row_of,
-              duckdb::Vector& result, const duckdb::SelectionVector& result_sel,
-              idx_t offset) {
-  auto* out = duckdb::FlatVector::GetDataMutableUnsafe<U>(result);
-  auto& validity = duckdb::FlatVector::ValidityMutable(result);
-  part.Pick(count, row_of, [&](idx_t i, U value, bool valid) IRS_FORCE_INLINE {
-    const auto at = offset + result_sel.get_index(i);
-    out[at] = value;
-    if (!valid) {
-      validity.SetInvalid(at);
-    }
-  });
-}
-
 template<typename U>
 void Select(const ColumnSegment&, ColumnScanState& state, idx_t count,
             duckdb::Vector& result, idx_t offset,
@@ -319,9 +314,12 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t count,
   auto& part = utils::downCast<NumberScan<U>>(*state.scan_state).part;
   const uint64_t first = state.GetPositionInSegment();
   if (!ScanSame(part, first, count, scan_type, result)) {
-    PickInto(
-      part, sel_count, [&](idx_t i) { return first + sel.get_index(i); },
-      result, duckdb::SelectionVector{}, offset);
+    part.Pick(
+      sel_count,
+      [first, rows = sel.data()](idx_t i) IRS_FORCE_INLINE {
+        return first + rows[i];
+      },
+      [offset](idx_t i) IRS_FORCE_INLINE { return offset + i; }, result);
   }
 }
 
@@ -339,16 +337,10 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const duckdb::SelectionVector& result_sel, idx_t offset) {
   auto& scan = state.GetOrCreateSegmentState<NumberScan<StoredOf<T>>>(
     [&] { return InitScan<T>(segment); });
-  PickInto(
-    scan.part, count, [&](idx_t i) { return uint64_t{rows[i]}; }, result,
-    result_sel, offset);
+  scan.part.Pick(
+    count, [rows](idx_t i) IRS_FORCE_INLINE { return uint64_t{rows[i]}; },
+    [&](idx_t i) { return offset + result_sel.get_index(i); }, result);
 }
-
-struct FoundPiece {
-  Piece piece;
-  Found found = Found::None;
-  std::array<uint64_t, kMaskWords> mask;
-};
 
 template<typename U>
 void FinishMask(NumberPart<U>& part, ValueFilter<U>& filter,
@@ -389,43 +381,54 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
   auto& filter = *scan.filter;
   filter.Begin();
   const uint64_t first = state.GetPositionInSegment();
+  const uint64_t candidates = RowsAtThisRate(segment, state, sel_count, count);
   std::array<FoundPiece, kMostPieces> pieces;
   size_t size = 0;
   size_t unread = 0;
   idx_t next = 0;
   ForEachPiece(first, count, [&](const Piece& piece) {
+    if (sel_count != count && !AnySelected(sel, sel_count, next, piece)) {
+      return;
+    }
     auto& found = pieces[size++];
     found.piece = piece;
-    if (sel_count == count || AnySelected(sel, sel_count, next, piece)) {
-      found.found =
-        filter.Find(part.Stored(), piece.block, found.mask.data());
+    if (scan.last.found == Found::Some &&
+        scan.last.piece.block == piece.block) {
+      found.found = Found::Some;
+      found.mask = scan.last.mask;
+    } else {
+      found.found = filter.Find(part.Stored(), piece.block, candidates,
+                                found.mask.data());
     }
     unread += found.found == Found::Unread ? 1 : 0;
   });
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   auto* out = duckdb::FlatVector::GetDataMutableUnsafe<U>(result);
+  const auto read = [&](const Piece& piece) {
+    part.Read(first + piece.done, piece.rows, out + piece.done);
+    part.Nulls().ReadValidity(first + piece.done, piece.rows, result,
+                              piece.done);
+  };
   if (unread == size) {
-    part.Read(first, count, out);
-    part.Nulls().ReadValidity(first, count, result, 0);
+    for (const auto& found : std::span{pieces}.first(size)) {
+      read(found.piece);
+    }
     FilterRows(sel, result, filter_state, count, sel_count);
     return;
   }
-  std::array<uint64_t, duckdb::MASK_WORDS> words{};
-  ValidityMask kept{words.data(), STANDARD_VECTOR_SIZE};
+  RowKeeper keeper{count, sel, sel_count};
   for (auto& found : std::span{pieces}.first(size)) {
-    const auto [block, at, rows, done] = found.piece;
     FinishMask(part, filter, found);
-    const ValidityMask here{found.mask.data(), kBlockRows};
-    if (here.CountValid(at, at + rows) == 0) {
-      continue;
+    if (keeper.Keep(found.piece, found.mask.data()) && !state.filter_only) {
+      read(found.piece);
     }
-    kept.SliceInPlace(here, done, at, rows);
-    if (!state.filter_only) {
-      part.Read(first + done, rows, out + done);
-      part.Nulls().ReadValidity(first + done, rows, result, done);
+    const auto [block, at, rows, done] = found.piece;
+    if (!state.dynamic_filter && at + rows != kBlockRows) {
+      scan.last = found;
+      scan.last.found = Found::Some;
     }
   }
-  KeepSelected(kept, count, sel, sel_count);
+  keeper.Finish();
 }
 
 template<typename U>

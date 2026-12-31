@@ -72,6 +72,13 @@ class TextWriter {
     uint32_t runs;
   };
 
+  struct MeasuredPage {
+    uint32_t nodes_end;
+    uint32_t nodes;
+    uint32_t run;
+    size_t bytes;
+  };
+
   struct Used {
     uint32_t count;
     uint32_t code;
@@ -91,8 +98,7 @@ class TextWriter {
   void Share(const TextInput& input, const SharePrices& prices);
   bool Cut(std::span<const std::string_view> texts, const TextConfig& config,
            const PiecePool& pool);
-  template<typename Take>
-  size_t VisitPages(std::span<const std::string_view> texts, Take&& take) const;
+  size_t MeasurePages(std::span<const std::string_view> texts);
   size_t TakeSample(std::span<const std::string_view> texts, double share);
   size_t Stage(std::span<const std::string_view> texts, size_t& page);
   size_t TakeEndsOut(byte_type* text, size_t size);
@@ -118,6 +124,7 @@ class TextWriter {
   BeginningFinder _finder;
   Beginnings _beginnings;
   std::vector<uint32_t> _shared;
+  std::vector<MeasuredPage> _measured;
   std::vector<Page> _pages;
   std::vector<SharedRun> _runs;
   size_t _open_run = 0;

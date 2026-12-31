@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 
 namespace irs::encoding {
@@ -39,6 +40,9 @@ class KeptEntries {
     _kept = std::move(kept_entries);
     _size = size;
     _kept[size / 64] &= (uint64_t{1} << size % 64) - 1;
+    if (_kept.size() < kSmallWords) {
+      _kept.resize(kSmallWords);
+    }
     size_t kept = 0;
     _first = size;
     size_t end = 0;
@@ -58,14 +62,39 @@ class KeptEntries {
     if (_range) {
       const auto first = static_cast<C>(_first);
       const auto last = static_cast<C>(_count - 1);
-      EachWord(count, mask, [&](size_t i) IRS_FORCE_INLINE {
-        return static_cast<C>(codes[i] - first) <= last;
+      EachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
+        using Codes = simd::Vec<C, 64>;
+        return simd::MoveMask(
+          static_cast<Codes>(simd::Load<Codes>(some) - first) <= last);
       });
       return;
     }
-    EachWord(count, mask, [&](size_t i) IRS_FORCE_INLINE {
-      const size_t code = codes[i];
-      return (_kept[code / 64] >> code % 64 & 1) != 0;
+    const auto* const kept = _kept.data();
+    if (_size <= 64 * kSmallWords) {
+      const auto table = simd::Load<simd::U8x16>(kept);
+      constexpr simd::U8x16 kBits = {1, 2, 4, 8, 16, 32, 64, 128,
+                                     1, 2, 4, 8, 16, 32, 64, 128};
+      EachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
+        const auto halves = simd::Halves(__builtin_convertvector(
+          simd::Load<simd::Vec<C, 64>>(some), simd::U8x64));
+        const auto verdicts = [&](simd::U8x32 half) IRS_FORCE_INLINE {
+          return simd::Lookup16(table, half >> 3) &
+                 simd::Lookup16(kBits, half & uint8_t{7});
+        };
+        return simd::MoveMask(simd::Join(verdicts(halves[0]),
+                                         verdicts(halves[1])) != uint8_t{0});
+      });
+      return;
+    }
+    EachWord(codes, count, mask, [&](const C* some) IRS_FORCE_INLINE {
+      alignas(64) uint8_t verdicts[64];
+#pragma clang loop vectorize(disable) unroll(full)
+      for (size_t i = 0; i != 64; ++i) {
+        const size_t code = some[i];
+        verdicts[i] = static_cast<uint8_t>(kept[code / 64] >> code % 64);
+      }
+      return simd::MoveMask((simd::Load<simd::U8x64>(verdicts) & uint8_t{1}) !=
+                            uint8_t{0});
     });
   }
 
@@ -87,23 +116,20 @@ class KeptEntries {
   bool Every() const noexcept { return _count == _size; }
 
  private:
-  template<typename Keeps>
-  IRS_FORCE_INLINE static void EachWord(size_t count, uint64_t* mask,
+  static constexpr size_t kSmallWords = 2;
+
+  template<typename C, typename Keeps>
+  IRS_FORCE_INLINE static void EachWord(const C* codes, size_t count,
+                                        uint64_t* mask,
                                         Keeps&& keeps) noexcept {
     size_t first = 0;
     for (; first + 64 <= count; first += 64) {
-      uint64_t word = 0;
-      for (size_t i = 0; i != 64; ++i) {
-        word |= uint64_t{keeps(first + i)} << i;
-      }
-      mask[first / 64] = word;
+      mask[first / 64] = keeps(codes + first);
     }
-    if (first != count) {
-      uint64_t word = 0;
-      for (size_t i = 0; first + i != count; ++i) {
-        word |= uint64_t{keeps(first + i)} << i;
-      }
-      mask[first / 64] = word;
+    if (const size_t left = count - first; left != 0) {
+      alignas(64) C some[64]{};
+      std::copy_n(codes + first, left, some);
+      mask[first / 64] = keeps(some) & ((uint64_t{1} << left) - 1);
     }
   }
 

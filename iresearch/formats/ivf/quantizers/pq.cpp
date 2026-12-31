@@ -290,10 +290,8 @@ class ProductQuantizerWriter final : public QuantizerWriter {
 
   void WriteGroup(duckdb::WriteStream& out, size_t count) {
     CodePending();
-    const uint8_t* codes = _codes_tile.data();
-    const size_t stride = _pq.code_size;
-    PackFastScanRows([codes, stride](size_t k) { return codes + k * stride; },
-                     count, 0, FastScanNsq(_pq.m), _packed.data());
+    PackFastScanRows(BlockRows{_codes_tile.data(), _pq.code_size}, count, 0,
+                     FastScanNsq(_pq.m), _packed.data());
     out.WriteData(_packed.data(), _packed.size());
     if constexpr (M == VectorMetric::L2Sqr) {
       std::fill_n(_norms.data() + count, kFastScanBbs - count, 0.f);
@@ -1104,12 +1102,8 @@ class ProductQuantizer8Reader final : public QuantizerReader {
 
   void ComputeBlock(std::span<const byte_type> block, score_t /*threshold*/,
                     score_t* out) final {
-    SDB_ASSERT(block.size() % _m == 0);
-    const size_t rows = block.size() / _m;
-    const auto* codes = reinterpret_cast<const uint8_t*>(block.data());
-    for (size_t i = 0; i < rows; ++i) {
-      out[i] = Score(codes + i * _m);
-    }
+    ScoreBlockRows(block, _m, out,
+                   [this](const byte_type* r) { return Score(r); });
   }
 
   void ComputeGathered(const byte_type* base, uint32_t record_size,
@@ -1148,13 +1142,7 @@ class ProductQuantizer8Reader final : public QuantizerReader {
   }
 
   bool SetQuery(std::span<const float> query) final {
-    if (!_own) {
-      _own =
-        std::make_unique<ProductQuantizer8Codebook<M>>(_cb->StatsPtr(), query);
-      _cur = _own.get();
-    } else {
-      _own->Rekey(query);
-    }
+    _cur = KeyOwnCodebook(_own, *_cb, query);
     return true;
   }
 

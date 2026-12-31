@@ -727,41 +727,27 @@ class BinaryQuantizerReader final : public QuantizerReader {
 
   void ComputeBlock(std::span<const byte_type> block, score_t /*threshold*/,
                     score_t* out) final {
-    SDB_ASSERT(block.size() % _lay.record_size == 0);
-    const size_t rows = block.size() / _lay.record_size;
-    const auto* codes = reinterpret_cast<const uint8_t*>(block.data());
-    for (size_t i = 0; i < rows; ++i) {
-      out[i] = _cur->Score(codes + i * _lay.record_size);
-    }
+    ScoreBlockRows(block, _lay.record_size, out,
+                   [this](const byte_type* r) { return _cur->Score(r); });
   }
 
   void ComputeGathered(const byte_type* base, uint32_t record_size,
                        std::span<const uint32_t> ids, score_t /*threshold*/,
                        score_t* out) final {
-    ScoreGatheredRows(base, record_size, ids, out, [this](const byte_type* r) {
-      return _cur->Score(reinterpret_cast<const uint8_t*>(r));
-    });
+    ScoreGatheredRows(base, record_size, ids, out,
+                      [this](const byte_type* r) { return _cur->Score(r); });
   }
 
   void ScoreErrors(const byte_type* base, uint32_t record_size,
                    std::span<const uint32_t> ids, std::span<score_t> scores,
                    score_t* errors) final {
-    Errors(
-      [&](size_t i) {
-        return reinterpret_cast<const uint8_t*>(
-          base + static_cast<size_t>(ids[i]) * record_size);
-      },
-      scores.first(ids.size()), errors);
+    Errors(GatheredRows{base, record_size, ids.data()},
+           scores.first(ids.size()), errors);
   }
 
   void BlockErrors(std::span<const byte_type> block, std::span<score_t> scores,
                    score_t* errors) final {
-    Errors(
-      [&](size_t i) {
-        return reinterpret_cast<const uint8_t*>(block.data() +
-                                                i * _lay.record_size);
-      },
-      scores, errors);
+    Errors(BlockRows{block.data(), _lay.record_size}, scores, errors);
   }
 
   bool Decode(const byte_type* code, float* out) const final {
@@ -779,13 +765,8 @@ class BinaryQuantizerReader final : public QuantizerReader {
   }
 
   bool SetQuery(std::span<const float> query) final {
-    if (!_own) {
-      _own = std::make_unique<BinaryQuantizerCodebook<M>>(
-        _cb->StatsPtr(), query, _cb->QueryBits(), _cb->Symmetric());
-      _cur = _own.get();
-    } else {
-      _own->Rekey(query);
-    }
+    _cur = KeyOwnCodebook(_own, *_cb, query, _cb->QueryBits(),
+                          _cb->Symmetric());
     _errors_ready = false;
     return true;
   }
@@ -834,13 +815,7 @@ class BinaryQuantizerReader final : public QuantizerReader {
   void PrepareErrors() {
     const BinaryQuantizerCodebook<M>* est = _cur;
     if (_cur->Binary()) {
-      if (!_fine) {
-        _fine = std::make_unique<BinaryQuantizerCodebook<M>>(
-          _cb->StatsPtr(), _cur->Query(), 8U, false);
-      } else {
-        _fine->Rekey(_cur->Query());
-      }
-      est = _fine.get();
+      est = KeyOwnCodebook(_fine, *_cb, _cur->Query(), 8U, false);
     }
     const auto& stats = _cb->Stats();
     const float* step0 = stats.Model(kBqStep0);
@@ -895,17 +870,15 @@ std::shared_ptr<const QuantizerCodebook> BinaryQuantizerStats<M>::MakeCodebook(
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
 BinaryQuantizerStats<M>::MakeBuildCodebook(std::span<const float> query) const {
-  return std::make_shared<const BinaryQuantizerCodebook<M>>(
-    std::static_pointer_cast<const BinaryQuantizerStats<M>>(shared_from_this()),
-    query, 1U, true);
+  return MakeCodebookT<BinaryQuantizerStats<M>, BinaryQuantizerCodebook<M>>(
+    this, query, 1U, true);
 }
 
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
 BinaryQuantizerStats<M>::MakeRangeCodebook(std::span<const float> query) const {
-  return std::make_shared<const BinaryQuantizerCodebook<M>>(
-    std::static_pointer_cast<const BinaryQuantizerStats<M>>(shared_from_this()),
-    query, _query_bits == 1 ? 8U : _query_bits, false);
+  return MakeCodebookT<BinaryQuantizerStats<M>, BinaryQuantizerCodebook<M>>(
+    this, query, _query_bits == 1 ? 8U : _query_bits, false);
 }
 
 }  // namespace

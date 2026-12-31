@@ -1676,19 +1676,29 @@ static bool GoExternal(ClientContext& context, RadixHTGlobalSinkState& gstate,
 }
 
 static bool MoreMemoryOnlyDelaysSpilling(const RadixHTGlobalSinkState& gstate,
-                                         const GroupedAggregateHashTable& ht,
+                                         const RadixHTLocalSinkState& lstate,
                                          const idx_t thread_size,
-                                         const idx_t limit) {
-  static constexpr double MOSTLY_NEW_KEYS = 0.95;
-  const auto rows = static_cast<double>(ht.GetSinkCount());
-  const auto groups = static_cast<double>(ht.GetMaterializedCount());
-  return !gstate.spill_plan && groups >= MOSTLY_NEW_KEYS * rows &&
-         static_cast<double>(thread_size) * InputRowsPerSunkRow(gstate, ht) >
-           static_cast<double>(limit);
+                                         const double limit) {
+  static constexpr double LEAST_ROWS_PER_GROUP = 2;
+  const auto size = static_cast<double>(thread_size);
+  const auto tables = InputRowsPerSunkRow(gstate, *lstate.ht);
+  if (gstate.spill_plan || size * tables <= limit) {
+    return false;
+  }
+  if (!gstate.config.GrowsTables() || !lstate.looks.Compares()) {
+    return true;
+  }
+  const auto threads = static_cast<double>(gstate.number_of_threads);
+  const auto seen = lstate.SeenInTable();
+  const auto groups = lstate.looks.RareValues(seen, gstate.input_rows);
+  const auto rows =
+    irs::DrawsForDistinct(seen.distinct, groups) * tables / threads;
+  const auto grows = irs::ExpectedDistinct(groups, rows) / seen.distinct;
+  return rows < LEAST_ROWS_PER_GROUP * groups && threads * size * grows > limit;
 }
 
 void GrowReservation(ClientContext& context, RadixHTGlobalSinkState& gstate,
-                     const GroupedAggregateHashTable& ht,
+                     const RadixHTLocalSinkState& lstate,
                      const idx_t aggregate_allocator_size,
                      const idx_t thread_size)
   ABSL_EXCLUSIVE_LOCKS_REQUIRED(gstate.lock) {
@@ -1702,7 +1712,8 @@ void GrowReservation(ClientContext& context, RadixHTGlobalSinkState& gstate,
   const auto limit =
     TemporaryMemoryManager::Get(context).GetMemoryLimit(context);
   const auto share_before = temporary_memory_state.GetReservation();
-  if (MoreMemoryOnlyDelaysSpilling(gstate, ht, thread_size, limit)) {
+  if (MoreMemoryOnlyDelaysSpilling(gstate, lstate, thread_size,
+                                   static_cast<double>(limit))) {
     temporary_memory_state.SetRemainingSizeAndUpdateReservation(context,
                                                                 wanted);
   } else if (!temporary_memory_state.AskFor(context, wanted)) {
@@ -1747,7 +1758,7 @@ static bool MustLeaveMemory(ClientContext& context,
   {
     const absl::MutexLock guard{gstate.lock};
     if (bytes > gstate.GetThreadLimit()) {
-      GrowReservation(context, gstate, *lstate.ht,
+      GrowReservation(context, gstate, lstate,
                       lstate.ht->GetAggregateAllocator()->AllocationSize(),
                       bytes);
     }
@@ -1811,7 +1822,7 @@ static void KeepWithinLimit(ClientContext& context,
       if (total_size > gstate.GetThreadLimit()) {
         // Out-of-core would be triggered below, update minimum reservation and
         // try to increase the reservation
-        GrowReservation(context, gstate, ht, aggregate_allocator_size,
+        GrowReservation(context, gstate, lstate, aggregate_allocator_size,
                         total_size);
       }
     }
@@ -1911,7 +1922,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     if (StatePressureExceeded(gstate, ht)) {
       const auto aggregate_allocator_size =
         ht.GetAggregateAllocator()->AllocationSize();
-      GrowReservation(context, gstate, ht, aggregate_allocator_size,
+      GrowReservation(context, gstate, lstate, aggregate_allocator_size,
                       RadixHTConfig::AGGREGATE_STATE_PRESSURE_DIVISOR *
                         aggregate_allocator_size);
     }

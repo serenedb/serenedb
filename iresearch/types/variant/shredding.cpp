@@ -298,18 +298,11 @@ VariantShreddingState::VariantShreddingState(const LogicalType& type,
   }
 }
 
-bool VariantShreddingState::ValueIsShredded(PlainVariantNode value) const {
-  const auto type_id = value.GetTypeId();
-  if (!(variant_types & VariantTypes::SetOf(type_id))) {
-    return false;
-  }
-  if (type_id == VariantLogicalType::DECIMAL) {
-    const auto decimal_data = value.GetDecimal();
-    return type.InternalType() == decimal_data.GetPhysicalType() &&
-           decimal_data.scale == DecimalType::GetScale(type) &&
-           decimal_data.width <= DecimalType::GetWidth(type);
-  }
-  return true;
+bool VariantShreddingState::DecimalIsShredded(
+  VariantDecimalData decimal) const {
+  return type.InternalType() == decimal.GetPhysicalType() &&
+         decimal.scale == DecimalType::GetScale(type) &&
+         decimal.width <= DecimalType::GetWidth(type);
 }
 
 void VariantShreddingState::SetShredded(uint32_t row, uint32_t values_index,

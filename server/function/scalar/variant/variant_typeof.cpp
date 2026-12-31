@@ -10,10 +10,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include <magic_enum/magic_enum.hpp>
 #include <string>
+#include <string_view>
 
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -30,6 +30,7 @@ static void VariantTypeofFunction(DataChunk& input, ExpressionState& state,
   const VectorIterator<VectorVariantType> variants(input.data[0]);
 
   auto result_data = FlatVector::Writer<string_t>(result, count);
+  std::string text;
   for (idx_t i = 0; i < count; i++) {
     const auto variant = variants[i];
     const auto type = variant.GetTypeId();
@@ -41,14 +42,15 @@ static void VariantTypeofFunction(DataChunk& input, ExpressionState& state,
         break;
       }
       case VariantLogicalType::OBJECT: {
-        const auto children =
-          variant.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC);
-        const auto keys = absl::StrJoin(
-          children.OrderedEntries(), ", ",
-          [](std::string* out, const VariantObjectEntry<VariantNode>& entry) {
-            absl::StrAppend(out, entry.key.AsView());
-          });
-        result_data.WriteValue(string_t(absl::StrCat("OBJECT(", keys, ")")));
+        const SortedVariantObject children(variant.GetObjectChildren());
+        text = "OBJECT(";
+        std::string_view separator;
+        for (const auto& child : children.Keys()) {
+          text.append(separator).append(child.key.AsView());
+          separator = ", ";
+        }
+        text += ')';
+        result_data.WriteValue(string_t(text));
         break;
       }
       case VariantLogicalType::ARRAY:

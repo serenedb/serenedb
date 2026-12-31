@@ -46,4 +46,6 @@ class PrepareStatement final
   identifier_map_t<LogicalType> parameter_type_hints;
 };
 
+bool IsPrepareableStatement(StatementType type);
+
 }  // namespace duckdb

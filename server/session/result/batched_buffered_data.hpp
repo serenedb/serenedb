@@ -64,30 +64,17 @@ class BatchedBufferedData : public BufferedData {
   bool IsMinimumBatchIndex(absl::MutexLock& lock, idx_t batch)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock);
   void CompleteBatch(idx_t batch);
-  bool BufferIsEmpty();
   bool HasBlockedSink() override {
     absl::MutexLock lock(glock);
     return !blocked_sinks.empty();
   }
-  bool HasObservableUnit() override { return !BufferIsEmpty(); }
+  bool HasObservableUnit() override;
   void UnblockSinks() override;
-  void AssertNoBlockedSinks() override;
-
-  //! The highest number of bytes the buffer ever held. Used for reserving space
-  //! and for profiling.
-  idx_t PeakBufferedBytes() override {
-    absl::MutexLock lock(glock);
-    return peak_buffered_bytes;
-  }
-  idx_t PeakStreamingBytes() override {
-    absl::MutexLock lock(glock);
-    return peak_streaming_bytes;
-  }
 
  protected:
   //! Consumption order is the read queue, so the replenish stops once it holds
   //! a unit
-  bool ReplenishSatisfied() override { return !BufferIsEmpty(); }
+  bool ReplenishSatisfied() override { return HasObservableUnit(); }
   void MoveCompletedBatches(absl::MutexLock& lock)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock);
   //! Whether a unit of incoming_bytes may not be buffered for this batch right
@@ -96,16 +83,12 @@ class BatchedBufferedData : public BufferedData {
                         idx_t incoming_bytes)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock);
   //! Pop restartable sinks into to_unblock.
-  void CollectRestartableSinks(
-    absl::MutexLock& lock,
-    std::vector<std::pair<idx_t, BlockedSink>>& to_unblock)
+  void CollectRestartableSinks(absl::MutexLock& lock,
+                               std::vector<BlockedSink>& to_unblock)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock);
   //! Deposit a restarting sink's parked unit.
   void DepositParked(absl::MutexLock& lock, idx_t batch, BlockedSink& sink)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock);
-  //! Invoke the collected restartable sinks in to_unblock.
-  void InvokeUnblocks(std::span<const std::pair<idx_t, BlockedSink>> to_unblock)
-    ABSL_LOCKS_EXCLUDED(glock);
 
  protected:
   //! The buffer where units are written before they are ready to be read.
@@ -117,15 +100,10 @@ class BatchedBufferedData : public BufferedData {
   idx_t read_queue_byte_count ABSL_GUARDED_BY(glock) = 0;
 
   std::map<idx_t, BlockedSink> blocked_sinks ABSL_GUARDED_BY(glock);
-  //! Counted by the streaming peak, never against the cap
-  idx_t parked_bytes ABSL_GUARDED_BY(glock) = 0;
 
   idx_t min_batch ABSL_GUARDED_BY(glock) = 0;
   //! Debug variable to verify that order is preserved correctly.
   idx_t lowest_moved_batch ABSL_GUARDED_BY(glock) = 0;
-  //! The highest number of bytes ever buffered
-  idx_t peak_buffered_bytes ABSL_GUARDED_BY(glock) = 0;
-  idx_t peak_streaming_bytes ABSL_GUARDED_BY(glock) = 0;
   //! The largest single unit seen so far
   idx_t max_seen_unit_bytes ABSL_GUARDED_BY(glock) = 0;
 };

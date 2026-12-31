@@ -1,0 +1,56 @@
+# An integer that a function or a statement reads from a text is written as in the input of an integer column: with spaces around it, in another base, with underscores.
+
+control substitution on
+
+query
+SELECT replace(format('%*s|', ' 0x10 ', 'ab'), ' ', '_') AS hexadecimal, replace(format('%*s|', '1_0', 'ab'), ' ', '_') AS grouped,
+       replace(format('%*s|', ' -4', 'ab'), ' ', '_') AS negative;
+----
+hexadecimal	grouped	negative
+______________ab|	________ab|	ab__|
+
+
+statement error
+SELECT format('%*s|', '99999999999', 'ab');
+----
+db error: ERROR: value "99999999999" is out of range for type integer
+
+
+statement error
+SELECT format('%*s|', '1x', 'ab');
+----
+db error: ERROR: invalid input syntax for type integer: "1x"
+
+
+statement error
+SELECT format('%*s|', '', 'ab');
+----
+db error: ERROR: invalid input syntax for type integer: ""
+
+
+statement ok
+CREATE TABLE integers_given_as_text (i integer);
+
+
+statement count 4
+COPY (SELECT unnest(ARRAY['1', 'x', 'y', '2'])) TO '${__TEST_DIR__}/integers_given_as_text.txt' (FORMAT text);
+
+
+statement count 2
+COPY integers_given_as_text FROM '${__TEST_DIR__}/integers_given_as_text.txt' (FORMAT text, ON_ERROR IGNORE, REJECT_LIMIT ' 0x2 ');
+
+
+statement error
+COPY integers_given_as_text FROM '${__TEST_DIR__}/integers_given_as_text.txt' (FORMAT text, ON_ERROR IGNORE, REJECT_LIMIT '0b1');
+----
+db error: ERROR: skipped more than REJECT_LIMIT (1) rows due to data type incompatibility
+
+
+statement error
+COPY integers_given_as_text FROM '${__TEST_DIR__}/integers_given_as_text.txt' (FORMAT text, ON_ERROR IGNORE, REJECT_LIMIT '99999999999999999999');
+----
+db error: ERROR: value "99999999999999999999" is out of range for type bigint
+
+
+statement ok
+DROP TABLE integers_given_as_text;

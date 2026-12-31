@@ -12,33 +12,33 @@ ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password
 statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
-# description: Textual pending partition values and persisted physical values use the same reader conversion
+# description: Partition values of a file that the transaction wrote and of a persisted one are read alike
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.scan_partition_value_encoding;
 
 statement ok
-create table my_datalake.default_${__DATABASE__}.scan_partition_value_encoding(i integer, d date, ts timestamp, n decimal(9,2), s varchar)
-partitioned by (i, d, ts, n, s);
+create table my_datalake.default_${__DATABASE__}.scan_partition_value_encoding(i integer, d date, ts timestamp, n decimal(9,2), s varchar, u uuid)
+partitioned by (i, d, ts, n, s, u);
 
 statement ok
 begin;
 
 statement ok
 insert into my_datalake.default_${__DATABASE__}.scan_partition_value_encoding values
-(1234, '2024-03-01', '2024-03-01 12:34:56.123456', 90.12, '1234');
+(1234, '2024-03-01', '2024-03-01 12:34:56.123456', 90.12, '1234', 'f79c3e09-677c-4bbd-a479-3f349cb785e7');
 
 # Four-character integers must not be reinterpreted as four binary bytes.
 query
 select * from my_datalake.default_${__DATABASE__}.scan_partition_value_encoding;
 ----
-1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234
+1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234	f79c3e09-677c-4bbd-a479-3f349cb785e7
 
 query
-select partition_constants."1", partition_constants."2", partition_constants."3", partition_constants."4", partition_constants."5"
+select partition_constants."1", partition_constants."2", partition_constants."3", partition_constants."4", partition_constants."5", partition_constants."6"
 from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_partition_value_encoding');
 ----
-1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234
+1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234	f79c3e09-677c-4bbd-a479-3f349cb785e7
 
 statement ok
 set variable scan_task_list_1 = (select list(task) from (select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_partition_value_encoding')) task);
@@ -46,25 +46,25 @@ set variable scan_task_list_1 = (select list(task) from (select * from iceberg_s
 query
 select * from iceberg_scan_tasks(getvariable('scan_task_list_1'));
 ----
-1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234
+1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234	f79c3e09-677c-4bbd-a479-3f349cb785e7
 
 statement ok
 commit;
 
-# Persisted manifest values still require physical-value decoding.
+# The values of a persisted manifest are typed already.
 statement ok
 set iceberg_use_server_side_scan_planning=false;
 
 query
 select * from my_datalake.default_${__DATABASE__}.scan_partition_value_encoding;
 ----
-1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234
+1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234	f79c3e09-677c-4bbd-a479-3f349cb785e7
 
 query
-select partition_constants."1", partition_constants."2", partition_constants."3", partition_constants."4", partition_constants."5"
+select partition_constants."1", partition_constants."2", partition_constants."3", partition_constants."4", partition_constants."5", partition_constants."6"
 from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_partition_value_encoding');
 ----
-1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234
+1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234	f79c3e09-677c-4bbd-a479-3f349cb785e7
 
 # Keep planning credentials alive until the task list has been consumed.
 statement ok
@@ -76,7 +76,7 @@ set variable scan_task_list_2 = (select list(task) from (select * from iceberg_s
 query
 select * from iceberg_scan_tasks(getvariable('scan_task_list_2'));
 ----
-1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234
+1234	2024-03-01	2024-03-01 12:34:56.123456	90.12	1234	f79c3e09-677c-4bbd-a479-3f349cb785e7
 
 statement ok
 commit;

@@ -43,8 +43,8 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/heap.hpp"
@@ -190,8 +190,8 @@ void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo&, Value& input) {
 Value AllowedConfigsSetting::GetGlobal(const RuntimeConfig& config) {
   std::vector<std::string> names;
   names.reserve(config.options.allowed_configs.size());
-  for (const auto index : config.options.allowed_configs) {
-    names.emplace_back(RuntimeConfig::GetOptions()[index].name);
+  for (const auto& [stored, named] : config.options.allowed_configs) {
+    names.emplace_back(RuntimeConfig::GetOptions()[named].name);
   }
   absl::c_sort(names);
   return TextList(names);
@@ -199,7 +199,7 @@ Value AllowedConfigsSetting::GetGlobal(const RuntimeConfig& config) {
 
 void AllowedConfigsSetting::SetGlobal(RuntimeConfig& config,
                                       const Value& input) {
-  irs::containers::FlatHashSet<uint32_t> allowed;
+  irs::containers::FlatHashMap<uint32_t, uint32_t> allowed;
   for (const auto& child : ListValue::GetChildren(input)) {
     const auto name = child.ToString();
     if (name.empty()) {
@@ -216,7 +216,7 @@ void AllowedConfigsSetting::SetGlobal(RuntimeConfig& config,
       Settings::ThrowInvalid("Cannot include \"", name,
                              "\" in allowed_configs");
     }
-    allowed.insert(option->index);
+    allowed.try_emplace(option->StoredIndex(), option->index);
   }
   config.options.allowed_configs = std::move(allowed);
 }
@@ -696,18 +696,12 @@ void ProfilingOutputSetting::SetLocal(ClientContext& context,
 Value ProfilingRendererSettingsSetting::GetLocal(const ClientContext& context) {
   const auto& settings = context.config.profiling_renderer_settings;
   std::vector<Value> names;
-  names.reserve(settings.size());
-  for (const auto& [name, value] : settings) {
-    names.emplace_back(name);
-  }
-  absl::c_sort(names, [](const Value& a, const Value& b) {
-    return StringValue::Get(a) < StringValue::Get(b);
-  });
   std::vector<Value> values;
-  values.reserve(names.size());
-  for (const auto& name : names) {
-    values.push_back(
-      settings.at(StringValue::Get(name)).DefaultCastAs(LogicalType::VARCHAR));
+  names.reserve(settings.size());
+  values.reserve(settings.size());
+  for (const auto* setting : irs::containers::EntriesByKey(settings)) {
+    names.emplace_back(setting->first);
+    values.push_back(setting->second.DefaultCastAs(LogicalType::VARCHAR));
   }
   return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR,
                     std::move(names), std::move(values));

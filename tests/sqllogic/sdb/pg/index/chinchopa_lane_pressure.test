@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE pressure(lane TEXT PRIMARY KEY, ticks DOUBLE[]);
+
+statement count 3
+INSERT INTO pressure VALUES ('mid', [1, 2, 3, 4]), ('safe', [NULL, 5, 7]), ('off', []);
+
+statement ok
+CREATE INDEX quiet_lane ON pressure USING inverted (
+    lane,
+    (list_transform(list_aggregate(ticks, 'lttb', 0::DOUBLE, 2), lambda p: p.x)) included(),
+    (length(list_aggregate(ticks, 'lttb', 0::DOUBLE, 3))) included()
+);
+
+statement count 2
+INSERT INTO pressure VALUES ('rosh', [8, 12, 16, 20, 24]), ('jungle', NULL);
+
+statement count 1
+UPDATE pressure SET ticks = [1, NULL, 32, 322] WHERE lane = 'mid';
+
+query
+EXPLAIN (FORMAT json)
+SELECT lane, list_transform(list_aggregate(ticks, 'lttb', 0::DOUBLE, 2), lambda p: p.x) AS first_last,
+       length(list_aggregate(ticks, 'lttb', 0::DOUBLE, 3)) AS checkpoints
+FROM quiet_lane;
+----
+QUERY PLAN
+<slt:ignore>"Index": "quiet_lane"<slt:ignore>"Projections":<slt:ignore>list_transform(list_aggregate(ticks, 'lttb'<slt:ignore>length(list_aggregate(ticks, 'lttb'<slt:ignore>
+
+query
+SELECT lane, list_transform(list_aggregate(ticks, 'lttb', 0::DOUBLE, 2), lambda p: p.x) AS first_last,
+       length(list_aggregate(ticks, 'lttb', 0::DOUBLE, 3)) AS checkpoints
+FROM quiet_lane ORDER BY lane;
+----
+lane	first_last	checkpoints
+jungle	NULL	NULL
+mid	{1,322}	3
+off	NULL	NULL
+rosh	{8,24}	3
+safe	{5,7}	2

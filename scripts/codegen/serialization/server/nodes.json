@@ -249,7 +249,8 @@
     ],
     "constructor": [
       "seed"
-    ]
+    ],
+    "verify": "VerifySize"
   },
   {
     "class": "MatchRecognizeSubset",
@@ -700,6 +701,11 @@
         "id": 104,
         "name": "complete",
         "type": "bool"
+      },
+      {
+        "id": 105,
+        "name": "grouped_key",
+        "type": "sdb::catalog::Oid"
       }
     ],
     "pointer_type": "none"

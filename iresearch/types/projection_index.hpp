@@ -12,7 +12,7 @@
 #pragma once
 
 #include <compare>
-#include <functional>
+#include <utility>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -38,6 +38,10 @@ struct ProjectionIndex {
     return index;
   }
   auto operator<=>(const ProjectionIndex& rhs) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const ProjectionIndex& value) {
+    return H::combine(std::move(state), value.index);
+  }
   ProjectionIndex& operator++() {
     index++;
     return *this;
@@ -77,13 +81,3 @@ struct ProjectionIndex {
 };
 
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::ProjectionIndex> {
-  size_t operator()(const duckdb::ProjectionIndex& tbl_index) const {
-    return std::hash<uint64_t>{}(tbl_index.GetIndexUnsafe());
-  }
-};
-
-}  // namespace std

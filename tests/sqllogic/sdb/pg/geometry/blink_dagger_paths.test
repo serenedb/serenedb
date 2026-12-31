@@ -1,0 +1,81 @@
+query
+SELECT hero, ST_IsClosed(trail::GEOMETRY) AS returned_to_base
+FROM (VALUES ('Pudge', 'MULTILINESTRING ((0 0,1 1,0 0),(3 4,6 8,3 4))'),
+             ('Chinchopa', 'MULTILINESTRING ((0 0,1 1,0 0),(3 4,6 8))'),
+             ('Riki', 'MULTILINESTRING EMPTY'),
+             ('Invoker', 'LINESTRING EMPTY'),
+             ('Rubick', 'LINESTRING Z (3 4 0,3 4 32)')) t(hero, trail)
+ORDER BY hero;
+----
+hero	returned_to_base
+Chinchopa	f
+Invoker	f
+Pudge	t
+Riki	f
+Rubick	f
+
+query
+WITH ward AS (SELECT ST_MakeBox2D(ST_Point(0, 0), ST_Point(4, 4)) AS vision)
+SELECT hero, ST_Intersects(vision, ST_MakeBox2D(ST_Point(x, y), ST_Point(x + 2, y + 2))) AS spotted
+FROM ward, (VALUES ('Pudge', 4, 4), ('Chinchopa', -3, 0), ('Invoker', 5, 0),
+                   ('Riki', 1, -3), ('Rubick', 1, 5), ('Roshan', 2, 2)) t(hero, x, y)
+ORDER BY hero;
+----
+hero	spotted
+Chinchopa	f
+Invoker	f
+Pudge	t
+Riki	f
+Roshan	t
+Rubick	f
+
+query
+SELECT ST_AsText(ST_MakeLine('POINT EMPTY'::GEOMETRY, 'POINT EMPTY'::GEOMETRY)) AS missed,
+       ST_AsText(ST_MakeLine(['POINT EMPTY'::GEOMETRY, ST_Point(0, 0), ST_Point(3, 4)])) AS landed;
+----
+missed	landed
+LINESTRING EMPTY	LINESTRING (0 0, 3 4)
+
+query
+SELECT ST_IsClosed(ST_Point(3, 4)) AS closed;
+----
+closed
+t
+
+query
+SELECT ST_AsText(ST_MakeLine(ST_Point(3, 4), 'LINESTRING (0 0, 3 4)'::GEOMETRY)) AS two,
+       ST_AsText(ST_MakeLine([ST_Point(3, 4), 'LINESTRING (0 0, 3 4)'::GEOMETRY])) AS list,
+       ST_AsText(ST_MakeLine([ST_Point(3, 4), 'POINT M (3 4 322)'::GEOMETRY])) AS measured;
+----
+two	list	measured
+LINESTRING (3 4, 0 0, 3 4)	LINESTRING (3 4, 0 0, 3 4)	LINESTRING M (3 4 0, 3 4 322)
+
+statement error
+SELECT ST_MakePolygon('LINESTRING Z (0 0 0,0 8 0,8 8 0,0 0 0)'::GEOMETRY, []::GEOMETRY[]);
+----
+db error: ERROR: ST_MakePolygon from list does not support Z or M values
+
+
+statement error
+SELECT ST_MakePolygon('LINESTRING (0 0,0 8,8 8,0 0)'::GEOMETRY,
+                      ['LINESTRING M (1 2 0,1 4 0,2 4 0,1 2 0)'::GEOMETRY]);
+----
+db error: ERROR: ST_MakePolygon hole #1 has Z or M values
+
+
+statement error
+SELECT ST_AsSVG(ST_Point(3, 4), false, 16);
+----
+db error: ERROR: ST_AsSVG: Precision must be between 0 and 15
+
+
+statement error
+SELECT ST_QuadKey('LINESTRING (0 0, 3 4)'::GEOMETRY, 3);
+----
+db error: ERROR: ST_QuadKey: Only POINT geometries are supported
+
+
+statement error
+SELECT ST_QuadKey('POINT EMPTY'::GEOMETRY, 3);
+----
+db error: ERROR: ST_QuadKey: Empty geometries are not supported

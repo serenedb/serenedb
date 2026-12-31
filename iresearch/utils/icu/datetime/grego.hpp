@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "iresearch/types/date.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 
@@ -39,39 +40,6 @@ static constexpr int32_t EPOCH_YEAR = 1970;
 //! as milliseconds.
 static constexpr int32_t MIN_JULIAN = -0x7F000000;
 static constexpr int32_t MAX_JULIAN = +0x7F000000;
-
-//! Division that rounds towards negative infinity, so that the remainder is
-//! never negative
-struct FloorDiv {
-  static int32_t Divide(int32_t numerator, int32_t denominator) {
-    return (numerator >= 0) ? numerator / denominator
-                            : ((numerator + 1) / denominator) - 1;
-  }
-  static int64_t Divide(int64_t numerator, int64_t denominator) {
-    return (numerator >= 0) ? numerator / denominator
-                            : ((numerator + 1) / denominator) - 1;
-  }
-  static double Divide(double numerator, double denominator) {
-    return std::floor(numerator / denominator);
-  }
-  static int32_t Divide(int32_t numerator, int32_t denominator,
-                        int32_t& remainder) {
-    const auto quotient = Divide(numerator, denominator);
-    // the remainder is always smaller than the denominator, but the product it
-    // is taken from is not, so it is formed wide enough to hold the extremes of
-    // the numerator
-    remainder = int32_t(int64_t(numerator) - int64_t(quotient) * denominator);
-    return quotient;
-  }
-  //! Divides a millisecond count by a whole number of milliseconds, keeping the
-  //! remainder exact
-  static int64_t Divide(int64_t numerator, int32_t denominator,
-                        int32_t& remainder) {
-    const auto quotient = Divide(numerator, int64_t(denominator));
-    remainder = static_cast<int32_t>(numerator - quotient * denominator);
-    return quotient;
-  }
-};
 
 //! Proleptic Gregorian calendar arithmetic shared by the time zone and calendar
 //! code. Years are extended years, i.e. 0 is 1 BCE, -1 is 2 BCE, and so on.
@@ -124,8 +92,8 @@ struct Grego {
   //! calendar day
   static int32_t GregorianShift(int32_t eyear) {
     const int64_t y = static_cast<int64_t>(eyear) - 1;
-    return static_cast<int32_t>(FloorDiv::Divide(y, int64_t(400)) -
-                                FloorDiv::Divide(y, int64_t(100)) + 2);
+    return static_cast<int32_t>(DateTrunc::FloorDiv(y, int64_t{400}) -
+                                DateTrunc::FloorDiv(y, int64_t{100}) + 2);
   }
 
  private:

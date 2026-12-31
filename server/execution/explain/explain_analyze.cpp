@@ -11,8 +11,9 @@
 
 #include "server/execution/explain/explain_analyze.hpp"
 
+#include <absl/strings/str_split.h>
+
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/collection/column_data_scan_states.hpp"
@@ -21,41 +22,21 @@
 
 namespace duckdb {
 
-void AppendExplainLines(const std::string& text, DataChunk& chunk,
-                        ColumnDataCollection& collection) {
-  idx_t pos = 0;
-  while (pos < text.size()) {
-    auto nl = text.find('\n', pos);
-    auto line =
-      text.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
-    pos = nl == std::string::npos ? text.size() : nl + 1;
-    if (line.empty()) {
-      continue;
-    }
-    chunk.data[0].SetValue(chunk.size(), Value(std::move(line)));
-    chunk.SetCardinalityUnsafe(chunk.size() + 1);
-    if (chunk.size() == STANDARD_VECTOR_SIZE) {
-      collection.Append(chunk);
-      chunk.Reset();
-    }
+void AppendExplainLines(std::string_view text, RowAppender& rows) {
+  for (const auto line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    rows.Append(Value{line});
   }
 }
 
-void AppendExplainOutput(const std::string& text, bool split_lines,
-                         DataChunk& chunk, ColumnDataCollection& collection) {
+void AppendExplainOutput(std::string_view text, bool split_lines,
+                         RowAppender& rows) {
   if (split_lines) {
-    AppendExplainLines(text, chunk, collection);
+    AppendExplainLines(text, rows);
     return;
   }
-  auto end = text.find_last_not_of('\n');
-  if (end == std::string::npos) {
-    return;
-  }
-  chunk.data[0].SetValue(chunk.size(), Value(text.substr(0, end + 1)));
-  chunk.SetCardinalityUnsafe(chunk.size() + 1);
-  if (chunk.size() == STANDARD_VECTOR_SIZE) {
-    collection.Append(chunk);
-    chunk.Reset();
+  const auto end = text.find_last_not_of('\n');
+  if (end != std::string_view::npos) {
+    rows.Append(Value{text.substr(0, end + 1)});
   }
 }
 
@@ -79,19 +60,17 @@ SinkFinalizeType PhysicalExplainAnalyze::Finalize(
   profiler.FinalizeMetrics();
   auto analyzed_plan = profiler.ToString(format);
 
-  DataChunk chunk;
-  chunk.Initialize(Allocator::Get(context), types);
+  RowAppender rows{gstate.collection};
   if (types.size() == 1) {
     auto renderer = TreeRenderer::CreateRenderer(context, format);
     AppendExplainOutput(analyzed_plan, renderer && renderer->RendersLines(),
-                        chunk, gstate.collection);
+                        rows);
   } else {
     // DuckDB native shape: a single {key, value} row.
-    chunk.data[0].SetValue(0, Value("analyzed_plan"));
-    chunk.data[1].SetValue(0, Value(std::move(analyzed_plan)));
-    chunk.SetCardinalityUnsafe(1);
+    rows.Append(Value{"analyzed_plan"});
+    rows.Append(Value{std::move(analyzed_plan)});
   }
-  gstate.collection.Append(chunk);
+  rows.Finish();
   return SinkFinalizeType::READY;
 }
 

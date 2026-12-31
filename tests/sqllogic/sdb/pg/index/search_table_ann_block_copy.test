@@ -1,3 +1,6 @@
+# An index that names a codec and an ALTER that adds or converts a column write
+# all rows anew: the blocks of the array columns are copied as they are.
+
 statement ok
 CREATE TABLE ivf_copy (
   id INTEGER PRIMARY KEY,
@@ -39,20 +42,22 @@ ALTER TABLE ivf_copy ALTER COLUMN big SET COMPRESSION auto;
 statement ok
 CREATE INDEX ivf_copy_idx ON ivf_copy
   USING inverted (emb ivf (metric = 'l2', quant = 'none'),
-    vec hnsw (metric = 'l2', quant = 'none'));
+    vec hnsw (metric = 'l2', quant = 'none'))
+  INCLUDE (tag included (compression = 'uncompressed'));
 
 query
 SELECT column_name,
   string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
 FROM pragma_storage_info('ivf_copy')
-WHERE column_name IN ('emb', 'vec', 'dbl', 'big')
-  AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT')
+WHERE column_name IN ('emb', 'vec', 'dbl', 'big', 'tag')
+  AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT', 'INTEGER')
 GROUP BY column_name ORDER BY column_name;
 ----
 column_name	compression
 big	Uncompressed
 dbl	Uncompressed
 emb	Uncompressed
+tag	Uncompressed
 vec	Uncompressed
 
 statement ok

@@ -33,6 +33,7 @@
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/projection_index.hpp"
+#include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/scope.hpp"
@@ -73,12 +74,6 @@ struct TableFunctionFileBindInfo;
 struct TableFunctionFileBindInput;
 struct TableFunctionFileInitInput;
 enum class TablePartitionInfo : uint8_t;
-
-enum class TableFunctionParallelism : uint8_t {
-  SELF_MANAGED_PARALLELISM,
-  SEQUENTIAL,
-  FORCE_SINGLE_THREADED,
-};
 
 enum class TableFunctionInitialization : uint8_t {
   INITIALIZE_ON_EXECUTE,
@@ -316,6 +311,7 @@ using table_function_get_virtual_columns_t = virtual_column_map_t (*)(
   ClientContext& context, optional_ptr<FunctionData> bind_data);
 using table_function_get_row_id_columns = std::vector<column_t> (*)(
   ClientContext& context, optional_ptr<FunctionData> bind_data);
+//! Without order_options the scan goes back to no order
 using table_function_set_scan_order = void (*)(
   ClientContext& context, std::unique_ptr<RowGroupOrderOptions> order_options,
   optional_ptr<FunctionData> bind_data);
@@ -411,8 +407,6 @@ class BaseTableFunction {
     OrderPreservationType::INSERTION_ORDER;
   TableFunctionInitialization global_initialization =
     TableFunctionInitialization::INITIALIZE_ON_EXECUTE;
-  TableFunctionParallelism parallelism =
-    TableFunctionParallelism::SELF_MANAGED_PARALLELISM;
 };
 
 class TableFunction : public BaseTableFunction, public SimpleFunction {

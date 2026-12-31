@@ -1,0 +1,107 @@
+statement ok
+CREATE TABLE draft (hero VARCHAR, bonus INTEGER, attempts INTEGER[]);
+
+statement ok
+INSERT INTO draft VALUES
+    ('Pudge', 2, [0, NULL, 3]), ('Chinchopa', 1, [2, 1]), ('Roshan', 0, []);
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT hero,
+       list_transform(attempts, lambda hit, i: coalesce(hit, 0) + bonus * i) AS inflated,
+       list_filter(attempts, lambda hit: hit > bonus) AS highlights
+FROM draft ORDER BY hero;
+----
+hero	inflated	highlights
+Chinchopa	{3,3}	{2}
+Pudge	{2,4,9}	{3}
+Roshan	{}	{}
+
+query
+SELECT hero, list_transform(attempts, lambda hit:
+    list_transform([0, 1], lambda extra: hit + extra + bonus)) AS alternate_timelines
+FROM draft ORDER BY hero;
+----
+hero	alternate_timelines
+Chinchopa	{{3,4},{2,3}}
+Pudge	{{2,3},{NULL,NULL},{5,6}}
+Roshan	{}
+
+query
+SELECT hero, sdb_encode_key(hero, "missed hooks" := bonus, "pord weather" := attempts)
+             = sdb_encode_key(hero, bonus, attempts) AS same_replay
+FROM draft ORDER BY hero;
+----
+hero	same_replay
+Chinchopa	t
+Pudge	t
+Roshan	t
+
+query
+SELECT hero, bonus IN (0, 1, NULL) AS support, bonus NOT IN (1, 2) AS boss,
+       attempts[1] IS NULL AS afk, hero COLLATE nocase = 'pudge' AS butcher
+FROM draft ORDER BY hero;
+----
+hero	support	boss	afk	butcher
+Chinchopa	t	f	f	f
+Pudge	NULL	f	f	t
+Roshan	t	t	t	f
+
+query
+SELECT hero, bonus BETWEEN SYMMETRIC attempts[1] AND attempts[-1] AS consistent
+FROM draft ORDER BY hero;
+----
+hero	consistent
+Chinchopa	t
+Pudge	t
+Roshan	NULL
+
+query
+SELECT hero, finalize(to_aggregate_state(bonus::HUGEINT, 'sum', ['INTEGER'])) AS mmr
+FROM draft ORDER BY hero;
+----
+hero	mmr
+Chinchopa	1
+Pudge	2
+Roshan	0
+
+statement error
+WITH excuses AS MATERIALIZED (
+    SELECT union_value("skill issue" := attempts) AS reason FROM draft
+)
+SELECT reason FROM excuses;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+statement ok
+SET SESSION enable_optimizer = true;
+
+statement ok
+CREATE SEQUENCE hook_charge START 2;
+
+query
+SELECT nextval('hook_charge') BETWEEN 2 AND 2 AS perfect_timing;
+----
+perfect_timing
+t
+
+query
+SELECT currval('hook_charge') AS used;
+----
+used
+2
+
+query
+SELECT hero FROM draft WHERE bonus + 1 > 1 AND bonus + 1 <= 2 ORDER BY hero;
+----
+hero
+Chinchopa
+
+statement ok
+RESET sdb_faults;

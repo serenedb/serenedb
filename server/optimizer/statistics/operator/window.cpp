@@ -67,7 +67,8 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     // Aggregate window functions need their statistics callback invoked so that
     // stats-dependent aggregates such as bitstring_agg receive their required
     // statistics.
-    if (over_expr.AggregateFunction()) {
+    if (over_expr.AggregateFunction() &&
+        mode == StatisticsPropagationMode::FULL) {
       auto& agg_children = over_expr.GetChildrenMutable();
       std::vector<BaseStatistics> child_stats;
       child_stats.reserve(agg_children.size());

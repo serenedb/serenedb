@@ -11,6 +11,7 @@
 
 #include "server/planner/expression_binder/base_select.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -20,6 +21,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/function/binder.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/operator.hpp"
 #include "server/parser/expression/window.hpp"
@@ -29,9 +31,12 @@
 #include "server/planner/expression/case.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression_binder/select_bind_state.hpp"
 #include "server/planner/query_node/select.hpp"
+#include "server/planner/relation/plan.hpp"
+#include "server/planner/table_binding.hpp"
 
 namespace duckdb {
 
@@ -118,15 +123,88 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression& expr) {
   }
   // no alias reference found
   // check the list of group columns for a match
-  auto& group_map = node.bind_state.group_map;
-  auto entry = group_map.find(expr);
-  if (entry == group_map.end()) {
+  const auto group = node.bind_state.group_map.Find(expr);
+  if (!group) {
     return ProjectionIndex();
   }
   if (auto recorder = binder.GetRecorder()) {
-    recorder->SameAs(expr, entry->first.get());
+    recorder->SameAs(expr, group->first.Get());
   }
-  return entry->second;
+  return group->second;
+}
+
+BindResult BaseSelectBinder::BindColumnRef(
+  std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
+  bool root_expression) {
+  const auto bound_columns = GetBoundColumns().size();
+  auto result = ExpressionBinder::BindExpression(expr_ptr, depth);
+  if (result.HasError() || GetBoundColumns().size() == bound_columns ||
+      !IsDeterminedByGroups(*result.expression)) {
+    return result;
+  }
+  TruncateBoundColumns(bound_columns);
+  auto name = result.expression->GetName();
+  auto type = result.expression->GetReturnType();
+  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+    result.expression,
+    [](BoundColumnRefExpression& column, std::unique_ptr<Expression>&) {
+      column.DepthMutable() = 0;
+    });
+  const auto place = ColumnBinding::PushExpression(
+    node.aggregates,
+    FunctionBinder{binder}.BindFirst(std::move(result.expression)));
+  return BindResult(std::make_unique<BoundColumnRefExpression>(
+    std::move(name), std::move(type),
+    ColumnBinding(node.aggregate_index, place), depth));
+}
+
+bool BaseSelectBinder::IsDeterminedByGroups(const Expression& value) {
+  const auto& [groups, grouping_sets] = node.groups;
+  if (groups.empty()) {
+    return false;
+  }
+  TableIndex index;
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    value, [&](const BoundColumnRefExpression& column) {
+      index = column.Binding().table_index;
+    });
+  const auto binding = binder.bind_context.GetBinding(index);
+  if (!binding || binding->GetBindingType() != BindingType::TABLE ||
+      !binding->GetRelation()) {
+    return false;
+  }
+  const auto& table = downCast<TableBinding>(*binding);
+  const auto is_grouped = [&](uint32_t key_column) {
+    return absl::c_any_of(
+      ProjectionIndex::GetIndexes(groups.size()), [&](ProjectionIndex i) {
+        if (groups[i]->GetExpressionType() !=
+            ExpressionType::BOUND_COLUMN_REF) {
+          return false;
+        }
+        const auto& group =
+          downCast<BoundColumnRefExpression>(*groups[i]).Binding();
+        if (group.table_index != index) {
+          return false;
+        }
+        const auto& column = table.bound_column_ids[group.column_index];
+        return column.HasPrimaryIndex() && !column.HasChildren() &&
+               column.GetPrimaryIndex() == key_column &&
+               absl::c_all_of(grouping_sets, [&](const GroupingSet& set) {
+                 return set.contains(i);
+               });
+      });
+  };
+  return absl::c_any_of(sdb::connector::KeysOf(*table.relation),
+                        [&](const sdb::connector::RelationKey& key) {
+                          if (!key.primary || key.deferrable ||
+                              !absl::c_all_of(key.columns, is_grouped)) {
+                            return false;
+                          }
+                          if (auto recorder = binder.GetRecorder()) {
+                            recorder->GroupedBy(table.node, key.constraint);
+                          }
+                          return true;
+                        });
 }
 
 BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,

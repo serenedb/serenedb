@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/functional/function_ref.h>
+#include <absl/hash/hash.h>
 
 #ifdef __SSE2__
 #include <emmintrin.h>
@@ -560,6 +561,8 @@ class PrefixTrie {
   uint32_t _separators = 0;
   uint32_t _anchor_first = 0;
   uint32_t _anchor_levels = 0;
+  //! The hash of the chunks before the first level, which all keys share
+  absl::Hasher _anchor_prefix;
 };
 
 class PrefixTrieBuilder {

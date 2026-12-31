@@ -35,6 +35,7 @@
 #include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include "server/formats/parquet/encoding/rle_bp_encoder.hpp"
 #include "server/formats/parquet/writer.hpp"
+#include "server/formats/parquet/writer/valid_batches.hpp"
 
 namespace duckdb {
 
@@ -66,10 +67,9 @@ class EnumColumnWriterState : public PrimitiveColumnWriterState {
 class EnumWriterPageState : public ColumnWriterPageState {
  public:
   EnumWriterPageState(uint32_t bit_width, std::span<uint8_t> seen)
-    : encoder(bit_width), seen(seen) {}
+    : encoder(bit_width, true), seen(seen) {}
 
   RleBpEncoder encoder;
-  bool written_value{false};
   std::span<uint8_t> seen;
 };
 
@@ -100,22 +100,15 @@ void EnumColumnWriter::WriteEnumInternal(WriteStream& temp_writer,
                                          Vector& input_column,
                                          idx_t chunk_start, idx_t chunk_end,
                                          EnumWriterPageState& page_state) {
-  auto& mask = FlatVector::ValidityMutable(input_column);
-  auto* ptr = FlatVector::GetData<T>(input_column);
   auto* const seen = page_state.seen.data();
-  for (idx_t r = chunk_start; r < chunk_end; r++) {
-    if (mask.RowIsValid(r)) {
-      if (!page_state.written_value) {
-        // first value: write the bit-width as a one-byte entry and initialize
-        // writer
-        temp_writer.Write<uint8_t>(bit_width);
-        page_state.encoder.BeginWrite();
-        page_state.written_value = true;
-      }
-      page_state.encoder.WriteValue(temp_writer, ptr[r]);
-      seen[ptr[r]] = 1;
-    }
-  }
+  ForEachValidBatch(FlatVector::Validity(input_column),
+                    FlatVector::GetData<T>(input_column), chunk_start,
+                    chunk_end, [&](std::span<const T> values) {
+                      page_state.encoder.Write(temp_writer, values);
+                      for (const auto value : values) {
+                        seen[value] = 1;
+                      }
+                    });
 }
 
 void EnumColumnWriter::WriteVector(WriteStream& temp_writer,
@@ -139,14 +132,7 @@ std::unique_ptr<ColumnWriterPageState> EnumColumnWriter::InitializePageState(
 
 void EnumColumnWriter::FlushPageState(WriteStream& temp_writer,
                                       ColumnWriterPageState* state_p) {
-  auto& page_state = downCast<EnumWriterPageState>(*state_p);
-  if (!page_state.written_value) {
-    // all values are null
-    // just write the bit width
-    temp_writer.Write<uint8_t>(bit_width);
-    return;
-  }
-  page_state.encoder.FinishWrite(temp_writer);
+  downCast<EnumWriterPageState>(*state_p).encoder.Finish(temp_writer);
 }
 
 idx_t EnumColumnWriter::DictionarySize(PrimitiveColumnWriterState& state_p) {

@@ -157,3 +157,39 @@ CREATE VIEW avg_price AS (
 		) AS yearly_avg
 	FROM lineitem
 );
+
+# A partition function that stands twice in one window says nothing about the other windows.
+statement ok
+CREATE TABLE dup_part_t(x DOUBLE, y INT);
+
+statement ok
+INSERT INTO dup_part_t VALUES (1.5, 1), (6.0, 1);
+
+skipif duckdb
+query
+SELECT x, w1, w2 FROM (
+	SELECT x, count(*) OVER (PARTITION BY floor(x), floor(x)) AS w1, count(*) OVER (PARTITION BY y) AS w2 FROM dup_part_t
+) s WHERE x < 5.0;
+----
+1.5	1	2
+
+skipif duckdb
+query
+SELECT x, count(*) OVER (PARTITION BY floor(x), floor(x)) AS w1, count(*) OVER (PARTITION BY y) AS w2 FROM dup_part_t QUALIFY x < 5.0;
+----
+1.5	1	2
+
+skipif duckdb
+query
+SELECT x, w1, w2, w3 FROM (
+	SELECT x, count(*) OVER (PARTITION BY floor(x), floor(x)) AS w1, count(*) OVER (PARTITION BY floor(x)) AS w2, count(*) OVER (PARTITION BY y) AS w3 FROM dup_part_t
+) s WHERE x < 5.0;
+----
+1.5	1	1	2
+
+query
+SELECT x, w1, w2 FROM (
+	SELECT x, count(*) OVER (PARTITION BY floor(x), floor(x)) AS w1, count(*) OVER (PARTITION BY floor(x)) AS w2 FROM dup_part_t
+) s WHERE x < 5.0;
+----
+1.5	1	1

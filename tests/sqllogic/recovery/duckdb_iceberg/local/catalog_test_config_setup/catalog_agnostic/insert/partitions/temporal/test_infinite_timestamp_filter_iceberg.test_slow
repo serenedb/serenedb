@@ -1,0 +1,51 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: A comparison with an infinite timestamp keeps the files of a table that is partitioned by the year, month, day or hour
+
+foreach transform year month day hour
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_infinite_filter_${transform};
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_infinite_filter_${transform} (id INT, ts TIMESTAMP)
+PARTITIONED BY (${transform}(ts));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_infinite_filter_${transform} VALUES
+	(1, TIMESTAMP '1969-12-31 23:59:59.999999'),
+	(2, TIMESTAMP '2020-06-15 12:00:00');
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test_infinite_filter_${transform} WHERE ts < TIMESTAMP 'infinity';
+----
+2
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test_infinite_filter_${transform} WHERE ts > TIMESTAMP '-infinity';
+----
+2
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test_infinite_filter_${transform} WHERE ts > TIMESTAMP 'infinity';
+----
+0
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test_infinite_filter_${transform} WHERE ts <= TIMESTAMP '-infinity';
+----
+0
+
+endloop

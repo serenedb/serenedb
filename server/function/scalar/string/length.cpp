@@ -256,8 +256,8 @@ ScalarFunctionSet LengthFun::GetFunctions() {
   length.AddFunction(MakeSizeFunction("string", LogicalType::VARCHAR,
                                       SizeFunction<kSizeInCodepoints>,
                                       CodepointsPropagateStats));
-  length.AddFunction(MakeSizeFunction("bit", LogicalType::BIT,
-                                      SizeFunction<kBitsOfBitString>));
+  length.AddFunction(
+    MakeSizeFunction("bit", LogicalType::BIT, SizeFunction<kBitsOfBitString>));
 
   ScalarFunction list_fun({}, LogicalType::BIGINT, nullptr,
                           ArrayOrListLengthBind);
@@ -312,8 +312,8 @@ ScalarFunctionSet BitLengthFun::GetFunctions() {
   bit_length.AddFunction(MakeSizeFunction("blob", LogicalType::BLOB,
                                           SizeFunction<kSizeInBits>,
                                           BytesPropagateStats<8>));
-  bit_length.AddFunction(MakeSizeFunction("bit", LogicalType::BIT,
-                                          SizeFunction<kBitsOfBitString>));
+  bit_length.AddFunction(
+    MakeSizeFunction("bit", LogicalType::BIT, SizeFunction<kBitsOfBitString>));
   return (bit_length);
 }
 

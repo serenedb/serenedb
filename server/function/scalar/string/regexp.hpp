@@ -316,11 +316,10 @@ class RegexRowPattern {
     if (literal) {
       return literal->WithSearch(func);
     }
-    return func([&regex](const auto& input, auto& position, auto& match)
-                  IRS_FORCE_INLINE {
-                    return regexp_util::NextMatch(regex, input, position,
-                                                  &match, 1);
-                  });
+    return func([&regex](const auto& input, auto& position,
+                         auto& match) IRS_FORCE_INLINE {
+      return regexp_util::NextMatch(regex, input, position, &match, 1);
+    });
   }
 
  private:

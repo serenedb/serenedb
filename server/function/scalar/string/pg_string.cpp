@@ -130,8 +130,8 @@ struct BitUnit {
                       ERR_MSG("new bit must be 0 or 1"));
     }
     auto& byte = data[index / 8];
-    byte = static_cast<char>((byte & ~(1 << (index % 8))) |
-                             value << (index % 8));
+    byte =
+      static_cast<char>((byte & ~(1 << (index % 8))) | value << (index % 8));
   }
 };
 

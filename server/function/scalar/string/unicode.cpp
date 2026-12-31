@@ -9,15 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <string.h>
-
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/string/functions.hpp"
 
 namespace duckdb {
-
 namespace {
 
 template<int32_t EMPTY>

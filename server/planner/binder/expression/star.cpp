@@ -663,8 +663,7 @@ void Binder::ExpandStarExpression(
           CURSOR_POS(*star));
       }
       auto& regex_str = StringValue::Get(val);
-      regex =
-        std::make_unique<re2::RE2>(regex_str, regexp_util::MakeOptions());
+      regex = std::make_unique<re2::RE2>(regex_str, regexp_util::MakeOptions());
       if (!regex->ok()) {
         regexp_util::ThrowPatternError(*regex);
       }

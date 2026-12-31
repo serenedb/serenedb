@@ -136,8 +136,7 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
       child_writer.WriteStringRef(
         string_t(part.data(), UnsafeNumericCast<uint32_t>(part.size())));
     };
-    const int32_t group =
-      group_entries ? (*group_entries)[row].GetValue() : 0;
+    const int32_t group = group_entries ? (*group_entries)[row].GetValue() : 0;
     if (group == 0) {
       patterns.WithNextMatch(re, [&](const auto& next_match) {
         re2::StringPiece match;
@@ -204,9 +203,8 @@ void RegexpExtractAllStruct::Execute(DataChunk& args, ExpressionState& state,
       list_entries.WriteNull();
       continue;
     }
-    list_entries.WriteValue(
-      ExtractStructAllSingleTuple(state, string_entry.GetValue(), re,
-                                  group_spans, child_entries, result));
+    list_entries.WriteValue(ExtractStructAllSingleTuple(
+      state, string_entry.GetValue(), re, group_spans, child_entries, result));
   }
 }
 

@@ -97,9 +97,9 @@ void SearchTexts(DataChunk& args, ExpressionState& state, Vector& result,
     WithFirstMatch(*constant, group_count, [&](const auto& match) {
       UnaryExecutor::Execute<string_t, string_t>(
         strings, result, [&](const string_t& input) {
-          return answer(re, input,
-                        match(CreateStringPiece(input), groups) ? groups
-                                                                : nullptr);
+          return answer(
+            re, input,
+            match(CreateStringPiece(input), groups) ? groups : nullptr);
         });
     });
     return;
@@ -405,11 +405,10 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
                                const string_t& replace) {
     ReplacementToRewrite(replace, re.NumberOfCapturingGroups(), rewrite);
     const auto text = CreateStringPiece(input);
-    return answer(
-      input, re,
-      info.global_replace
-        ? RegexpGlobalReplace(state, text, 0, re, rewrite, out)
-        : RegexpReplaceNth(state, text, 0, 1, re, rewrite, out));
+    return answer(input, re,
+                  info.global_replace
+                    ? RegexpGlobalReplace(state, text, 0, re, rewrite, out)
+                    : RegexpReplaceNth(state, text, 0, 1, re, rewrite, out));
   };
 
   RegexRowPattern patterns{state};
@@ -554,8 +553,7 @@ static void RegexExtractFunction(DataChunk& args, ExpressionState& state,
 static void RegexSubstringFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
   SearchTexts(
-    args, state, result,
-    [](const RE2& re) { return SubstringGroup(re) + 1; },
+    args, state, result, [](const RE2& re) { return SubstringGroup(re) + 1; },
     [](const RE2& re, const string_t&,
        const re2::StringPiece* groups) -> std::optional<string_t> {
       const auto* group = groups ? groups + SubstringGroup(re) : nullptr;
@@ -563,7 +561,8 @@ static void RegexSubstringFunction(DataChunk& args, ExpressionState& state,
         return std::nullopt;
       }
       VerifyUTF8Result(re, group->data(), group->size());
-      return string_t(group->data(), UnsafeNumericCast<uint32_t>(group->size()));
+      return string_t(group->data(),
+                      UnsafeNumericCast<uint32_t>(group->size()));
     });
 }
 

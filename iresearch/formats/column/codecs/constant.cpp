@@ -249,13 +249,20 @@ DistinctScan DistinctValues(const ColumnSegment& segment,
   return {.values = 1, .rows = rows, .different = 1};
 }
 
-MaskedRows FilterMask(const ColumnSegment& segment, ColumnScanState&, uint32_t,
-                      uint32_t bits, duckdb::TableFilterState* filter_state,
-                      uint64_t* mask) {
+template<typename T>
+MaskedRows FilterMask(const ColumnSegment& segment, ColumnScanState& state,
+                      uint32_t, uint32_t bits,
+                      duckdb::TableFilterState* filter_state, uint64_t* mask) {
+  duckdb::SelectionVector accepted;
+  idx_t accepted_count = filter_state != nullptr;
   if (filter_state) {
-    return {};
+    duckdb::Vector value{segment.column.Type(segment.stats.GetType()), 1};
+    Scan<T>(segment, state, 1, value, 0,
+            duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+    filter_state->executor->FilterSelection(accepted, value, 1, accepted_count);
   }
-  std::fill_n(mask, (bits + 63) / 64, uint64_t{0});
+  std::fill_n(mask, (bits + 63) / 64,
+              accepted_count == 0 ? uint64_t{0} : ~uint64_t{0});
   return {.known_until = segment.count, .same_until = segment.count};
 }
 
@@ -274,7 +281,7 @@ constexpr DecompressionFunction kDecompression{
   .scan = Scan<T>,
   .select = Select<T>,
   .filter = Filter<T>,
-  .filter_mask = FilterMask,
+  .filter_mask = FilterMask<T>,
   .select_mask = SelectMask<T>,
   .fetch_rows = FetchRows<T>,
   .distinct_values = DistinctValues<T>,

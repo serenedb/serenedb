@@ -1492,7 +1492,9 @@ codecs::MaskedRows ColumnReader::FilterMask(
                                   &filter_state, passing.data());
   }
   const bool answered = masked.known_until != 0;
-  const auto until = answered ? window.begin + masked.known_until : row;
+  const auto until = answered ? std::min(row + bits - first_bit,
+                                         window.begin + masked.known_until)
+                              : row;
   if (all_valid) {
     SkipValidity(s, until - row);
   } else if (until < _row_count) {
@@ -1522,7 +1524,7 @@ codecs::MaskedRows ColumnReader::FilterMask(
   Advance(s, until - row);
   return {
     .known_until = until,
-    .same_until = has_nulls ? until : window.begin + masked.same_until,
+    .same_until = all_valid ? window.begin + masked.same_until : until,
   };
 }
 

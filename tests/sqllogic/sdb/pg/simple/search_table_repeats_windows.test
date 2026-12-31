@@ -6,14 +6,15 @@ SET threads = 1
 statement ok
 CREATE TABLE rep_windows (
   id INTEGER, a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, c INTEGER USING COMPRESSION rle,
-  k INTEGER USING COMPRESSION rle, w INTEGER USING COMPRESSION rle_lz4
+  k INTEGER USING COMPRESSION rle, w INTEGER USING COMPRESSION rle_lz4, z INTEGER, e TEXT
 ) WITH (compaction_interval = 0)
 
 statement ok
 CREATE TABLE rep_window_rows (
   id INTEGER, a INTEGER USING COMPRESSION uncompressed, b INTEGER USING COMPRESSION uncompressed,
   c INTEGER USING COMPRESSION uncompressed, k INTEGER USING COMPRESSION uncompressed,
-  w INTEGER USING COMPRESSION uncompressed
+  w INTEGER USING COMPRESSION uncompressed, z INTEGER USING COMPRESSION uncompressed,
+  e TEXT USING COMPRESSION uncompressed
 ) WITH (compaction_interval = 0)
 
 foreach table rep_windows rep_window_rows
@@ -21,7 +22,8 @@ foreach table rep_windows rep_window_rows
 statement count 122880
 INSERT INTO ${table}
 SELECT i, CASE WHEN i < 40000 THEN i // 2 ELSE 20000 + i // 300 END,
-  CASE WHEN i < 20000 THEN i // 3 WHEN i < 45000 THEN i ELSE i // 500 END, i // 7 % 40, i // 5 % 300, i // 3 % 5000
+  CASE WHEN i < 20000 THEN i // 3 WHEN i < 45000 THEN i ELSE i // 500 END, i // 7 % 40, i // 5 % 300, i // 3 % 5000,
+  CASE WHEN i % 9000 <> 5 THEN 7 END, NULL
 FROM generate_series(0, 122879) t(i)
 
 statement ok
@@ -29,9 +31,9 @@ VACUUM (FLUSH_TABLE) ${table}
 
 endloop
 
-foreach part (a,b) (a,c) (k,a) (k,c) (c,k,a) (w,a) (w,k)
+foreach part (a,b) (a,c) (k,a) (k,c) (c,k,a) (w,a) (w,k) (z,a) (z,c,e)
 
-foreach rows a%7<>3 a>25000 b%5<>1 1000//(k+1)>20 1000//(k+1)<>7 w%7<>3 (a%7<>3)AND(1000//(k+1)<>7)
+foreach rows a%7<>3 a>25000 b%5<>1 1000//(k+1)>20 1000//(k+1)<>7 w%7<>3 (a%7<>3)AND(1000//(k+1)<>7) z%7=0 z%7=1 (z)ISNULL 100//z>5 (e)ISNULL ((e)ISNULL)AND(k<100)
 
 query
 WITH reference AS (SELECT DISTINCT ${part} AS v FROM rep_window_rows WHERE ${rows}),

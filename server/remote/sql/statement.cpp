@@ -630,8 +630,8 @@ class StatementWriter final {
                         duckdb::ExpressionClass::COLUMN_REF;
     Add(column ? "" : "(");
     Expression(*key.expression);
-    Add(column ? "" : ")",
-        duckdb::OrderSuffix(key.order), duckdb::OrderSuffix(key.nulls));
+    Add(column ? "" : ")", duckdb::OrderSuffix(key.order),
+        duckdb::OrderSuffix(key.nulls));
   }
 
   void Index(const duckdb::CreateIndexInfo& index) {

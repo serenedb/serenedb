@@ -582,9 +582,9 @@ TEST_F(FileSystemTest, CompressedHandleTellsItsCompression) {
        {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
     SCOPED_TRACE(compression.ToString());
     const auto path = (test_dir() / compression.ToString()).string();
-    auto handle = vfs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
-                                       FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
-                                       compression);
+    auto handle =
+      vfs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
+                           FileFlags::FILE_FLAGS_FILE_CREATE_NEW | compression);
     EXPECT_EQ(handle->GetFileCompressionType().ToString(),
               compression.ToString());
     handle->Close();

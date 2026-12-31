@@ -11,13 +11,10 @@
 
 #pragma once
 
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
-
 #include <span>
+#include <string_view>
 
 #include "iresearch/types/cast/default.hpp"
-#include "iresearch/types/cast/nested_to_varchar.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
@@ -357,105 +354,6 @@ struct VectorCastHelpers {
         return NumericToDecimalCast<T, V, OP>(source, result, count, parameters,
                                               width, scale);
       });
-  }
-
-  static idx_t CalculateEscapedStringLength(const string_t& string,
-                                            bool& needs_quotes) {
-    auto base_length = string.GetSize();
-    auto string_data = string.GetData();
-    needs_quotes = false;
-
-    if (base_length == 0) {
-      //! Empty quotes
-      needs_quotes = true;
-      return 2;
-    }
-
-    if (absl::ascii_isspace(string_data[0])) {
-      needs_quotes = true;
-    } else if (base_length >= 2 &&
-               absl::ascii_isspace(string_data[base_length - 1])) {
-      needs_quotes = true;
-    } else if (absl::EqualsIgnoreCase(
-                 std::string_view(string_data, base_length), "null")) {
-      needs_quotes = true;
-    } else {
-      needs_quotes = NestedToVarcharCast::QUOTE_BYTES.In(string.AsView());
-    }
-
-    if (!needs_quotes) {
-      return base_length;
-    }
-    return QuotedLength(string.AsView());
-  }
-
-  static idx_t QuotedLength(std::string_view text) {
-    return text.size() + CountSpecials(text, MatchAny('\'', '\\')) + 2;
-  }
-
-  static idx_t CalculateStringLength(const string_t& string,
-                                     bool& needs_quotes) {
-    needs_quotes = false;
-    return string.GetSize();
-  }
-
-  static idx_t CalculateOwnTextLength(const string_t& string,
-                                      bool& needs_quotes) {
-    const auto base_length = string.GetSize();
-    const auto string_data = string.GetData();
-    needs_quotes = base_length == 0 || absl::ascii_isspace(string_data[0]) ||
-                   absl::ascii_isspace(string_data[base_length - 1]) ||
-                   absl::EqualsIgnoreCase(
-                     std::string_view(string_data, base_length), "null");
-    needs_quotes = needs_quotes || NestedToVarcharCast::OWN_TEXT_QUOTE_BYTES.In(
-                                     string.AsView());
-    if (!needs_quotes) {
-      return base_length;
-    }
-    return QuotedLength(string.AsView());
-  }
-
-  static NestedChildText BindChildText(BindCastInput& input,
-                                       const LogicalType& type);
-
-  static idx_t WriteEscapedString(void* dest, const string_t& string,
-                                  bool needs_quotes) {
-    auto base_length = string.GetSize();
-    if (base_length == 0) {
-      D_ASSERT(needs_quotes);
-      memcpy(dest, "''", 2);
-      return 2;
-    }
-
-    auto destination = reinterpret_cast<char*>(dest);
-    if (!needs_quotes) {
-      memcpy(destination, string.GetData(), base_length);
-      return base_length;
-    }
-    return WriteQuotedText(destination, string.AsView());
-  }
-
-  static idx_t WriteQuotedText(char* out, std::string_view text) {
-    *out = '\'';
-    char* end = WritePrefixed(out + 1, text, MatchAny('\'', '\\'), '\\');
-    *end++ = '\'';
-    return NumericCast<idx_t>(end - out);
-  }
-
-  static std::string QuotedText(std::string_view text) {
-    std::string quoted;
-    quoted.resize_and_overwrite(QuotedLength(text), [&](char* out, size_t) {
-      return WriteQuotedText(out, text);
-    });
-    return quoted;
-  }
-
-  static idx_t WriteString(void* dest, const string_t& string,
-                           bool needs_quotes) {
-    D_ASSERT(needs_quotes == false);
-    auto len = string.GetSize();
-    memcpy(dest, string.GetData(), len);
-    return len;
   }
 };
 

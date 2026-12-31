@@ -20,8 +20,11 @@
 #include <cctype>
 #include <cstdlib>
 #include <iterator>
+#include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/multiply.hpp"
@@ -32,6 +35,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
+#include "server/function/scalar/date/civil_write.hpp"
 
 namespace duckdb {
 
@@ -485,18 +489,18 @@ void StrfTimeFormat::FormatString(date_t date, int32_t data[8],
   memcpy(target, literals[i].c_str(), literals[i].size());
 }
 
-string_t StrfTimeFormat::FormatRow(date_t date, int32_t data[8],
-                                   const char* tz_name,
-                                   StringHeap& heap) const {
-  string_t target = heap.EmptyString(GetLength(date, data, tz_name));
-  FormatString(date, data, tz_name, target.GetDataWriteable());
-  target.Finalize();
-  return target;
-}
-
 namespace {
 
 // year, month, day, hour, min, sec, ns, offset
+void SplitParts(date_t date, dtime_t time, int32_t nanos, int32_t offset,
+                int32_t (&data)[8]) {
+  Date::Convert(date, data[0], data[1], data[2]);
+  Time::Convert(time, data[3], data[4], data[5], data[6]);
+  data[6] *= Interval::NANOS_PER_MICRO;
+  data[6] += nanos;
+  data[7] = offset;
+}
+
 template<typename T>
 date_t SplitRow(T input, int32_t (&data)[8]) {
   if constexpr (std::is_same_v<T, date_t>) {
@@ -512,16 +516,20 @@ date_t SplitRow(T input, int32_t (&data)[8]) {
     } else {
       Timestamp::Convert(input, date, time);
     }
-    Date::Convert(date, data[0], data[1], data[2]);
-    Time::Convert(time, data[3], data[4], data[5], data[6]);
-    data[6] *= Interval::NANOS_PER_MICRO;
-    data[6] += nanos;
-    data[7] = 0;
+    SplitParts(date, time, nanos, 0, data);
     return date;
   }
 }
 
 }  // namespace
+
+string_t StrfTimeFormat::FormatRow(date_t date, dtime_t time, int32_t nanos,
+                                   int32_t offset, const char* tz_name,
+                                   StringHeap& heap) const {
+  int32_t data[8];
+  SplitParts(date, time, nanos, offset, data);
+  return FormatRow(date, data, tz_name, heap);
+}
 
 std::string StrfTimeFormat::Format(timestamp_t timestamp,
                                    const std::string& format_str) {
@@ -740,10 +748,122 @@ void StrTimeFormat::ParseOrThrow(std::string_view format_string,
                                  QueryLocation location) {
   const auto error = ParseFormatSpecifier(format_string, format);
   if (!error.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-                    ERR_MSG("Failed to parse format specifier ", format_string,
-                            ": ", error),
-                    CURSOR_POS(location));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+      ERR_MSG("Failed to parse format specifier ", format_string, ": ", error),
+      CURSOR_POS(location));
+  }
+}
+
+static std::optional<civil::DigitRun> DigitsOf(StrTimeSpecifier specifier) {
+  switch (specifier) {
+    case StrTimeSpecifier::YEAR_DECIMAL:
+      return civil::kFullYear;
+    case StrTimeSpecifier::YEAR_WITHOUT_CENTURY_PADDED:
+      return civil::kShortYear;
+    case StrTimeSpecifier::MONTH_DECIMAL_PADDED:
+      return civil::kMonth;
+    case StrTimeSpecifier::DAY_OF_MONTH_PADDED:
+      return civil::kDayOfMonth;
+    case StrTimeSpecifier::HOUR_24_PADDED:
+      return civil::kHour;
+    case StrTimeSpecifier::HOUR_12_PADDED:
+      return civil::DigitRun{civil::Word::kClock, 6, 2};
+    case StrTimeSpecifier::MINUTE_PADDED:
+      return civil::kMinute;
+    case StrTimeSpecifier::SECOND_PADDED:
+      return civil::kSecond;
+    case StrTimeSpecifier::MICROSECOND_PADDED:
+      return civil::DigitRun{civil::Word::kFraction, 0, 6};
+    case StrTimeSpecifier::MILLISECOND_PADDED:
+      return civil::DigitRun{civil::Word::kFraction, 0, 3};
+    case StrTimeSpecifier::DAY_OF_YEAR_PADDED:
+      return civil::DigitRun{civil::Word::kDay, 1, 3};
+    case StrTimeSpecifier::WEEKDAY_ISO:
+      return civil::DigitRun{civil::Word::kDay, 5, 1};
+    case StrTimeSpecifier::YEAR_ISO:
+      return civil::DigitRun{civil::Word::kWeek, 0, 4};
+    case StrTimeSpecifier::WEEK_NUMBER_ISO:
+      return civil::DigitRun{civil::Word::kWeek, 4, 2};
+    default:
+      return std::nullopt;
+  }
+}
+
+static std::optional<civil::PartValues> ValuesOf(StrTimeSpecifier specifier) {
+  switch (specifier) {
+    case StrTimeSpecifier::YEAR_WITHOUT_CENTURY:
+      return civil::PartValues{civil::Word::kDate, 1, 0, 99};
+    case StrTimeSpecifier::MONTH_DECIMAL:
+    case StrTimeSpecifier::ABBREVIATED_MONTH_NAME:
+    case StrTimeSpecifier::FULL_MONTH_NAME:
+      return civil::PartValues{civil::Word::kDate, 2, 1, 12};
+    case StrTimeSpecifier::DAY_OF_MONTH:
+      return civil::PartValues{civil::Word::kDate, 3, 1, 31};
+    case StrTimeSpecifier::ABBREVIATED_WEEKDAY_NAME:
+    case StrTimeSpecifier::FULL_WEEKDAY_NAME:
+    case StrTimeSpecifier::WEEKDAY_DECIMAL:
+      return civil::PartValues{civil::Word::kDay, 2, 1, 7};
+    case StrTimeSpecifier::HOUR_24_DECIMAL:
+    case StrTimeSpecifier::HOUR_12_DECIMAL:
+    case StrTimeSpecifier::AM_PM:
+      return civil::PartValues{civil::Word::kClock, 0, 0, 23};
+    case StrTimeSpecifier::MINUTE_DECIMAL:
+      return civil::PartValues{civil::Word::kClock, 1, 0, 59};
+    case StrTimeSpecifier::SECOND_DECIMAL:
+      return civil::PartValues{civil::Word::kClock, 2, 0, 59};
+    default:
+      return std::nullopt;
+  }
+}
+
+bool StrfTimeFormat::AddToPlan(civil::WritePlanner& planner,
+                               StrTimeSpecifier specifier, int32_t offset,
+                               const char* tz_name) const {
+  if (const auto digits = DigitsOf(specifier)) {
+    return planner.AddDigits(*digits);
+  }
+  if (const auto values = ValuesOf(specifier)) {
+    planner.AddNames(*values, [&](int32_t value, char* target) {
+      if (values->word == civil::Word::kDay) {
+        static constexpr int32_t DAY_BEFORE_MONDAY = 3;
+        return WriteDateSpecifier(specifier, date_t(DAY_BEFORE_MONDAY + value),
+                                  target);
+      }
+      int32_t data[8]{};
+      data[values->word == civil::Word::kDate ? values->part - 1
+                                              : values->part + 3] = value;
+      return WriteStandardSpecifier(specifier, data, nullptr, 0, target);
+    });
+    return true;
+  }
+  if (specifier == StrTimeSpecifier::UTC_OFFSET) {
+    planner.AddText(Time::UTCOffsetText(offset));
+    return true;
+  }
+  if (specifier == StrTimeSpecifier::TZ_NAME) {
+    planner.AddText(tz_name ? tz_name : "");
+    return true;
+  }
+  return false;
+}
+
+std::optional<civil::WritePlan> StrfTimeFormat::MakePlan(
+  int32_t offset, const char* tz_name) const {
+  civil::WritePlanner planner;
+  for (idx_t i = 0; i < specifiers.size(); i++) {
+    planner.AddText(literals[i]);
+    if (!AddToPlan(planner, specifiers[i], offset, tz_name)) {
+      return std::nullopt;
+    }
+  }
+  planner.AddText(literals.back());
+  return std::move(planner).Plan();
+}
+
+void StrfTimeFormat::KeepPlan() {
+  if (auto made = MakePlan(0, nullptr)) {
+    plan = std::make_shared<const civil::WritePlan>(*std::move(made));
   }
 }
 
@@ -751,14 +871,25 @@ template<typename T>
 void StrfTimeFormat::ConvertVector(const Vector& input, Vector& result) const {
   D_ASSERT(result.GetType().id() == LogicalTypeId::VARCHAR);
   auto& heap = StringVector::GetStringHeap(result);
-  UnaryExecutor::Execute<T, string_t>(input, result, [&](T value) {
+  const auto write_row = [&](T value) {
     if (!value.IsFinite()) {
       return heap.AddString(Date::ToInfinity(value));
     }
     int32_t data[8];
     const auto date = SplitRow(value, data);
     return FormatRow(date, data, nullptr, heap);
-  });
+  };
+  if (!plan) {
+    UnaryExecutor::Execute<T, string_t>(input, result, write_row);
+    return;
+  }
+  civil::WriteVector<T>(input, input.size(), result,
+                        [&](civil::RowWriter& writer, const T* values,
+                            size_t rows, string_t* texts) {
+                          writer.Write(
+                            plan.get(), rows, texts,
+                            [&](size_t row) { return write_row(values[row]); });
+                        });
 }
 
 void StrfTimeFormat::ConvertDateVector(const Vector& input, Vector& result) {
@@ -983,10 +1114,9 @@ bool TryParseOffset(const char* data, idx_t& pos, idx_t size, int32_t& offset) {
     pos = at;
     return false;
   }
-  offset =
-    sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
-              Interval::SECS_PER_MINUTE +
-            seconds);
+  offset = sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
+                     Interval::SECS_PER_MINUTE +
+                   seconds);
   pos = at;
   return true;
 }
@@ -1738,8 +1868,7 @@ bool StrpTimeFormat::ParseResult::TryTo(timestamp_ns_t& result) {
   }
 
   // Don't use rounded µs
-  const auto value =
-    __int128{date.days} * Interval::NANOS_PER_DAY + ToTimeNS();
+  const auto value = __int128{date.days} * Interval::NANOS_PER_DAY + ToTimeNS();
   result.value = static_cast<int64_t>(value);
   return result.value == value && result.IsFinite();
 }

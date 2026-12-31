@@ -390,10 +390,9 @@ TEST(HttpfsTest, SendsNoTokenWhenTheSecretHasNull) {
                  "SCOPE '",
                  store.Url(""), "')"));
   EXPECT_FALSE(created->HasError()) << created->GetError();
-  EXPECT_EQ(
-    Execute(connection, absl::StrCat("SELECT content FROM read_text('",
-                                     store.Url("/file.txt"), "')")),
-    "hello\t\n");
+  EXPECT_EQ(Execute(connection, absl::StrCat("SELECT content FROM read_text('",
+                                             store.Url("/file.txt"), "')")),
+            "hello\t\n");
   Execute(connection, "DROP SECRET httpfs_null");
   const auto requests = store.Requests();
   ASSERT_FALSE(requests.empty());

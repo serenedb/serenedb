@@ -14,6 +14,8 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <span>
+#include <string>
+#include <string_view>
 
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
@@ -25,6 +27,7 @@
 #include "server/execution/collection/row_matcher.hpp"
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
+#include "server/execution/dictionary_addresses.hpp"
 #include "server/execution/group_runs.hpp"
 
 namespace duckdb {
@@ -421,23 +424,14 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   struct AggregateDictionaryState {
     AggregateDictionaryState()
       : hashes(LogicalType::HASH),
-        new_dictionary_pointers(LogicalType::POINTER),
-        unique_entries(STANDARD_VECTOR_SIZE) {}
+        new_dictionary_pointers(LogicalType::POINTER) {}
 
-    //! The current dictionary vector id (if any)
-    std::string dictionary_id;
+    DictionaryAddresses dictionary_addresses;
     std::string combined_id;
     SelectionVector combined_entries;
     DataChunk unique_values;
     Vector hashes;
     Vector new_dictionary_pointers;
-    SelectionVector unique_entries;
-    std::unique_ptr<Vector> dictionary_addresses;
-    std::unique_ptr<bool[]> found_entry;
-    idx_t capacity = 0;
-    //! Cumulative count of dict slots added to found_entry under the current
-    //! id; the unique-entries walk is skipped once it reaches dict_size.
-    idx_t resolved_count = 0;
     //! For the clustered-aggregate fast path: track whether every state pointer
     //! added to this dictionary shares the same high (64 - SLOT_GID_BITS) bits.
     //! The clustered path stores only the low SLOT_GID_BITS of each pointer, so
@@ -569,12 +563,10 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void ReinsertEntries(const ht_entry_t* old_entries, idx_t old_capacity);
 
   template<typename SLICE>
-  optional_idx AddDictionaryGroups(DataChunk& groups, DataChunk& payload,
-                                   const std::vector<idx_t>& filter,
-                                   idx_t dict_size,
-                                   const std::string& dictionary_id,
-                                   const SelectionVector& offsets,
-                                   const SLICE& slice);
+  idx_t AddDictionaryGroups(DataChunk& groups, DataChunk& payload,
+                            const std::vector<idx_t>& filter, idx_t dict_size,
+                            std::string_view dictionary_id,
+                            const SelectionVector& offsets, const SLICE& slice);
 
   std::vector<idx_t> AggregatesOf(AggregateType type) const;
   void UpdateFoundGroups(DataChunk& payload, const std::vector<idx_t>& filter,

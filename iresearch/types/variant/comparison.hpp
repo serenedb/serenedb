@@ -92,10 +92,6 @@ class VariantKeyEncoder {
 
  private:
   struct OpenValue {
-    template<typename CHILDREN, typename... ARGS>
-    explicit OpenValue(std::in_place_type_t<CHILDREN> type, const ARGS&... args)
-      : children(type, args...) {}
-
     std::variant<VariantArrayIterator, VariantObjectIterator> children;
     idx_t next = 0;
   };

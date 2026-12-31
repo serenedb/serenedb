@@ -1,0 +1,45 @@
+statement ok
+CREATE TYPE json_ordered_pair AS (x int, y int);
+
+statement ok
+CREATE DOMAIN json_ordered AS json_ordered_pair CHECK ((VALUE).x <= (VALUE).y);
+
+query
+SELECT json_populate_record(NULL::json_ordered, '{"x": 0, "y": 1}') AS given, json_populate_record(ROW(1, 2)::json_ordered, '{"x": 0}') AS mixed, json_populate_record(NULL::json_ordered, NULL) IS NULL AS missing;
+----
+given	mixed	missing
+(0,1)	(0,2)	t
+
+statement error
+SELECT json_populate_record(ROW(1, 2)::json_ordered, '{"x": 1, "y": 0}');
+----
+db error: ERROR: value for domain json_ordered violates check constraint "json_ordered_check"
+
+
+query
+SELECT i, json_populate_record(b, j) AS r
+FROM (VALUES (1, ROW(1, 2)::json_ordered, '{"y": 5}'::json), (2, ROW(3, 4)::json_ordered, NULL)) t(i, b, j)
+ORDER BY i;
+----
+i	r
+1	(1,5)
+2	(3,4)
+
+query
+SELECT x, y FROM json_populate_recordset(ROW(1, 2)::json_ordered, '[{"x": 0}, {"y": 3}]') ORDER BY x;
+----
+x	y
+0	2
+1	3
+
+statement error
+SELECT * FROM json_populate_recordset(ROW(1, 2)::json_ordered, '[{"x": 0}, {"x": 5}]');
+----
+db error: ERROR: value for domain json_ordered violates check constraint "json_ordered_check"
+
+
+statement ok
+DROP DOMAIN json_ordered;
+
+statement ok
+DROP TYPE json_ordered_pair;

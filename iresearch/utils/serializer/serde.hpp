@@ -1091,16 +1091,11 @@ void WriteObject(Sink& b, const U& in, const A& arg = {}) {
     } else if constexpr (kIsVariant<T>) {
       b.OnListBegin();
       self(value.index());
-      b.OnSeparator();
       std::visit([&](const auto& v) { self(v); }, value);
       b.OnListEnd();
     } else if constexpr (kIsMap<T>) {
       b.OnObjectBegin();
-      bool first = true;
       for (auto& [k, v] : value) {
-        if (!std::exchange(first, false)) {
-          b.OnSeparator();
-        }
         using Key = std::remove_cvref_t<decltype(k)>;
         if constexpr (kIsString<Key>) {
           b.OnPropertyBegin(std::string_view{k});
@@ -1117,28 +1112,13 @@ void WriteObject(Sink& b, const U& in, const A& arg = {}) {
       b.OnObjectEnd();
     } else if constexpr (detail::IsRange<T>) {
       b.OnListBegin();
-      bool first = true;
       for (const auto& v : value) {
-        if (!std::exchange(first, false)) {
-          b.OnSeparator();
-        }
         self(v);
       }
       b.OnListEnd();
     } else if constexpr (kIsTuple<T>) {
       b.OnListBegin();
-      bool first = true;
-      std::apply(
-        [&](const auto&... args) {
-          auto emit = [&](const auto& arg_value) {
-            if (!std::exchange(first, false)) {
-              b.OnSeparator();
-            }
-            self(arg_value);
-          };
-          (emit(args), ...);
-        },
-        value);
+      std::apply([&](const auto&... args) { (self(args), ...); }, value);
       b.OnListEnd();
     } else if constexpr (std::is_enum_v<T>) {
       const auto name = magic_enum::enum_name(value);
@@ -1149,14 +1129,10 @@ void WriteObject(Sink& b, const U& in, const A& arg = {}) {
       detail::WriteString(b, name);
     } else if constexpr (std::is_aggregate_v<T>) {
       b.OnObjectBegin();
-      bool first = true;
       boost::pfr::for_each_field_with_name(
         value, [&]<typename FV>(std::string_view name, const FV& fv) {
           if (is_empty(fv)) {
             return;
-          }
-          if (!std::exchange(first, false)) {
-            b.OnSeparator();
           }
           b.OnPropertyBegin(name);
           self(fv);

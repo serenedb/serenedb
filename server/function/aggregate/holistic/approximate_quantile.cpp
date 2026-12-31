@@ -478,9 +478,9 @@ struct ApproxQuantileFunction {
   //! expression tree, and the aggregate is handed it along with the input - the
   //! update callbacks only consume the leading input argument
   static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    auto bind_data = std::make_unique<ApproximateQuantileBindData>(
-      std::vector<float>{std::from_range,
-                         ReadPercentiles(input, 0, kApproxQuantileErrors)});
+    auto bind_data =
+      std::make_unique<ApproximateQuantileBindData>(std::vector<float>{
+        std::from_range, ReadPercentiles(input, 0, kApproxQuantileErrors)});
     auto& function = input.GetBoundFunction();
     if (function.GetArguments()[0].id() == LogicalTypeId::DECIMAL) {
       function.ReplaceImplementation(

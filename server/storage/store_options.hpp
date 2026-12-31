@@ -22,10 +22,14 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "server/catalog/definition.hpp"
 
 namespace sdb::search {
+
+inline constexpr std::string_view kBlockSizeOption = "block_size";
+inline constexpr std::string_view kOptimizeTopKOption = "optimize_top_k";
 
 struct StoreOptions {
   bool operator==(const StoreOptions&) const = default;

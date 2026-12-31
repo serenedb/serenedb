@@ -18,13 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/types/comparison_axis.hpp"
-
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <magic_enum/magic_enum.hpp>
 
+#include "iresearch/types/comparison_axis.hpp"
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 

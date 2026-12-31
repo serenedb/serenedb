@@ -36,12 +36,7 @@ namespace {
 
 template<typename T>
 std::string ToJson(const T& value) {
-  sdb::utils::JsonBuilder sb(256);
-  {
-    sdb::utils::JsonSink sink{sb};
-    irs::utils::WriteObject(sink, value);
-  }
-  return std::string{sb.View()};
+  return sdb::utils::ToJson(value);
 }
 
 template<typename T>

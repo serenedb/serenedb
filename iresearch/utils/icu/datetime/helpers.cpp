@@ -152,4 +152,19 @@ TimestampComponents ICUHelpers::GetComponents(timestamp_tz_t ts,
   return ts_data;
 }
 
+uint64_t ICUHelpers::SetComponents(Calendar* calendar,
+                                   const TimestampComponents& local) {
+  constexpr auto MICROS_PER_MSEC = int32_t(Interval::MICROS_PER_MSEC);
+  calendar->Set(CAL_EXTENDED_YEAR, local.year);
+  calendar->Set(CAL_MONTH, local.month - 1);
+  calendar->Set(CAL_DATE, local.day);
+  calendar->Set(CAL_HOUR_OF_DAY, local.hour);
+  calendar->Set(CAL_MINUTE, local.minute);
+  calendar->Set(CAL_SECOND, local.second);
+  calendar->Set(CAL_MILLISECOND, local.microsecond / MICROS_PER_MSEC);
+  calendar->Clear(CAL_ZONE_OFFSET);
+  calendar->Clear(CAL_DST_OFFSET);
+  return uint64_t(local.microsecond % MICROS_PER_MSEC);
+}
+
 }  // namespace duckdb

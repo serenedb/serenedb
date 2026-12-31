@@ -27,7 +27,7 @@
 #include <string_view>
 
 #include "iresearch/search/scorers/options.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/storage/store_options.hpp"
 
 namespace duckdb {
 
@@ -44,7 +44,7 @@ std::optional<irs::ScorerOptions> ExtractScorerFromBound(
 
 irs::ScorerOptions ParseScorerExpression(
   duckdb::ClientContext* context, std::string_view input,
-  std::string_view what = kOptimizeTopKSetting);
+  std::string_view what = kOptimizeTopKOption);
 
 }  // namespace sdb::search
 namespace magic_enum {

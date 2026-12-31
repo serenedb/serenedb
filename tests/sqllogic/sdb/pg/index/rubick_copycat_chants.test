@@ -1,0 +1,70 @@
+statement ok
+CREATE TABLE chants(id INT PRIMARY KEY, chant TEXT);
+
+statement ok
+INSERT INTO chants VALUES
+    (1, 'hook'), (2, 'blink'), (3, 'Chinchopa'),
+    (4, $$ts_phrase(upper('hook'))$$),
+    (5, $$ts_phrase(hero)$$),
+    (6, $$ts_phrase('hook'), ts_phrase('blink')$$),
+    (7, $$ts_any(ARRAY['hook', hero])$$),
+    (8, $$ts_phrase('blink' IS NULL)$$);
+
+statement ok
+CREATE INDEX chants_idx ON chants USING inverted (chant);
+
+query
+SELECT id FROM chants_idx
+WHERE chant @@ $$ts_any(ARRAY['hook', 'blink'])$$::TSQUERY
+ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM chants_idx
+WHERE chant @@ $$ts_phrase(upper('hook'))$$::TSQUERY
+   OR chant @@ $$ts_phrase(hero)$$::TSQUERY
+   OR chant @@ $$ts_phrase('hook'), ts_phrase('blink')$$::TSQUERY
+   OR chant @@ $$ts_any(ARRAY['hook', hero])$$::TSQUERY
+   OR chant @@ $$ts_phrase('blink' IS NULL)$$::TSQUERY
+ORDER BY id;
+----
+id
+4
+5
+6
+7
+8
+
+query
+SELECT chant, starts_with(((chant::TSQUERY)::boost(2))::TEXT, '((') AS structured
+FROM (VALUES
+    ($$ts_any(ARRAY['hook', 'blink'])$$),
+    ($$ts_phrase(DISTINCT 'hook')$$),
+    ($$ts_phrase('blink'::TEXT)$$),
+    ($$ts_phrase('blink')$$),
+    ($$ts_phrase(upper('hook'))$$)
+) stolen(chant)
+ORDER BY chant;
+----
+chant	structured
+ts_any(ARRAY['hook', 'blink'])	t
+ts_phrase('blink')	t
+ts_phrase('blink'::TEXT)	f
+ts_phrase(DISTINCT 'hook')	f
+ts_phrase(upper('hook'))	f
+
+query
+SELECT extras, starts_with(((chant::TSQUERY)::boost(2))::TEXT, '((') AS structured
+FROM (
+    SELECT extras, 'ts_any(ARRAY[' || repeat($$ts_phrase('hook'),$$, extras) ||
+                   $$ts_phrase('blink')])$$ AS chant
+    FROM (VALUES (2), (2048)) repetitions(extras)
+) stolen
+ORDER BY extras;
+----
+extras	structured
+2	t
+2048	f

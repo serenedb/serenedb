@@ -1,0 +1,63 @@
+statement ok
+CREATE TABLE names (hero TEXT, lane TEXT, wards TEXT[]);
+
+statement count 3
+INSERT INTO names VALUES ('Pudge', '[MiD,SAFE]', ['POINT(7 5)', 'POINT(9 1)']),
+    ('Chinchopa', '[mid]', ['POINT(3 9)']), ('Riki', NULL, NULL);
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT hero, cast_to_type(lane, ['x' COLLATE nocase])[1] = 'mid' AS mid,
+       cast_to_type(lane, ['x' COLLATE nocase])[2] = 'safe' AS support,
+       cast_to_type(ROW(hero, lane), {'h': 'x' COLLATE nocase, 'n': 'x'}).h = 'pudge' AS butcher
+FROM names ORDER BY hero;
+----
+hero	mid	support	butcher
+Chinchopa	t	NULL	f
+Pudge	t	t	t
+Riki	NULL	NULL	f
+
+query
+SELECT hero, list_reduce(
+    cast_to_type(lane, ['x' COLLATE nocase]), lambda a, b : a || '/' || b
+) AS stolen FROM names ORDER BY hero;
+----
+hero	stolen
+Chinchopa	mid
+Pudge	MiD/SAFE
+Riki	NULL
+
+query
+SELECT hero, ST_X(vision[1]) AS river, ST_Y(vision[2]) AS jungle,
+       typeof(vision[1]) AS system
+FROM (SELECT hero, wards::GEOMETRY('OGC:CRS84')[] AS vision FROM names) q
+ORDER BY hero;
+----
+hero	river	jungle	system
+Chinchopa	3	NULL	GEOMETRY('OGC:CRS84')
+Pudge	7	1	GEOMETRY('OGC:CRS84')
+Riki	NULL	NULL	GEOMETRY('OGC:CRS84')
+
+statement error
+SELECT CAST(list_transform([hero], lambda h:
+    CASE WHEN h = 'Pudge' THEN [h COLLATE nocase] ELSE ['nobody' COLLATE nocase] END
+) AS TEXT) FROM names;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: Nested result collations require a typed SQL representation
+
+
+statement error
+SELECT unnest(CASE WHEN hero <> 'Riki' THEN [hero COLLATE nocase]
+                   ELSE ['nobody' COLLATE nocase] END)
+FROM names;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: Nested result collations require a typed SQL representation
+
+
+statement ok
+RESET sdb_faults;

@@ -1,0 +1,50 @@
+control substitution on
+
+statement count 128
+COPY (SELECT CASE WHEN i % 2 = 0 THEN 322 ELSE 0 END AS mmr FROM range(128) t(i))
+TO '${__TEST_DIR__}/sentry.parquet' (FORMAT parquet, WRITE_BLOOM_FILTER true, DICTIONARY_SIZE_LIMIT 100);
+
+query
+SELECT bloom_filter_excludes AS no_chinchopa
+FROM parquet_bloom_probe('${__TEST_DIR__}/sentry.parquet', 'mmr', 17);
+----
+no_chinchopa
+t
+
+statement ok
+CREATE TABLE reports AS SELECT * FROM (VALUES
+    ('empty',       '15001C1C00001C1C00001C1C000000'),
+    ('negative',    '15011C1C00001C1C00001C1C000000'),
+    ('unaligned',   '15021C1C00001C1C00001C1C000000'),
+    ('wrong_size',  '1580011C1C00001C1C00001C1C000000'),
+    ('past_eof',    '158080081C1C00001C1C00001C1C000000'),
+    ('algorithm',   '15401C2C00001C1C00001C1C000000'),
+    ('hash',        '15401C1C00001C2C00001C1C000000'),
+    ('compression', '15401C1C00001C1C00001C2C000000')
+) t(fault, header_bytes);
+
+foreach fault empty negative unaligned wrong_size past_eof algorithm hash compression
+
+statement count 1
+COPY (
+    SELECT unhex(left(hex(content), 2 * bloom_filter_offset) || header_bytes
+                 || substr(hex(content), 2 * bloom_filter_offset + length(header_bytes) + 1))
+    FROM read_blob('${__TEST_DIR__}/sentry.parquet'), parquet_metadata('${__TEST_DIR__}/sentry.parquet'), reports
+    WHERE fault = '${fault}'
+) TO '${__TEST_DIR__}/sentry_${fault}.parquet' (FORMAT blob);
+
+query
+SELECT bloom_filter_excludes AS unreliable
+FROM parquet_bloom_probe('${__TEST_DIR__}/sentry_${fault}.parquet', 'mmr', 17);
+----
+unreliable
+f
+
+query
+SELECT count(*) AS pudge_games FROM read_parquet('${__TEST_DIR__}/sentry_${fault}.parquet')
+WHERE mmr = 322;
+----
+pudge_games
+64
+
+endloop

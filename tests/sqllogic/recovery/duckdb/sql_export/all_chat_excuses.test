@@ -1,0 +1,63 @@
+statement ok
+CREATE TABLE chat(hero TEXT, reasons JSON, ticks JSON);
+
+statement count 3
+INSERT INTO chat VALUES
+    ('Pudge', '{"excuses":["pord weather","lag"],"votes":{"yes":2,"no":1}}', '[3,1,7]'),
+    ('Chinchopa', '{"excuses":["ez mid"],"votes":{"yes":5}}', '[322,null]'),
+    ('Riki', '{"excuses":[]}', '[]');
+
+statement ok
+CREATE TYPE ping AS (tip INTEGER, excuse TEXT);
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT c.hero, j.key AS excuse, j.value::VARCHAR AS blame
+FROM chat c, json_each(c.reasons, '$.excuses') AS j ORDER BY c.hero, j.key;
+----
+hero	excuse	blame
+Chinchopa	0	"ez mid"
+Pudge	0	"pord weather"
+Pudge	1	"lag"
+
+query
+SELECT c.hero, t.slot, t.tip::INT AS tip
+FROM chat c LEFT JOIN LATERAL json_array_elements_text(c.ticks) WITH ORDINALITY AS t(tip, slot)
+ON true ORDER BY c.hero, t.slot;
+----
+hero	slot	tip
+Chinchopa	1	322
+Chinchopa	2	NULL
+Pudge	1	3
+Pudge	2	1
+Pudge	3	7
+Riki	NULL	NULL
+
+query
+SELECT c.hero, t.tip, t.excuse, t.slot
+FROM chat c LEFT JOIN LATERAL json_populate_recordset(
+    ROW(0, c.hero)::ping,
+    CASE WHEN c.hero = 'Pudge' THEN '[{"tip": 322},{"excuse": "pord weather"}]'::JSON ELSE '[]'::JSON END
+) WITH ORDINALITY t(tip, excuse, slot) ON true ORDER BY c.hero, t.slot;
+----
+hero	tip	excuse	slot
+Chinchopa	NULL	NULL	NULL
+Pudge	322	Pudge	1
+Pudge	0	pord weather	2
+Riki	NULL	NULL	NULL
+
+query
+SELECT msg.summary, msg.hero, msg."up votes"
+FROM summary((
+    SELECT c.hero, j.value::INT AS "up votes" FROM chat c, json_each(c.reasons, '$.votes') AS j
+    WHERE j.key = 'yes'
+)) msg ORDER BY msg.hero;
+----
+summary	hero	up votes
+[Chinchopa, 5]	Chinchopa	5
+[Pudge, 2]	Pudge	2
+
+statement ok
+RESET sdb_faults;

@@ -297,6 +297,9 @@ class ColumnReader {
   bool SelectsByMask(size_t block, const ScanColumn& column) const noexcept {
     return Functions(block, column).select_mask != nullptr;
   }
+  bool FiltersByMask(size_t block, const ScanColumn& column) const noexcept {
+    return Functions(block, column).filter_mask != nullptr;
+  }
 
   std::optional<codecs::DistinctScan> DistinctValues(
     ScanState& s, uint64_t row, uint64_t end, duckdb::idx_t most,
@@ -327,9 +330,11 @@ class ColumnReader {
                                      NullCheckKind null_check,
                                      duckdb::Vector& result) const;
 
-  virtual codecs::MaskedRows FilterMask(
-    ScanState& s, uint64_t row, uint32_t first_bit, uint32_t bits,
-    uint64_t* mask, duckdb::TableFilterState& filter_state) const;
+  virtual codecs::MaskedRows FilterMask(ScanState& s, uint64_t row,
+                                        uint32_t first_bit, uint32_t bits,
+                                        uint64_t* mask,
+                                        duckdb::TableFilterState& filter_state,
+                                        bool may_decline = false) const;
 
   class PointReader;
 

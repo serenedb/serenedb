@@ -1024,7 +1024,7 @@ void ColumnReader::MarkChanges(ScanState& s, RunWindow& window) const {
   const auto begin = s.window.begin;
   const auto masked = segment.function.filter_mask(
     segment, s.st, static_cast<uint32_t>(row - window.Begin()),
-    static_cast<uint32_t>(window.End() - window.Begin()), nullptr,
+    static_cast<uint32_t>(window.End() - window.Begin()), nullptr, nullptr,
     changes.values.data());
   window.CutAt(begin + masked.known_until);
   window.StopAt(begin + masked.same_until);
@@ -1492,7 +1492,7 @@ duckdb::idx_t ColumnReader::GatherFilter(ScanState& s, uint64_t anchor,
 
 codecs::MaskedRows ColumnReader::FilterMask(
   ScanState& s, uint64_t row, uint32_t first_bit, uint32_t bits, uint64_t* mask,
-  duckdb::TableFilterState& filter_state) const {
+  duckdb::TableFilterState& filter_state, bool may_decline) const {
   const auto window = Locate(row, s.window);
   const auto& function = Functions(window.block, s.column);
   if (!function.filter_mask) {
@@ -1523,7 +1523,8 @@ codecs::MaskedRows ColumnReader::FilterMask(
   codecs::MaskedRows masked;
   if (!filter_state.can_throw || (!has_nulls && every(mask))) {
     masked = function.filter_mask(*s.segments.back(), s.st, first_bit, bits,
-                                  &filter_state, passing.data());
+                                  &filter_state, may_decline ? mask : nullptr,
+                                  passing.data());
   }
   const bool answered = masked.known_until != 0;
   const auto until = answered ? std::min(row + bits - first_bit,

@@ -342,7 +342,7 @@ struct DecompressionFunction {
                             ColumnScanState& state, uint32_t first_bit,
                             uint32_t bits,
                             duckdb::TableFilterState* filter_state,
-                            uint64_t* mask) = nullptr;
+                            const uint64_t* asked, uint64_t* mask) = nullptr;
   uint64_t (*select_mask)(const ColumnSegment& segment, ColumnScanState& state,
                           const uint64_t* changes, const PickedRows& picked,
                           duckdb::Vector& result,

@@ -158,18 +158,19 @@ CREATE TEXT SEARCH DICTIONARY rep_windows_en AS split_text(case := 'lower') WITH
 
 statement ok
 CREATE TABLE rep_search (
-  id INTEGER PRIMARY KEY, body TEXT, a INTEGER USING COMPRESSION rle, b INTEGER, n INTEGER USING COMPRESSION rle
+  id INTEGER PRIMARY KEY, body TEXT, a INTEGER USING COMPRESSION rle, b INTEGER, n INTEGER USING COMPRESSION rle,
+  c INTEGER USING COMPRESSION rle
 ) WITH (row_group_size = 6144)
 
 statement count 49152
 INSERT INTO rep_search
 SELECT i, 'every' || CASE WHEN i % 11 = 0 THEN ' some' ELSE '' END || CASE WHEN i % 997 = 0 THEN ' few' ELSE '' END,
   i // 5 % 300, CASE WHEN i // 6144 % 2 = 0 THEN i // 9 ELSE i * 7919 % 100003 END,
-  CASE WHEN i % 5000 <> 4500 THEN i // 6 % 50 END
+  CASE WHEN i % 5000 <> 4500 THEN i // 6 % 50 END, i // 2 * 37 % 101
 FROM generate_series(0, 49151) t(i)
 
 statement ok
-CREATE INDEX rep_search_idx ON rep_search USING inverted (body rep_windows_en) INCLUDE (a, b, n)
+CREATE INDEX rep_search_idx ON rep_search USING inverted (body rep_windows_en) INCLUDE (a, b, n, c)
 
 statement ok
 VACUUM (FLUSH_TABLE) rep_search
@@ -187,6 +188,26 @@ SELECT (SELECT count(*) FROM (FROM found EXCEPT ALL FROM reference)) AS strange,
 ----
 strange	missing	same_count
 0	0	t
+
+endloop
+
+endloop
+
+foreach words every|some some|few few|missing
+
+foreach rows a<100 c<50 c%7=3 c=37 b%7<>3 n=7 (c<50)AND(a<200) (n<25)AND(c<50)AND(b%7<>3) (c<50)AND(100//(n+1)>5)
+
+query
+WITH reference AS (SELECT id FROM rep_search WHERE regexp_matches(body, '${words}') AND ${rows}),
+  best AS (SELECT id, bm25(rep_search_idx.tableoid) AS score FROM rep_search_idx
+    WHERE (body @@ split_part('${words}', '|', 1) OR body @@ split_part('${words}', '|', 2)) AND ${rows}
+    ORDER BY score DESC LIMIT 60000),
+  found AS (SELECT id FROM best)
+SELECT (SELECT count(*) FROM (FROM found EXCEPT ALL FROM reference)) AS strange,
+  (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM found)) AS missing
+----
+strange	missing
+0	0
 
 endloop
 

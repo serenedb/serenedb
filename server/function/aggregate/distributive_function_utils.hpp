@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/vector/validity_range.hpp"
 #include "server/function/set.hpp"
 
 namespace duckdb {
@@ -34,11 +35,21 @@ struct ClusteredStateCopy {
       return;
     }
     STATE local = state;
-    const auto update = [&](idx_t row) {
-      OP::template Operation<INPUT_TYPE, STATE, OP>(local, values[row], input);
+    const auto update = [&](const INPUT_TYPE& value) IRS_FORCE_INLINE {
+      OP::template Operation<INPUT_TYPE, STATE, OP>(local, value, input);
     };
-    update(rows[first]);
-    rows.VisitValid(first + 1, update);
+    update(values[rows[first]]);
+    if constexpr (ROWS::CONSECUTIVE && ROWS::CAN_HAVE_NULL &&
+                  requires { OP::InsteadOfNull(values[first]); }) {
+      const INPUT_TYPE filler = OP::InsteadOfNull(values[rows[first]]);
+      rows.VisitWithNulls(first + 1,
+                          [&](idx_t row, bool is_valid) IRS_FORCE_INLINE {
+                            update(ValueOr(values[row], is_valid, filler));
+                          });
+    } else {
+      rows.VisitValid(first + 1,
+                      [&](idx_t row) IRS_FORCE_INLINE { update(values[row]); });
+    }
     state = local;
   }
 };

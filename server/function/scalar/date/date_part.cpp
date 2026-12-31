@@ -28,6 +28,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/date/bucket_rows.hpp"
@@ -274,16 +275,18 @@ struct DatePart {
     static bool Batch(const TA* input, idx_t count, int64_t* result)
       requires(std::is_same_v<TA, date_t> || std::is_same_v<TA, timestamp_t>)
     {
-      irs::civil::Words parts;
       static_assert(ScalarExecutor::BATCH_SIZE <= irs::civil::kMaxRows);
-      if (!irs::civil::LoadDays(RawValues(input), count, parts.data())) {
-        return false;
-      }
-      for (idx_t row = 0; row < count; row++) {
-        parts[row] = OP::OfDay(parts[row]);
-      }
-      std::copy_n(parts.data(), count, result);
-      return true;
+      return irs::WithAvx512([&]() IRS_FORCE_INLINE {
+        irs::civil::Words parts;
+        if (!irs::civil::LoadDays(RawValues(input), count, parts.data())) {
+          return false;
+        }
+        for (idx_t row = 0; row < count; row++) {
+          parts[row] = OP::OfDay(parts[row]);
+        }
+        std::copy_n(parts.data(), count, result);
+        return true;
+      });
     }
 
    private:

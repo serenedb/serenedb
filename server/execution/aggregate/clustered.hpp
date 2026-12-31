@@ -140,19 +140,44 @@ struct ClusteredAggr {
       }
     }
 
+    template<typename Visit>
+      requires(CONSECUTIVE)
+    IRS_FORCE_INLINE void VisitWithNulls(idx_t from, Visit&& visit) const {
+      static constexpr int FEW_VALUES = 8;
+      const auto visit_valid = [&](idx_t row)
+                                 IRS_FORCE_INLINE { visit(row, true); };
+      for (const auto word :
+           ValidityWords(*validity, rows.begin + from, rows.begin + count)) {
+        if (word.valid == ValidityMask::EntryWithValidBits(word.rows) ||
+            std::popcount(word.valid) < FEW_VALUES) {
+          VisitValidWord(word, visit_valid);
+        } else {
+          for (idx_t i = 0; i < word.rows; ++i) {
+            visit(word.row + i, ((word.valid >> i) & 1) != 0);
+          }
+        }
+      }
+    }
+
    private:
     template<typename Visit>
     void VisitValidWords(idx_t from, Visit& visit) const {
-      for (const auto [row, size, valid] :
+      for (const auto word :
            ValidityWords(*validity, rows.begin + from, rows.begin + count)) {
-        if (valid == ValidityMask::EntryWithValidBits(size)) {
-          for (idx_t i = 0; i < size; ++i) {
-            visit(row + i);
-          }
-        } else {
-          for (auto bits = valid; bits != 0; bits &= bits - 1) {
-            visit(row + static_cast<idx_t>(std::countr_zero(bits)));
-          }
+        VisitValidWord(word, visit);
+      }
+    }
+
+    template<typename Visit>
+    IRS_FORCE_INLINE static void VisitValidWord(const ValidityWords::Word& word,
+                                                Visit& visit) {
+      if (word.valid == ValidityMask::EntryWithValidBits(word.rows)) {
+        for (idx_t i = 0; i < word.rows; ++i) {
+          visit(word.row + i);
+        }
+      } else {
+        for (auto bits = word.valid; bits != 0; bits &= bits - 1) {
+          visit(word.row + static_cast<idx_t>(std::countr_zero(bits)));
         }
       }
     }

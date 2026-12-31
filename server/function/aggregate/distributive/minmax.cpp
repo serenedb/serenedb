@@ -91,6 +91,14 @@ struct MinMaxBase {
 
 template<typename REDUCE_OP>
 struct NumericMinMaxBase : public MinMaxBase, public ClusteredStateCopy {
+  template<typename T>
+    requires(std::is_integral_v<T> || std::is_same_v<T, hugeint_t> ||
+             std::is_same_v<T, uhugeint_t> ||
+             (std::is_floating_point_v<T> && std::is_same_v<REDUCE_OP, Max>))
+  static T InsteadOfNull(T taken) {
+    return taken;
+  }
+
   template<typename INPUT_TYPE, typename STATE>
   static void Assign(STATE& state, INPUT_TYPE input, AggregateInputData&) {
     state.value = input;

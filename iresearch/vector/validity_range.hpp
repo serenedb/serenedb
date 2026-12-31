@@ -27,6 +27,16 @@
 
 namespace duckdb {
 
+template<typename T>
+IRS_FORCE_INLINE T ValueOr(T value, bool is_valid, T other) {
+  if constexpr (requires { T(value.upper, value.lower); }) {
+    return T(is_valid ? value.upper : other.upper,
+             is_valid ? value.lower : other.lower);
+  } else {
+    return is_valid ? value : other;
+  }
+}
+
 class ValidityWords {
  public:
   ValidityWords(const ValidityMask& mask, idx_t from, idx_t to)

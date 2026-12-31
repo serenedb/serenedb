@@ -73,7 +73,7 @@ JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
 WHERE r.ev_class = 'rune_watch'::regclass AND d.deptype = 'n';
 ----
 named_constants	source_columns
-0	4
+1	4
 
 statement ok
 DROP VIEW rune_watch;

@@ -290,7 +290,6 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
           break;
         case Kind::Role:
         case Kind::Database:
-        case Kind::Schema:
         case Kind::Tablespace:
           break;
         default:

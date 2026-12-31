@@ -265,13 +265,9 @@ static std::unique_ptr<ParsedExpression> NestedValueExpression(
                           type.id() == LogicalTypeId::LIST &&
                           ListValue::GetChildren(*value).empty();
   if (value && (value->IsNull() || empty_list)) {
-    auto result = std::make_unique<CaseExpression>();
-    result->CaseChecksMutable().push_back(
-      {ConstantExpression::Boolean(false),
-       NestedValueExpression(type, nullptr)});
-    result->ElseMutable() =
-      empty_list ? ListValueExpression({}) : ConstantExpression::Null();
-    return std::move(result);
+    return std::make_unique<CaseExpression>(
+      ConstantExpression::Boolean(false), NestedValueExpression(type, nullptr),
+      empty_list ? ListValueExpression({}) : ConstantExpression::Null());
   }
   if (type.id() == LogicalTypeId::MAP) {
     std::vector<Value> keys, values;

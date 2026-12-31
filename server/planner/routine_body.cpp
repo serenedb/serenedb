@@ -175,17 +175,13 @@ std::unique_ptr<QueryNode> RunForNothing(std::unique_ptr<QueryNode> body,
   row.push_back(std::make_unique<ColumnRefExpression>(alias));
   std::vector<std::unique_ptr<ParsedExpression>> hash;
   hash.push_back(FunctionExpression::Builtin("hash", std::move(row)));
-  auto all_rows_read = std::make_unique<CaseExpression>();
-  all_rows_read->CaseChecksMutable().push_back({
-    .when_expr = std::make_unique<OperatorExpression>(
-      ExpressionType::OPERATOR_IS_NULL,
-      FunctionExpression::Builtin("max", std::move(hash),
-                                  sdb::catalog::Kind::Aggregate)),
-    .then_expr = NullOf(type),
-  });
-  all_rows_read->ElseMutable() = NullOf(type);
+  auto all_rows_read = std::make_unique<OperatorExpression>(
+    ExpressionType::OPERATOR_IS_NULL,
+    FunctionExpression::Builtin("max", std::move(hash),
+                                sdb::catalog::Kind::Aggregate));
   return SelectNode::Of(
-    std::move(all_rows_read),
+    std::make_unique<CaseExpression>(std::move(all_rows_read), NullOf(type),
+                                     NullOf(type)),
     std::make_unique<SubqueryRef>(
       std::make_unique<SelectStatement>(std::move(body)), alias));
 }
@@ -216,13 +212,8 @@ std::unique_ptr<QueryNode> UnlessNull(std::unique_ptr<QueryNode> body,
 
 std::unique_ptr<ParsedExpression> UnlessNull(
   std::unique_ptr<ParsedExpression> body, std::span<const Identifier> names) {
-  auto checked = std::make_unique<CaseExpression>();
-  checked->CaseChecksMutable().push_back({
-    .when_expr = HasNullArgument(names),
-    .then_expr = ConstantExpression::Null(),
-  });
-  checked->ElseMutable() = std::move(body);
-  return checked;
+  return std::make_unique<CaseExpression>(
+    HasNullArgument(names), ConstantExpression::Null(), std::move(body));
 }
 
 bool Writes(const QueryNode& body) {

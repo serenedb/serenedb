@@ -885,21 +885,17 @@ static std::unique_ptr<SelectNode> PlanPatternWindow(
     // would be.
     std::vector<std::unique_ptr<ParsedExpression>> length;
     length.push_back(spans->Copy());
-    CaseCheck matched;
-    matched.when_expr = std::make_unique<ComparisonExpression>(
+    auto matched = std::make_unique<ComparisonExpression>(
       ExpressionType::COMPARE_GREATERTHAN,
       FunctionExpression::Builtin("len", std::move(length)),
       ConstantExpression::Integer(0));
-    matched.then_expr = spans->Copy();
     std::vector<std::unique_ptr<ParsedExpression>> nothing;
     nothing.push_back(std::make_unique<CastExpression>(
       ListType::GetChildType(WindowMatchRecognizeExecutor::ResultType()),
       ConstantExpression::Null()));
-    auto keep_row = std::make_unique<CaseExpression>();
-    keep_row->CaseChecksMutable().push_back(std::move(matched));
-    keep_row->ElseMutable() =
-      FunctionExpression::Builtin("list_value", std::move(nothing));
-    spans = std::move(keep_row);
+    spans = std::make_unique<CaseExpression>(
+      std::move(matched), std::move(spans),
+      FunctionExpression::Builtin("list_value", std::move(nothing)));
   }
   std::vector<std::unique_ptr<ParsedExpression>> spans_argument;
   spans_argument.push_back(std::move(spans));
@@ -918,13 +914,8 @@ static std::unique_ptr<ParsedExpression> OnlyWhenMatchedRow(
   auto matched = std::make_unique<OperatorExpression>(
     ExpressionType::OPERATOR_IS_NOT_NULL,
     std::make_unique<ColumnRefExpression>(Identifier(state)));
-  auto result = std::make_unique<CaseExpression>();
-  CaseCheck check;
-  check.when_expr = std::move(matched);
-  check.then_expr = std::move(value);
-  result->CaseChecksMutable().push_back(std::move(check));
-  result->ElseMutable() = ConstantExpression::Null();
-  return std::move(result);
+  return std::make_unique<CaseExpression>(std::move(matched), std::move(value),
+                                          ConstantExpression::Null());
 }
 
 //! How the output names what the measures computed: the name the user gave it,

@@ -23,7 +23,6 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
-#include "server/function/scalar/date/fast_strftime.hpp"
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 #include "server/function/scalar/timestamptz/strptime.hpp"
@@ -34,23 +33,20 @@ namespace duckdb {
 namespace {
 
 struct StrfTimeBindData : public FunctionData {
-  explicit StrfTimeBindData(StrfTimeFormat format_p,
-                            std::string format_string_p, bool is_null)
-    : format(std::move(format_p)),
-      format_string(std::move(format_string_p)),
-      is_null(is_null) {}
+  explicit StrfTimeBindData(StrfTimeFormat format_p, bool is_null)
+    : format(std::move(format_p)), is_null(is_null) {}
 
   StrfTimeFormat format;
-  std::string format_string;
   bool is_null;
 
   std::unique_ptr<FunctionData> Copy() const override {
-    return std::make_unique<StrfTimeBindData>(format, format_string, is_null);
+    return std::make_unique<StrfTimeBindData>(format, is_null);
   }
 
   bool Equals(const FunctionData& other_p) const override {
     auto& other = downCast<StrfTimeBindData>(other_p);
-    return format_string == other.format_string;
+    return is_null == other.is_null &&
+           format.format_specifier == other.format.format_specifier;
   }
 };
 
@@ -59,15 +55,15 @@ std::unique_ptr<FunctionData> StrfTimeBindFunction(
   BindScalarFunctionInput& input) {
   auto format_idx = REVERSED ? 0U : 1U;
   Value options_str = input.GetConstant(format_idx);
-  auto format_string = options_str.GetValue<std::string>();
   StrfTimeFormat format;
   bool is_null = options_str.IsNull();
   if (!is_null) {
     StrTimeFormat::ParseOrThrow(
-      format_string, format,
+      options_str.GetValue<std::string>(), format,
       input.GetArguments()[format_idx]->GetQueryLocation());
+    format.KeepPlan();
   }
-  return std::make_unique<StrfTimeBindData>(format, format_string, is_null);
+  return std::make_unique<StrfTimeBindData>(std::move(format), is_null);
 }
 
 template<typename T, bool REVERSED>
@@ -85,11 +81,6 @@ void StrfTimeFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   } else if constexpr (std::is_same_v<T, timestamp_ns_t>) {
     info.format.ConvertTimestampNSVector(input, result);
   } else {
-    FastStrftime fast;
-    if (fast.Compile(info.format_string)) {
-      fast.Execute(input, result);
-      return;
-    }
     info.format.ConvertTimestampVector(input, result);
   }
 }

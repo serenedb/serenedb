@@ -86,11 +86,11 @@ A Bloom filter lets a query on a highly selective condition, such as one value o
 
 -   Integer types: `TINYINT`, `UTINYINT`, `SMALLINT`, `USMALLINT`, `INTEGER`, `UINTEGER`, `BIGINT`, `UBIGINT`, `HUGEINT`, `UHUGEINT`
 -   Floating-point types: `FLOAT`, `DOUBLE`
--   `DECIMAL` with a precision of 18 or less
+-   `DECIMAL`
 -   `VARCHAR`, `BLOB` and `UUID`
 -   Date and time types: `DATE`, `TIME`, `TIMETZ`, `TIMESTAMP`, `TIMESTAMPTZ`, `INTERVAL`
 
-A `BOOLEAN` column and a `DECIMAL` column with a precision above 18 get no Bloom filter.
+A `BOOLEAN` column gets no Bloom filter.
 
 `parquet_bloom_probe(filename, column_name, value)` tells you, for each row group, whether its Bloom filter rules out the value in that column. `bloom_filter_excludes` is `true` for a row group the filter excludes:
 

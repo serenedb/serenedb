@@ -12,6 +12,7 @@
 #pragma once
 
 #include "common/xxhash.h"
+#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/uuid.hpp"
@@ -204,26 +205,34 @@ struct ParquetIntervalOperator : public BaseParquetOperator {
   }
 };
 
-struct ParquetUUIDOperator : public BaseParquetOperator {
+struct ParquetFixedBytesOperator : public BaseParquetOperator {
+  template<typename SRC, typename TGT>
+  static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
+    return std::make_unique<MinMaxStatistics<TGT>>(TGT::Highest(),
+                                                   TGT::Lowest());
+  }
+
+  template<typename SRC, typename TGT>
+  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
+    downCast<MinMaxStatistics<TGT>>(*stats).Update(target_value);
+  }
+};
+
+struct ParquetUUIDOperator : public ParquetFixedBytesOperator {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {
     TGT result;
     BaseUUID::ToBlob(input, result.bytes);
     return result;
   }
+};
 
+struct ParquetDecimalOperator : public ParquetFixedBytesOperator {
   template<typename SRC, typename TGT>
-  static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    TGT highest;
-    TGT lowest;
-    memset(highest.bytes, 0xFF, sizeof(highest.bytes));
-    memset(lowest.bytes, 0, sizeof(lowest.bytes));
-    return std::make_unique<MinMaxStatistics<TGT>>(highest, lowest);
-  }
-
-  template<typename SRC, typename TGT>
-  static void HandleStats(ColumnWriterStatistics* stats, TGT target_value) {
-    downCast<MinMaxStatistics<TGT>>(*stats).Update(target_value);
+  static TGT Operation(SRC input) {
+    TGT result;
+    Decimal::EncodeBigEndian(input, sizeof(result.bytes), result.bytes);
+    return result;
   }
 };
 

@@ -223,7 +223,6 @@ sdb_unity_sources(
     parquet/writer/array.cpp
     parquet/writer/boolean.cpp
     parquet/writer/convert_variant.cpp
-    parquet/writer/decimal.cpp
     parquet/writer/enum.cpp
     parquet/writer/list.cpp
     parquet/writer/primitive.cpp

@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/parquet/column_writer.hpp"
@@ -73,13 +72,7 @@ class MinMaxStatistics : public ColumnWriterStatistics {
 
  private:
   static std::string Encode(const T& value) {
-    if constexpr (std::is_same_v<T, hugeint_t>) {
-      data_t bytes[sizeof(T)];
-      Decimal::EncodeBigEndian(value, sizeof(T), bytes);
-      return std::string(const_char_ptr_cast(bytes), sizeof(T));
-    } else {
-      return std::string(const_char_ptr_cast(&value), sizeof(T));
-    }
+    return std::string(const_char_ptr_cast(&value), sizeof(T));
   }
 };
 

@@ -5179,21 +5179,21 @@ TEST(ColNumericKernelsTest, ExpandsRunsOfEveryWidthAndLength) {
       for (size_t rows = 0; rows <= 70; ++rows) {
         SCOPED_TRACE(testing::Message()
                      << sizeof(U) << " " << one_in << " " << rows);
-        std::vector<uint8_t> ended(rows);
+        std::vector<uint64_t> ended(2);
         std::vector<U> runs{static_cast<U>(Mix(rows + one_in))};
         std::vector<U> expected;
         for (size_t i = 0; i != rows; ++i) {
           expected.push_back(runs.back());
           if (one_in != 0 && Mix(i * 131 + rows + one_in) % one_in == 0) {
-            ended[i] = 0xFF;
+            ended[i / 64] |= uint64_t{1} << i % 64;
             runs.push_back(static_cast<U>(Mix(runs.size() * 977 + rows)));
           }
         }
         runs.resize(runs.size() + irs::codecs::numeric::kRunPad);
         expected.push_back(U{0x5a});
         std::vector<T> out(rows + 1, std::bit_cast<T>(U{0x5a}));
-        irs::codecs::numeric::ExpandMarkedRuns(ended.data(), runs.data(), rows,
-                                               out.data());
+        irs::codecs::numeric::ExpandRuns(ended.data(), runs.data(), rows,
+                                         out.data());
         ASSERT_EQ(
           std::memcmp(out.data(), expected.data(), expected.size() * sizeof(U)),
           0);
@@ -5250,6 +5250,34 @@ TEST(ColNumericKernelsTest, ExpandsRunsFromAnyRowOverAnyCount) {
   check.template operator()<uint16_t>();
   check.template operator()<uint32_t>();
   check.template operator()<uint64_t>();
+}
+
+TEST(ColNumericKernelsTest, MarksEndsInWindowsThatBeginBeforeTheirFrame) {
+  constexpr uint32_t kRows = 5 * STANDARD_VECTOR_SIZE;
+  for (const uint64_t longest : {1, 6, 40, 700}) {
+    std::vector<uint32_t> ends;
+    while (ends.empty() || ends.back() != kRows) {
+      const auto last = ends.empty() ? 0 : ends.back();
+      const auto length = 1 + Mix(ends.size() * 31 + longest) % longest;
+      ends.push_back(std::min<uint32_t>(last + length, kRows));
+    }
+    for (const uint32_t before : {0U, 1U, 13U, 63U}) {
+      for (const uint32_t rows : {64U, 100U, 2048U, 2111U, 8192U}) {
+        SCOPED_TRACE(testing::Message()
+                     << longest << " " << before << " " << rows);
+        std::vector<uint64_t> ended(kRows / 64 + 1, ~uint64_t{0});
+        const auto next = irs::codecs::numeric::MarkRunEnds(
+          std::span<const uint32_t>{ends}, 0, 0U - before, rows, ended.data());
+        size_t run = 0;
+        for (uint32_t row = 0; row != rows; ++row) {
+          const bool ends_here = ends[run] + before == row + 1;
+          ASSERT_EQ(ended[row / 64] >> row % 64 & 1, ends_here) << row;
+          run += ends_here;
+        }
+        EXPECT_EQ(next, run);
+      }
+    }
+  }
 }
 
 TEST(ColNumericKernelsTest, PacksEveryWidthOfEveryType) {

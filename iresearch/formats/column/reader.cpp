@@ -1101,12 +1101,8 @@ void ColumnReader::RunEnds(ScanState& s, RunWindow& window) const {
   const auto offset = static_cast<uint32_t>(window.Begin() - runs.begin);
   const auto rows = static_cast<uint32_t>(window.End() - window.Begin());
   if (runs.ends[runs.run] <= offset + rows) {
-    for (uint32_t at = 0; at < rows; at += STANDARD_VECTOR_SIZE) {
-      runs.next_run = codecs::numeric::MarkRunEnds(
-        runs.ends, runs.next_run, offset + at,
-        std::min<uint32_t>(rows - at, STANDARD_VECTOR_SIZE),
-        runs.ended.data() + at / kBits);
-    }
+    runs.next_run = codecs::numeric::MarkRunEnds(
+      runs.ends, runs.next_run, offset, rows, runs.ended.data());
     window.AddEnds(runs.ended.data());
   }
   window.StopAt(runs.next_run == runs.ends.size()

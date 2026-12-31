@@ -164,16 +164,24 @@ class RunWindow {
 
   Picked Pick(const uint64_t* bits) const noexcept {
     Picked picked;
+    uint64_t packed = 0;
+    uint32_t at = 0;
     for (auto word = _from; word != _to; ++word) {
-      if (_kept[word] == 0) {
+      const auto kept = _kept[word];
+      if (kept == 0) {
         continue;
       }
-      const auto found = CompressBits(bits[word], _kept[word]);
-      const auto at = _before[word] - _before[_from];
-      picked.words[at / kBits] |= found << at % kBits;
-      picked.words[at / kBits + 1] |= found >> 1 >> (kBits - 1 - at % kBits);
+      const auto found = CompressBits(bits[word], kept);
+      const auto shift = at % kBits;
+      const auto next = at + std::popcount(kept);
+      packed |= found << shift;
+      picked.words[at / kBits] = packed;
+      packed =
+        next / kBits == at / kBits ? packed : found >> 1 >> (kBits - 1 - shift);
       picked.count += std::popcount(found);
+      at = next;
     }
+    picked.words[at / kBits] = packed;
     return picked;
   }
 

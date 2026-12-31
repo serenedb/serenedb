@@ -212,7 +212,7 @@ class TextRows {
 
  private:
   void WriteRows(std::span<const TextColumn> columns, const TextRowShape& shape,
-                 idx_t first, idx_t rows);
+                 idx_t first, idx_t rows, char** row_cursors);
 
   irs::ScratchVector<uint32_t> field_sizes;
   std::vector<idx_t> row_sizes;

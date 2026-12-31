@@ -604,6 +604,19 @@ def test_bulk_bare_url_with_line_index(conn, index):
     assert body["error"]["type"] == "illegal_argument_exception"
 
 
+@pytest.mark.parametrize("line", [
+    "", "x", "[]", "{}", '{"index":5}', '{"index":{"_id":"1"}}',
+    '{"index":{"_index":5}}', '{"index":{"_index":',
+])
+def test_a_bulk_request_without_an_index_is_refused(conn, line):
+    conn.request("POST", "/_bulk", body=line + '\n{"f":1}\n')
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    assert response.status == 400
+    assert body["error"]["reason"] == (
+        "an index is required in the request URL or in the action metadata")
+
+
 def test_invalid_utf8_in_path(conn, index):
     status, body = _request(conn, "GET", f"/{index}/_doc/%FF")
     assert status == 404

@@ -1046,7 +1046,9 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
       src.ForEachListElement([&] {
         typename T::value_type v;
         self(v);
-        value.emplace(std::move(v));
+        [[maybe_unused]] const bool emplaced =
+          value.emplace(std::move(v)).second;
+        SDB_ASSERT(emplaced);
       });
     } else if constexpr (detail::IsContainer<T>) {
       value.clear();

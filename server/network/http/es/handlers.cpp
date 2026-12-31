@@ -30,7 +30,6 @@
 #include <simdjson.h>
 
 #include <array>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -94,29 +93,9 @@ std::string CallSql(std::string_view function, std::string_view index) {
                       duckdb::SQLString::ToString(index), ")");
 }
 
-yaclib::Task<std::string> ReadMapping(RequestContext& ctx,
-                                      std::string_view index,
-                                      http::HttpResponseWriter& writer) {
-  auto result =
-    co_await RunSql(ctx, CallSql("es_mapping", index), writer, index);
-  if (!result) {
-    co_return {};
-  }
-  co_return std::string{ColumnTexts{*result, 0, CellText::kSqlText}[0]};
-}
-
-yaclib::Task<std::optional<int64_t>> CountRows(
-  RequestContext& ctx, std::string_view relation, std::string_view where,
-  std::string_view index, http::HttpResponseWriter& writer) {
-  auto sql = absl::StrCat("SELECT count(*) FROM ", relation);
-  if (!where.empty()) {
-    absl::StrAppend(&sql, " WHERE ", where);
-  }
-  auto result = co_await RunSql(ctx, sql, writer, index);
-  if (!result) {
-    co_return std::nullopt;
-  }
-  co_return ColumnValues<int64_t>(*result, 0).front();
+std::string CountSql(std::string_view relation, std::string_view where) {
+  return absl::StrCat("SELECT count(*) FROM ", relation,
+                      where.empty() ? "" : " WHERE ", where);
 }
 
 std::optional<std::string> ReadTextBody(const HttpRequest& request,
@@ -238,14 +217,19 @@ struct BulkTarget {
 // The official clients post to bare /_bulk and route via per-line _index;
 // peek the FIRST action line for it (es_bulk enforces that every line names
 // the same index -- multi-index bulks are not supported).
-std::string FirstActionIndex(std::string_view body) {
-  utils::JsonParser json;
-  std::map<std::string, BulkTarget> action;
-  if (!utils::ReadJson(json, body.substr(0, body.find('\n')), action) ||
-      action.empty()) {
-    return {};
+std::string FirstActionIndex(std::string_view body, size_t capacity) {
+  BulkTarget target;
+  try {
+    utils::JsonParser json;
+    if (json.Parse(body.substr(0, body.find('\n')), capacity) ==
+        simdjson::SUCCESS) {
+      utils::JsonSource action{json.Document()};
+      action.ForEachObjectField(
+        [&](std::string_view) { irs::utils::ReadObject(action, target); });
+    }
+  } catch (const irs::SqlError&) {
   }
-  return std::move(action.begin()->second._index);
+  return std::move(target._index);
 }
 
 constexpr size_t kBulkResponseFlushBytes = 64 << 10;
@@ -298,7 +282,7 @@ class BulkHandler final : public HttpHandler {
                                 padded.size() - simdjson::SIMDJSON_PADDING};
     std::string index{request.Param("index")};
     if (index.empty()) {
-      index = FirstActionIndex(body);
+      index = FirstActionIndex(body, padded.size());
     }
     if (index.empty()) {
       WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
@@ -498,7 +482,10 @@ struct ScrollState {
 };
 
 std::string EncodeScrollId(const ScrollState& state) {
-  return absl::WebSafeBase64Escape(utils::ToJson(state));
+  utils::JsonBuilder json;
+  utils::JsonSink sink{json};
+  irs::utils::WriteObject(sink, state);
+  return absl::WebSafeBase64Escape(json.View());
 }
 
 bool DecodeScrollId(std::string_view id, ScrollState& state) {
@@ -717,11 +704,13 @@ yaclib::Task<bool> RunAggregation(
 yaclib::Task<bool> FetchFieldTypes(RequestContext& ctx, std::string_view index,
                                    FieldTypes& fields,
                                    http::HttpResponseWriter& writer) {
-  const auto mapping = co_await ReadMapping(ctx, index, writer);
-  if (mapping.empty()) {
+  auto result =
+    co_await RunSql(ctx, CallSql("es_mapping", index), writer, index);
+  if (!result) {
     co_return false;
   }
-  if (!ParseFieldTypes(mapping, fields)) {
+  const ColumnTexts mapping{*result, 0, CellText::kSqlText};
+  if (!ParseFieldTypes(mapping[0], fields)) {
     WriteError(writer, HttpStatus::InternalServerError, "exception",
                "malformed index mapping");
     co_return false;
@@ -852,12 +841,12 @@ class SearchHandler final : public HttpHandler {
     int64_t total = spec.from + static_cast<int64_t>(rows);
     if (static_cast<int64_t>(rows) == spec.size ||
         (rows == 0 && spec.from > 0)) {
-      const auto count =
-        co_await CountRows(ctx, relation, spec.where, index, writer);
+      auto count = co_await RunSql(ctx, CountSql(relation, spec.where), writer,
+                                   index);
       if (!count) {
         co_return {};
       }
-      total = *count;
+      total = ColumnValues<int64_t>(*count, 0).front();
     }
 
     // Filter-only queries score a constant 1.0; field sorts render null
@@ -971,8 +960,8 @@ class SearchHandler final : public HttpHandler {
     }
 
     const auto relation = SearchRelation(index, spec);
-    const auto count =
-      co_await CountRows(ctx, relation, spec.where, index, writer);
+    auto count =
+      co_await RunSql(ctx, CountSql(relation, spec.where), writer, index);
     if (!count) {
       co_return {};
     }
@@ -981,7 +970,7 @@ class SearchHandler final : public HttpHandler {
       .index = std::string{index},
       .query = std::move(spec.query_raw),
       .size = spec.size,
-      .total = *count,
+      .total = ColumnValues<int64_t>(*count, 0).front(),
       .include_source = spec.include_source,
     };
     auto result =
@@ -1007,10 +996,13 @@ class ScrollHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) override {
     const auto start = duckdb::TimePoint::Tick();
     ScrollBody body{.scroll_id = std::string{request.Query("scroll_id")}};
-    if (utils::JsonParser json;
-        body.scroll_id.empty() &&
-        (!utils::ReadJson(json, FlattenBody(request.body), body) ||
-         body.scroll_id.empty())) {
+    if (body.scroll_id.empty()) {
+      utils::JsonParser json;
+      if (!utils::ReadJson(json, FlattenBody(request.body), body)) {
+        body.scroll_id.clear();
+      }
+    }
+    if (body.scroll_id.empty()) {
       WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
                  "scroll_id is required");
       co_return {};
@@ -1067,13 +1059,14 @@ class CountHandler final : public HttpHandler {
     if (!ParseCountBody(FlattenBody(request.body), fields, spec, writer)) {
       co_return {};
     }
-    const auto count = co_await CountRows(ctx, SearchRelation(index, spec),
-                                          spec.where, index, writer);
-    if (!count) {
+    auto result = co_await RunSql(
+      ctx, CountSql(SearchRelation(index, spec), spec.where), writer, index);
+    if (!result) {
       co_return {};
     }
+    const auto count = ColumnValues<int64_t>(*result, 0).front();
     WriteJson(writer, HttpStatus::Ok,
-              absl::StrCat("{\"count\":", *count,
+              absl::StrCat("{\"count\":", count,
                            ",\"_shards\":{\"total\":1,\"successful\":1,"
                            "\"skipped\":0,\"failed\":0}}"));
     co_return {};
@@ -1147,11 +1140,12 @@ class CreateIndexHandler final : public HttpHandler {
       absl::StrCat("CALL es_create_index(", duckdb::SQLString::ToString(index),
                    ", ", duckdb::SQLString::ToString(*body), ")");
     if (co_await RunSql(ctx, sql, writer)) {
-      WriteJson(
-        writer, HttpStatus::Ok,
-        absl::StrCat(R"({"acknowledged":true,"shards_acknowledged":true,)"
-                     R"("index":)",
-                     utils::ToJson(index), "}"));
+      utils::JsonBuilder sb;
+      sb.AppendRaw(
+        R"({"acknowledged":true,"shards_acknowledged":true,"index":)");
+      sb.AppendQuoted(index);
+      sb.AppendRaw("}");
+      WriteJson(writer, HttpStatus::Ok, sb.View());
     }
     co_return {};
   }
@@ -1163,12 +1157,19 @@ class MappingHandler final : public HttpHandler {
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
     const auto index = request.Param("index");
-    if (const auto mapping = co_await ReadMapping(ctx, index, writer);
-        !mapping.empty()) {
-      WriteJson(writer, HttpStatus::Ok,
-                absl::StrCat("{", utils::ToJson(index), R"(:{"mappings":)",
-                             mapping, "}}"));
+    auto result =
+      co_await RunSql(ctx, CallSql("es_mapping", index), writer, index);
+    if (!result) {
+      co_return {};
     }
+    const ColumnTexts mapping{*result, 0, CellText::kSqlText};
+    utils::JsonBuilder sb;
+    sb.AppendRaw("{");
+    sb.AppendQuoted(index);
+    sb.AppendRaw(R"(:{"mappings":)");
+    sb.AppendRaw(mapping[0]);
+    sb.AppendRaw("}}");
+    WriteJson(writer, HttpStatus::Ok, sb.View());
     co_return {};
   }
 };
@@ -1185,31 +1186,34 @@ class CatIndicesHandler final : public HttpHandler {
       co_return {};
     }
     const bool json = request.Query("format") == "json";
-    std::string body;
+    utils::JsonBuilder body;
     if (json) {
-      body.push_back('[');
+      body.StartArray();
     }
     const ColumnTexts indexes{*result, 0, CellText::kSqlText};
     const auto docs_counts = ColumnValues<int64_t>(*result, 1);
     for (size_t row = 0; row < indexes.size(); ++row) {
-      const auto index = indexes[row];
-      const auto docs = docs_counts[row];
       if (json) {
-        absl::StrAppend(
-          &body, row > 0 ? "," : "",
-          R"({"health":"green","status":"open","index":)", utils::ToJson(index),
-          R"(,"uuid":"_na_","pri":"1","rep":"0","docs.count":")", docs,
+        body.AppendRaw(row > 0 ? "," : "");
+        body.AppendRaw(R"({"health":"green","status":"open","index":)");
+        body.AppendQuoted(indexes[row]);
+        body.AppendRaw(R"(,"uuid":"_na_","pri":"1","rep":"0","docs.count":")");
+        body.Append(docs_counts[row]);
+        body.AppendRaw(
           R"(","docs.deleted":"0","store.size":"0b","pri.store.size":"0b"})");
       } else {
-        absl::StrAppend(&body, "green open ", index, " _na_ 1 0 ", docs,
-                        " 0 0b 0b\n");
+        body.AppendRaw("green open ");
+        body.AppendRaw(indexes[row]);
+        body.AppendRaw(" _na_ 1 0 ");
+        body.Append(docs_counts[row]);
+        body.AppendRaw(" 0 0b 0b\n");
       }
     }
     if (json) {
-      body.push_back(']');
-      WriteJson(writer, HttpStatus::Ok, body);
+      body.EndArray();
+      WriteJson(writer, HttpStatus::Ok, body.View());
     } else {
-      WriteText(writer, HttpStatus::Ok, body);
+      WriteText(writer, HttpStatus::Ok, body.View());
     }
     co_return {};
   }
@@ -1439,16 +1443,22 @@ class IndexInfoHandler final : public HttpHandler {
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
     const auto index = request.Param("index");
-    const auto mapping = co_await ReadMapping(ctx, index, writer);
-    if (mapping.empty()) {
+    auto result =
+      co_await RunSql(ctx, CallSql("es_mapping", index), writer, index);
+    if (!result) {
       co_return {};
     }
-    const auto name = utils::ToJson(index);
-    WriteJson(writer, HttpStatus::Ok,
-              absl::StrCat("{", name, R"(:{"aliases":{},"mappings":)", mapping,
-                           R"(,"settings":{"index":{"number_of_shards":"1",)"
-                           R"("number_of_replicas":"0","provided_name":)",
-                           name, "}}}}"));
+    const ColumnTexts mapping{*result, 0, CellText::kSqlText};
+    utils::JsonBuilder sb;
+    sb.AppendRaw("{");
+    sb.AppendQuoted(index);
+    sb.AppendRaw(R"(:{"aliases":{},"mappings":)");
+    sb.AppendRaw(mapping[0]);
+    sb.AppendRaw(R"(,"settings":{"index":{"number_of_shards":"1",)"
+                 R"("number_of_replicas":"0","provided_name":)");
+    sb.AppendQuoted(index);
+    sb.AppendRaw("}}}}");
+    WriteJson(writer, HttpStatus::Ok, sb.View());
     co_return {};
   }
 };

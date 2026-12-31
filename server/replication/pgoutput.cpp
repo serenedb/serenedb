@@ -48,8 +48,9 @@ RelationMessage ReadRelation(irs::pg::WireReader& c) {
     auto& column = m.columns.emplace_back();
     column.is_key = (c.Read<char>() & 1) != 0;
     column.name = c.Text();
-    column.type_oid = c.Read<uint32_t>();
-    column.type_modifier = c.Read<int32_t>();
+    if (!c.Read(column.type_oid, column.type_modifier)) [[unlikely]] {
+      break;
+    }
   }
   return m;
 }
@@ -58,23 +59,19 @@ PgOutputMessage Decode(irs::pg::WireReader& c, bool in_stream) {
   const auto tag = c.Read<char>();
   const auto streamed_xid = [&] {
     if (in_stream) {
-      c.Read<uint32_t>();
+      c.Take(sizeof(uint32_t));
     }
   };
   switch (tag) {
     case 'B': {
       BeginMessage m;
-      m.final_lsn = c.Read<uint64_t>();
-      m.commit_time = c.Read<int64_t>();
-      m.xid = c.Read<uint32_t>();
+      c.Read(m.final_lsn, m.commit_time, m.xid);
       return m;
     }
     case 'C': {
       CommitMessage m;
-      c.Read<char>();
-      m.commit_lsn = c.Read<uint64_t>();
-      m.end_lsn = c.Read<uint64_t>();
-      m.commit_time = c.Read<int64_t>();
+      c.Take(1);
+      c.Read(m.commit_lsn, m.end_lsn, m.commit_time);
       return m;
     }
     case 'R':
@@ -126,13 +123,7 @@ PgOutputMessage Decode(irs::pg::WireReader& c, bool in_stream) {
       const auto flags = c.Read<char>();
       m.cascade = (flags & 1) != 0;
       m.restart_identity = (flags & 2) != 0;
-      if (c.Left() / sizeof(uint32_t) < relations) {
-        ThrowMalformed("truncated message");
-      }
-      m.relation_ids.reserve(relations);
-      for (uint32_t i = 0; i < relations; ++i) {
-        m.relation_ids.push_back(c.Read<uint32_t>());
-      }
+      m.relation_ids = c.ReadList<uint32_t>(relations);
       return m;
     }
     case 'Y': {
@@ -161,16 +152,13 @@ PgOutputMessage Decode(irs::pg::WireReader& c, bool in_stream) {
     case 'c': {
       StreamCommitMessage m;
       m.xid = c.Read<uint32_t>();
-      c.Read<char>();
-      m.commit_lsn = c.Read<uint64_t>();
-      m.end_lsn = c.Read<uint64_t>();
-      m.commit_time = c.Read<int64_t>();
+      c.Take(1);
+      c.Read(m.commit_lsn, m.end_lsn, m.commit_time);
       return m;
     }
     case 'A': {
       StreamAbortMessage m;
-      m.xid = c.Read<uint32_t>();
-      m.subxid = c.Read<uint32_t>();
+      c.Read(m.xid, m.subxid);
       return m;
     }
     default:

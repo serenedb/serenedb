@@ -371,5 +371,26 @@ TEST(PgWire, ReaderStopsAtTheFirstMissingByte) {
   EXPECT_TRUE(empty.Ok());
 }
 
+TEST(PgWire, ReaderReadsSeveralValuesOrNone) {
+  const std::string message{"\0\0\0\7\0\x2a\0\0\0\1\0\0\0\2\0\0\0", 17};
+  WireReader reader{message};
+  uint32_t type = 0;
+  int16_t size = 0;
+  EXPECT_TRUE(reader.Read(type, size));
+  EXPECT_EQ(type, 7u);
+  EXPECT_EQ(size, 42);
+  EXPECT_EQ(reader.ReadList<uint32_t>(2), (std::vector<uint32_t>{1, 2}));
+  EXPECT_TRUE(reader.ReadList<uint32_t>(0).empty());
+  EXPECT_TRUE(reader.Ok());
+  EXPECT_EQ(reader.Left(), 3u);
+  EXPECT_FALSE(reader.Read(type));
+  EXPECT_FALSE(reader.Ok());
+  EXPECT_EQ(type, 7u);
+
+  WireReader cut{message};
+  EXPECT_TRUE(cut.ReadList<uint32_t>(5).empty());
+  EXPECT_FALSE(cut.Ok());
+}
+
 }  // namespace
 }  // namespace irs::pg

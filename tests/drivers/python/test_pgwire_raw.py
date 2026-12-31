@@ -898,6 +898,7 @@ def test_bind_param_count_mismatch_is_08p01(conn):
         ("B", _cstr("") + b"unterminated", "malformed Bind message"),
         ("B", _cstr("") + _cstr("one") + b"\0", "malformed Bind message"),
         ("B", _cstr("") + _cstr("one") + b"\0\1\0", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0\1\0\2", "invalid format code: 2"),
         ("B", _cstr("") + _cstr("one") + b"\0\0", "malformed Bind message"),
         ("B", _cstr("") + _cstr("one") + b"\0\0\0\1\0\0", "malformed Bind message"),
         ("B", _cstr("") + _cstr("one") + b"\0\0\0\1" + struct.pack("!i", 2) + b"1",
@@ -924,6 +925,16 @@ def test_a_broken_message_is_refused_and_the_session_goes_on(
     refused = errors(conn.drain_to_ready())
     assert [(e["C"], e["M"]) for e in refused] == [("08P01", problem)]
     assert first_field(conn.run_ok("select 7")) == b"7"
+
+
+def test_a_message_over_the_size_limit_ends_the_session():
+    conn = WireConn()
+    with conn.sock:
+        conn.sock.sendall(b"Q" + struct.pack("!I", 0x7FFFFFFF))
+        (refused,) = errors([conn.read_msg()])
+        assert (refused["S"], refused["C"], refused["M"]) == (
+            "FATAL", "54000", "incoming message exceeds maximum size")
+        assert conn.sock.recv(1) == b""
 
 
 def test_fast_path_function_call_rejected_gracefully(conn):

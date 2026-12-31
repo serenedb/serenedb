@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
@@ -87,6 +88,30 @@ class WireReader {
       return {};
     }
     return absl::big_endian::Load<T>(std::exchange(_at, _at + sizeof(T)));
+  }
+
+  template<typename... T>
+  bool Read(T&... values) noexcept {
+    constexpr size_t kSize = (sizeof(T) + ...);
+    if (Left() < kSize) [[unlikely]] {
+      Fail();
+      return false;
+    }
+    const char* at = std::exchange(_at, _at + kSize);
+    ((values = absl::big_endian::Load<T>(std::exchange(at, at + sizeof(T)))),
+     ...);
+    return true;
+  }
+
+  template<typename T, typename Value = T>
+  std::vector<Value> ReadList(size_t count) {
+    const auto list = Take(count * sizeof(T));
+    std::vector<Value> values;
+    values.reserve(list.size() / sizeof(T));
+    for (size_t at = 0; at != list.size(); at += sizeof(T)) {
+      values.push_back(absl::big_endian::Load<T>(list.data() + at));
+    }
+    return values;
   }
 
  private:

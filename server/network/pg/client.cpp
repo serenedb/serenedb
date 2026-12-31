@@ -205,15 +205,12 @@ bool Result::Describe(std::string_view payload) {
   const auto count = message.Read<uint16_t>();
   _fields.reserve(count);
   for (uint16_t i = 0; i != count; ++i) {
-    _fields.push_back({
-      .name = std::string{message.Text()},
-      .table = message.Read<uint32_t>(),
-      .column = message.Read<int16_t>(),
-      .type = message.Read<uint32_t>(),
-      .size = message.Read<int16_t>(),
-      .modifier = message.Read<int32_t>(),
-      .format = message.Read<int16_t>(),
-    });
+    auto& field = _fields.emplace_back();
+    field.name = message.Text();
+    if (!message.Read(field.table, field.column, field.type, field.size,
+                      field.modifier, field.format)) {
+      return false;
+    }
   }
   return message.Ok();
 }
@@ -872,13 +869,8 @@ bool Connection::Collect(std::string_view query, Result* result,
       case PQ_MSG_PARAMETER_DESCRIPTION:
         if (result) {
           WireReader message{payload};
-          const auto count = message.Read<uint16_t>();
-          auto& types = result->_parameter_types;
-          types.clear();
-          types.reserve(count);
-          for (uint16_t i = 0; i != count; ++i) {
-            types.push_back(message.Read<uint32_t>());
-          }
+          result->_parameter_types =
+            message.ReadList<uint32_t>(message.Read<uint16_t>());
           if (!message.Ok()) {
             return broken("insufficient data in \"t\" message");
           }

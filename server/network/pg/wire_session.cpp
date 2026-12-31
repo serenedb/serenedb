@@ -1637,13 +1637,10 @@ auto PgWireSession::ReadParse(std::string_view payload) -> ParseRequest {
     .name = message.Text(),
     .query = message.Text(),
   };
-  _command_text = request.query;
-  const auto num_params = message.Read<uint16_t>();
-  request.param_oids.reserve(num_params);
-  for (uint16_t i = 0; i < num_params; ++i) {
-    request.param_oids.push_back(message.Read<uint32_t>());
-  }
+  request.param_oids =
+    message.ReadList<uint32_t, uint64_t>(message.Read<uint16_t>());
   irs::pg::RequireRead(message, "Parse");
+  _command_text = request.query;
 
   if (request.name.empty()) {
     // PG drops the prior unnamed statement before parsing, so a failed re-Parse
@@ -1766,19 +1763,21 @@ BindInfo PgWireSession::ParseBindVars(irs::pg::WireReader& message,
   irs::pg::DeserializeContext dctx;
   irs::pg::FillDeserializeContext(*_connection_ctx, dctx);
   for (uint16_t i = 0; i < params; ++i) {
-    const auto length = message.Read<int32_t>();
-    irs::pg::RequireRead(message, "Bind");
+    int32_t length = 0;
+    if (!message.Read(length)) [[unlikely]] {
+      irs::pg::ThrowMalformed("Bind");
+    }
     if (length == -1) {
       values.emplace_back();
       continue;
     }
-    if (length < 0 || message.Left() < static_cast<size_t>(length)) {
+    const auto field = message.Take(static_cast<size_t>(length));
+    if (!message.Ok()) [[unlikely]] {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                       ERR_MSG("invalid parameter length: ", length));
     }
     const auto format = FormatFor(input_formats, i);
     auto type = ResolveExpectedType(*prepared, stmt.TypeHints(), i);
-    const auto field = message.Take(static_cast<size_t>(length));
     duckdb::Value out;
     bool decoded = false;
     std::exception_ptr error;
@@ -2815,12 +2814,10 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
   // either is a protocol error that terminates the connection.
   bool ssl_done = false;
   bool gss_done = false;
-  const auto answer = [&](std::string_view reply) -> yaclib::Task<> {
+  const auto answer = [&](std::string_view reply) {
     message::Writer writer{this->_send};
     writer.Write(reply);
     writer.Commit(false);
-    co_await this->Flush();
-    co_return {};
   };
   for (;;) {
     const auto frame =
@@ -2843,7 +2840,8 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
         if (this->_recv.Readable()) {
           co_return StartupOutcome::Close;
         }
-        co_await answer("S");
+        answer("S");
+        co_await this->Flush();
         if (!co_await this->Handshake(_tls->Current().get())) {
           co_return StartupOutcome::Close;
         }
@@ -2851,7 +2849,8 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
         gss_done = true;
         continue;
       }
-      co_await answer("N");
+      answer("N");
+      co_await this->Flush();
       continue;
     }
     if (code == NEGOTIATE_GSS_CODE) {
@@ -2861,7 +2860,8 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
                         ERR_MSG("received duplicate GSSENCRequest"));
       }
       gss_done = true;
-      co_await answer("N");
+      answer("N");
+      co_await this->Flush();
       continue;
     }
     if (code == static_cast<uint32_t>(CANCEL_REQUEST_CODE)) {

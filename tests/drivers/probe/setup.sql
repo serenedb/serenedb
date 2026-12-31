@@ -1,0 +1,14 @@
+SET threads = 1;
+DROP TABLE IF EXISTS s2;
+CREATE TABLE s2 (id INTEGER, r INTEGER USING COMPRESSION rle, r2 INTEGER USING COMPRESSION rle, n INTEGER USING COMPRESSION rle, nn INTEGER USING COMPRESSION rle, d INTEGER USING COMPRESSION dict, dn INTEGER USING COMPRESSION dict, t TEXT USING COMPRESSION dict_fsst, day DATE, big BIGINT USING COMPRESSION rle) WITH (compaction_interval = 0);
+INSERT INTO s2 SELECT i, i // 100, i // 150, CASE WHEN i % 122880 <> 5 THEN i // 100 END, CASE WHEN i % 7 <> 3 THEN i // 300 END, i::BIGINT * 7919 % 3000 * 1000, CASE WHEN i % 1000 <> 5 THEN i::BIGINT * 7919 % 3000 * 1000 END, 'text value number ' || i::BIGINT * 7919 % 5000, DATE '2024-01-01' + i // 122880, i // 20 FROM generate_series(0, 3932159) t(i);
+VACUUM (FLUSH_TABLE) s2;
+DROP TABLE IF EXISTS s3;
+CREATE TABLE s3 (m TEXT USING COMPRESSION dict_fsst, z TEXT USING COMPRESSION dict_zstd) WITH (compaction_interval = 0);
+INSERT INTO s3 SELECT 'a long text value that comes back only a few times, number ' || i::BIGINT * 7919 % 30000 || ' of its row group ' || i // 122880, 'another long text value for the zstd column that repeats rarely, number ' || i::BIGINT * 7919 % 30000 FROM generate_series(0, 1228799) t(i);
+VACUUM (FLUSH_TABLE) s3;
+DROP TABLE IF EXISTS s7;
+CREATE TABLE s7 (a3 INTEGER USING COMPRESSION rle, a4 INTEGER USING COMPRESSION rle, a5 INTEGER USING COMPRESSION rle, a7 INTEGER USING COMPRESSION rle, b4 BIGINT USING COMPRESSION rle, b7 BIGINT USING COMPRESSION rle, s4 SMALLINT USING COMPRESSION rle, s5 SMALLINT USING COMPRESSION rle, d4 DOUBLE PRECISION USING COMPRESSION rle, d6 DOUBLE PRECISION USING COMPRESSION rle, z4 INTEGER USING COMPRESSION rle_lz4, z7 INTEGER USING COMPRESSION rle_lz4) WITH (compaction_interval = 0);
+INSERT INTO s7 SELECT i // 3 % 7, i // 4 % 9, i // 5 % 11, i // 7 % 13, (i // 4 % 9)::BIGINT * 5000000007, (i // 7 % 13)::BIGINT * 5000000009, i // 4 % 9, i // 5 % 11, i // 4 % 9 / 4.0, i // 6 % 11 / 8.0, i // 4 % 9, i // 7 % 13 FROM generate_series(0, 3932159) t(i);
+VACUUM (FLUSH_TABLE) s7;
+RESET threads;

@@ -55,24 +55,21 @@ class HashSet {
     absl::c_fill(slots, FREE);
   }
 
-  bool Add(const hash_t hash) {
+  IRS_FORCE_INLINE bool Add(const hash_t hash) {
     if (hash == FREE) {
       return !std::exchange(has_free, true);
     }
-    uint32_t same = 0;
     uint32_t usable = 0;
     const auto bucket = irs::ProbeSlots(
       slots.size() / BUCKET, irs::ScatteredSlot(hash, shift),
       [&](const idx_t at) IRS_FORCE_INLINE {
         const auto held =
           irs::simd::Load<irs::simd::U64x4>(slots.data() + at * BUCKET);
-        same = irs::simd::MoveMask(held == hash);
-        const uint32_t free = irs::simd::MoveMask(held == FREE);
-        usable = same != 0 ? same : free;
+        usable = irs::simd::MoveMask((held == hash) | (held == FREE));
         return usable != 0;
       });
-    slots[bucket * BUCKET + std::countr_zero(usable)] = hash;
-    return same == 0;
+    auto& slot = slots[bucket * BUCKET + std::countr_zero(usable)];
+    return std::exchange(slot, hash) == FREE;
   }
 
   idx_t Count() const {
@@ -183,7 +180,7 @@ class DifferentHashes {
     return reinterpret_cast<hash_t*>(data.get());
   }
 
-  HashSet EmptySet(const idx_t most) {
+  IRS_FORCE_INLINE HashSet EmptySet(const idx_t most) {
     const auto slots = HashSet::SlotsFor(most);
     return HashSet{{Reserve(table, slots), slots}};
   }

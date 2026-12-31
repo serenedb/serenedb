@@ -75,6 +75,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/posix.hpp"
@@ -945,7 +946,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
   auto& explain = irs::utils::downCast<duckdb::ExplainStatement>(statement);
   last_explain_analyze =
     explain.explain_type == duckdb::ExplainType::EXPLAIN_ANALYZE;
-  if (explain.format != duckdb::ProfilerPrintFormat::Default()) {
+  if (!explain.format.IsDefault()) {
     // the user explicitly requested an output format (e.g. EXPLAIN (FORMAT
     // json))
     return;
@@ -960,7 +961,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
   if (agent_mode_active) {
     // one operator per line - cheaper to read than the box-drawing tree, and
     // easier to parse than JSON/YAML
-    explain.format = duckdb::ProfilerPrintFormat("compact");
+    explain.format.format = "compact";
     return;
   }
   // default to the full plan; only fold low-impact operators in an interactive
@@ -976,7 +977,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
     return;
   }
   // render the plan as a highlighted string
-  explain.format = duckdb::ProfilerPrintFormat("shell_explain_printer");
+  explain.format.format = "shell_explain_printer";
 }
 
 namespace {
@@ -1615,7 +1616,7 @@ bool ShellState::ImportData(std::span<const std::string> args) {
   }
   std::string table_name;
   std::string file_name;
-  irs::containers::FlatHashMap<std::string, std::string> generic_parameters;
+  duckdb::InsertionOrderPreservingMap<std::string> generic_parameters;
   std::string function;
 
   for (idx_t i = 1; i < args.size(); i++) {
@@ -1669,9 +1670,8 @@ bool ShellState::ImportData(std::span<const std::string> args) {
       function = "read_csv";
     }
   }
-  if ((function == "read_csv" || function == "read_csv_auto") &&
-      generic_parameters.find("ignore_errors") == generic_parameters.end()) {
-    generic_parameters["ignore_errors"] = "true";
+  if (function == "read_csv" || function == "read_csv_auto") {
+    generic_parameters.try_emplace("ignore_errors", "true");
   }
   ClearInterrupt();
   auto& con = *conn;

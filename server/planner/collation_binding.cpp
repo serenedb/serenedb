@@ -117,27 +117,28 @@ std::vector<std::string> FunctionsOfText(ClientContext& context,
 std::vector<std::string> FunctionsOf(ClientContext& context,
                                      const LogicalType& type,
                                      CollationType use) {
-  auto functions = [&] -> std::vector<std::string> {
-    switch (type.id()) {
-      case LogicalTypeId::VARCHAR:
-        return FunctionsOfText(context, type, use);
-      case LogicalTypeId::TIME_TZ:
-        return {"timetz_byte_comparable"};
-      case LogicalTypeId::BIT:
-        return {"bitstring_byte_comparable"};
-      case LogicalTypeId::INTERVAL:
-        if (use == CollationType::SORT_KEY_COLLATIONS) {
-          return {};
-        }
-        return {"normalized_interval"};
-      case LogicalTypeId::VARIANT:
-        return {"variant_comparator"};
-      default:
+  if (type.id() == LogicalTypeId::VARCHAR) {
+    return FunctionsOfText(context, type, use);
+  }
+  if (type.id() == LogicalTypeId::VARIANT) {
+    return {"variant_comparator"};
+  }
+  if (use == CollationType::EQUALITY_COLLATIONS) {
+    return {};
+  }
+  switch (type.id()) {
+    case LogicalTypeId::TIME_TZ:
+      return {"timetz_byte_comparable"};
+    case LogicalTypeId::BIT:
+      return {"bitstring_byte_comparable"};
+    case LogicalTypeId::INTERVAL:
+      if (use == CollationType::SORT_KEY_COLLATIONS) {
         return {};
-    }
-  }();
-  return functions.empty() ? GetInetCollationFunctions(context, type, use)
-                           : std::move(functions);
+      }
+      return {"normalized_interval"};
+    default:
+      return GetInetCollationFunctions(context, type, use);
+  }
 }
 
 template<typename... Arguments>

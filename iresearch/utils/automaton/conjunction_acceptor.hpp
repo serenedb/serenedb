@@ -276,6 +276,7 @@ class FuzzyConjunction {
 
   Parts StartParts() const noexcept;
   size_t RowSize() const noexcept;
+  bool IsFullLocked() const noexcept;
   Row* NewRowLocked() const;
   IRS_FORCE_INLINE State Link(State from, uint8_t c, bool alive,
                               auto&& intern) const;

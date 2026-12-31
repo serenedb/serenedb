@@ -37,6 +37,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -251,7 +252,7 @@ std::vector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,
   for (const auto& [input, begin, end, reach] : slices) {
     if (input < _pieces.size()) {
       const SortedPiece& piece = _pieces[input];
-      for (size_t row = begin + ordering::ScatteredRow(input, step); row < end;
+      for (size_t row = begin + ScatteredPlace(input, step); row < end;
            row += step) {
         const uint64_t at = piece.Row(row);
         __builtin_prefetch(RowAt(at));

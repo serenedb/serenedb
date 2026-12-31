@@ -39,17 +39,17 @@
 namespace duckdb {
 
 void FunctionalDependencies::AddValue(const Expression& expression) {
-  dependencies[expression.Hash()].push_back({expression, true});
+  dependencies[{expression.Hash()}].push_back({expression, true});
 }
 
 void FunctionalDependencies::AddKey(const Expression& expression) {
   const bool same_value =
     !TypeVisitor::EqualValuesCanDiffer(expression.GetReturnType());
-  dependencies[expression.Hash()].push_back({expression, same_value});
+  dependencies[{expression.Hash()}].push_back({expression, same_value});
 }
 
 void FunctionalDependencies::Remove(const Expression& expression) {
-  auto entry = dependencies.find(expression.Hash());
+  auto entry = dependencies.find(irs::containers::HashKey{expression.Hash()});
   D_ASSERT(entry != dependencies.end());
   auto& candidates = entry->second;
   for (idx_t i = 0; i < candidates.size(); i++) {
@@ -89,7 +89,7 @@ hash_t FunctionalDependencies::Visit(const Expression& expression,
   if (is_computed) {
     return hash;
   }
-  auto entry = dependencies.find(hash);
+  auto entry = dependencies.find(irs::containers::HashKey{hash});
   if (entry != dependencies.end()) {
     for (auto& known : entry->second) {
       if (expression.Equals(known.expression)) {
@@ -379,17 +379,12 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   }
 
   // check for all the aggregates if this aggregate already exists
-  ProjectionIndex aggr_index;
-  auto entry = node.aggregate_map.find(*aggregate);
-  if (entry == node.aggregate_map.end()) {
+  const auto [entry, inserted] = node.aggregate_map.try_emplace(
+    ExpressionKey(*aggregate), node.aggregates.size());
+  const auto aggr_index = entry->second;
+  if (inserted) {
     // new aggregate: insert into aggregate list
-    auto& aggr_ref = *aggregate;
-    aggr_index =
-      ColumnBinding::PushExpression(node.aggregates, std::move(aggregate));
-    node.aggregate_map[aggr_ref] = aggr_index;
-  } else {
-    // duplicate aggregate: simplify refer to this aggregate
-    aggr_index = entry->second;
+    node.aggregates.push_back(std::move(aggregate));
   }
   auto& bound_aggr = *node.aggregates[aggr_index];
 

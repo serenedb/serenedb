@@ -33,7 +33,7 @@ CSVFileHandle::CSVFileHandle(ClientContext& context_p,
     file_handle(std::move(file_handle_p)),
     encoder(context_p, options.encoding, options.buffer_size_option.GetValue()),
     file(file_p),
-    postgres_errors(options.copy_rules != nullptr) {
+    postgres_errors(options.copy != nullptr) {
   can_seek = file_handle->CanSeek();
   on_disk_file = file_handle->OnDiskFile();
   file_size = file_handle->GetFileSize();

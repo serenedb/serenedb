@@ -23,7 +23,6 @@
 #include <bit>
 #include <limits>
 
-#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/storage/row_position.hpp"
@@ -31,7 +30,7 @@
 namespace sdb::connector {
 namespace {
 
-constexpr uint32_t kWordBits = irs::BitsRequired<uint64_t>();
+constexpr uint32_t kWordBits = RowPositions::kWordDocs;
 constexpr uint32_t kPageShift = irs::DocumentMask::kChunkShift;
 constexpr uint32_t kPageLow = (uint32_t{1} << kPageShift) - 1;
 static_assert(kPageShift <= kRowPositionDocBits);
@@ -79,53 +78,51 @@ uint64_t* RowPositionDeduplicator::WordsOf(uint32_t segment,
 duckdb::idx_t RowPositionDeduplicator::Register(duckdb::DataChunk& chunk,
                                                 duckdb::idx_t rowid) {
   const auto count = chunk.size();
-  auto places = chunk.data[rowid].Values<int64_t>();
+  const RowPositions positions{chunk.data[rowid], count};
   duckdb::SelectionVector keep;
   duckdb::idx_t kept = 0;
   auto cached = std::numeric_limits<uint64_t>::max();
   uint64_t* words = nullptr;
   for (duckdb::idx_t i = 0; i < count;) {
-    const auto first = static_cast<uint64_t>(places.GetValueUnsafe(i));
+    const auto [first, docs, end] = positions.WordAt(i);
     const uint32_t doc = RowPositionDoc(first);
-    const auto shift = doc % kWordBits;
-    duckdb::idx_t run = 1;
-    while (i + run < count && shift + run < kWordBits &&
-           static_cast<uint64_t>(places.GetValueUnsafe(i + run)) ==
-             first + run) {
-      ++run;
+    if (const auto page = first >> kPageShift; page != cached) {
+      words = WordsOf(RowPositionIndex(first), doc);
+      cached = page;
     }
-    const auto mask =
-      (run == kWordBits ? ~uint64_t{0} : (uint64_t{1} << run) - 1) << shift;
-    const auto index = RowPositionIndex(first);
-    if (const auto key = uint64_t{index} << kPageShift | doc >> kPageShift;
-        key != cached) {
-      words = WordsOf(index, doc);
-      cached = key;
+    auto seen =
+      docs & std::atomic_ref{words[(doc & kPageLow) / kWordBits]}.fetch_or(
+               docs, std::memory_order_relaxed);
+    const bool all_new =
+      seen == 0 && static_cast<uint32_t>(std::popcount(docs)) == end - i;
+    if (all_new && !keep.IsSet()) {
+      kept += end - i;
+      i = end;
+      continue;
     }
-    const auto seen =
-      mask & std::atomic_ref{words[(doc & kPageLow) / kWordBits]}.fetch_or(
-               mask, std::memory_order_relaxed);
-    if (seen == 0 && !keep.IsSet()) {
-      kept += run;
-    } else {
-      if (!keep.IsSet()) {
-        keep.Initialize(count);
-        for (duckdb::idx_t j = 0; j < kept; ++j) {
-          keep.set_index(j, j);
-        }
-      }
-      auto fresh = (mask & ~seen) >> shift;
-      while (fresh != 0) {
-        keep.set_index(kept++, i + std::countr_zero(fresh));
-        fresh &= fresh - 1;
+    if (!keep.IsSet()) {
+      keep.Initialize(count);
+      for (duckdb::idx_t j = 0; j < kept; ++j) {
+        keep.set_index(j, j);
       }
     }
-    i += run;
+    for (; i < end; ++i) {
+      const auto bit = uint64_t{1} << positions[i] % kWordBits;
+      keep.set_index(kept, i);
+      kept += (seen & bit) == 0;
+      seen |= bit;
+    }
   }
   if (kept != count) {
     chunk.Slice(keep, kept);
   }
   return kept;
+}
+
+void RowPositionDeduplicator::Register(uint32_t segment, irs::doc_id_t doc) {
+  auto& word = WordsOf(segment, doc)[(doc & kPageLow) / kWordBits];
+  std::atomic_ref{word}.fetch_or(uint64_t{1} << doc % kWordBits,
+                                 std::memory_order_relaxed);
 }
 
 irs::DocRemovalBuilder RowPositionDeduplicator::Positions() && {

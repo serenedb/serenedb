@@ -34,8 +34,6 @@ duckdb::FileCompressionType BindCopyFromStdin(
   duckdb::ClientContext& context, duckdb::CopyStatement& statement,
   std::optional<duckdb::CopyFormat> native);
 
-bool HasForeignCopyOption(const duckdb::CopyInfo& info);
-
-bool HasEncodingOption(const duckdb::CopyInfo& info);
+bool WritesToWire(const duckdb::CopyInfo& info);
 
 }  // namespace sdb::connector

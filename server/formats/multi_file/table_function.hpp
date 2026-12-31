@@ -355,7 +355,7 @@ class ColumnNameIndex {
     if (indexes.empty()) {
       indexes.reserve(names.size());
       for (idx_t i = 0; i < names.size(); i++) {
-        indexes.emplace(Identifier(names[i]), i);
+        indexes.try_emplace(names[i], i);
       }
     }
     const auto entry = indexes.find(name);

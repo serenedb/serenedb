@@ -11,15 +11,20 @@
 
 #include "server/formats/json/scan.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <functional>
+
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/copy/options.hpp"
@@ -30,10 +35,36 @@
 #include "server/session/result/query_result.hpp"
 
 namespace duckdb {
+namespace {
+
+template<typename NAMED, typename NAME>
+bool DifferOnlyInCase(const std::vector<NAMED>& named, NAME&& name) {
+  case_insensitive_set_view_t seen;
+  return absl::c_any_of(named, [&](const NAMED& entry) {
+    return !seen.insert(name(entry).GetIdentifierName()).second;
+  });
+}
+
+}  // namespace
 
 JSONScanData::JSONScanData() {}
 
 JSONScanData::~JSONScanData() = default;
+
+void JSONScanData::SetKeys(const std::vector<Identifier>& names,
+                           const std::vector<LogicalType>& types) {
+  key_names = IdentifiersToStrings(names);
+  names_differ_only_in_case =
+    DifferOnlyInCase(names, std::identity{}) ||
+    absl::c_any_of(types, [](const LogicalType& type) {
+      return TypeVisitor::Contains(type, [](const LogicalType& nested) {
+        return nested.id() == LogicalTypeId::STRUCT &&
+               DifferOnlyInCase(
+                 StructType::GetChildTypes(nested),
+                 [](const auto& field) -> auto& { return field.first; });
+      });
+    });
+}
 
 static std::shared_ptr<const DateFormatMap> MakeDateFormats(
   const JSONReaderOptions& options) {
@@ -44,8 +75,13 @@ static std::shared_ptr<const DateFormatMap> MakeDateFormats(
                              options.date_format);
   }
   if (!options.timestamp_format.empty()) {
-    DateFormatMap::AddFormat(candidate_formats, LogicalTypeId::TIMESTAMP,
-                             options.timestamp_format);
+    for (const auto type :
+         {LogicalTypeId::TIMESTAMP, LogicalTypeId::TIMESTAMP_SEC,
+          LogicalTypeId::TIMESTAMP_MS, LogicalTypeId::TIMESTAMP_NS,
+          LogicalTypeId::TIMESTAMP_TZ, LogicalTypeId::TIMESTAMP_TZ_NS}) {
+      DateFormatMap::AddFormat(candidate_formats, type,
+                               options.timestamp_format);
+    }
   }
 
   if (options.auto_detect) {
@@ -415,7 +451,7 @@ void JSONScan::BindSchema(
                          sampled_sources, return_types, names);
     D_ASSERT(return_types.size() == names.size());
   }
-  json_data.key_names = IdentifiersToStrings(names);
+  json_data.SetKeys(names, return_types);
 }
 
 void JSONScan::FinalizeBind(JSONScanData& json_data,

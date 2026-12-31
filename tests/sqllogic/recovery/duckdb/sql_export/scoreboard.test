@@ -1,0 +1,139 @@
+statement ok
+CREATE TABLE hooks (hero VARCHAR, lane VARCHAR, hits INTEGER);
+
+statement ok
+INSERT INTO hooks VALUES
+    ('Pudge', 'mid', 0), ('Pudge', 'safe', 3), ('Pudge', 'mid', 1),
+    ('Chinchopa', 'mid', 2), ('Chinchopa', 'mid', NULL);
+
+statement ok
+SET pivot_filter_threshold = 0;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT * FROM hooks PIVOT (
+    sum(hits) AS landed, count(hits) AS reports FOR lane IN ('mid', 'safe', 'jungle')
+) ORDER BY hero;
+----
+hero	mid_landed	mid_reports	safe_landed	safe_reports	jungle_landed	jungle_reports
+Chinchopa	2	1	NULL	0	NULL	0
+Pudge	1	2	3	1	NULL	0
+
+query
+WITH RECURSIVE streak(round_no, hooks) USING KEY (round_no, sum(hooks)) AS (
+    SELECT 1, 1
+    UNION ALL
+    SELECT prev.round_no + 1, prev.hooks + board.hooks
+    FROM streak prev JOIN recurring.streak board ON prev.round_no = board.round_no
+    WHERE prev.round_no < 4
+)
+SELECT round_no, hooks FROM streak ORDER BY round_no;
+----
+round_no	hooks
+1	1
+2	2
+3	4
+4	8
+
+query
+WITH RECURSIVE climb(mmr, team) AS (
+    SELECT 0, ['Pudge', NULL]::VARCHAR[]
+    UNION
+    SELECT mmr + 25, team FROM recurring.climb WHERE false
+)
+SELECT mmr, team[1] AS carry, team[2] AS support FROM climb;
+----
+mmr	carry	support
+0	Pudge	NULL
+
+query
+SELECT i AS replay FROM range(10) t(i) ORDER BY i DESC
+LIMIT (SELECT max(hits) FROM hooks) OFFSET (SELECT count(*) FROM hooks WHERE hits = 0);
+----
+replay
+8
+7
+6
+
+query
+SELECT i AS replay FROM range(10) t(i) ORDER BY i
+LIMIT ((SELECT count(*) FROM hooks) - 2) OFFSET ((SELECT max(hits) FROM hooks) + 1);
+----
+replay
+4
+5
+6
+
+query
+SELECT hero, hits FROM (SELECT hero, hits FROM hooks ORDER BY hits DESC NULLS LAST LIMIT 4) ranked
+ORDER BY hits LIMIT 50%;
+----
+hero	hits
+Pudge	0
+Pudge	1
+
+query
+SELECT slot, hero, hits FROM unnest(['Pudge', 'Chinchopa', 'Roshan']) WITH ORDINALITY AS draft(hero, slot)
+LEFT JOIN (SELECT hero, sum(hits) AS hits FROM hooks GROUP BY hero) totals USING (hero)
+ORDER BY slot;
+----
+slot	hero	hits
+1	Pudge	4
+2	Chinchopa	2
+3	Roshan	NULL
+
+query
+SELECT hero, hits,
+       sum(hits) OVER (ORDER BY hits RANGE BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW) AS nearby
+FROM hooks WHERE hits IS NOT NULL ORDER BY hits;
+----
+hero	hits	nearby
+Pudge	0	1
+Pudge	1	2
+Chinchopa	2	4
+Pudge	3	2
+
+query
+SELECT hero, score, count(*) AS reports
+FROM hooks, LATERAL (VALUES (hits), (hits), (NULL)) replay(score)
+GROUP BY hero, score ORDER BY hero, score NULLS LAST;
+----
+hero	score	reports
+Chinchopa	2	2
+Chinchopa	NULL	4
+Pudge	0	2
+Pudge	1	2
+Pudge	3	2
+Pudge	NULL	3
+
+query
+SELECT h.hero, h.hits, h.hits IN (SELECT hits FROM hooks WHERE lane = 'mid') AS seen_mid
+FROM hooks h ORDER BY h.hits NULLS LAST;
+----
+hero	hits	seen_mid
+Pudge	0	t
+Pudge	1	t
+Chinchopa	2	t
+Pudge	3	NULL
+Chinchopa	NULL	NULL
+
+statement ok
+CREATE SEQUENCE hook_counter;
+
+query
+SELECT i AS tick FROM range(10) t(i) ORDER BY i LIMIT (SELECT nextval('hook_counter') + 1);
+----
+tick
+0
+1
+
+query
+SELECT currval('hook_counter') AS calls;
+----
+calls
+1
+
+statement ok
+RESET sdb_faults;

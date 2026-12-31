@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <utility>
+
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
@@ -41,6 +43,11 @@ class optional_idx {
   }
 
   bool operator==(const optional_idx& rhs) const = default;
+
+  template<typename H>
+  friend H AbslHashValue(H state, const optional_idx& value) {
+    return H::combine(std::move(state), value.index);
+  }
 
  private:
   //! Kept out-of-line so that the throwing paths do not block inlining of the

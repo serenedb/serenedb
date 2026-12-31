@@ -24,6 +24,6 @@
 
 namespace tests {
 
-std::array<bool, 9> FeaturesAtStaticInit() noexcept;
+std::array<bool, 10> FeaturesAtStaticInit() noexcept;
 
 }  // namespace tests

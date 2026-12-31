@@ -81,19 +81,30 @@ void CheckInBounds(std::string_view what, int64_t value,
   }
 }
 
-}  // namespace
-
-SequenceDefinition NewSequence(const duckdb::SequenceOptions& options) {
-  SequenceDefinition sequence;
-  sequence.type = options.type.value_or(duckdb::LogicalType::BIGINT);
+void Set(SequenceDefinition& sequence, const duckdb::SequenceOptions& options,
+         bool is_new) {
+  const auto before = RangeOf(sequence.type);
+  sequence.type = options.type.value_or(sequence.type);
   const auto range = RangeOf(sequence.type);
-  sequence.increment = options.increment.value_or(1);
+  sequence.increment = options.increment.value_or(sequence.increment);
   if (sequence.increment == 0) {
     ThrowInvalid("INCREMENT must not be zero");
   }
   const bool ascending = sequence.increment > 0;
-  sequence.min = options.min.value_or(ascending ? 1 : range.min);
-  sequence.max = options.max.value_or(ascending ? range.max : -1);
+  const bool follows_max =
+    !is_new && options.type && sequence.max == before.max;
+  if (options.max) {
+    sequence.max = *options.max;
+  } else if (is_new || options.no_max || follows_max) {
+    sequence.max = ascending || follows_max ? range.max : -1;
+  }
+  const bool follows_min =
+    !is_new && options.type && sequence.min == before.min;
+  if (options.min) {
+    sequence.min = *options.min;
+  } else if (is_new || options.no_min || follows_min) {
+    sequence.min = ascending && !follows_min ? 1 : range.min;
+  }
   if (sequence.max < range.min || sequence.max > range.max) {
     ThrowInvalid(absl::StrCat("MAXVALUE (", sequence.max,
                               ") is out of range for sequence data type ",
@@ -109,16 +120,42 @@ SequenceDefinition NewSequence(const duckdb::SequenceOptions& options) {
                               ") must be less than MAXVALUE (", sequence.max,
                               ")"));
   }
-  sequence.start =
-    options.start.value_or(ascending ? sequence.min : sequence.max);
+  if (is_new) {
+    sequence.start = ascending ? sequence.min : sequence.max;
+  }
+  sequence.start = options.start.value_or(sequence.start);
   CheckInBounds("START", sequence.start, sequence);
   if (options.cache && *options.cache <= 0) {
     ThrowInvalid(
       absl::StrCat("CACHE (", *options.cache, ") must be greater than zero"));
   }
-  sequence.cache = static_cast<uint64_t>(options.cache.value_or(1));
-  sequence.cycle = options.cycle.value_or(false);
+  sequence.cache = options.cache.value_or(sequence.cache);
+  sequence.cycle = options.cycle.value_or(sequence.cycle);
+}
+
+bool CountAlike(const SequenceDefinition& a, const SequenceDefinition& b) {
+  return a.increment == b.increment && a.min == b.min && a.max == b.max &&
+         a.cycle == b.cycle;
+}
+
+}  // namespace
+
+SequenceDefinition NewSequence(const duckdb::SequenceOptions& options) {
+  SequenceDefinition sequence;
+  sequence.type = duckdb::LogicalType::BIGINT;
+  Set(sequence, options, true);
   return sequence;
+}
+
+void RequireIdentityType(const duckdb::LogicalType& type) {
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::SMALLINT:
+    case duckdb::LogicalTypeId::INTEGER:
+    case duckdb::LogicalTypeId::BIGINT:
+      return;
+    default:
+      ThrowInvalid("identity column type must be smallint, integer, or bigint");
+  }
 }
 
 void OwnSequence(Change& change, Object& sequence,
@@ -126,6 +163,18 @@ void OwnSequence(Change& change, Object& sequence,
   auto definition =
     std::make_shared<SequenceDefinition>(sequence.As<SequenceDefinition>());
   auto& header = sequence.header;
+  if (definition->table != 0) {
+    const auto& table = change.View().Get(definition->table);
+    const auto* column =
+      ColumnOf(table.As<TableDefinition>(), definition->column);
+    if (column && column->identity != Column::Identity::None) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot change ownership of identity sequence"),
+        ERR_DETAIL("Sequence \"", header.name, "\" is linked to table \"",
+                   table.header.name, "\"."));
+    }
+  }
   if (owned_by.column.empty()) {
     if (definition->table != 0) {
       header.owner = change.View().Get(definition->table).header.owner;
@@ -169,16 +218,22 @@ void OwnSequence(Change& change, Object& sequence,
   sequence.definition = std::move(definition);
 }
 
-void RestartSequence(Change& change, const Object& sequence,
-                     std::optional<int64_t> with) {
-  auto definition =
-    std::make_shared<SequenceDefinition>(sequence.As<SequenceDefinition>());
-  const auto value = with.value_or(definition->start);
-  CheckInBounds("RESTART", value, *definition);
-  definition->counter = change.NewOid(IsSession(sequence.header.oid));
-  auto counter = std::make_shared<Counter>(definition->counter,
-                                           CounterValue{.last = value}, false);
-  change.Put({sequence.header, std::move(definition), std::move(counter)});
+void ChangeSequence(Change& change, Object sequence,
+                    const duckdb::SequenceChange& wanted) {
+  const auto& before = sequence.As<SequenceDefinition>();
+  auto after = std::make_shared<SequenceDefinition>(before);
+  Set(*after, wanted.options, false);
+  if (wanted.restart || !CountAlike(before, *after)) {
+    const auto value =
+      wanted.restart
+        ? CounterValue{.last = wanted.restart_with.value_or(after->start)}
+        : sequence.RunningAs<Counter>().Value();
+    CheckInBounds("RESTART", value.last, *after);
+    after->counter = change.NewOid(IsSession(sequence.header.oid));
+    sequence.running = std::make_shared<Counter>(after->counter, value, false);
+  }
+  sequence.definition = std::move(after);
+  change.Put(std::move(sequence));
 }
 
 }  // namespace sdb::catalog

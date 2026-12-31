@@ -69,8 +69,8 @@ FROM information_schema.columns
 WHERE table_name = 't_kw_udt'
 ORDER BY column_name;
 ----
-a	CAST('a' AS "coalesce")	text
-b	CAST('x' AS "select")	text
+a	'a'::"coalesce"	text
+b	'x'::"select"	text
 
 # The column_default must round-trip: re-executing it should not cause a parse error.
 statement ok

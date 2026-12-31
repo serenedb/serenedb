@@ -108,7 +108,9 @@ class FilterCombiner {
   FilterResult AddFilter(Expression& expr);
   FilterResult AddBoundComparisonFilter(Expression& expr);
   FilterResult AddTransitiveFilters(BoundFunctionExpression& comparison,
-                                    bool is_root = true);
+                                    bool is_root);
+  FilterResult AddRemainingTransitiveFilter(const Expression& expr,
+                                            bool is_root);
   std::unique_ptr<Expression> FindTransitiveFilter(const Expression& expr);
   StoredExpression& GetNode(const Expression& expr);
   idx_t GetEquivalenceSet(StoredExpression& node);

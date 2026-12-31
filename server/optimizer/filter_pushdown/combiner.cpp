@@ -1280,20 +1280,10 @@ FilterResult FilterCombiner::AddBoundComparisonFilter(Expression& expr) {
     auto ret = AddConstantComparison(equivalence_set, info);
 
     auto& non_scalar = left_is_scalar ? *right : *left;
-    auto transitive_filter = FindTransitiveFilter(non_scalar);
-    if (transitive_filter) {
-      // try to add transitive filters
-      auto& transitive_cast =
-        downCast<BoundFunctionExpression>(*transitive_filter);
-      auto transitive_result = AddTransitiveFilters(transitive_cast);
-      if (transitive_result == FilterResult::UNSUPPORTED) {
-        // in case of unsuccessful re-add filter into remaining ones
-        remaining_filters.push_back(std::move(transitive_filter));
-      }
-      if (transitive_result == FilterResult::UNSATISFIABLE) {
-        // in case transitive filter is unsatisfiable - abort filter pushdown
-        return FilterResult::UNSATISFIABLE;
-      }
+    if (AddRemainingTransitiveFilter(non_scalar, true) ==
+        FilterResult::UNSATISFIABLE) {
+      // in case transitive filter is unsatisfiable - abort filter pushdown
+      return FilterResult::UNSATISFIABLE;
     }
     return ret;
   } else {
@@ -1369,8 +1359,6 @@ FilterResult FilterCombiner::AddFilter(Expression& expr) {
     auto& input = BoundBetweenExpression::Input(between);
     auto& lower_bound = BoundBetweenExpression::LowerBound(between);
     auto& upper_bound = BoundBetweenExpression::UpperBound(between);
-    auto lower_inclusive = BoundBetweenExpression::LowerInclusive(between);
-    auto upper_inclusive = BoundBetweenExpression::UpperInclusive(between);
     bool lower_is_scalar = lower_bound.IsFoldable();
     bool upper_is_scalar = upper_bound.IsFoldable();
     if (lower_is_scalar || upper_is_scalar) {
@@ -1378,92 +1366,38 @@ FilterResult FilterCombiner::AddFilter(Expression& expr) {
       auto& node = GetNode(input);
       idx_t equivalence_set = GetEquivalenceSet(node);
       const bool written = between.GetRewriteGuard() != RewriteGuard::DERIVED;
-      auto result = FilterResult::UNSATISFIABLE;
-
-      if (lower_is_scalar) {
-        auto& scalar = lower_bound;
-        Value constant_value;
-        if (!ExpressionExecutor::TryEvaluateFoldable(context, scalar,
-                                                     constant_value)) {
-          return FilterResult::UNSUPPORTED;
+      const auto add_bound = [&](const Expression& bound, bool is_scalar,
+                                 ExpressionType comparison_type) {
+        if (!is_scalar) {
+          const auto comparison = BoundComparisonExpression::Create(
+            comparison_type, input.Copy(), bound.Copy());
+          return AddBoundComparisonFilter(*comparison);
         }
-
         // create the ExpressionValueInformation
         ExpressionValueInformation info;
-        if (lower_inclusive) {
-          info.comparison_type = ExpressionType::COMPARE_GREATERTHANOREQUALTO;
-        } else {
-          info.comparison_type = ExpressionType::COMPARE_GREATERTHAN;
+        if (!ExpressionExecutor::TryEvaluateFoldable(context, bound,
+                                                     info.constant)) {
+          return FilterResult::UNSUPPORTED;
         }
-        info.constant = constant_value;
+        info.comparison_type = comparison_type;
         if (written) {
           AddConstantComparison(node.written_constants, node.written_index,
                                 info);
         }
-
-        // get the current bucket of constant values
-        D_ASSERT(constant_values.find(equivalence_set) !=
-                 constant_values.end());
         // check the existing constant comparisons to see if we can do any
         // pruning
-        result = AddConstantComparison(equivalence_set, info);
-      } else {
-        D_ASSERT(upper_is_scalar);
-        const auto type = lower_inclusive
-                            ? ExpressionType::COMPARE_GREATERTHANOREQUALTO
-                            : ExpressionType::COMPARE_GREATERTHAN;
-        auto left = input.Copy();
-        auto right = lower_bound.Copy();
-        auto lower_comp = BoundComparisonExpression::Create(
-          type, std::move(left), std::move(right));
-        result = AddBoundComparisonFilter(*lower_comp);
-      }
+        return AddConstantComparison(equivalence_set, std::move(info));
+      };
 
+      const auto result =
+        add_bound(lower_bound, lower_is_scalar,
+                  BoundBetweenExpression::LowerComparisonType(between));
       //  Stop if we failed
       if (result != FilterResult::SUCCESS) {
         return result;
       }
-
-      if (upper_is_scalar) {
-        auto& scalar = upper_bound;
-        Value constant_value;
-        if (!ExpressionExecutor::TryEvaluateFoldable(context, scalar,
-                                                     constant_value)) {
-          return FilterResult::UNSUPPORTED;
-        }
-
-        // create the ExpressionValueInformation
-        ExpressionValueInformation info;
-        if (upper_inclusive) {
-          info.comparison_type = ExpressionType::COMPARE_LESSTHANOREQUALTO;
-        } else {
-          info.comparison_type = ExpressionType::COMPARE_LESSTHAN;
-        }
-        info.constant = constant_value;
-        if (written) {
-          AddConstantComparison(node.written_constants, node.written_index,
-                                info);
-        }
-
-        // get the current bucket of constant values
-        D_ASSERT(constant_values.find(equivalence_set) !=
-                 constant_values.end());
-        // check the existing constant comparisons to see if we can do any
-        // pruning
-        result = AddConstantComparison(equivalence_set, info);
-      } else {
-        D_ASSERT(lower_is_scalar);
-        const auto type = upper_inclusive
-                            ? ExpressionType::COMPARE_LESSTHANOREQUALTO
-                            : ExpressionType::COMPARE_LESSTHAN;
-        auto left = input.Copy();
-        auto right = upper_bound.Copy();
-        auto upper_comp = BoundComparisonExpression::Create(
-          type, std::move(left), std::move(right));
-        result = AddBoundComparisonFilter(*upper_comp);
-      }
-
-      return result;
+      return add_bound(upper_bound, upper_is_scalar,
+                       BoundBetweenExpression::UpperComparisonType(between));
     }
   } else if (BoundComparisonExpression::IsComparison(expr)) {
     return AddBoundComparisonFilter(expr);
@@ -1575,29 +1509,33 @@ FilterResult FilterCombiner::AddTransitiveFilters(
     is_successful = true;
   }
   if (is_successful) {
-    if (is_root) {
-      // now check for remaining transitive filters from the left column
-      auto transitive_filter = FindTransitiveFilter(left);
-      if (transitive_filter) {
-        // try to add transitive filters
-        auto& transitive_cast =
-          downCast<BoundFunctionExpression>(*transitive_filter);
-        auto transitive_result = AddTransitiveFilters(transitive_cast, false);
-        if (transitive_result == FilterResult::UNSUPPORTED) {
-          // in case of unsuccessful re-add filter into remaining ones
-          remaining_filters.push_back(std::move(transitive_filter));
-        }
-        if (transitive_result == FilterResult::UNSATISFIABLE) {
-          // while adding transitive filters we discovered the filter is
-          // unsatisfisable - we can prune
-          return FilterResult::UNSATISFIABLE;
-        }
-      }
+    // now check for remaining transitive filters from the left column
+    if (is_root && AddRemainingTransitiveFilter(left, false) ==
+                     FilterResult::UNSATISFIABLE) {
+      // while adding transitive filters we discovered the filter is
+      // unsatisfisable - we can prune
+      return FilterResult::UNSATISFIABLE;
     }
     return FilterResult::SUCCESS;
   }
 
   return FilterResult::UNSUPPORTED;
+}
+
+FilterResult FilterCombiner::AddRemainingTransitiveFilter(
+  const Expression& expr, bool is_root) {
+  auto filter = FindTransitiveFilter(expr);
+  if (!filter) {
+    return FilterResult::SUCCESS;
+  }
+  // try to add transitive filters
+  const auto result =
+    AddTransitiveFilters(downCast<BoundFunctionExpression>(*filter), is_root);
+  if (result == FilterResult::UNSUPPORTED) {
+    // in case of unsuccessful re-add filter into remaining ones
+    remaining_filters.push_back(std::move(filter));
+  }
+  return result;
 }
 
 /*

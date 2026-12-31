@@ -537,8 +537,8 @@ class LaneRun {
   LaneRun(Kernel& kernel, const DistanceBatch& batch)
     : _kernel{kernel},
       _batch{ConstantFirst(batch)},
-      _lower{_batch.unit == TextUnit::ByteToLower},
-      _middles{TriesFor(_batch.count)} {
+      _middles{TriesFor(_batch.count)},
+      _lower{_batch.unit == TextUnit::ByteToLower} {
     if (Kernel::kSharesPattern && _batch.a.constant) {
       PrepareConstant(_batch.a[0].AsView());
     }

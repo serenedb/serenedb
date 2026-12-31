@@ -8,17 +8,15 @@ statement ok
 CREATE TABLE no_quote(a VARCHAR, b VARCHAR);
 
 # empty quote
-# serened's COPY refuses an empty quote or escape, as PostgreSQL's does, and names the quote first
-statement error
+statement count 3
 COPY no_quote FROM '${TEST_RESOURCES}/duckdb/data/csv/no_quote.csv' ( QUOTE '', ESCAPE '', DELIM '|');
-----
-db error: ERROR: COPY quote must be a single one-byte character
 
-
-# the COPY above loaded nothing
 query rowsort
 SELECT * FROM no_quote;
 ----
+"hello	world
+'I am'	"here"
+h'ow do you	do"
 
 # empty quote in read_csv function
 query rowsort

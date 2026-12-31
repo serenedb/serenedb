@@ -15,10 +15,7 @@ CREATE TABLE ontime(year SMALLINT, quarter SMALLINT, month SMALLINT, dayofmonth 
 statement error
 COPY ontime FROM '${TEST_RESOURCES}/duckdb/data/csv/real/ontime_sample.csv';
 ----
-db error: ERROR: CSV Error on Line: 2
-Original Line: 1988,1,1,1,5,1988-01-01,"AA",19805,"AA","","1",12478,1247801,31703,"JFK","New York, NY","NY","36","New York",22,12892,1289201,32575,"LAX","Los Angeles, CA","CA","06","California",91,"0900","0900",0.00,0.00,0.00,0,"0900-0959",,"","",,"1152","1227",35.00,35.00,1.00,2,"1100-1159",0.00,"",0.00,352.00,387.00,,1.00,2475.00,10,,,,,,"",,,,,,,,"",,,"",,,"","","",,,"",,,"","","",,,"",,,"","","",,,"",,,"","","",,,"",,,"","",
-Error when converting column "wheelsoff". Could not convert string '' to DECIMAL
-<slt:ignore>
+db error: ERROR: invalid input syntax for type numeric: ""
 
 
 # the COPY above loaded nothing, so the table is empty
@@ -33,10 +30,7 @@ CREATE TABLE ontime2 AS SELECT * FROM ontime LIMIT 0
 statement error
 COPY ontime2 FROM '${TEST_RESOURCES}/duckdb/data/csv/real/ontime_sample.csv';
 ----
-db error: ERROR: CSV Error on Line: 2
-Original Line: 1988,1,1,1,5,1988-01-01,"AA",19805,"AA","","1",12478,1247801,31703,"JFK","New York, NY","NY","36","New York",22,12892,1289201,32575,"LAX","Los Angeles, CA","CA","06","California",91,"0900","0900",0.00,0.00,0.00,0,"0900-0959",,"","",,"1152","1227",35.00,35.00,1.00,2,"1100-1159",0.00,"",0.00,352.00,387.00,,1.00,2475.00,10,,,,,,"",,,,,,,,"",,,"",,,"","","",,,"",,,"","","",,,"",,,"","","",,,"",,,"","","",,,"",,,"","",
-Error when converting column "wheelsoff". Could not convert string '' to DECIMAL
-<slt:ignore>
+db error: ERROR: invalid input syntax for type numeric: ""
 
 
 query

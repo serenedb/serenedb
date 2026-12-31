@@ -1,7 +1,7 @@
 statement error
-SET profiling_renderer_settings = {'deterministic': NULL};
+SET profiling_renderer_settings = {'operator_casing': NULL};
 ----
-db error: ERROR: Renderer setting "deterministic" must not be NULL
+db error: ERROR: Renderer setting "operator_casing" must not be NULL
 
 
 statement error
@@ -15,13 +15,13 @@ SET enable_profiling = 'json';
 
 
 statement error
-SET profiling_renderer_settings = {'Deterministic': NULL};
+SET profiling_renderer_settings = {'Max_Extra_Lines': NULL};
 ----
-db error: ERROR: Renderer setting "deterministic" must not be NULL
+db error: ERROR: Renderer setting "max_extra_lines" must not be NULL
 
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
+SET profiling_renderer_settings = {'max_extra_lines': 5};
 
 
 statement ok

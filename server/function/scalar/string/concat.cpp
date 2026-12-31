@@ -36,6 +36,7 @@
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/list/list_concat.hpp"
 #include "server/function/scalar/string/functions.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 #include "server/function/types/range.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -170,15 +171,6 @@ void StringConcatFunction(DataChunk& args, Vector& result,
     }
     result_data[i].Finalize();
   }
-}
-
-string_t ConcatInlined(const string_t& a, const string_t& b) {
-  D_ASSERT(a.GetSize() + b.GetSize() <= string_t::INLINE_LENGTH);
-  constexpr auto LENGTH_BITS = 8 * (sizeof(string_t) - string_t::INLINE_LENGTH);
-  const auto appended = std::bit_cast<__uint128_t>(b) >>
-                        LENGTH_BITS << (8 * a.GetSize()) << LENGTH_BITS;
-  return std::bit_cast<string_t>(std::bit_cast<__uint128_t>(a) + b.GetSize() +
-                                 appended);
 }
 
 void ConcatOperator(DataChunk& args, ExpressionState& state, Vector& result) {

@@ -1,0 +1,116 @@
+# A definition with ARRAY(subquery), or with an operator before ANY or ALL of a subquery, is printed as it was written and can be created again from that text
+
+control substitution on
+
+statement ok
+CREATE TABLE asd_q AS SELECT * FROM (VALUES ('ab', 1), ('cd', 2), ('ax', 3)) q(w, n);
+
+
+statement ok
+CREATE VIEW asd_like AS SELECT w FROM asd_q WHERE w LIKE ANY (SELECT 'a%' UNION SELECT 'b%') AND w !~ ALL (SELECT 'x$') ORDER BY w;
+
+
+statement ok
+CREATE VIEW asd_arrays AS SELECT n, ARRAY(SELECT i.w FROM asd_q i WHERE i.n >= o.n ORDER BY i.n DESC LIMIT 2), ARRAY(SELECT n FROM asd_q UNION ALL SELECT 7 ORDER BY 1 DESC) AS numbers, ARRAY(SELECT w FROM asd_q WHERE n > 9) AS empty_array FROM asd_q o;
+
+
+statement ok
+CREATE FUNCTION asd_f(x INT) RETURNS TEXT[] LANGUAGE sql RETURN ARRAY(SELECT w FROM asd_q WHERE n > x ORDER BY w);
+
+
+query
+SELECT pg_get_viewdef('asd_like'::regclass) AS definition;
+----
+definition
+SELECT w FROM asd_q WHERE ((w ~~ ANY (ARRAY((SELECT 'a%') UNION (SELECT 'b%')))) AND (NOT (w ~ ANY (ARRAY(SELECT 'x$'))))) ORDER BY w;
+
+
+query
+SELECT pg_get_viewdef('asd_arrays'::regclass) AS definition;
+----
+definition
+SELECT n, ARRAY(SELECT i.w FROM asd_q AS i WHERE (i.n >= o.n) ORDER BY i.n DESC LIMIT 2), ARRAY((SELECT n FROM asd_q) UNION ALL (SELECT 7) ORDER BY 1 DESC) AS numbers, ARRAY(SELECT w FROM asd_q WHERE (n > 9)) AS empty_array FROM asd_q AS o;
+
+
+query
+SELECT pg_get_functiondef('asd_f'::regproc) LIKE '%RETURN ARRAY(SELECT w FROM asd_q WHERE (n > x) ORDER BY w)%' AS as_written;
+----
+as_written
+t
+
+
+query
+SELECT w FROM asd_like;
+----
+w
+ab
+
+
+query
+SELECT * FROM asd_arrays ORDER BY n;
+----
+n	array	numbers	empty_array
+1	{ax,cd}	{7,3,2,1}	{}
+2	{ax,cd}	{7,3,2,1}	{}
+3	{ax}	{7,3,2,1}	{}
+
+
+query
+SELECT asd_f(1) AS above_one, asd_f(5) AS above_five;
+----
+above_one	above_five
+{ax,cd}	{}
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/asd_export';
+
+
+statement ok
+DROP TABLE asd_q CASCADE;
+
+
+statement ok
+DROP FUNCTION IF EXISTS asd_f;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/asd_export';
+
+
+query
+SELECT w FROM asd_like;
+----
+w
+ab
+
+
+query
+SELECT * FROM asd_arrays ORDER BY n;
+----
+n	array	numbers	empty_array
+1	{ax,cd}	{7,3,2,1}	{}
+2	{ax,cd}	{7,3,2,1}	{}
+3	{ax}	{7,3,2,1}	{}
+
+
+query
+SELECT asd_f(1) AS above_one;
+----
+above_one
+{ax,cd}
+
+
+query
+SELECT ARRAY(SELECT 1), ARRAY(SELECT 2) AS two, (SELECT ARRAY(SELECT 3)), 'ab' LIKE ANY (SELECT 'a%');
+----
+array	two	array	?column?
+{1}	{2}	{3}	t
+
+
+statement error Subquery returns 2 columns - expected 1
+SELECT ARRAY(SELECT 1, 2);
+
+
+statement ok
+DROP TABLE asd_q CASCADE;

@@ -97,10 +97,10 @@ irs::ByEditDistance MakeFilter(const std::string_view& field,
   return q;
 }
 
-irs::Filter::ptr Lower(irs::ByEditDistance filter) {
+irs::Filter::ptr Lower(irs::ByEditDistance filter, bool scored = false) {
   irs::Filter::ptr ptr =
     std::make_unique<irs::ByEditDistance>(std::move(filter));
-  irs::Optimize(ptr);
+  irs::Optimize(ptr, {.scored = scored});
   return ptr;
 }
 
@@ -271,7 +271,8 @@ TEST(by_edit_distance_test, boost) {
       irs::ViewCast<irs::byte_type>(std::string_view("bar*"));
     q.SetBoost(boost);
 
-    irs::Filter::ptr lowered = Lower(std::move(q));
+    ASSERT_EQ(irs::kNoBoost, Lower(q)->GetBoost());
+    irs::Filter::ptr lowered = Lower(std::move(q), true);
     ASSERT_EQ(boost, lowered->GetBoost());
 
     // a segment without the field matches nothing, and nothing carries no

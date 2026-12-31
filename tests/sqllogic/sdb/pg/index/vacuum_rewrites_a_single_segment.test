@@ -1,0 +1,106 @@
+# A table that is one segment already still gives the space of its deleted rows back.
+statement ok
+CREATE TABLE vrs_t (i INTEGER, v TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO vrs_t SELECT i, md5(i::TEXT) FROM generate_series(0, 99999) AS s(i);
+
+
+statement ok
+VACUUM (COMPACT_TABLE) vrs_t;
+
+
+statement ok
+DELETE FROM vrs_t WHERE i % 10 <> 0;
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT count(DISTINCT row_group_id) AS segments, sum(count) AS stored_rows FROM pragma_storage_info('vrs_t') WHERE column_name = 'v' AND segment_type = 'VARCHAR';
+----
+segments	stored_rows
+1	100000
+
+
+statement ok
+VACUUM (COMPACT_TABLE) vrs_t;
+
+
+query
+SELECT count(DISTINCT row_group_id) AS segments, sum(count) AS stored_rows FROM pragma_storage_info('vrs_t') WHERE column_name = 'v' AND segment_type = 'VARCHAR';
+----
+segments	stored_rows
+1	10000
+
+
+query
+SELECT count(*) AS n, sum(i) AS total, count(DISTINCT v) AS texts FROM vrs_t;
+----
+n	total	texts
+10000	499950000	10000
+
+
+# With more segments allowed than there are, only the ones with deleted rows are written again.
+statement ok
+SET sdb_compact_target_segments = 4;
+
+
+statement ok
+INSERT INTO vrs_t SELECT i, md5(i::TEXT) FROM generate_series(100000, 100999) AS s(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) vrs_t;
+
+
+statement ok
+DELETE FROM vrs_t WHERE i < 50000;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) vrs_t;
+
+
+query
+SELECT count(DISTINCT row_group_id) AS segments, sum(count) AS stored_rows FROM pragma_storage_info('vrs_t') WHERE column_name = 'v' AND segment_type = 'VARCHAR';
+----
+segments	stored_rows
+2	6000
+
+
+statement ok
+DELETE FROM vrs_t;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) vrs_t;
+
+
+query
+SELECT count(*) AS stored FROM pragma_storage_info('vrs_t');
+----
+stored
+0
+
+
+statement ok
+INSERT INTO vrs_t VALUES (1, 'one');
+
+
+query
+SELECT i, v FROM vrs_t;
+----
+i	v
+1	one
+
+
+statement ok
+RESET sdb_compact_target_segments;
+
+
+statement ok
+DROP TABLE vrs_t;

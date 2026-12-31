@@ -368,6 +368,32 @@ TEST(PgClient, InvalidCopyDataLengthBreaksTheConnection) {
             "length");
 }
 
+TEST(PgClient, ShortDescriptionBreaksTheConnection) {
+  for (const auto& [reply, problem] : {
+         std::pair{Message(PQ_MSG_ROW_DESCRIPTION,
+                           std::string{"\0\1", 2} + Cstr("?column?")),
+                   "insufficient data in \"T\" message"},
+         std::pair{Message(PQ_MSG_PARAMETER_DESCRIPTION,
+                           std::string{"\0\2\0\0\0\x17", 6}),
+                   "insufficient data in \"t\" message"},
+         std::pair{TextColumn("value") +
+                     Message(PQ_MSG_DATA_ROW, std::string{"\0\1\0\0", 4}),
+                   "unexpected field count in \"D\" message"},
+       }) {
+    FakeServer server{{
+      {.reply = Welcome()},
+      {.reply = reply + Ready()},
+    }};
+    Connection conn;
+    ASSERT_TRUE(conn.Connect(server.Info(), {})) << conn.ErrorText();
+    Result result;
+    EXPECT_FALSE(conn.Execute("SELECT 1", &result));
+    EXPECT_EQ(conn.Error().errcode, ERRCODE_PROTOCOL_VIOLATION);
+    EXPECT_EQ(conn.Error().errmsg, problem);
+    EXPECT_FALSE(conn.IsOpen());
+  }
+}
+
 TEST(PgClient, ResultPastFourGibibytesKeepsEveryValue) {
   if (!std::getenv("SDB_LONG_TESTS")) {
     GTEST_SKIP() << "too long for a PR run: test.py --long-tests runs it";

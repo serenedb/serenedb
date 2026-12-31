@@ -309,7 +309,7 @@ TEST_F(ZonemapVerdictTest, VariantsCompareByTheTypeOfTheirValues) {
     ExpressionType::COMPARE_EQUAL,
     std::make_unique<BoundReferenceExpression>(LogicalType::VARIANT(), 0),
     std::make_unique<BoundConstantExpression>(
-      Read("VARIANT", "CAST(5 AS BIGINT)")));
+      Value::BIGINT(5).DefaultCastAs(LogicalType::VARIANT())));
   const auto checker = duckdb::CompileZonemapChecker(*filter);
   const auto check = [&](std::string_view type,
                          const std::vector<std::string_view>& rows) {

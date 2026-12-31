@@ -1,0 +1,68 @@
+statement ok
+CREATE TABLE heroes (slot int, hero text);
+
+statement ok
+INSERT INTO heroes VALUES (1, 'Pudge'), (2, 'Chinchopa'), (2, 'Rubick'), (3, 'Riki');
+
+statement ok
+CREATE TABLE hooks (slot int, damage int);
+
+statement ok
+INSERT INTO hooks VALUES (1, 322), (1, 5), (2, 20), (2, 8), (3, NULL), (NULL, 1000);
+
+statement ok
+SET disabled_optimizers = 'projection_pullup,join_order,common_subplan,cte_filter_pusher,expression_rewriter';
+
+query
+WITH rules(rule, qualifying, ranking) AS (VALUES
+    ('different damage', 'damage >= 20', 'damage >= 8'),
+    ('first pick only', 'true', 'slot IS NOT DISTINCT FROM 1'),
+    ('matching damage', 'damage >= 20', 'damage >= 20'),
+    ('mirror match', 'true', 'slot IS NOT DISTINCT FROM slot'),
+    ('pord weather', 'true', 'slot IS NOT DISTINCT FROM abs(slot - 4)'),
+    ('qualifying hits only', 'damage >= 20', 'true'),
+    ('support slots', 'true', 'slot > 1')
+), plans AS (
+    SELECT rule, json_serialize_plan(format('
+        WITH picks AS MATERIALIZED (
+            SELECT d.slot, f.damage FROM heroes d JOIN hooks f ON d.slot = f.slot WHERE %s
+        )
+        SELECT h.slot, min(h.damage)
+        FROM (SELECT * FROM hooks WHERE %s) h
+        SEMI JOIN picks p ON h.slot = p.slot GROUP BY h.slot',
+        qualifying, ranking), optimize := true)::text AS plan FROM rules
+)
+SELECT rule, len(regexp_extract_all(plan, 'LOGICAL_GET')) AS scans FROM plans ORDER BY rule;
+----
+rule	scans
+different damage	3
+first pick only	3
+matching damage	2
+mirror match	2
+pord weather	3
+qualifying hits only	3
+support slots	3
+
+query
+WITH picks AS MATERIALIZED (
+    SELECT d.slot, f.damage FROM heroes d JOIN hooks f ON d.slot = f.slot WHERE damage >= 20
+)
+SELECT h.slot, min(h.damage) AS weakest, max(h.damage) AS strongest
+FROM hooks h SEMI JOIN picks p ON h.slot = p.slot
+GROUP BY h.slot ORDER BY h.slot;
+----
+slot	weakest	strongest
+1	5	322
+2	8	20
+
+query
+WITH picks AS MATERIALIZED (
+    SELECT d.slot, f.damage FROM heroes d JOIN hooks f ON d.slot = f.slot
+)
+SELECT h.slot, min(h.damage) AS weakest
+FROM hooks h SEMI JOIN picks p ON h.slot = p.slot
+WHERE h.slot IS NOT DISTINCT FROM abs(h.slot - 4)
+GROUP BY h.slot;
+----
+slot	weakest
+2	8

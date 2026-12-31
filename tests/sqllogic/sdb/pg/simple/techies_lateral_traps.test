@@ -1,0 +1,74 @@
+statement ok
+CREATE TABLE squad (slot INT PRIMARY KEY, hero TEXT);
+
+statement ok
+INSERT INTO squad VALUES (1, 'Pudge'), (2, 'Techies'), (3, 'Chinchopa'), (4, 'Riki');
+
+statement ok
+CREATE TABLE mines (tile INT, trap INT);
+
+statement ok
+INSERT INTO mines VALUES (2, 10), (2, 11), (3, 10), (4, 12), (5, NULL), (NULL, 11);
+
+statement ok
+CREATE TABLE blasts (trap INT, damage INT);
+
+statement ok
+INSERT INTO blasts VALUES (10, 100), (10, 200), (11, 22), (12, NULL), (13, 500);
+
+query
+SELECT s.hero, x.trap, x.damage
+FROM squad s CROSS JOIN LATERAL (
+    SELECT m.trap, b.damage
+    FROM (SELECT trap FROM mines WHERE tile = s.slot + 1) m
+    JOIN blasts b ON b.trap = m.trap
+) x ORDER BY s.slot, x.trap, x.damage;
+----
+hero	trap	damage
+Pudge	10	100
+Pudge	10	200
+Pudge	11	22
+Techies	10	100
+Techies	10	200
+Chinchopa	12	NULL
+
+query
+SELECT s.hero, count(*) AS tiles, sum(x.damage) AS total
+FROM squad s CROSS JOIN LATERAL (
+    SELECT b.damage
+    FROM blasts b JOIN (SELECT trap FROM mines WHERE tile <= s.slot + 1) m
+        ON m.trap = b.trap
+) x GROUP BY s.slot, s.hero ORDER BY s.slot;
+----
+hero	tiles	total
+Pudge	3	322
+Techies	5	622
+Chinchopa	6	622
+Riki	6	622
+
+query
+SELECT s.hero, x.tile, x.damage
+FROM squad s CROSS JOIN LATERAL (
+    SELECT m.tile, b.damage
+    FROM blasts b RIGHT JOIN (SELECT * FROM mines WHERE tile = s.slot + 1) m
+        ON m.trap = b.trap AND b.damage = 200
+) x ORDER BY s.slot, x.damage NULLS LAST;
+----
+hero	tile	damage
+Pudge	2	200
+Pudge	2	NULL
+Techies	3	200
+Chinchopa	4	NULL
+Riki	5	NULL
+
+query
+SELECT s.hero, x.trap, x.damage
+FROM squad s CROSS JOIN LATERAL (
+    SELECT m.trap, b.damage
+    FROM (SELECT trap FROM mines WHERE tile = s.slot + 1 AND s.slot < 3) m
+    JOIN blasts b ON m.trap = b.trap AND b.damage > 100
+) x ORDER BY s.slot;
+----
+hero	trap	damage
+Pudge	10	200
+Techies	10	200

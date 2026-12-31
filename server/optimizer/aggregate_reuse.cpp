@@ -628,20 +628,11 @@ void AggregateReuseOptimizer::CollectCTEs(LogicalOperator& plan) {
 
 void AggregateReuseOptimizer::VisitOperator(
   std::unique_ptr<LogicalOperator>& op) {
-  LogicalOperatorVisitor::VisitOperator(op);
+  VisitOperatorChildren(*op);
+  RebindColumns(*op, replacement_map);
   if (!TryReuseMaterializedAggregate(op)) {
     TryReuseSemiAggregate(op);
   }
-}
-
-std::unique_ptr<Expression> AggregateReuseOptimizer::VisitReplace(
-  BoundColumnRefExpression& expression,
-  std::unique_ptr<Expression>* expression_ptr) {
-  auto entry = replacement_map.find(expression.Binding());
-  if (entry != replacement_map.end()) {
-    expression.BindingMutable() = entry->second;
-  }
-  return nullptr;
 }
 
 bool AggregateReuseOptimizer::TryReuseSemiAggregate(

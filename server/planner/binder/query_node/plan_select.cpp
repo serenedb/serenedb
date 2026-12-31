@@ -176,22 +176,6 @@ std::vector<LateralReference> CollectReferences(const Expression& expr) {
   return references;
 }
 
-void RebindColumns(std::unique_ptr<Expression>& expr,
-                   const column_binding_map_t<ColumnBinding>& bindings) {
-  ExpressionIterator::VisitExpressionClassMutable(
-    expr, ExpressionClass::BOUND_COLUMN_REF,
-    [&](std::unique_ptr<Expression>& child) {
-      auto& column_ref = downCast<BoundColumnRefExpression>(*child);
-      if (column_ref.Depth() != 0) {
-        return;
-      }
-      auto entry = bindings.find(column_ref.Binding());
-      if (entry != bindings.end()) {
-        column_ref.BindingMutable() = entry->second;
-      }
-    });
-}
-
 }  // namespace
 
 std::unique_ptr<LogicalOperator> Binder::PlanLateralAliases(

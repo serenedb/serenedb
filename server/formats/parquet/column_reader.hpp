@@ -138,6 +138,7 @@ class ColumnReader {
   bool AllValuesAreNull() const;
 
   virtual idx_t FileOffset() const;
+  static idx_t ChunkOffset(const ColumnChunk& chunk);
   virtual void GatherColumnChunks(
     irs::containers::FlatHashSet<idx_t>& column_chunks) const;
   virtual idx_t GroupRowsAvailable() { return group_rows_available; }
@@ -395,6 +396,8 @@ class ColumnReader {
   bool HasDefines() const { return MaxDefine() > 0; }
 
   bool HasRepeats() const { return MaxRepeat() > 0; }
+
+  void CheckPageOffset(std::string_view page, int64_t offset) const;
 
  protected:
   const ParquetColumnSchema& column_schema;

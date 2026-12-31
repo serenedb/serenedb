@@ -139,20 +139,6 @@ ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(
                           "' (supported: 'auto', 'whole_group')"));
 }
 
-static idx_t ParquetColumnChunkFileOffset(
-  const duckdb_parquet::ColumnChunk& chunk) {
-  idx_t offset = NumericCast<idx_t>(chunk.meta_data.data_page_offset);
-  if (chunk.meta_data.__isset.dictionary_page_offset) {
-    offset = std::min<idx_t>(
-      offset, NumericCast<idx_t>(chunk.meta_data.dictionary_page_offset));
-  }
-  if (chunk.meta_data.__isset.index_page_offset) {
-    offset = std::min<idx_t>(
-      offset, NumericCast<idx_t>(chunk.meta_data.index_page_offset));
-  }
-  return offset;
-}
-
 void ParquetLoggerPrefetchMetrics::GeneratePrefetchGroup(
   ThriftFileTransport& trans,
   std::vector<ParquetPrefetchColumn>& requested_columns,
@@ -182,7 +168,7 @@ void ParquetLoggerPrefetchMetrics::GeneratePrefetchGroup(
 
   for (auto& chunk : all_chunks) {
     // We gotta figure out if we had any hitchhiker
-    idx_t chunk_start = ParquetColumnChunkFileOffset(chunk);
+    idx_t chunk_start = ColumnReader::ChunkOffset(chunk);
     if (registered_offsets.contains(chunk_start)) {
       continue;
     }
@@ -1653,51 +1639,16 @@ uint64_t ParquetReader::GetGroupCompressedSize(ParquetReaderScanState& state) {
   return total_compressed_size ? total_compressed_size : calc_compressed_size;
 }
 
-uint64_t ParquetReader::GetGroupSpan(ParquetReaderScanState& state) {
-  auto& group = GetGroup(state);
-  idx_t min_offset = std::numeric_limits<idx_t>::max();
-  idx_t max_offset = std::numeric_limits<idx_t>::min();
-
-  for (auto& column_chunk : group.columns) {
-    // Set the min offset
-    idx_t current_min_offset = std::numeric_limits<idx_t>::max();
-    if (column_chunk.meta_data.__isset.dictionary_page_offset) {
-      current_min_offset = std::min<idx_t>(
-        current_min_offset, column_chunk.meta_data.dictionary_page_offset);
-    }
-    if (column_chunk.meta_data.__isset.index_page_offset) {
-      current_min_offset = std::min<idx_t>(
-        current_min_offset, column_chunk.meta_data.index_page_offset);
-    }
-    current_min_offset = std::min<idx_t>(
-      current_min_offset, column_chunk.meta_data.data_page_offset);
-    min_offset = std::min<idx_t>(current_min_offset, min_offset);
-    max_offset =
-      std::max<idx_t>(max_offset, column_chunk.meta_data.total_compressed_size +
-                                    current_min_offset);
+static FileRange GroupRange(const ParquetRowGroup& group) {
+  idx_t begin = std::numeric_limits<idx_t>::max();
+  idx_t end = 0;
+  for (const auto& column_chunk : group.columns) {
+    const auto offset = ColumnReader::ChunkOffset(column_chunk);
+    begin = std::min(begin, offset);
+    end = std::max<idx_t>(
+      end, offset + column_chunk.meta_data.total_compressed_size);
   }
-
-  return max_offset - min_offset;
-}
-
-idx_t ParquetReader::GetGroupOffset(ParquetReaderScanState& state) {
-  auto& group = GetGroup(state);
-  idx_t min_offset = std::numeric_limits<idx_t>::max();
-
-  for (auto& column_chunk : group.columns) {
-    if (column_chunk.meta_data.__isset.dictionary_page_offset) {
-      min_offset = std::min<idx_t>(
-        min_offset, column_chunk.meta_data.dictionary_page_offset);
-    }
-    if (column_chunk.meta_data.__isset.index_page_offset) {
-      min_offset =
-        std::min<idx_t>(min_offset, column_chunk.meta_data.index_page_offset);
-    }
-    min_offset =
-      std::min<idx_t>(min_offset, column_chunk.meta_data.data_page_offset);
-  }
-
-  return min_offset;
+  return {begin, end - begin};
 }
 
 static FilterPropagateResult CheckParquetFloatFilter(
@@ -2328,11 +2279,11 @@ static std::vector<std::unique_ptr<AsyncTask>> CollectIOTasks(
 
 ParquetPrefetchStrategy ParquetReader::WholeGroupPrefetch(
   ParquetReaderScanState& state, ThriftFileTransport& trans,
-  const duckdb_parquet::RowGroup& group, uint64_t total_row_group_span,
+  const duckdb_parquet::RowGroup& group, FileRange group_range,
   bool log_prefetch) {
   auto total_compressed_size = GetGroupCompressedSize(state);
   if (total_compressed_size > 0) {
-    trans.RegisterPrefetch(GetGroupOffset(state), total_row_group_span, false);
+    trans.RegisterPrefetch(group_range.offset, group_range.size, false);
     trans.FinalizeRegistration();
   }
   if (log_prefetch) {
@@ -2343,7 +2294,7 @@ ParquetPrefetchStrategy ParquetReader::WholeGroupPrefetch(
     for (auto& column_chunk : group.columns) {
       pending_registrations.emplace_back(
         absl::StrJoin(column_chunk.meta_data.path_in_schema, "."),
-        ParquetColumnChunkFileOffset(column_chunk));
+        ColumnReader::ChunkOffset(column_chunk));
     }
     state.prefetch_metrics.logger.GeneratePrefetchGroup(
       trans, pending_registrations, group.columns);
@@ -2477,12 +2428,12 @@ ParquetPrefetchStrategy ParquetReader::RegisterRowGroupReads(
   }
 
   if (state.prefetch_mode && !row_group_skipped) {
-    uint64_t total_row_group_span = GetGroupSpan(state);
+    const auto group_range = GroupRange(group);
 
     double scan_percentage = (double)(to_scan_compressed_bytes) /
-                             static_cast<double>(total_row_group_span);
+                             static_cast<double>(group_range.size);
 
-    if (to_scan_compressed_bytes > total_row_group_span) {
+    if (to_scan_compressed_bytes > group_range.size) {
       if (!state.file_handle->OnDiskFile()) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
@@ -2502,8 +2453,8 @@ ParquetPrefetchStrategy ParquetReader::RegisterRowGroupReads(
       // fetches lazily
       if (parquet_options.prefetch_strategy ==
           ParquetPrefetchStrategyOption::WHOLE_GROUP) {
-        strategy = WholeGroupPrefetch(state, trans, group, total_row_group_span,
-                                      log_prefetch);
+        strategy =
+          WholeGroupPrefetch(state, trans, group, group_range, log_prefetch);
       } else {
         bool filters_look_unselective = false;
         if (filters) {
@@ -2522,8 +2473,8 @@ ParquetPrefetchStrategy ParquetReader::RegisterRowGroupReads(
         if ((!filters || filters_look_unselective) &&
             scan_percentage >
               ParquetReaderPrefetchConfig::WHOLE_GROUP_PREFETCH_MINIMUM_SCAN) {
-          strategy = WholeGroupPrefetch(state, trans, group,
-                                        total_row_group_span, log_prefetch);
+          strategy =
+            WholeGroupPrefetch(state, trans, group, group_range, log_prefetch);
         } else {
           strategy = ColumnWisePrefetch(state, trans, group,
                                         filters_look_unselective, log_prefetch);

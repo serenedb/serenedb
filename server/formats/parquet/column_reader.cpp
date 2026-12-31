@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
-#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -62,6 +61,8 @@ using duckdb_parquet::CompressionCodec;
 using duckdb_parquet::Encoding;
 using duckdb_parquet::PageType;
 using duckdb_parquet::Type;
+
+constexpr int64_t kMagicSize = 4;
 
 ColumnReader::ColumnReader(const ParquetReader& reader,
                            const ParquetColumnSchema& schema_p)
@@ -115,46 +116,48 @@ void ColumnReader::GatherColumnChunks(
 // Chunk->file_offset apparently is not the first page of the data. Therefore we
 // determine the address of the first page by taking the minimum of all page
 // offsets.
+idx_t ColumnReader::ChunkOffset(const ColumnChunk& chunk) {
+  const auto& meta = chunk.meta_data;
+  auto offset = meta.data_page_offset;
+  const auto include = [&](int64_t page_offset) {
+    if (page_offset >= kMagicSize &&
+        (page_offset < offset || offset < kMagicSize)) {
+      offset = page_offset;
+    }
+  };
+  if (meta.__isset.dictionary_page_offset) {
+    include(meta.dictionary_page_offset);
+  }
+  if (meta.__isset.index_page_offset) {
+    include(meta.index_page_offset);
+  }
+  return static_cast<idx_t>(offset);
+}
+
+void ColumnReader::CheckPageOffset(std::string_view page,
+                                   int64_t offset) const {
+  if (offset < 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Failed to read file \"", reader.GetFileName(),
+                            "\": metadata is corrupt. Column has invalid ",
+                            page, " page offset (", offset, ")"));
+  }
+}
+
 idx_t ColumnReader::FileOffset() const {
   if (IsSkipped()) {
     //! This column reader is skipped
     return 0;
   }
-  auto min_offset = std::numeric_limits<idx_t>::max();
-  if (chunk->meta_data.__isset.dictionary_page_offset) {
-    if (chunk->meta_data.dictionary_page_offset < 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                      ERR_MSG("Failed to read file \"", reader.GetFileName(),
-                              "\": metadata is corrupt. Column has invalid "
-                              "dictionary page offset (",
-                              chunk->meta_data.dictionary_page_offset, ")"));
-    }
-    min_offset = std::min<idx_t>(
-      min_offset, NumericCast<idx_t>(chunk->meta_data.dictionary_page_offset));
+  const auto& meta = chunk->meta_data;
+  if (meta.__isset.dictionary_page_offset) {
+    CheckPageOffset("dictionary", meta.dictionary_page_offset);
   }
-  if (chunk->meta_data.__isset.index_page_offset) {
-    if (chunk->meta_data.index_page_offset < 0) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-        ERR_MSG(
-          "Failed to read file \"", reader.GetFileName(),
-          "\": metadata is corrupt. Column has invalid index page offset (",
-          chunk->meta_data.index_page_offset, ")"));
-    }
-    min_offset = std::min<idx_t>(
-      min_offset, NumericCast<idx_t>(chunk->meta_data.index_page_offset));
+  if (meta.__isset.index_page_offset) {
+    CheckPageOffset("index", meta.index_page_offset);
   }
-  if (chunk->meta_data.data_page_offset < 0) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-      ERR_MSG("Failed to read file \"", reader.GetFileName(),
-              "\": metadata is corrupt. Column has invalid data page offset (",
-              chunk->meta_data.data_page_offset, ")"));
-  }
-  min_offset = std::min<idx_t>(
-    min_offset, NumericCast<idx_t>(chunk->meta_data.data_page_offset));
-
-  return min_offset;
+  CheckPageOffset("data", meta.data_page_offset);
+  return ChunkOffset(*chunk);
 }
 
 bool ColumnReader::AllValuesAreNull() const {
@@ -235,17 +238,11 @@ void ColumnReader::InitializeRead(idx_t row_group_idx_p,
                             "which is not supported"));
   }
 
-  if (chunk->meta_data.data_page_offset < 0) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-      ERR_MSG("Failed to read file \"", Reader().GetFileName(),
-              "\": metadata is corrupt. Column has invalid data page offset (",
-              chunk->meta_data.data_page_offset, ")"));
-  }
+  CheckPageOffset("data", chunk->meta_data.data_page_offset);
   // ugh. sometimes there is an extra offset for the dict. sometimes it's wrong.
   chunk_read_offset = NumericCast<idx_t>(chunk->meta_data.data_page_offset);
   if (chunk->meta_data.__isset.dictionary_page_offset &&
-      chunk->meta_data.dictionary_page_offset >= 4) {
+      chunk->meta_data.dictionary_page_offset >= kMagicSize) {
     // this assumes the data pages follow the dict pages directly.
     chunk_read_offset =
       NumericCast<idx_t>(chunk->meta_data.dictionary_page_offset);

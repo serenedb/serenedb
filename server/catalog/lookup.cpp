@@ -1137,8 +1137,10 @@ bool Search::LeadsTo(Oid schema, NameSet set, std::string_view key) {
   bool leads = false;
   ForEachSchema(set, [&](const SchemaPlace& in) {
     if (in.IsRemote()) {
+      // the server may know the name, unless it can't have such objects
       leads = false;
-      return true;
+      return set == NameSet::Relations ||
+             (is_type && SourceKindOf(*in.server).dialect);
     }
     const auto oid = in.schema->header.oid;
     if (oid == schema && !is_type) {

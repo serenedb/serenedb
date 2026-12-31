@@ -11,7 +11,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -70,37 +69,19 @@ static idx_t DynamicFilterSelect(DataChunk& args, ExpressionState& state,
   }
   FlatVector::SetSize(*local.constant, count);
 
-  return SelectFilteredRows(
-    count, sel, true_sel, false_sel, local.result_sel,
-    [&](SelectionVector& positions) {
-      return VectorOperations::Select(filter_data.comparison_type, input,
-                                      *local.constant, nullptr, count,
-                                      &positions, nullptr);
-    });
+  return SelectFilteredRows(count, sel, true_sel, false_sel, local.result_sel,
+                            [&](SelectionVector& positions) {
+                              return VectorOperations::Select(
+                                filter_data.comparison_type, input,
+                                *local.constant, nullptr, count, &positions,
+                                nullptr);
+                            });
 }
 
 ScalarFunction DynamicFilterScalarFun::GetFunction(
   const LogicalType& input_type) {
   return MakeTableFilterFunction(NAME, input_type, DynamicFilterInitLocalState,
-                                 DynamicFilterSelect, FilterPrune);
-}
-
-FilterPropagateResult DynamicFilterScalarFun::FilterPrune(
-  const FunctionStatisticsPruneInput& input) {
-  return PruneByColumn<DynamicFilterFunctionData>(
-    input, [](const DynamicFilterFunctionData& data,
-              const BaseStatistics& column_stats) {
-      if (!data.filter_data) {
-        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-      }
-      const auto constant = data.filter_data->Constant().Newest();
-      if (!constant || column_stats.GetType() != constant->type()) {
-        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-      }
-      return ZonemapChecker::CompileComparison(
-               data.filter_data->comparison_type, *constant)
-        ->Check(column_stats, nullptr);
-    });
+                                 DynamicFilterSelect, nullptr);
 }
 
 std::string DynamicFilterScalarFun::ToString(

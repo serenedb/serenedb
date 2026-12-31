@@ -11,10 +11,15 @@
 
 #include "iresearch/types/cast/variant/to_variant.hpp"
 
+#include <limits>
+
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -27,6 +32,13 @@
 
 namespace duckdb {
 namespace variant {
+
+IRS_NO_INLINE void OffsetData::ThrowRowTooLarge() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                  ERR_MSG("Cannot convert value to VARIANT: encoded row size "
+                          "exceeds the maximum supported ",
+                          std::numeric_limits<uint32_t>::max(), " bytes"));
+}
 
 void InitializeOffsets(DataChunk& offsets, idx_t count) {
   auto keys = OffsetData::GetKeys(offsets);

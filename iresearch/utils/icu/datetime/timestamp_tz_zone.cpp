@@ -130,8 +130,8 @@ bool TimestampTzZone::ToLocal(std::span<int64_t> instants,
     return true;
   }
   for (size_t i = 0; i < instants.size(); ++i) {
-    offsets[i] = timestamp_tz_t(instants[i]).IsFinite() ? Offset(instants[i])
-                                                        : 0;
+    offsets[i] =
+      timestamp_tz_t(instants[i]).IsFinite() ? Offset(instants[i]) : 0;
     instants[i] = static_cast<int64_t>(static_cast<uint64_t>(instants[i]) +
                                        static_cast<uint64_t>(offsets[i]));
   }

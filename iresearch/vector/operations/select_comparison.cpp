@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
@@ -76,13 +75,12 @@ idx_t SelectComparison(const Vector& left, const Vector& right,
   return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
     type,
     [&]<typename T> IRS_FORCE_INLINE {
-      return BinaryExecutor::Select<T, T, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
+      return BinaryExecutor::Select<T, T, OP>(left, right, sel.get(), count,
+                                              true_sel.get(), false_sel.get());
     },
     [&] {
       Vector orders(LogicalType::TINYINT, count);
-      VectorOperations::ComparatorFill(left, right, orders, count,
-                                       ExpressionType::COMPARE_EQUAL);
+      VectorOperations::ComparatorFill(left, right, orders, count);
       if (null_mask) {
         MarkNulls(*null_mask, sel, count, orders.Validity());
       }
@@ -128,8 +126,8 @@ idx_t VectorOperations::GreaterThan(const Vector& left, const Vector& right,
                                     optional_ptr<SelectionVector> true_sel,
                                     optional_ptr<SelectionVector> false_sel,
                                     optional_ptr<ValidityMask> null_mask) {
-  return SelectComparison<duckdb::GreaterThan>(
-    left, right, sel, count, true_sel, false_sel, null_mask);
+  return SelectComparison<duckdb::GreaterThan>(left, right, sel, count,
+                                               true_sel, false_sel, null_mask);
 }
 
 idx_t VectorOperations::GreaterThanEquals(
@@ -179,50 +177,6 @@ idx_t VectorOperations::NotDistinctFrom(
   optional_ptr<SelectionVector> false_sel) {
   return SelectDistinct<duckdb::Equals>(left, right, sel, count, true_sel,
                                         false_sel);
-}
-
-// true := A > B with nulls being maximal
-idx_t VectorOperations::DistinctGreaterThan(
-  const Vector& left, const Vector& right,
-  optional_ptr<const SelectionVector> sel, idx_t count,
-  optional_ptr<SelectionVector> true_sel,
-  optional_ptr<SelectionVector> false_sel,
-  optional_ptr<ValidityMask> null_mask) {
-  return SelectDistinct<duckdb::GreaterThan>(left, right, sel, count, true_sel,
-                                             false_sel);
-}
-
-// true := A >= B with nulls being maximal
-idx_t VectorOperations::DistinctGreaterThanEquals(
-  const Vector& left, const Vector& right,
-  optional_ptr<const SelectionVector> sel, idx_t count,
-  optional_ptr<SelectionVector> true_sel,
-  optional_ptr<SelectionVector> false_sel,
-  optional_ptr<ValidityMask> null_mask) {
-  return SelectDistinct<duckdb::GreaterThanEquals>(left, right, sel, count,
-                                                   true_sel, false_sel);
-}
-
-// true := A < B with nulls being maximal
-idx_t VectorOperations::DistinctLessThan(
-  const Vector& left, const Vector& right,
-  optional_ptr<const SelectionVector> sel, idx_t count,
-  optional_ptr<SelectionVector> true_sel,
-  optional_ptr<SelectionVector> false_sel,
-  optional_ptr<ValidityMask> null_mask) {
-  return SelectDistinct<duckdb::LessThan>(left, right, sel, count, true_sel,
-                                          false_sel);
-}
-
-// true := A <= B with nulls being maximal
-idx_t VectorOperations::DistinctLessThanEquals(
-  const Vector& left, const Vector& right,
-  optional_ptr<const SelectionVector> sel, idx_t count,
-  optional_ptr<SelectionVector> true_sel,
-  optional_ptr<SelectionVector> false_sel,
-  optional_ptr<ValidityMask> null_mask) {
-  return SelectDistinct<duckdb::LessThanEquals>(left, right, sel, count,
-                                                true_sel, false_sel);
 }
 
 }  // namespace duckdb

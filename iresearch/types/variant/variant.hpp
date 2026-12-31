@@ -16,6 +16,7 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
@@ -263,6 +264,8 @@ struct UnifiedVariantVectorData {
   const ValidityMask& keys_index_validity;
 };
 
+class PlainVariantObject;
+
 class PlainVariantNode {
  public:
   PlainVariantNode() = default;
@@ -284,25 +287,25 @@ class PlainVariantNode {
     return const_data_ptr_cast(variant->GetData(row).GetData()) +
            variant->GetByteOffset(row, value_index);
   }
-  string_t GetString() const {
-    auto data = GetDataPointer();
+  string_t GetString(this PlainVariantNode self) {
+    auto data = self.GetDataPointer();
     uint32_t length;
     data += EncodingUtil::DecodeUnsignedLEB128(data, length);
     return string_t(const_char_ptr_cast(data), length);
   }
-  VariantDecimalData GetDecimal() const {
-    D_ASSERT(GetTypeId() == VariantLogicalType::DECIMAL);
-    auto data = GetDataPointer();
+  VariantDecimalData GetDecimal(this PlainVariantNode self) {
+    D_ASSERT(self.GetTypeId() == VariantLogicalType::DECIMAL);
+    auto data = self.GetDataPointer();
     uint32_t width;
     data += EncodingUtil::DecodeUnsignedLEB128(data, width);
     uint32_t scale;
     data += EncodingUtil::DecodeUnsignedLEB128(data, scale);
     return VariantDecimalData(width, scale, data);
   }
-  VariantNestedData GetNestedData() const {
-    D_ASSERT(GetTypeId() == VariantLogicalType::ARRAY ||
-             GetTypeId() == VariantLogicalType::OBJECT);
-    auto data = GetDataPointer();
+  IRS_FORCE_INLINE VariantNestedData GetNestedData(this PlainVariantNode self) {
+    D_ASSERT(self.GetTypeId() == VariantLogicalType::ARRAY ||
+             self.GetTypeId() == VariantLogicalType::OBJECT);
+    auto data = self.GetDataPointer();
     VariantNestedData result;
     data += EncodingUtil::DecodeUnsignedLEB128(data, result.child_count);
     if (result.child_count) {
@@ -321,11 +324,11 @@ class PlainVariantNode {
   const string_t& GetChildKey(idx_t child_index) const {
     return GetKey(GetChildKeyIndex(child_index));
   }
-  uint32_t FindChild(const VariantNestedData& object,
-                     const string_t& key) const {
+  uint32_t FindChild(this PlainVariantNode self, VariantNestedData object,
+                     const string_t& key) {
     uint32_t child = 0;
     while (child < object.child_count &&
-           GetChildKey(object.children_idx + child) != key) {
+           self.GetChildKey(object.children_idx + child) != key) {
       child++;
     }
     return child;
@@ -333,6 +336,7 @@ class PlainVariantNode {
   PlainVariantNode GetChild(idx_t child_index) const {
     return InSameRow(variant->GetValuesIndex(row, child_index));
   }
+  PlainVariantObject GetObjectChildren() const;
   idx_t BlobSize() const { return variant->GetData(row).GetSize(); }
 
  private:
@@ -340,5 +344,31 @@ class PlainVariantNode {
   uint32_t row = 0;
   uint32_t value_index = 0;
 };
+
+class PlainVariantObject {
+ public:
+  explicit PlainVariantObject(PlainVariantNode object)
+    : PlainVariantObject(object, object.GetNestedData()) {}
+  PlainVariantObject(PlainVariantNode object, VariantNestedData children)
+    : object(object), children(children) {}
+
+ public:
+  idx_t size() const { return children.child_count; }
+  static constexpr bool IsMissing(idx_t) { return false; }
+  const string_t& Key(idx_t position) const {
+    return object.GetChildKey(children.children_idx + position);
+  }
+  PlainVariantNode Value(idx_t position) const {
+    return object.GetChild(children.children_idx + position);
+  }
+
+ private:
+  PlainVariantNode object;
+  VariantNestedData children;
+};
+
+inline PlainVariantObject PlainVariantNode::GetObjectChildren() const {
+  return PlainVariantObject(*this);
+}
 
 }  // namespace duckdb

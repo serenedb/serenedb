@@ -219,9 +219,9 @@ void CheckSelect(const Comparison& comparison, const duckdb::Vector& left,
                                   takes_others ? &false_sel : nullptr, &known),
                 matching.size());
       if (takes_matching) {
-        ASSERT_EQ(std::vector(true_sel.data(),
-                              true_sel.data() + matching.size()),
-                  matching);
+        ASSERT_EQ(
+          std::vector(true_sel.data(), true_sel.data() + matching.size()),
+          matching);
       }
       if (takes_others) {
         ASSERT_EQ(
@@ -502,11 +502,10 @@ TEST(vector_test, comparisons_of_every_kind_of_vector) {
   const auto list = [](std::vector<Value> values) {
     return Value::LIST(LogicalType::INTEGER, std::move(values));
   };
-  CheckComparisons(
-    {list({}), list({number(1)}), list({number(1), number(1)}),
-     list({number(1), number(2)}), list({number(1), null}), list({number(2)}),
-     list({null}), list({null, number(1)}),
-     Value{LogicalType::LIST(LogicalType::INTEGER)}});
+  CheckComparisons({list({}), list({number(1)}), list({number(1), number(1)}),
+                    list({number(1), number(2)}), list({number(1), null}),
+                    list({number(2)}), list({null}), list({null, number(1)}),
+                    Value{LogicalType::LIST(LogicalType::INTEGER)}});
 
   const auto array = [](Value first, Value second) {
     return Value::ARRAY(LogicalType::INTEGER,
@@ -520,12 +519,11 @@ TEST(vector_test, comparisons_of_every_kind_of_vector) {
   const auto pair = [](Value first, Value second) {
     return Value::STRUCT({{"a", std::move(first)}, {"b", std::move(second)}});
   };
-  CheckComparisons(
-    {pair(number(1), number(1)), pair(number(1), number(2)),
-     pair(number(1), null), pair(number(2), number(1)), pair(null, number(1)),
-     pair(null, null),
-     Value{LogicalType::STRUCT(
-       {{"a", LogicalType::INTEGER}, {"b", LogicalType::INTEGER}})}});
+  CheckComparisons({pair(number(1), number(1)), pair(number(1), number(2)),
+                    pair(number(1), null), pair(number(2), number(1)),
+                    pair(null, number(1)), pair(null, null),
+                    Value{LogicalType::STRUCT({{"a", LogicalType::INTEGER},
+                                               {"b", LogicalType::INTEGER}})}});
 
   const duckdb::child_list_t<LogicalType> members{
     {"number", LogicalType::INTEGER}, {"text", LogicalType::VARCHAR}};

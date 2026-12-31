@@ -3256,9 +3256,8 @@ struct WriteTemplate {
       })} {}
 
   const civil::WritePlan* PlanFor(bool is_interval, const TmToChar& constants) {
-    return plans.Get(has_zone ? constants.tm_gmtoff : 0, [&] {
-      return PlanWrite(nodes, is_interval, constants);
-    });
+    return plans.Get(has_zone ? constants.tm_gmtoff : 0,
+                     [&] { return PlanWrite(nodes, is_interval, constants); });
   }
 
   std::vector<DchNode> nodes;
@@ -3469,8 +3468,7 @@ TmToChar ToTm(const T& value, const TmToChar& zone) {
   } else if constexpr (std::is_same_v<T, duckdb::dtime_t>) {
     return IntervalToTm({.months = 0, .days = 0, .micros = value.value});
   } else {
-    auto tm =
-      TimestampToTm(ToWall(value.value, zone.tm_gmtoff * kUsecsPerSec));
+    auto tm = TimestampToTm(ToWall(value.value, zone.tm_gmtoff * kUsecsPerSec));
     tm.tm_gmtoff = zone.tm_gmtoff;
     tm.tzn = zone.tzn;
     return tm;

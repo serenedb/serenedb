@@ -67,6 +67,9 @@ struct UnifiedVectorFormat {
     VerifyVectorType<T>();
     return GetDataUnsafe<T>(*this);
   }
+
+  idx_t SelectValid(const SelectionVector& rows, idx_t count,
+                    SelectionVector& valid) const;
 };
 
 struct RecursiveUnifiedVectorFormat {

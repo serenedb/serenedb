@@ -35,6 +35,7 @@
 #include "server/optimizer/cse.hpp"
 #include "server/optimizer/cte_filter_pusher.hpp"
 #include "server/optimizer/cte_inlining.hpp"
+#include "server/optimizer/distinct_pushdown.hpp"
 #include "server/optimizer/empty_result_pullup.hpp"
 #include "server/optimizer/execution_rewrites.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
@@ -313,7 +314,7 @@ void Optimizer::RunBuiltInOptimizers() {
 
   // perform filter pullup
   RunOptimizer(OptimizerType::FILTER_PULLUP, [&] {
-    FilterPullup filter_pullup;
+    FilterPullup filter_pullup(context);
     plan = filter_pullup.Rewrite(std::move(plan));
   });
 
@@ -635,6 +636,8 @@ void Optimizer::RunBuiltInOptimizers() {
                [&] { sdb::remote::PushOrderAndLimit(input, plan); });
   RunOptimizer(OptimizerType::EXPRESSION_REWRITER,
                [&] { ExecutionRewrites().VisitOperator(*plan); });
+  RunOptimizer(OptimizerType::DISTINCT_PUSHDOWN,
+               [&] { DistinctPushdown::Optimize(*plan); });
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(

@@ -33,6 +33,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/row_appender.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/comparison.hpp"
 #include "server/parser/expression/conjunction.hpp"
@@ -208,26 +209,15 @@ std::unique_ptr<ParsedExpression> SameValues(
 std::unique_ptr<duckdb::ColumnDataCollection> TableOf(
   std::span<const DeletedRow* const> rows,
   const std::vector<duckdb::LogicalType>& types) {
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  auto table = std::make_unique<duckdb::ColumnDataCollection>(allocator, types);
-  duckdb::DataChunk chunk;
-  chunk.Initialize(allocator, types);
+  auto table = std::make_unique<duckdb::ColumnDataCollection>(
+    duckdb::Allocator::DefaultAllocator(), types);
+  duckdb::RowAppender appender{*table};
   for (const auto* row : rows) {
-    const auto at = chunk.size();
     for (size_t i = 0; i != types.size(); ++i) {
-      const auto& value = (*row)[i].value;
-      chunk.data[i].SetValue(
-        at, value.type() == types[i] ? value : value.DefaultCastAs(types[i]));
-    }
-    chunk.SetCardinalityUnsafe(at + 1);
-    if (chunk.size() == STANDARD_VECTOR_SIZE) {
-      table->Append(chunk);
-      chunk.Reset();
+      appender.Append((*row)[i].value);
     }
   }
-  if (chunk.size() != 0) {
-    table->Append(chunk);
-  }
+  appender.Finish();
   return table;
 }
 

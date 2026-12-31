@@ -13,10 +13,12 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstring>
 #include <limits>
@@ -35,6 +37,7 @@
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/cached_texts.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -60,6 +63,17 @@ constexpr Words kZeros{};
 //! The word whose hash is that of NULL
 constexpr hash_t kNullWord = 0xd753516bcc57f282;
 static_assert(stable::HashWord(kNullWord) == VectorOperations::kNullHash);
+
+IRS_FORCE_INLINE constexpr uint64_t WordWithHash(hash_t hash) {
+  constexpr uint64_t kInverse = 0xcfee444d8b59a89b;
+  static_assert(kInverse * stable::kMultiplier == 1);
+  hash ^= hash >> 32;
+  hash *= kInverse;
+  hash ^= hash >> 32;
+  hash *= kInverse;
+  return hash ^ (hash >> 32);
+}
+static_assert(WordWithHash(VectorOperations::kNullHash) == kNullWord);
 
 IRS_FORCE_INLINE hash_t ValueOrNull(bool valid, hash_t value, hash_t null) {
   const auto keep = uint64_t{0} - uint64_t{valid};
@@ -334,6 +348,11 @@ class Room {
       _allocated.emplace_back(std::make_unique_for_overwrite<Line[]>(lines));
     return reinterpret_cast<T*>(piece.get());
   }
+  void Hold(std::shared_ptr<CachedTexts> texts) {
+    if (texts) {
+      _held.push_back(std::move(texts));
+    }
+  }
 
  private:
   struct ABSL_CACHELINE_ALIGNED Line {
@@ -345,6 +364,7 @@ class Room {
   std::array<Line, kBytesOnStack / sizeof(Line)> _on_stack;
   idx_t _used = 0;
   std::vector<std::unique_ptr<Line[]>> _allocated;
+  absl::InlinedVector<std::shared_ptr<CachedTexts>, 2> _held;
 };
 
 struct ColumnSet {
@@ -366,6 +386,7 @@ struct Column {
   idx_t array_size;
   hash_t constant_word;
   hash_t constant_hash;
+  hash_t* kept;
   //! The texts so far, all but a few
   bool are_long;
 };
@@ -553,6 +574,13 @@ void HashNumbers(const T* values, idx_t count, hash_t* out) {
 }
 
 template<typename T>
+IRS_FORCE_INLINE void UnhashLoop(const hash_t* hashes, idx_t count, T* values) {
+  for (idx_t i = 0; i < count; ++i) {
+    values[i] = static_cast<T>(WordWithHash(hashes[i]));
+  }
+}
+
+template<typename T>
 const hash_t* NumberHashes(Column& column, const sel_t* rows, idx_t begin,
                            idx_t count, hash_t* out) {
   if (!column.IsFlat(rows)) {
@@ -654,6 +682,49 @@ const hash_t* TextHashes(Column& column, const sel_t* rows, idx_t begin,
     column.are_long = inlined < rest / 32;
   }
   return out;
+}
+
+void StoreHashes(const Column& column, const sel_t* rows, idx_t begin,
+                 idx_t count, const hash_t* hashes) {
+  auto* const kept = column.kept;
+  const auto* validity = column.validity;
+  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+    ForEachRow(column, rows, begin, count,
+               [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+                 if (!kNulls || IsValid(validity, row)) {
+                   std::atomic_ref{kept[row]}.store(hashes[i],
+                                                    std::memory_order_relaxed);
+                 }
+               });
+  });
+}
+
+const hash_t* KeptHashes(Column& column, const sel_t* rows, idx_t begin,
+                         idx_t count, hash_t* out) {
+  auto* const kept = column.kept;
+  const auto load = [&](idx_t from, idx_t size) IRS_FORCE_INLINE {
+    idx_t unknown = 0;
+    ForEachRow(
+      column, rows, from, size, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+        out[i] = std::atomic_ref{kept[row]}.load(std::memory_order_relaxed);
+        unknown += out[i] == 0;
+      });
+    return unknown;
+  };
+  const bool are_new = load(begin + count - 1, 1) != 0;
+  const auto unknown = are_new ? count : load(begin, count);
+  if (unknown > count / 2) {
+    TextHashes(column, rows, begin, count, out);
+    StoreHashes(column, rows, begin, count, out);
+    return out;
+  }
+  for (idx_t i = 0; unknown != 0 && i < count; ++i) {
+    if (out[i] == 0) {
+      TextHashes(column, rows, begin + i, 1, out + i);
+      StoreHashes(column, rows, begin + i, 1, out + i);
+    }
+  }
+  return WithNulls(column, rows, begin, count, out);
 }
 
 void LoadInto(Load load, Column& column, const sel_t* rows, idx_t begin,
@@ -1163,6 +1234,19 @@ void SetHashes(Column& column, Load load) {
   column.hashes = load;
 }
 
+std::shared_ptr<CachedTexts> KeepHashes(Column& column, const Vector& values,
+                                        idx_t rows) {
+  auto texts = values.Buffer().GetCachedTexts();
+  auto* kept = texts ? texts->HashesFor(rows) : nullptr;
+  if (kept) {
+    column.kept =
+      kept + (ValuesOf<string_t>(column) -
+              FlatVector::GetData<string_t>(texts->Dictionary()->data));
+    SetHashes(column, &KeptHashes);
+  }
+  return texts;
+}
+
 //! Returns whether it is a type that isn't nested
 bool SetFlatLoads(Column& column, PhysicalType type) {
   return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
@@ -1351,6 +1435,7 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
   column.data = FlatVector::GetData(*values);
   column.validity = values->Buffer().GetValidityMask().GetData();
   SetLoads(column, vector, rows, room);
+  room.Hold(KeepHashes(column, *values, rows.count));
   if (vector_type == VectorType::CONSTANT_VECTOR) {
     LoadInto(column.words, column, nullptr, 0, 1, &column.constant_word);
     LoadInto(column.hashes, column, nullptr, 0, 1, &column.constant_hash);
@@ -1359,7 +1444,8 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
     return;
   }
   const auto type = vector.GetType().InternalType();
-  if (column.sel && HashRepeatedValues(column, type, rows, room)) {
+  if (column.sel && !column.kept &&
+      HashRepeatedValues(column, type, rows, room)) {
     return;
   }
   if (type == PhysicalType::LIST) {
@@ -1377,6 +1463,7 @@ bool HashFlat(const Vector& vector, Vector& hashes, idx_t count) {
   if (!SetFlatLoads(column, vector.GetType().InternalType())) {
     return false;
   }
+  const auto held = KeepHashes(column, vector, count);
   hashes.SetVectorType(VectorType::FLAT_VECTOR);
   FlatVector::SetSize(hashes, count_t(count));
   LoadInto(column.hashes, column, nullptr, 0, count,
@@ -1478,6 +1565,26 @@ bool VectorOperations::AddsItsHashToRow(const LogicalType& type) {
   const auto physical_type = type.InternalType();
   return !TypeIsConstantSize(physical_type) ||
          GetTypeIdSize(physical_type) > sizeof(hash_t);
+}
+
+bool VectorOperations::HashIdentifies(const PhysicalType type) {
+  return IntegerTypes::With<bool, float, double>::Contains(type);
+}
+
+bool VectorOperations::HashGivesValue(const PhysicalType type) {
+  const bool negative_zero_hashes_like_zero =
+    type == PhysicalType::FLOAT || type == PhysicalType::DOUBLE;
+  return HashIdentifies(type) && !negative_zero_hashes_like_zero;
+}
+
+void VectorOperations::Unhash(const hash_t* hashes, const idx_t count,
+                              Vector& values) {
+  irs::Resolve<IntegerTypes::BoolAsByte>(
+    values.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      auto* const numbers = FlatVector::GetDataMutable<T>(values);
+      irs::WithAvx512(
+        [&]() IRS_FORCE_INLINE { UnhashLoop(hashes, count, numbers); });
+    });
 }
 
 }  // namespace duckdb

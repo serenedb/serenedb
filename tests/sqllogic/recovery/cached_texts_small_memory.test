@@ -65,7 +65,7 @@ SET GLOBAL memory_limit = '250MB';
 loop run 0 2
 
 query
-SELECT count(*) AS groups, sum(c) AS rows, sum(length(t)) AS len FROM (SELECT i, t, count(*) AS c FROM csm GROUP BY i, t HAVING count(*) < 100);
+SELECT count(*) AS groups, sum(c) AS rows, sum(length(t)) AS len FROM (SELECT i, t, count(*) AS c FROM csm GROUP BY i, t HAVING count(*) > 0);
 ----
 groups	rows	len
 2000000	2000000	192000000

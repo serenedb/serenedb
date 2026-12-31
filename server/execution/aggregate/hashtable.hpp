@@ -364,8 +364,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t GetLookupCount() const { return lookup_count; }
   //! Get the total number of tuples materialized currently in this HT
   idx_t GetMaterializedCount() const { return partitioned_data->Count(); }
-  //! Skips lookups from here on out
-  void SkipLookups() { skip_lookups = true; }
+  void SkipLookups(bool skip = true) { skip_lookups = skip; }
   bool SkipsLookups() const { return skip_lookups; }
   idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
   //! Enable/disable HLL

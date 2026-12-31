@@ -1,0 +1,93 @@
+query
+SELECT hero, printf('[%*s] %+05i', slot_width, hero, mmr) AS receipt,
+       printf('%2$s earned %1$jd', mmr, hero) AS replay
+FROM (VALUES ('Pudge', -7, 322), ('Riki', 7, -25)) t(hero, slot_width, mmr)
+ORDER BY hero;
+----
+hero	receipt	replay
+Pudge	[Pudge  ] +0322	Pudge earned 322
+Riki	[   Riki] -0025	Riki earned -25
+
+query
+SELECT printf('%_.2f', 12345.625::DOUBLE) AS coins,
+       printf('%''.1f', 12345.5::DOUBLE) AS shards,
+       printf('%n', 322.5::DOUBLE) AS odds,
+       printf('[% 4d] [%05s]', 25, 'GG') AS score,
+       printf('%td:%hhu:%hu:%Lu', -1, 257, 65538, 322) AS timer,
+       printf('%#x:%lu:%c', 0, true, 80) AS ping;
+----
+coins	shards	odds	score	timer	ping
+12_345.62	12'345.5	322.5	[  25] [   GG]	-1:1:2:322	0:1:P
+
+query
+SELECT printf('%.*s', 5::UBIGINT, 'Pudge missed') AS hero,
+       printf('%.*f', 2, 322.125::DOUBLE) AS mmr,
+       printf('%.d', 1234567) AS gold;
+----
+hero	mmr	gold
+Pudge	322.12	1.234.567
+
+statement error
+SELECT printf('Pudge win rate %', 50);
+----
+db error: ERROR: invalid format string
+
+
+statement error
+SELECT printf('%12', 'Riki');
+----
+db error: ERROR: invalid format string
+
+
+statement error
+SELECT printf('%0$s', 'Invoker');
+----
+db error: ERROR: argument index out of range
+
+
+statement error
+SELECT printf('%1$s %s', 'Pudge', 'GG');
+----
+db error: ERROR: cannot switch from manual to automatic argument indexing
+
+
+statement error
+SELECT printf('%s %1$s', 'Pudge', 'GG');
+----
+db error: ERROR: cannot switch from automatic to manual argument indexing
+
+
+statement error
+SELECT printf('%*s', 'wide', 'Chinchopa');
+----
+db error: ERROR: width is not integer
+
+
+statement error
+SELECT printf('%.*s', 'short', 'Pord weather');
+----
+db error: ERROR: precision is not integer
+
+
+statement error
+SELECT printf('%99999999999s', 'Riki');
+----
+db error: ERROR: number is too big
+
+
+statement error
+SELECT printf('%*s', -2147483648, 'Invoker');
+----
+db error: ERROR: number is too big
+
+
+statement error
+SELECT printf('%.*s', 2147483648, 'Pudge');
+----
+db error: ERROR: number is too big
+
+
+statement error
+SELECT printf('%.*s', 2147483648::UBIGINT, 'Chinchopa');
+----
+db error: ERROR: number is too big

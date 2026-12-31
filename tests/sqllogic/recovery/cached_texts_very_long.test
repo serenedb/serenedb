@@ -47,7 +47,7 @@ foreach filter true i%2=0 i%20=1
 
 query
 SELECT count(*) AS different FROM (
-  SELECT t, count(*) AS c, sum(i) AS s FROM ctv WHERE ${filter} GROUP BY t HAVING sum(i) >= 0
+  SELECT t, count(*) AS c, sum(i) AS s FROM ctv WHERE ${filter} GROUP BY t HAVING count(*) > 0
   EXCEPT ALL SELECT ctv_text(i), count(*), sum(i) FROM ctv WHERE ${filter} GROUP BY 1);
 ----
 different

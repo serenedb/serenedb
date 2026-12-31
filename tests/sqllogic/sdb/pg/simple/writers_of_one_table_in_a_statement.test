@@ -1,0 +1,138 @@
+# Keys are checked once all data-modifying parts of a statement are done, and triggers see the rows that their part changed.
+
+statement ok
+CREATE TABLE wot (k INT PRIMARY KEY, a INT, b INT[], u INT UNIQUE);
+
+
+statement ok
+INSERT INTO wot SELECT i, 0, ARRAY[0], i FROM generate_series(1, 20) g(i);
+
+
+# a key that another part frees
+statement count 1
+WITH d AS (DELETE FROM wot WHERE k = 1) UPDATE wot SET k = 1 WHERE k = 2;
+
+
+statement count 1
+WITH d AS (DELETE FROM wot WHERE k = 3), i AS (INSERT INTO wot VALUES (3, 7, ARRAY[7], 3)) UPDATE wot SET a = 7 WHERE k = 4;
+
+
+statement count 1
+WITH d AS (DELETE FROM wot WHERE u = 5) INSERT INTO wot VALUES (6, 6, ARRAY[6], 5) ON CONFLICT (k) DO UPDATE SET u = EXCLUDED.u;
+
+
+statement count 1
+WITH i AS (INSERT INTO wot VALUES (9, 7, NULL, 9)), d AS (DELETE FROM wot WHERE k = 9) UPDATE wot SET a = 7 WHERE k = 10;
+
+
+query
+WITH u AS (UPDATE wot SET k = k + 1 WHERE k IN (15, 16, 17) RETURNING k), d AS (DELETE FROM wot WHERE k = 18) SELECT k FROM u ORDER BY k;
+----
+k
+16
+17
+18
+
+
+query
+SELECT * FROM wot WHERE k <= 6 OR k IN (9, 10) OR k >= 14 ORDER BY k;
+----
+k	a	b	u
+1	0	{0}	2
+3	7	{7}	3
+4	7	{0}	4
+6	0	{0}	5
+9	7	NULL	9
+10	7	{0}	10
+14	0	{0}	14
+16	0	{0}	15
+17	0	{0}	16
+18	0	{0}	17
+19	0	{0}	19
+20	0	{0}	20
+
+
+statement error
+WITH d AS (DELETE FROM wot WHERE k = 1) UPDATE wot SET k = 20 WHERE k IN (18, 19);
+----
+db error: ERROR: duplicate key value violates unique constraint "wot_pkey"
+DETAIL: Key (k)=(20) already exists.
+
+
+statement error
+WITH d AS (DELETE FROM wot WHERE k = 1) UPDATE wot SET k = 30 WHERE k IN (18, 19);
+----
+db error: ERROR: duplicate key value violates unique constraint "wot_pkey"
+DETAIL: Key (k)=(30) already exists.
+
+
+# a row that the source of a MERGE or an upsert has changed
+statement ok
+WITH u AS (UPDATE wot SET a = 1 WHERE k = 7 RETURNING k) MERGE INTO wot t USING u ON t.k = u.k WHEN MATCHED THEN UPDATE SET a = 5;
+
+
+statement ok
+WITH u AS (UPDATE wot SET a = 1 WHERE k = 8 RETURNING k) INSERT INTO wot SELECT k, 9, NULL, 100 FROM u ON CONFLICT (k) DO UPDATE SET a = EXCLUDED.a;
+
+
+query
+SELECT * FROM wot WHERE k IN (7, 8) ORDER BY k;
+----
+k	a	b	u
+7	1	{0}	7
+8	1	{0}	8
+
+
+# triggers
+statement ok
+CREATE TABLE wot_log (what TEXT, k INT, a INT);
+
+
+statement ok
+CREATE TRIGGER wot_updated AFTER UPDATE ON wot REFERENCING NEW TABLE AS n FOR EACH STATEMENT INSERT INTO wot_log SELECT 'updated', k, a FROM n;
+
+
+statement ok
+CREATE TRIGGER wot_deleted AFTER DELETE ON wot REFERENCING OLD TABLE AS o FOR EACH STATEMENT INSERT INTO wot_log SELECT 'deleted', k, a FROM o;
+
+
+statement count 2
+WITH u AS (UPDATE wot SET a = 1 WHERE k = 10), v AS (UPDATE wot SET a = 2 WHERE k IN (10, 11)) UPDATE wot SET a = 3 WHERE k IN (11, 12);
+
+
+query
+WITH u AS (UPDATE wot SET a = 1, b = NULL WHERE k IN (13, 16) RETURNING k, a) DELETE FROM wot WHERE k IN (13, 14) RETURNING k, a;
+----
+k	a
+13	0
+14	0
+
+
+query
+SELECT * FROM wot_log ORDER BY what, k, a;
+----
+what	k	a
+deleted	13	0
+deleted	14	0
+updated	10	2
+updated	11	3
+updated	12	3
+updated	16	1
+
+
+query
+SELECT k, a, b FROM wot WHERE k BETWEEN 10 AND 16 ORDER BY k;
+----
+k	a	b
+10	2	{0}
+11	3	{0}
+12	3	{0}
+16	1	NULL
+
+
+statement ok
+DROP TABLE wot;
+
+
+statement ok
+DROP TABLE wot_log;

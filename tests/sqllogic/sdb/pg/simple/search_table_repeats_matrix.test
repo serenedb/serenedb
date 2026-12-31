@@ -1,0 +1,91 @@
+control substitution on
+
+statement ok
+SET threads = 1
+
+foreach int,big,key,text,short rle,rle_lz4,rle_zstd,dict_fsst,dict_fsst12 dict,dict_lz4,dict_zstd,dict_onpair,dict_lz4 rle_zstd,rle,dict,dict_fsst_plus,dict_zstd
+
+foreach change none updated both
+
+statement ok
+CREATE TABLE rep_matrix (
+  id INTEGER, x INTEGER USING COMPRESSION ${int}, n BIGINT USING COMPRESSION ${big}, o INTEGER USING COMPRESSION rle,
+  t TEXT USING COMPRESSION ${text}, s TEXT USING COMPRESSION ${short}, q INTEGER USING COMPRESSION ${key}
+) WITH (compaction_interval = 0, row_group_size = 8192)
+
+statement ok
+CREATE TABLE rep_matrix_plain (
+  id INTEGER, x INTEGER USING COMPRESSION uncompressed, n BIGINT USING COMPRESSION uncompressed,
+  o INTEGER USING COMPRESSION uncompressed, t TEXT USING COMPRESSION uncompressed, s TEXT USING COMPRESSION uncompressed,
+  q INTEGER USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 8192)
+
+foreach table rep_matrix rep_matrix_plain
+
+statement count 24576
+INSERT INTO ${table}
+SELECT i, i::BIGINT // 3 * 7919 % 701,
+  CASE WHEN i % 640 >= 90 AND i % 97 <> 5 THEN i::BIGINT // 9 % 300 * 1000003 END,
+  i // 37 % 50,
+  CASE WHEN i // 6 % 11 <> 0 THEN repeat('ä', i // 6 % 5) || 'zone ' || i::BIGINT // 6 * 7919 % 600 ELSE '' END,
+  CASE WHEN i % 13 <> 4 THEN 'the key with the number ' || i::BIGINT * 7919 % 900 END,
+  CASE WHEN '${change}' <> 'both' OR NOT (i % 47 = 7 OR i BETWEEN 3000 AND 5200) THEN i // 8 % 60 + 1 ELSE 0 END
+FROM generate_series(0, 24575) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+statement ok
+DELETE FROM ${table} WHERE q = 0
+
+statement ok
+UPDATE ${table} SET x = -1, n = NULL, t = 'another text', s = '' WHERE '${change}' <> 'none' AND id % 701 = 3
+
+statement ok
+UPDATE ${table} SET x = 5, n = -7, o = 77, s = NULL WHERE '${change}' <> 'none' AND id BETWEEN 9000 AND 9040
+
+endloop
+
+query
+SELECT column_name AS c, string_agg(DISTINCT lower(compression), ',') = CASE column_name
+  WHEN 'x' THEN '${int}' WHEN 'n' THEN '${big}' WHEN 'q' THEN '${key}' WHEN 't' THEN '${text}' ELSE '${short}' END AS as_asked
+FROM pragma_storage_info('rep_matrix') WHERE segment_type <> 'VALIDITY' AND column_name IN ('x', 'n', 'q', 't', 's') GROUP BY 1 ORDER BY 1
+----
+c	as_asked
+n	t
+q	t
+s	t
+t	t
+x	t
+
+foreach part x n t s octet_length(t) length(t) left(t,3) t<>'' octet_length(s) length(s) left(s,3) s<>'' (x,o) (n,o) (x,n,q) (s,o) (octet_length(s),o) (left(t,3),x)
+
+foreach rows TRUE x%7<>3 x>690 (n)ISNULL n>200000000 t<>'' (s)LIKE'%7%' octet_length(t)>12 o%5=2 o=31 id%3=1 id=9001 1000//q>30 ((x%5)<>1)AND(o<40)AND(t<>'') ((n)ISNULL)AND(id%5<>1) (o<40)AND(1000//q>30)
+
+query
+WITH reference AS (SELECT DISTINCT ${part} AS v FROM rep_matrix_plain WHERE ${rows}),
+  scanned AS (SELECT DISTINCT ${part} AS v FROM rep_matrix WHERE ${rows}),
+  first AS (SELECT DISTINCT ${part} AS v FROM rep_matrix WHERE ${rows} LIMIT 40),
+  ends AS (SELECT min(${part}) AS low, max(${part}) AS high FROM rep_matrix WHERE ${rows})
+SELECT (SELECT count(*) FROM (FROM scanned EXCEPT ALL FROM reference)) AS strange,
+  (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM scanned)) AS missing,
+  (SELECT count(*) FROM (FROM first EXCEPT ALL FROM reference)) AS strange_first,
+  (SELECT least(count(*), 40) FROM reference) - (SELECT count(*) FROM first) AS missing_first,
+  (SELECT (low, high) FROM ends) IS NOT DISTINCT FROM (SELECT (min(v), max(v)) FROM reference) AS same_ends
+----
+strange	missing	strange_first	missing_first	same_ends
+0	0	0	0	t
+
+endloop
+
+endloop
+
+statement ok
+DROP TABLE rep_matrix
+
+statement ok
+DROP TABLE rep_matrix_plain
+
+endloop
+
+endloop

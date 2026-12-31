@@ -3,6 +3,7 @@ TopLevelStatement <- Statement? (';'+ / EndOfInput)
 Statement <-
 	CreateStatement /
 	SelectStatement /
+	SetConstraintsStatement /
 	SetStatement /
 	PragmaStatement /
 	CallStatement /
@@ -27,11 +28,16 @@ Statement <-
 	CheckpointStatement /
 	VacuumStatement /
 	ReindexStatement /
+	LockStatement /
+	ClusterStatement /
 	ResetStatement /
 	ExportStatement /
 	ImportStatement /
 	CommentStatement /
 	DeallocateStatement /
+	DeclareCursorStatement /
+	FetchStatement /
+	CloseCursorStatement /
 	DiscardStatement /
 	TruncateStatement /
 	AnalyzeStatement /

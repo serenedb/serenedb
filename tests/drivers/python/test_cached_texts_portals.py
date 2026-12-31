@@ -63,7 +63,8 @@ async def test_open_portals_hold_a_bounded_part_of_the_memory(tmp_path: Path) ->
             reader = await _connect(server)
             transaction = reader.transaction()
             await transaction.start()
-            portal = await reader.cursor(f"SELECT t, count(*) AS c FROM texts_{table} GROUP BY t")
+            portal = await reader.cursor(
+                f"SELECT t, count(*) AS c FROM texts_{table} GROUP BY t HAVING count(*) > 0")
             assert len(await portal.fetch(READ_FIRST)) == READ_FIRST
             readers.append((reader, transaction, portal))
         assert 0 < await _bytes_held(admin) <= MEMORY_LIMIT // 8

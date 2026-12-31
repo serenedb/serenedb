@@ -13,11 +13,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <functional>
-#include <ranges>
-#include <span>
-#include <vector>
-
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
@@ -34,10 +29,7 @@
 #include "server/function/binder.hpp"
 #include "server/function/partition_stats.hpp"
 #include "server/parser/expression_map.hpp"
-#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
-#include "server/planner/operator/limit.hpp"
-#include "server/planner/operator/top_n.hpp"
 
 namespace duckdb {
 
@@ -45,6 +37,18 @@ template<typename T>
 hugeint_t GetRangeHugeint(const BaseStatistics& nstats) {
   return Hugeint::Convert(NumericStats::GetMax<T>(nstats)) -
          Hugeint::Convert(NumericStats::GetMin<T>(nstats));
+}
+
+static bool OnlyCounts(PhysicalOperator& input, const Expression& expression) {
+  const auto& aggregate = downCast<BoundAggregateExpression>(expression);
+  const auto& name = aggregate.Function().GetName();
+  return (name == CountFun::Name || name == CountStarFun::Name) &&
+         !aggregate.IsDistinct() && !aggregate.GetFilter() &&
+         absl::c_all_of(aggregate.GetChildren(), [&](const auto& column) {
+           return PhysicalHashAggregate::AggregateColumn(
+                    input, downCast<BoundReferenceExpression>(*column).Index())
+             .column.IsValid();
+         });
 }
 
 static bool CanUsePartitionedAggregate(
@@ -246,78 +250,19 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
   return true;
 }
 
-static bool ComparesColumn(const BoundAggregateExpression& aggregate) {
-  const auto& name = aggregate.Function().GetName();
-  return (name == CountFun::Name || name == MinFun::Name ||
-          name == MaxFun::Name) &&
-         !aggregate.IsDistinct() && !aggregate.GetFilter() &&
-         aggregate.GetChildren()[0]->GetExpressionType() ==
-           ExpressionType::BOUND_REF;
-}
-
-bool PhysicalPlanGenerator::ReadsTextsOfAllGroups(
-  const PhysicalHashAggregate& group_by) const {
-  std::vector<bool> texts;
-  for (const auto& type : group_by.grouped_aggregate_data.group_types) {
-    texts.push_back(!TypeIsConstantSize(type.InternalType()));
-  }
-  texts.resize(group_by.types.size());
-  const auto reads = [&](const std::unique_ptr<Expression>& expression) {
-    return ExpressionIterator::AnyExpression<BoundReferenceExpression>(
-      *expression, [&](const BoundReferenceExpression& column) {
-        return texts[column.Index()];
-      });
-  };
-  for (const LogicalOperator& above :
-       path | std::views::reverse | std::views::drop(1)) {
-    if (!absl::c_linear_search(texts, true)) {
-      return false;
-    }
-    switch (above.type) {
-      case LogicalOperatorType::LOGICAL_PROJECTION: {
-        std::vector<bool> passed;
-        for (const auto& expression : above.expressions) {
-          passed.push_back(reads(expression));
-          if (passed.back() &&
-              expression->GetExpressionType() != ExpressionType::BOUND_REF) {
-            return true;
-          }
-        }
-        texts = std::move(passed);
-        break;
-      }
-      case LogicalOperatorType::LOGICAL_FILTER:
-        return absl::c_any_of(above.expressions, reads);
-      case LogicalOperatorType::LOGICAL_LIMIT: {
-        const auto rows = downCast<LogicalLimit>(above).TotalRows();
-        return !rows.IsValid() || rows.GetIndex() > STANDARD_VECTOR_SIZE;
-      }
-      case LogicalOperatorType::LOGICAL_TOP_N: {
-        const auto& top = downCast<LogicalTopN>(above);
-        return top.limit + top.offset > STANDARD_VECTOR_SIZE ||
-               reads(top.orders[0].expression);
-      }
-      case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-        return absl::c_any_of(downCast<LogicalAggregate>(above).groups,
-                              reads) ||
-               absl::c_any_of(above.expressions, [&](const auto& expression) {
-                 return !ComparesColumn(
-                          downCast<BoundAggregateExpression>(*expression)) &&
-                        reads(expression);
-               });
-      default:
-        return true;
-    }
-  }
-  return absl::c_linear_search(texts, true);
-}
-
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   D_ASSERT(op.children.size() == 1);
 
   std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
   plan = ExtractAggregateExpressions(plan, op.expressions, op.groups,
                                      op.grouping_sets);
+  if (auto& source = PhysicalProjection::InputOf(plan);
+      op.groups.empty() && source.type == PhysicalOperatorType::HASH_GROUP_BY) {
+    downCast<PhysicalHashAggregate>(source)
+      .grouped_aggregate_data.counts_groups = absl::c_all_of(
+      op.expressions,
+      [&](const auto& expression) { return OnlyCounts(plan, *expression); });
+  }
 
   bool can_use_simple_aggregation = true;
   for (auto& expression : op.expressions) {
@@ -377,12 +322,11 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   auto& group_by = Make<PhysicalHashAggregate>(
     context, op.types, std::move(op.expressions), std::move(op.groups),
     std::move(op.grouping_sets), std::move(op.grouping_functions),
-    op.estimated_cardinality, group_validity, op.distinct_validity);
+    op.estimated_cardinality, group_validity, op.distinct_validity,
+    std::move(op.group_limit));
   auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
-  data.group_limit = std::move(op.group_limit);
+  data.unread_groups = std::move(op.unread_groups);
   data.group_stats = std::move(op.group_stats);
-  data.copies_texts =
-    ReadsTextsOfAllGroups(downCast<PhysicalHashAggregate>(group_by));
   group_by.children.push_back(plan);
   return group_by;
 }

@@ -61,7 +61,6 @@
 #include "server/formats/parquet/interval.hpp"
 #include "server/formats/parquet/reader.hpp"
 #include "server/formats/parquet/reader/string.hpp"
-#include "server/formats/parquet/reader/uuid.hpp"
 #include "server/formats/parquet/reader/variant.hpp"
 #include "server/formats/parquet/thrift/tools.hpp"
 #include "server/formats/parquet/timestamp.hpp"
@@ -398,8 +397,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type UUID"));
       }
-      auto uuid_val =
-        UUIDValueConversion::ReadParquetUUID(const_data_ptr_cast(stats.data()));
+      auto uuid_val = BaseUUID::FromBlob(const_data_ptr_cast(stats.data()));
       return Value::UUID(uuid_val);
     }
     case LogicalTypeId::SQLNULL:
@@ -533,6 +531,9 @@ ParquetStatisticsUtils::TransformParquetStatistics(
   const LogicalType& type, const ParquetColumnSchema& schema,
   const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan,
   optional_ptr<const ColumnChunk> column_chunk) {
+  if (schema.unrecognized_logical_type) {
+    return BaseStatistics::CreateUnknown(type).ToUnique();
+  }
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN:
     case LogicalTypeId::UTINYINT:

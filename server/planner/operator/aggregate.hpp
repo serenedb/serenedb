@@ -57,6 +57,7 @@ class LogicalAggregate : public LogicalOperator {
   //! Group statistics (optional)
   std::vector<std::unique_ptr<BaseStatistics>> group_stats;
   GroupLimit group_limit;
+  std::vector<bool> unread_groups;
   bool removes_duplicates = false;
 
  public:
@@ -68,7 +69,6 @@ class LogicalAggregate : public LogicalOperator {
   std::unique_ptr<LogicalOperator> Copy() const final;
   idx_t EstimateCardinality(ClientContext& context) override;
   std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
 
   const Expression& GetExpression(ColumnBinding binding) const;
   const Expression& GetGroupExpression(ProjectionIndex group_col_idx) const {

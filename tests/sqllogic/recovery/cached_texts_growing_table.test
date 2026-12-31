@@ -63,7 +63,7 @@ SET memory_limit = '${limit}';
 
 connection grows_${limit}
 query
-SELECT count(*) AS groups, sum(c) AS rows, sum(length(t)) AS len FROM (SELECT i, t, count(*) AS c FROM cgt GROUP BY i, t HAVING count(*) < 100);
+SELECT count(*) AS groups, sum(c) AS rows, sum(length(t)) AS len FROM (SELECT i, t, count(*) AS c FROM cgt GROUP BY i, t HAVING count(*) > 0);
 ----
 groups	rows	len
 400000	400000	40000000

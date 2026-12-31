@@ -1,0 +1,99 @@
+# description: texts of a cached dictionary have the same hashes as other texts, outside of GROUP BY too: distinct counts, hash(), joins on a text and a number that leave few rows of a block, set operations; with NULL, empty, short and long texts, before and after a GROUP BY has kept the hashes
+
+control substitution on
+
+
+statement ok
+CREATE MACRO cth_text(i) AS CASE
+  WHEN i % 1000 = 0 THEN NULL
+  WHEN i % 1000 = 1 THEN ''
+  WHEN i % 1000 < 50 THEN 'short ' || i % 40
+  ELSE 'a text that is too long to stay in its row, number ' || (i::BIGINT * 7919) % 90001
+END;
+
+
+statement ok
+CREATE TABLE cth (i INTEGER, t TEXT USING COMPRESSION dict_fsst);
+
+
+statement ok
+INSERT INTO cth SELECT i, cth_text(i) FROM range(400000) r(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TABLE cth_some AS SELECT i, cth_text(i) AS t FROM range(400000) r(i) WHERE i % 500 < 2;
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS rows, count(t) AS texts, max(length(t)) AS longest FROM cth;
+----
+rows	texts	longest
+400000	399600	56
+
+endloop
+
+
+foreach hashes unknown kept
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+
+foreach filter true i%2=0 i%5=1 i%30=1 i%500<2 i<3000
+
+query
+SELECT approx_count_distinct(t) = approx_count_distinct(cth_text(i)) AS same_distinct, sum(hash(t)::HUGEINT) = sum(hash(cth_text(i))::HUGEINT) AS same_hashes,
+  count(*) FILTER (WHERE hash(t) <> hash(cth_text(i))) AS different
+FROM cth WHERE ${filter};
+----
+same_distinct	same_hashes	different
+t	t	0
+
+
+query
+SELECT count(*) AS different FROM (SELECT t FROM cth WHERE ${filter} EXCEPT ALL SELECT cth_text(i) FROM cth WHERE ${filter});
+----
+different
+0
+
+endloop
+
+
+query
+SELECT count(*) AS rows, sum(a.i - b.i) AS moved FROM cth a JOIN cth_some b ON a.t = b.t AND a.i = b.i;
+----
+rows	moved
+1200	0
+
+
+query
+SELECT count(*) AS rows, sum(a.i - b.i) AS moved FROM cth a JOIN cth_some b ON a.t IS NOT DISTINCT FROM b.t AND a.i = b.i;
+----
+rows	moved
+1600	0
+
+
+query
+SELECT count(*) AS rows, count(b.i) AS matched FROM cth a LEFT JOIN cth_some b ON a.t = b.t AND a.i = b.i WHERE a.i % 500 < 3;
+----
+rows	matched
+2400	1200
+
+endloop
+
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT t, count(*) AS c FROM cth GROUP BY t);
+----
+groups	rows
+85852	400000
+
+endloop

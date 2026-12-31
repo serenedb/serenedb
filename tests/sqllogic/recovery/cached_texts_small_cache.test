@@ -46,7 +46,7 @@ loop run 0 3
 
 query
 SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> csc_text(k)) AS wrong
-FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM csc GROUP BY t HAVING sum(i) >= 0);
+FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM csc GROUP BY t HAVING count(*) > 0);
 ----
 groups	rows	wrong
 245760	983040	0

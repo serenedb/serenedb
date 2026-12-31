@@ -1,0 +1,32 @@
+# A filter on the column of a partition expression may only go below a window that every window of the query is partitioned by.
+statement ok
+CREATE TABLE wfr (id INT, x FLOAT8, d DATE, k INT);
+
+
+statement ok
+INSERT INTO wfr VALUES (1, 1.5, '2024-05-01', 1), (2, 7.5, '2030-05-01', 1);
+
+
+query
+SELECT id, c1, c2 FROM (SELECT id, x, count(*) OVER (PARTITION BY floor(x), floor(x)) AS c1, count(*) OVER (PARTITION BY k) AS c2 FROM wfr) s WHERE x < 5;
+----
+id	c1	c2
+1	1	2
+
+
+query
+SELECT id, c1, c2 FROM (SELECT id, d, count(*) OVER (PARTITION BY date_trunc('year', d), date_trunc('year', d)) AS c1, count(*) OVER (PARTITION BY k) AS c2 FROM wfr) s WHERE d < '2025-01-01';
+----
+id	c1	c2
+1	1	2
+
+
+query
+SELECT id, c1, c2 FROM (SELECT id, x, count(*) OVER (PARTITION BY floor(x), floor(x)) AS c1, count(*) OVER (PARTITION BY floor(x)) AS c2 FROM wfr) s WHERE x < 5;
+----
+id	c1	c2
+1	1	1
+
+
+statement ok
+DROP TABLE wfr;

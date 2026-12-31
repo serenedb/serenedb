@@ -15,7 +15,8 @@
 
 namespace duckdb {
 
-// Rewrites NOT(comparison) into the negated comparison: NOT(a > b) -> a <= b
+// Rewrites NOT(comparison) into the negated comparison: NOT(a > b) -> a <= b,
+// and NOT(a IS NULL) into a IS NOT NULL
 class NotComparisonSimplificationRule final : public Rule {
  public:
   constexpr NotComparisonSimplificationRule() : Rule{kPattern} {}

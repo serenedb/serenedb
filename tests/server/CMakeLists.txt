@@ -218,7 +218,9 @@ add_library(
     remote/files/s3_response_test.cpp
     remote/files/s3_upload_test.cpp
     remote/iceberg/deletes/delete_data_test.cpp
+    remote/iceberg/expression/transform_test.cpp
     remote/iceberg/metadata/table_metadata_test.cpp
+    remote/iceberg/metadata/type_test.cpp
     remote/source_test.cpp
     remote/sql/writer_test.cpp
     remote/test_source.cpp

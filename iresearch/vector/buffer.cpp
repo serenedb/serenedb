@@ -36,6 +36,10 @@
 
 namespace duckdb {
 
+std::shared_ptr<CachedTexts> VectorBufferHolder::GetCachedTexts() const {
+  return buffer->GetCachedTexts();
+}
+
 std::shared_ptr<VectorBuffer> VectorBuffer::CreateStandardVector(
   PhysicalType type, capacity_t capacity) {
   if (type == PhysicalType::LIST) {

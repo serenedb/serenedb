@@ -238,12 +238,8 @@ void TokenizeTokenLists(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   const auto* members =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(elements);
 
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  duckdb::ListVector::SetListSize(result, 0);
-  ListTokenSink sink{
-    result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
-    duckdb::FlatVector::ValidityMutable(result), local.writer};
-  sink.ResetRows(count);
+  ListTokenSink sink{result, duckdb::VectorType::FLAT_VECTOR, count,
+                     local.writer};
   auto& tokens = local.tokens;
   sink.FillTokenLists(*local.wrapper, [&](auto&& fill) {
     for (uint32_t r = 0; r < count; ++r) {

@@ -117,6 +117,7 @@ class NumberPart {
     }
     auto numbers = encoding::OpenNumbers<U>(in, rows, bias);
     _nulls.Open(nulls_in, numbers.get(), in, rows);
+    _bytes.CheckEnd(in);
     return numbers;
   }
 

@@ -73,6 +73,8 @@ add_library(
     formats/column/codecs/corruption_test.cpp
     formats/column/codecs/numeric_codec_test.cpp
     formats/column/codecs/paths_test.cpp
+    formats/column/codecs/related_columns_test.cpp
+    formats/column/codecs/row_collector_test.cpp
     formats/column/columnstore_test.cpp
     formats/column/file_writer_test.cpp
     formats/column/filter/adaptive_filter_test.cpp
@@ -291,6 +293,12 @@ add_library(
     utils/debug/assert_test.cpp
     utils/distance/string_distance_test.cpp
     utils/distance/vector_kernels_test.cpp
+    utils/encoding/code_book_test.cpp
+    utils/encoding/numbers_test.cpp
+    utils/encoding/packed_block_test.cpp
+    utils/encoding/row_set_test.cpp
+    utils/encoding/shared_index_test.cpp
+    utils/encoding/texts_test.cpp
     utils/error/errcodes_test.cpp
     utils/geo/s2_headers_test.cpp
     utils/geo/wkb_test.cpp
@@ -331,6 +339,7 @@ add_library(
     utils/sort/ordered_bytes_test.cpp
     utils/sort/ordering_test.cpp
     utils/sort/pairwise_merge_test.cpp
+    utils/sort/text_runs_test.cpp
     utils/standard_library_test.cpp
     utils/string/byte_escaper_test.cpp
     utils/string/parse_number_test.cpp

@@ -34,7 +34,12 @@ namespace {
 using duckdb::idx_t;
 
 struct PlainScan final : SegmentScanState {
-  explicit PlainScan(const ColumnSegment& segment) : bytes{segment.Pin()} {}
+  PlainScan(const ColumnSegment& segment, size_t width)
+    : bytes{segment.Pin()} {
+    if (segment.size / width < segment.count) [[unlikely]] {
+      ThrowCorrupted("column", "its bytes don't hold its rows");
+    }
+  }
 
   template<typename T>
   const T* Values() const noexcept {
@@ -44,8 +49,9 @@ struct PlainScan final : SegmentScanState {
   duckdb::BufferHandle bytes;
 };
 
+template<typename T>
 std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
-  return std::make_unique<PlainScan>(segment);
+  return std::make_unique<PlainScan>(segment, sizeof(T));
 }
 
 template<typename T>
@@ -91,7 +97,8 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t offset) {
   const auto* const from =
-    state.GetOrCreateSegmentState<PlainScan>([&] { return InitScan(segment); })
+    state
+      .GetOrCreateSegmentState<PlainScan>([&] { return InitScan<T>(segment); })
       .template Values<T>();
   auto* const out = duckdb::FlatVector::GetDataMutable<T>(result) + offset;
   for (idx_t i = 0; i < count; ++i) {
@@ -101,7 +108,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 
 template<typename T>
 constexpr ReadFunctions kRead{
-  .init_scan = InitScan,
+  .init_scan = InitScan<T>,
   .scan = Scan<T>,
   .select = Select<T>,
   .scan_nulls = ScanNulls,

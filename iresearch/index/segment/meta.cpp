@@ -86,7 +86,9 @@ bool InRange(uint64_t offset, uint64_t size, uint64_t end) noexcept {
 void CheckBlockRange(const ColumnBlockMeta& m, field_id id,
                      uint64_t data_size) {
   if (!(InRange(m.file_offset, m.byte_size, data_size) &&
-        InRange(m.shared_offset, m.shared_size, data_size))) [[unlikely]] {
+        m.front_size <= m.byte_size &&
+        InRange(m.shared_offset, m.shared_size, data_size) &&
+        InRange(m.source_offset, m.source_size, data_size))) [[unlikely]] {
     ThrowCorruptedMeta(".col reader: column data on column id ", id,
                        " out of range (offset ", m.file_offset, ", size ",
                        m.byte_size, ")");

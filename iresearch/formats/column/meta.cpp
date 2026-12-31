@@ -43,6 +43,7 @@ void SerializeColumnBlockMeta(duckdb::BinarySerializer& s,
   s.WritePropertyWithDefault<uint64_t>(6, "shared_size", m.shared_size, 0);
   s.WritePropertyWithDefault<uint64_t>(7, "source_offset", m.source_offset, 0);
   s.WritePropertyWithDefault<uint64_t>(8, "source_size", m.source_size, 0);
+  s.WritePropertyWithDefault<uint64_t>(9, "front_size", m.front_size, 0);
 }
 
 ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
@@ -60,6 +61,8 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
     d.ReadPropertyWithExplicitDefault<uint64_t>(7, "source_offset", 0);
   const auto source_size =
     d.ReadPropertyWithExplicitDefault<uint64_t>(8, "source_size", 0);
+  const auto front_size =
+    d.ReadPropertyWithExplicitDefault<uint64_t>(9, "front_size", 0);
   const auto* codec = codecs::GetCodec(codecs::Kind{kind}, physical);
   if (!codec) [[unlikely]] {
     THROW_SQL_ERROR(
@@ -73,6 +76,7 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
     .tuple_count = tuple_count,
     .file_offset = file_offset,
     .byte_size = byte_size,
+    .front_size = front_size,
     .codec = codec,
     .shared_offset = shared_offset,
     .shared_size = shared_size,

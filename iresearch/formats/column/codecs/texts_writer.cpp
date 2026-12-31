@@ -129,10 +129,14 @@ RowCodes NullRows(std::span<const uint32_t> codes, uint64_t count) {
   return rows;
 }
 
-NullsIn WriteDictionary(DistinctTexts& values, std::span<uint32_t> codes,
-                        const RowCodes& rows,
-                        const encoding::TextConfig& config, Encoder& encoder,
-                        encoding::PiecePool& pool) {
+struct Stored {
+  NullsIn nulls;
+  size_t front_size;
+};
+
+Stored WriteDictionary(DistinctTexts& values, std::span<uint32_t> codes,
+                       const RowCodes& rows, const encoding::TextConfig& config,
+                       Encoder& encoder, encoding::PiecePool& pool) {
   auto& out = encoder.bytes;
   auto& sorted = encoder.sorted;
   values.Sort(sorted);
@@ -171,18 +175,17 @@ NullsIn WriteDictionary(DistinctTexts& values, std::span<uint32_t> codes,
     encoding::WriteRowSet(rows.nulls, codes.size(), out);
   }
   encoding::Align(out);
-  encoder.texts.Write({.texts = sorted.texts,
-                       .shared = sorted.shared,
-                       .bytes = values.TextBytes(),
-                       .holds_ends = values.HoldsEnds()},
-                      config, pool, out);
-  return nulls_in;
+  return {nulls_in, encoder.texts.Write({.texts = sorted.texts,
+                                         .shared = sorted.shared,
+                                         .bytes = values.TextBytes(),
+                                         .holds_ends = values.HoldsEnds()},
+                                        config, pool, out)};
 }
 
-NullsIn WriteInOrder(const DistinctTexts& values,
-                     std::span<const uint32_t> codes, const RowCodes& rows,
-                     const encoding::TextConfig& config, Encoder& encoder,
-                     encoding::PiecePool& pool) {
+Stored WriteInOrder(const DistinctTexts& values,
+                    std::span<const uint32_t> codes, const RowCodes& rows,
+                    const encoding::TextConfig& config, Encoder& encoder,
+                    encoding::PiecePool& pool) {
   auto& out = encoder.bytes;
   if (!rows.nulls.empty()) {
     encoding::WriteRowSet(rows.nulls, codes.size(), out);
@@ -194,11 +197,11 @@ NullsIn WriteInOrder(const DistinctTexts& values,
       texts.push_back(values.Texts()[code - 1].AsView());
     }
   }
-  encoder.texts.Write({.texts = texts,
-                       .bytes = values.RowBytes(),
-                       .holds_ends = values.HoldsEnds()},
-                      config, pool, out);
-  return rows.nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet;
+  return {rows.nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet,
+          encoder.texts.Write({.texts = texts,
+                               .bytes = values.RowBytes(),
+                               .holds_ends = values.HoldsEnds()},
+                              config, pool, out)};
 }
 
 class TextCollector final : public RowCollector {
@@ -242,12 +245,12 @@ WrittenPart TextCollector::Write(const PartTarget& target) {
   _values.ReadCodes(codes.data());
   const auto rows = NullRows(codes, _values.Nulls());
   bytes.push_back(byte_type{0});
-  TextHead head{.dictionary = PaysDictionary(_values, encoder), .nulls = {}};
-  head.nulls = head.dictionary
-                 ? WriteDictionary(_values, codes, rows, config, encoder, *pool)
-                 : WriteInOrder(_values, codes, rows, config, encoder, *pool);
-  bytes.front() = head.Byte();
-  return {Kind::Texts, _values.Stats()};
+  const bool dictionary = PaysDictionary(_values, encoder);
+  const auto [nulls, front_size] =
+    dictionary ? WriteDictionary(_values, codes, rows, config, encoder, *pool)
+               : WriteInOrder(_values, codes, rows, config, encoder, *pool);
+  bytes.front() = TextHead{.dictionary = dictionary, .nulls = nulls}.Byte();
+  return {Kind::Texts, _values.Stats(), front_size};
 }
 
 }  // namespace

@@ -36,11 +36,27 @@ duckdb::BufferHandle ColumnSegment::Pin() const {
 }
 
 PinnedPart ColumnSegment::PinPart() const {
-  PinnedPart part{.own = Pin()};
+  PinnedPart part{
+    .own = Pin(),
+    .own_size = size,
+    .source_size = source_size,
+  };
   if (auto handle = source) {
     part.source = Runtime::Get().Buffers().Pin(handle);
   }
   return part;
+}
+
+void PinnedPart::CheckEnd(const encoding::PartCursor& in) const {
+  if (in.at != End(in)) [[unlikely]] {
+    ThrowCorrupted("column", "its layout doesn't end where its bytes do");
+  }
+}
+
+void PinnedPart::CheckInside(const encoding::PartCursor& in) const {
+  if (in.at > End(in)) [[unlikely]] {
+    ThrowCorrupted("column", "its layout doesn't end where its bytes do");
+  }
 }
 
 const Codec* GetCodec(Kind kind, duckdb::PhysicalType physical) noexcept {

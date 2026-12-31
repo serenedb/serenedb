@@ -191,6 +191,7 @@ void ColWriter::PlaceParts() {
         place->kind, meta.statistics.GetType().InternalType());
       meta.file_offset = place->offset;
       meta.byte_size = place->size;
+      meta.front_size = place->front_size;
       meta.source_offset = place->source_offset;
       meta.source_size = place->source_size;
     }

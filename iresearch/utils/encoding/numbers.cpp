@@ -429,7 +429,8 @@ class BinNumbers final : public Numbers<U> {
       if constexpr (kDelta) {
         _steps.Add(lows[bin], in.at[bin]);
       } else {
-        _rise = std::max(_rise, uint64_t{lows[bin]} - _least + Ones(in.at[bin]));
+        const uint64_t rise = uint64_t{lows[bin]} - _least;
+        _rise = std::max(_rise, rise + std::min(Ones(in.at[bin]), ~rise));
       }
     }
     in.at += bins;
@@ -1262,12 +1263,10 @@ class DecimalNumbers final : public Numbers<U> {
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
     ValueRange<W> inner;
-    if (!_inner->Bounds(block, inner) ||
-        inner.most > static_cast<uint64_t>(
-                       std::numeric_limits<int64_t>::max() - _base)) {
+    if (!_inner->Bounds(block, inner) || inner.least != inner.most) {
       return false;
     }
-    range = {ValueOf(inner.least), ValueOf(inner.most)};
+    range.least = range.most = ValueOf(inner.least);
     return true;
   }
 

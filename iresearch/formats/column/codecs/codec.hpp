@@ -74,8 +74,17 @@ struct PinnedPart {
                                 source.IsValid() ? source.Ptr() : nullptr};
   }
 
+  void CheckEnd(const encoding::PartCursor& in) const;
+  void CheckInside(const encoding::PartCursor& in) const;
+
+  const byte_type* End(const encoding::PartCursor& in) const {
+    return in.begin + (in.begin == own.Ptr() ? own_size : source_size);
+  }
+
   duckdb::BufferHandle own;
   duckdb::BufferHandle source;
+  uint64_t own_size = 0;
+  uint64_t source_size = 0;
 };
 
 struct ColumnSegment {
@@ -95,6 +104,7 @@ struct ColumnSegment {
   Kind kind = Kind::Constant;
   uint64_t shared_offset = 0;
   uint64_t shared_size = 0;
+  uint64_t source_size = 0;
   SharedScanState* shared_state = nullptr;
 };
 
@@ -144,8 +154,7 @@ struct ReadFunctions {
                      const duckdb::SelectionVector& result_sel,
                      duckdb::idx_t result_offset);
   void (*describe)(const ColumnSegment& segment, std::string& out) = nullptr;
-  uint64_t (*prefix_bytes)(const encoding::PartCursor& part,
-                           uint64_t rows) = nullptr;
+  bool reads_front = false;
   bool filters_only_selected = false;
 };
 

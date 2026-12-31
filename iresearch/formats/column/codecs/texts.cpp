@@ -147,8 +147,8 @@ std::shared_ptr<const OpenedPool> PoolOf(const ColumnSegment& segment) {
 
 class TextPart {
  public:
-  TextPart(const encoding::PartCursor& part, uint64_t rows)
-    : _rows{rows}, _rest{part} {
+  TextPart(PinnedPart bytes, uint64_t rows)
+    : _bytes{std::move(bytes)}, _rows{rows}, _rest{_bytes.Cursor()} {
     auto head = TextHead::From(*_rest.at++);
     if (head.nulls == NullsIn::Elsewhere) {
       _rest = encoding::PartCursor{_rest.source};
@@ -162,19 +162,17 @@ class TextPart {
       _nulls.Open(head.nulls, &**_codes, _rest, _rows);
       _rest.Align();
       _texts.OpenSizes(_rest, entries);
-      return;
+    } else {
+      _nulls.Open(head.nulls, nullptr, _rest, _rows);
+      _texts.OpenSizes(_rest, _rows - _nulls.Size());
     }
-    _nulls.Open(head.nulls, nullptr, _rest, _rows);
-    _texts.OpenSizes(_rest, _rows - _nulls.Size());
-  }
-
-  size_t FrontBytes() const noexcept {
-    return static_cast<size_t>(_rest.at - _rest.begin);
+    _bytes.CheckInside(_rest);
   }
 
   void OpenTexts(std::shared_ptr<const OpenedPool> pool) {
     _pool = std::move(pool);
     _texts.OpenTexts(_rest, _pool->view);
+    _bytes.CheckEnd(_rest);
   }
 
   bool Dictionary() const noexcept { return _dictionary; }
@@ -209,6 +207,7 @@ class TextPart {
   }
 
  private:
+  PinnedPart _bytes;
   std::shared_ptr<const OpenedPool> _pool;
   uint64_t _rows;
   encoding::PartCursor _rest;
@@ -537,8 +536,7 @@ class TextScan final : public SegmentScanState {
   using Value = OutputValue<O>;
 
   explicit TextScan(const ColumnSegment& segment)
-    : _bytes{segment.PinPart()},
-      _part{_bytes.Cursor(), segment.count},
+    : _part{segment.PinPart(), segment.count},
       _entries{_part, segment},
       _decoder{segment.column.Args()} {
     if constexpr (!kMeasured<O>) {
@@ -894,7 +892,6 @@ class TextScan final : public SegmentScanState {
     KeepSelected(kept, count, sel, sel_count);
   }
 
-  PinnedPart _bytes;
   TextPart _part;
   Entries<O> _entries;
   PageDecoder<O> _decoder;
@@ -963,14 +960,9 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 void Describe(const ColumnSegment& segment, std::string& out) {
-  const auto bytes = segment.PinPart();
-  TextPart part{bytes.Cursor(), segment.count};
+  TextPart part{segment.PinPart(), segment.count};
   part.OpenTexts(PoolOf(segment));
   part.Describe(out);
-}
-
-uint64_t FrontBytes(const encoding::PartCursor& part, uint64_t rows) {
-  return TextPart{part, rows}.FrontBytes();
 }
 
 template<ColumnOutput O>
@@ -982,7 +974,7 @@ constexpr ReadFunctions kRead{
   .scan_nulls = ScanNulls<O>,
   .fetch_rows = FetchRows<O>,
   .describe = Describe,
-  .prefix_bytes = kMeasured<O> ? FrontBytes : nullptr,
+  .reads_front = kMeasured<O>,
 };
 
 constexpr Codec kCodec{

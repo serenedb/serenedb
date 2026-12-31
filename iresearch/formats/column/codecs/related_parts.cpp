@@ -237,6 +237,7 @@ class Relations {
     part.source_size = part.size;
     part.bytes.assign(1, WholeElsewhere(part.kind));
     part.size = 1;
+    part.front_size = 1;
     _sources.push_back(source);
   }
 
@@ -588,8 +589,10 @@ class Relations {
                  std::span<const uint32_t> groups) {
     const auto rows = Decode<U>(column, bias);
     encoding::GroupedValues<U> grouped;
-    encoding::GroupValues<U>(rows.values, rows.any, groups, index.size,
-                             encoding::Unseen::Repeated, grouped);
+    if (!encoding::GroupValues<U>(rows.values, rows.any, groups, index.size,
+                                  encoding::Unseen::Repeated, grouped)) {
+      return {};
+    }
     const auto& part = *column.part;
     const bool texts = part.kind == Kind::Texts;
     const auto nulls_in =
@@ -659,11 +662,13 @@ class Relations {
         return Rewrite<U>(column, bias, index, groups);
       });
       auto& part = *column.part;
-      if (8 * static_cast<double>(bytes.size()) + BitsBeside(column, index) >=
-          8 * static_cast<double>(part.size)) {
+      if (bytes.empty() ||
+          8 * static_cast<double>(bytes.size()) + BitsBeside(column, index) >=
+            8 * static_cast<double>(part.size)) {
         continue;
       }
       part.kind = part.kind == Kind::Plain ? Kind::Numbers : part.kind;
+      part.front_size = bytes.size() - (part.size - part.front_size);
       part.bytes = std::move(bytes);
       part.size = part.bytes.size();
       part.source =

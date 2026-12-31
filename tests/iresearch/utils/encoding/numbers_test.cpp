@@ -1,0 +1,515 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/utils/encoding/numbers.hpp"
+
+#include <absl/strings/match.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <random>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+
+#include "iresearch/utils/encoding/number_writer.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+#include "tests/iresearch/utils/encoding/guarded_part.hpp"
+
+namespace {
+
+using namespace irs;
+using namespace irs::encoding;
+
+using Random = std::mt19937_64;
+
+template<typename U>
+struct Pattern {
+  std::string_view name;
+  std::vector<U> (*make)(size_t, Random&);
+};
+
+template<typename U>
+U Any(Random& gen) {
+  return static_cast<U>(gen());
+}
+
+template<typename U>
+std::vector<U> Fill(size_t count, auto&& value_at) {
+  std::vector<U> values(count);
+  for (size_t i = 0; i != count; ++i) {
+    values[i] = static_cast<U>(value_at(i));
+  }
+  return values;
+}
+
+template<typename U>
+std::vector<Pattern<U>> Patterns() {
+  return {
+    {"random",
+     [](size_t n, Random& gen) {
+       return Fill<U>(n, [&](size_t) { return gen(); });
+     }},
+    {"equal",
+     [](size_t n, Random& gen) {
+       const auto value = gen();
+       return Fill<U>(n, [&](size_t) { return value; });
+     }},
+    {"even steps",
+     [](size_t n, Random& gen) {
+       const auto first = gen();
+       const auto step = gen() % 1000;
+       return Fill<U>(n, [&](size_t i) { return first + i * step; });
+     }},
+    {"narrow",
+     [](size_t n, Random& gen) {
+       const auto base = gen();
+       return Fill<U>(n, [&](size_t) { return base + gen() % 11; });
+     }},
+    {"narrow with outliers",
+     [](size_t n, Random& gen) {
+       const auto base = gen();
+       return Fill<U>(n, [&](size_t) {
+         return gen() % 150 == 0 ? gen() : base + gen() % 60;
+       });
+     }},
+    {"rising",
+     [](size_t n, Random& gen) {
+       uint64_t at = gen() % 1000;
+       return Fill<U>(n, [&](size_t) { return at += gen() % 5; });
+     }},
+    {"rising and wrapping",
+     [](size_t n, Random& gen) {
+       uint64_t at = uint64_t{std::numeric_limits<U>::max()} - 100;
+       return Fill<U>(n, [&](size_t) { return at += gen() % 3; });
+     }},
+    {"skewed",
+     [](size_t n, Random& gen) {
+       return Fill<U>(n, [&](size_t) {
+         return gen() >> (63 - gen() % (8 * sizeof(U)));
+       });
+     }},
+    {"mostly one value",
+     [](size_t n, Random& gen) {
+       const auto usual = gen();
+       return Fill<U>(n, [&](size_t) {
+         return gen() % 50 == 0 ? gen() % 1000 : usual;
+       });
+     }},
+    {"few scattered values",
+     [](size_t n, Random& gen) {
+       std::array<uint64_t, 40> known;
+       for (auto& value : known) {
+         value = gen();
+       }
+       return Fill<U>(n, [&](size_t) { return known[gen() % 40 * gen() % 40]; });
+     }},
+    {"many scattered values",
+     [](size_t n, Random& gen) {
+       std::vector<uint64_t> known(3000);
+       for (auto& value : known) {
+         value = gen();
+       }
+       return Fill<U>(n, [&](size_t) { return known[gen() % known.size()]; });
+     }},
+    {"long runs",
+     [](size_t n, Random& gen) {
+       uint64_t value = gen();
+       return Fill<U>(n, [&](size_t) {
+         value = gen() % 90 == 0 ? gen() : value;
+         return value;
+       });
+     }},
+    {"runs of few values",
+     [](size_t n, Random& gen) {
+       uint64_t value = 3;
+       return Fill<U>(n, [&](size_t) {
+         value = gen() % 12 == 0 ? gen() % 6 * 41 : value;
+         return value;
+       });
+     }},
+    {"a repeating pattern",
+     [](size_t n, Random& gen) {
+       std::array<uint64_t, 7> steps;
+       for (auto& step : steps) {
+         step = gen() % 100000;
+       }
+       return Fill<U>(n, [&](size_t i) { return i / 7 * 100 + steps[i % 7]; });
+     }},
+    {"multiples",
+     [](size_t n, Random& gen) {
+       return Fill<U>(n, [&](size_t) { return 17 + gen() % 900 * 1000; });
+     }},
+    {"days and seconds",
+     [](size_t n, Random& gen) {
+       return Fill<U>(n, [&](size_t i) {
+         return (15000 + i / 3000) * 86400 + gen() % 86400;
+       });
+     }},
+    {"high and low halves",
+     [](size_t n, Random& gen) {
+       return Fill<U>(n, [&](size_t i) {
+         return (i / 500 % 9) << (4 * sizeof(U)) |
+                (gen() & ((uint64_t{1} << 4 * sizeof(U)) - 1));
+       });
+     }},
+    {"few values per block",
+     [](size_t n, Random& gen) {
+       std::array<uint64_t, 30> here;
+       return Fill<U>(n, [&](size_t i) {
+         if (i % kBlockRows == 0) {
+           for (auto& value : here) {
+             value = gen();
+           }
+         }
+         return here[gen() % here.size()];
+       });
+     }},
+    {"tuples",
+     [](size_t n, Random& gen) {
+       uint64_t tuple = 0;
+       return Fill<U>(n, [&](size_t i) {
+         tuple = i % 4 == 0 ? gen() % 5 * 0x1032 + 0x0123 : tuple;
+         return tuple >> 4 * (i % 4) & 0xF;
+       });
+     }},
+    {"bits",
+     [](size_t n, Random& gen) {
+       return Fill<U>(n, [&](size_t) { return gen() % 3 == 0 ? 1 : 0; });
+     }},
+    {"the ends of the type",
+     [](size_t n, Random& gen) {
+       return Fill<U>(n, [&](size_t) {
+         return gen() % 2 == 0 ? uint64_t{0} : ~uint64_t{0} - gen() % 2;
+       });
+     }},
+  };
+}
+
+enum class Missing { None, Few, Half, First, Last, AllButOne };
+
+std::vector<uint8_t> MissingRows(Missing missing, size_t rows, Random& gen) {
+  std::vector<uint8_t> any;
+  if (missing == Missing::None) {
+    return any;
+  }
+  any.resize(rows);
+  for (size_t row = 0; row != rows; ++row) {
+    const bool gone = missing == Missing::Few     ? gen() % 100 == 0
+                      : missing == Missing::Half  ? gen() % 2 == 0
+                      : missing == Missing::First ? row < rows / 3
+                      : missing == Missing::Last  ? row > rows / 2
+                                                  : row != rows / 2;
+    any[row] = gone ? 1 : 0;
+  }
+  return any;
+}
+
+template<typename U>
+void FillMissing(std::vector<U>& values, const std::vector<uint8_t>& any) {
+  const auto first = std::find(any.begin(), any.end(), 0);
+  if (any.empty() || first == any.end()) {
+    return;
+  }
+  U last = values[static_cast<size_t>(first - any.begin())];
+  for (size_t i = 0; i != values.size(); ++i) {
+    last = any[i] != 0 ? last : values[i];
+    values[i] = last;
+  }
+}
+
+template<typename U>
+void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
+           const NumberConfig& config, bool floats, Random& gen,
+           std::string* described = nullptr) {
+  constexpr byte_type kOther = 0xEE;
+  const size_t rows = values.size();
+  const auto is_any = [&](size_t row) { return !any.empty() && any[row] != 0; };
+  NumberWriter writer{config};
+  Buffer bytes(3, kOther);
+  const auto written =
+    writer.Write<U>({.values = values,
+                     .any = any,
+                     .any_bits = any.empty() ? 0.0 : 100.0 * 8,
+                     .floats = floats},
+                    bytes);
+  const size_t size = bytes.size();
+  bytes.insert(bytes.end(), 5, kOther);
+  const tests::GuardedPart part{{bytes.data(), size}};
+  PartCursor in{part.Data()};
+  in.at += 3;
+  const auto numbers = OpenNumbers<U>(in, rows);
+  ASSERT_EQ(part.Data() + size, in.at);
+  ASSERT_EQ(rows, numbers->Size());
+  std::string text;
+  numbers->Describe(text);
+  SCOPED_TRACE(text);
+  if (described) {
+    *described = text;
+  }
+  constexpr U kCanary = static_cast<U>(0x5A5A5A5A5A5A5A5A);
+  std::vector<U> read(kBlockRows + 16);
+  const auto check_block = [&](size_t block) {
+    std::fill(read.begin(), read.end(), kCanary);
+    numbers->Read(block, read.data());
+    for (size_t i = 0; i != RowsOf(block, rows); ++i) {
+      const size_t row = block * kBlockRows + i;
+      if (!is_any(row)) {
+        ASSERT_EQ(values[row], read[i]) << "row " << row;
+      }
+    }
+    for (size_t i = kBlockRows; i != read.size(); ++i) {
+      ASSERT_EQ(kCanary, read[i]) << "written behind the block";
+    }
+  };
+  const size_t blocks = BlocksOf(rows);
+  for (size_t block = 0; block != blocks; ++block) {
+    ASSERT_NO_FATAL_FAILURE(check_block(block));
+  }
+  ASSERT_NO_FATAL_FAILURE(check_block(gen() % blocks));
+  for (size_t i = 0; i != std::min<size_t>(rows, 300); ++i) {
+    const size_t row = rows <= 300 ? i : gen() % rows;
+    if (!is_any(row)) {
+      ASSERT_EQ(values[row], numbers->At(row)) << "row " << row;
+    }
+  }
+  const U pivot = values[gen() % rows];
+  for (size_t block = 0; block != blocks; ++block) {
+    const size_t begin = block * kBlockRows;
+    ValueRange<U> range;
+    if (numbers->Bounds(block, range)) {
+      for (size_t i = 0; i != RowsOf(block, rows); ++i) {
+        if (!is_any(begin + i)) {
+          ASSERT_LE(range.least, values[begin + i]) << "row " << begin + i;
+          ASSERT_GE(range.most, values[begin + i]) << "row " << begin + i;
+        }
+      }
+    }
+    std::array<uint64_t, kMaskWords> mask{};
+    const auto keep = [&](const U* from, size_t count, uint64_t* kept) {
+      for (size_t i = 0; i != count; ++i) {
+        const uint64_t bit = from[i] <= pivot ? 1 : 0;
+        kept[i / 64] = (i % 64 == 0 ? 0 : kept[i / 64]) | bit << i % 64;
+      }
+    };
+    if (numbers->Filter(block, keep, mask.data())) {
+      for (size_t i = 0; i != RowsOf(block, rows); ++i) {
+        if (!is_any(begin + i)) {
+          ASSERT_EQ(values[begin + i] <= pivot,
+                    (mask[i / 64] >> i % 64 & 1) != 0)
+            << "row " << begin + i;
+        }
+      }
+    }
+    if (written.holds_any) {
+      numbers->Nulls(block, mask.data());
+      for (size_t i = 0; i != RowsOf(block, rows); ++i) {
+        ASSERT_EQ(is_any(begin + i), (mask[i / 64] >> i % 64 & 1) != 0)
+          << "row " << begin + i;
+      }
+    }
+  }
+}
+
+constexpr std::array<Missing, 6> kMissing{
+  Missing::None,  Missing::Few,  Missing::Half,
+  Missing::First, Missing::Last, Missing::AllButOne};
+
+template<typename U>
+class NumbersTest : public ::testing::Test {};
+
+using Stored = ::testing::Types<uint8_t, uint16_t, uint32_t, uint64_t>;
+TYPED_TEST_SUITE(NumbersTest, Stored);
+
+TYPED_TEST(NumbersTest, EveryPatternAndSizeComesBack) {
+  using U = TypeParam;
+  Random gen{9};
+  const std::array configs{NumberConfig{},
+                           NumberConfig{.bit_price = kSizeOnly, .slack = 1.2}};
+  for (const auto& pattern : Patterns<U>()) {
+    for (const size_t rows :
+         {size_t{1}, size_t{2}, size_t{33}, size_t{1023}, size_t{1024},
+          size_t{1025}, size_t{4096}, size_t{20011}}) {
+      const auto values = pattern.make(rows, gen);
+      for (const auto& config : configs) {
+        SCOPED_TRACE(testing::Message() << pattern.name << ", " << rows
+                                        << " rows, price " << config.bit_price);
+        ASSERT_NO_FATAL_FAILURE(Check(values, {}, config, false, gen));
+      }
+    }
+  }
+}
+
+TYPED_TEST(NumbersTest, MissingRowsAreFreeOrRemembered) {
+  using U = TypeParam;
+  Random gen{10};
+  for (const auto& pattern : Patterns<U>()) {
+    for (const size_t rows : {size_t{3}, size_t{1024}, size_t{5000}}) {
+      for (const auto missing : kMissing) {
+        auto values = pattern.make(rows, gen);
+        const auto any = MissingRows(missing, rows, gen);
+        FillMissing(values, any);
+        SCOPED_TRACE(testing::Message()
+                     << pattern.name << ", " << rows << " rows, missing "
+                     << static_cast<int>(missing));
+        ASSERT_NO_FATAL_FAILURE(Check(values, any, {}, false, gen));
+      }
+    }
+  }
+}
+
+TYPED_TEST(NumbersTest, AnySetOfKindsComesBack) {
+  using U = TypeParam;
+  Random gen{11};
+  const auto patterns = Patterns<U>();
+  for (int i = 0; i != 1500; ++i) {
+    const auto& pattern = patterns[gen() % patterns.size()];
+    const size_t rows = 1 + gen() % 9000;
+    auto values = pattern.make(rows, gen);
+    const auto any = MissingRows(kMissing[gen() % 6], rows, gen);
+    FillMissing(values, any);
+    const NumberConfig config{
+      .bit_price = gen() % 2 == 0 ? kSizeOnly : 0.3,
+      .slack = 100,
+      .off = static_cast<uint32_t>(gen() & gen()) &
+             ~(1U << static_cast<unsigned>(NumberKind::Packed)),
+    };
+    SCOPED_TRACE(testing::Message() << pattern.name << ", " << rows
+                                    << " rows, off " << config.off);
+    ASSERT_NO_FATAL_FAILURE(Check(values, any, config, false, gen));
+  }
+}
+
+TYPED_TEST(NumbersTest, EveryKindIsChosenForItsPattern) {
+  using U = TypeParam;
+  Random gen{12};
+  const auto patterns = Patterns<U>();
+  const auto describe = [&](std::string_view name, NumberConfig config = {}) {
+    const auto pattern =
+      std::find_if(patterns.begin(), patterns.end(),
+                   [&](const auto& one) { return one.name == name; });
+    EXPECT_NE(patterns.end(), pattern);
+    std::string text;
+    Check(pattern->make(40000, gen), {}, config, false, gen, &text);
+    return text;
+  };
+  const NumberConfig small{.bit_price = kSizeOnly, .slack = 1.2};
+  const auto expect = [&](std::string_view name, std::string_view kind,
+                          const NumberConfig& config = {}) {
+    const auto text = describe(name, config);
+    EXPECT_TRUE(absl::StrContains(text, kind)) << name << ": " << text;
+  };
+  expect("equal", "line");
+  expect("narrow", "packed");
+  expect("rising", "delta");
+  expect("long runs", "runs");
+  expect("mostly one value", "usual");
+  expect("skewed", sizeof(U) == 8 ? "bins" : "coded", small);
+  expect("bits", "tuples", small);
+  if (sizeof(U) >= 4) {
+    expect("few values per block", "lists");
+    expect("many scattered values", "dict");
+    expect("multiples", "scale");
+    expect("a repeating pattern", "stride");
+    expect("high and low halves", "cut", small);
+  }
+}
+
+template<typename F>
+class DecimalsTest : public ::testing::Test {};
+
+using Floats = ::testing::Types<float, double>;
+TYPED_TEST_SUITE(DecimalsTest, Floats);
+
+TYPED_TEST(DecimalsTest, EveryFloatComesBackBitForBit) {
+  using F = TypeParam;
+  using U = std::conditional_t<sizeof(F) == 4, uint32_t, uint64_t>;
+  Random gen{13};
+  using Limits = std::numeric_limits<F>;
+  const std::array<F, 10> odd{F{0},
+                              -F{0},
+                              Limits::infinity(),
+                              -Limits::infinity(),
+                              Limits::quiet_NaN(),
+                              Limits::denorm_min(),
+                              Limits::max(),
+                              Limits::lowest(),
+                              Limits::min(),
+                              F{1}};
+  const std::array<std::function<F(size_t)>, 8> shapes{
+    [&](size_t) { return static_cast<F>(gen() % 100000) / F{100}; },
+    [&](size_t) { return static_cast<F>(int64_t(gen() % 2000) - 1000) / 8; },
+    [&](size_t) { return static_cast<F>(gen() % 5000) / F{3}; },
+    [&](size_t) { return static_cast<F>(gen() % 1000000); },
+    [&](size_t) { return std::bit_cast<F>(static_cast<U>(gen())); },
+    [&](size_t i) {
+      return i % 97 == 0 ? odd[gen() % odd.size()]
+                         : static_cast<F>(gen() % 1000) / F{10};
+    },
+    [&](size_t) { return odd[gen() % odd.size()]; },
+    [&](size_t i) { return static_cast<F>(i) * F{0.25}; },
+  };
+  std::string first;
+  for (size_t shape = 0; shape != shapes.size(); ++shape) {
+    for (const size_t rows : {size_t{1}, size_t{700}, size_t{1025},
+                              size_t{30000}}) {
+      std::vector<U> values(rows);
+      for (size_t i = 0; i != rows; ++i) {
+        values[i] = std::bit_cast<U>(shapes[shape](i));
+      }
+      for (const auto& config :
+           {NumberConfig{},
+            NumberConfig{.bit_price = kSizeOnly, .slack = 1.2}}) {
+        SCOPED_TRACE(testing::Message() << "shape " << shape << ", " << rows
+                                        << " rows");
+        std::string text;
+        ASSERT_NO_FATAL_FAILURE(Check(values, {}, config, true, gen, &text));
+        first = shape == 0 && first.empty() && rows == 30000 ? text : first;
+      }
+    }
+  }
+  EXPECT_TRUE(absl::StrContains(first, "dec")) << first;
+}
+
+TEST(NumberCursorTest, CopiesAnyRange) {
+  Random gen{14};
+  const auto values = Patterns<uint32_t>()[3].make(5000, gen);
+  Buffer bytes;
+  NumberWriter{}.Write<uint32_t>({.values = values}, bytes);
+  const tests::GuardedPart part{bytes};
+  PartCursor in{part.Data()};
+  NumberCursor<uint32_t> cursor{OpenNumbers<uint32_t>(in, values.size())};
+  for (int i = 0; i != 500; ++i) {
+    const size_t first = gen() % values.size();
+    const size_t count = gen() % (values.size() - first + 1);
+    std::vector<uint32_t> read(count);
+    cursor.Copy(first, count, read.data());
+    ASSERT_TRUE(std::equal(read.begin(), read.end(),
+                           values.begin() + static_cast<ptrdiff_t>(first)));
+  }
+}
+
+}  // namespace

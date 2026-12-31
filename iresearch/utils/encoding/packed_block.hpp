@@ -114,6 +114,9 @@ IRS_FORCE_INLINE T LaneValue(const byte_type* in, unsigned bits,
                              size_t index) noexcept {
   constexpr unsigned kBits = 8 * sizeof(T);
   constexpr size_t kLanes = kBlockLanes<T>;
+  if (bits == 0) {
+    return 0;
+  }
   const auto bit = static_cast<unsigned>(index / kLanes) * bits;
   const auto* at = in + (bit / kBits * kLanes + index % kLanes) * sizeof(T);
   const unsigned shift = bit % kBits;

@@ -135,14 +135,15 @@ struct WideFields<duckdb::interval_t> {
 template<typename T>
 class WideScan final : public SegmentScanState {
  public:
-  explicit WideScan(const ColumnSegment& segment) : _bytes{segment.Pin()} {
-    encoding::PartCursor in{_bytes.Ptr()};
+  explicit WideScan(const ColumnSegment& segment) : _bytes{segment.PinPart()} {
+    auto in = _bytes.Cursor();
     const auto nulls_in = static_cast<NullsIn>(*in.at++);
     _fields = WideFields<T>::Take(in.at);
     for (auto& numbers : _numbers) {
       numbers.emplace(encoding::OpenNumbers<uint64_t>(in, segment.count));
     }
     _nulls.Open(nulls_in, &**_numbers.front(), in, segment.count);
+    _bytes.CheckEnd(in);
   }
 
   void Read(uint64_t first, idx_t count, duckdb::Vector& result, idx_t offset) {
@@ -197,7 +198,7 @@ class WideScan final : public SegmentScanState {
     return fields;
   }
 
-  duckdb::BufferHandle _bytes;
+  PinnedPart _bytes;
   WideFields<T> _fields;
   std::array<std::optional<encoding::NumberCursor<uint64_t>>, kFields> _numbers;
   RowNulls _nulls;

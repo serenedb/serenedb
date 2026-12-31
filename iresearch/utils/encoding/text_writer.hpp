@@ -59,8 +59,8 @@ class TextWriter {
  public:
   explicit TextWriter(NumberWriter& numbers) noexcept : _numbers{numbers} {}
 
-  void Write(const TextInput& input, const TextConfig& config, PiecePool& pool,
-             Buffer& out);
+  size_t Write(const TextInput& input, const TextConfig& config,
+               PiecePool& pool, Buffer& out);
 
  private:
   struct Page {
@@ -103,10 +103,10 @@ class TextWriter {
   void Number(const TextConfig& config, const CodeBits& bits, PiecePool& pool);
   void WriteSizes(TextForm form, std::span<const std::string_view> texts,
                   Buffer& out);
-  void WriteRaw(std::span<const std::string_view> texts, size_t bytes,
-                Buffer& out);
-  void WritePieces(std::span<const std::string_view> texts,
-                   const PiecePool& pool, Buffer& out);
+  size_t WriteRaw(std::span<const std::string_view> texts, size_t bytes,
+                  Buffer& out);
+  size_t WritePieces(std::span<const std::string_view> texts,
+                     const PiecePool& pool, Buffer& out);
 
   NumberWriter& _numbers;
   PieceLearner _learner;

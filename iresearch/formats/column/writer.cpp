@@ -199,6 +199,8 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
     .codec = codecs::GetCodec(written.kind, type.InternalType()),
   });
   SDB_ASSERT(block.codec);
+  const size_t front_size =
+    written.kind == codecs::Kind::Texts ? written.front_size : bytes.size();
   if (Relates(written.kind) && rows == _related_rows) {
     codecs::EncodedPart part{
       .physical = type.InternalType(),
@@ -206,6 +208,7 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
       .compression = _options.compression,
       .rows = rows,
       .size = bytes.size(),
+      .front_size = front_size,
       .bytes = encoding::Buffer(bytes.size() + ReadContext::kReadSlack),
       .pieces = state.pieces ? state.pieces->Fingerprint() : 0,
     };
@@ -219,6 +222,7 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
                                 bytes.size()};
     block.file_offset = WriteCtx().Blocks().AppendAligned({&part, 1});
     block.byte_size = part.size();
+    block.front_size = front_size;
   }
   return block;
 }
@@ -900,11 +904,7 @@ duckdb::Vector& ColumnSource::Batch() {
 
 void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ColumnSource& source,
                              std::vector<ColumnBlockMeta>& sink) {
-  auto& copy = sink.emplace_back(ColumnBlockMeta{
-    .statistics = block.statistics.Copy(),
-    .tuple_count = block.tuple_count,
-    .codec = block.codec,
-  });
+  auto& copy = sink.emplace_back(block.Copy());
   auto& from = source.Context();
   auto& out = WriteCtx().Blocks();
   if (block.shared_size != 0) {
@@ -913,17 +913,14 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ColumnSource& source,
       pool = CopyBytes(from, block.shared_offset, block.shared_size, out);
     }
     copy.shared_offset = pool;
-    copy.shared_size = block.shared_size;
   }
   if (block.byte_size != 0) {
     copy.file_offset =
       CopyBytes(from, block.file_offset, block.byte_size, out);
-    copy.byte_size = block.byte_size;
     _column.copied.push_back(
       {from.File(), block.file_offset, copy.file_offset});
   }
   if (block.source_size != 0) {
-    copy.source_size = block.source_size;
     _column.sources.push_back(
       {from.File(), block.source_offset, &sink, sink.size() - 1});
   }

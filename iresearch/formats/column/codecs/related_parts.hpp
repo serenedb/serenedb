@@ -41,6 +41,7 @@ struct EncodedPart {
   Compression compression;
   uint64_t rows;
   size_t size;
+  size_t front_size;
   encoding::Buffer bytes;
   uint64_t pieces = 0;
   uint64_t least = 1;

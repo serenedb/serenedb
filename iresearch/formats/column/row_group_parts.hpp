@@ -38,6 +38,7 @@ struct PartPlace {
   codecs::Kind kind;
   uint64_t offset = 0;
   uint64_t size = 0;
+  uint64_t front_size = 0;
   uint64_t source_offset = 0;
   uint64_t source_size = 0;
 };

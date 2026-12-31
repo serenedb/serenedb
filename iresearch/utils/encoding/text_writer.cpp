@@ -504,19 +504,22 @@ void TextWriter::WriteSizes(TextForm form,
   _numbers.Write<uint32_t>({.values = sizes}, out);
 }
 
-void TextWriter::WriteRaw(std::span<const std::string_view> texts,
-                          size_t bytes, Buffer& out) {
+size_t TextWriter::WriteRaw(std::span<const std::string_view> texts,
+                            size_t bytes, Buffer& out) {
   WriteSizes(TextForm::Raw, texts, out);
+  const size_t front = out.size();
   auto* to = Grow(out, bytes);
   for (const auto text : texts) {
     std::memcpy(to, text.data(), text.size());
     to += text.size();
   }
+  return front;
 }
 
-void TextWriter::WritePieces(std::span<const std::string_view> texts,
-                             const PiecePool& pool, Buffer& out) {
+size_t TextWriter::WritePieces(std::span<const std::string_view> texts,
+                               const PiecePool& pool, Buffer& out) {
   WriteSizes(TextForm::Pieces, texts, out);
+  const size_t front = out.size();
   WriteVarint(pool.Size(), [&](byte_type byte) { out.push_back(byte); });
   _numbers.Write<uint8_t>({.values = _classes}, out);
   _book.Write(out);
@@ -554,31 +557,29 @@ void TextWriter::WritePieces(std::span<const std::string_view> texts,
   }
   WritePackedLine(starts, out);
   out.insert(out.end(), _data.begin(), _data.end());
+  return front;
 }
 
-void TextWriter::Write(const TextInput& input, const TextConfig& config,
-                       PiecePool& pool, Buffer& out) {
+size_t TextWriter::Write(const TextInput& input, const TextConfig& config,
+                         PiecePool& pool, Buffer& out) {
   const auto texts = input.texts;
   const auto bytes = input.bytes;
   SDB_ASSERT(!texts.empty());
   _holds_ends = input.holds_ends;
   if (bytes < kLeastText) {
-    WriteRaw(texts, bytes, out);
-    return;
+    return WriteRaw(texts, bytes, out);
   }
   Share(input, config.prices);
   if (!Cut(texts, config, pool)) {
-    WriteRaw(texts, bytes, out);
-    return;
+    return WriteRaw(texts, bytes, out);
   }
   const auto bits = CountUses();
   if (std::min(bits.fixed, bits.least) >
       kRawShare * 8 * static_cast<double>(bytes)) {
-    WriteRaw(texts, bytes, out);
-    return;
+    return WriteRaw(texts, bytes, out);
   }
   Number(config, bits, pool);
-  WritePieces(texts, pool, out);
+  return WritePieces(texts, pool, out);
 }
 
 }  // namespace irs::encoding

@@ -22,19 +22,20 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <magic_enum/magic_enum.hpp>
 #include <random>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "tests/iresearch/formats/column/codecs/codec_cases.hpp"
+#include "tests/iresearch/formats/column/codecs/column_cases.hpp"
 #include "tests/iresearch/formats/column/column_filter.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
@@ -52,7 +53,7 @@ struct Rows {
   uint64_t operator[](size_t i) const noexcept { return p[i]; }
 };
 
-class ColCodecPathsTest : public TestBase {
+class ColumnPathsTest : public TestBase {
  protected:
   static void ExpectRow(const Case& c, const std::vector<Value>& rows,
                         duckdb::Vector& out, duckdb::idx_t k, uint64_t g) {
@@ -418,17 +419,18 @@ class ColCodecPathsTest : public TestBase {
     }
   }
 
-  void DescribeBlocks(irs::SegmentReader& r, const irs::ColumnReader& col) {
+  static void DescribeBlocks(irs::SegmentReader& r,
+                             const irs::ColumnReader& col) {
     irs::ReadContext ctx{r};
     irs::BlockWindow window{};
     uint64_t row = 0;
     for (const auto& block : col.DataBlocks()) {
       window = col.Locate(row, window);
       const auto segment = col.OpenSegment(window.block, ctx);
-      if (segment->function.get_segment_info) {
-        EXPECT_FALSE(segment->function.get_segment_info(*segment).empty())
-          << duckdb::CompressionTypeToString(block.codec->type)
-          << " block at row " << row;
+      if (segment->function.describe) {
+        std::string described;
+        segment->function.describe(*segment, described);
+        EXPECT_FALSE(described.empty()) << "block at row " << row;
       }
       row += block.tuple_count;
     }
@@ -437,81 +439,46 @@ class ColCodecPathsTest : public TestBase {
   void Check(const Case& c) {
     SCOPED_TRACE(c.name);
     const auto rows = ExpectedRows(c);
-    tests::IndexDir dir{TestEnv::MemoryRoot()};
-    ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows));
-    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
-    const auto* col = r.Column(kField);
-    ASSERT_NE(col, nullptr);
-    ASSERT_EQ(col->RowCount(), c.rows);
-    if (c.stored && c.codec != COMPRESSION_AUTO) {
-      std::string codecs;
-      bool found = false;
-      for (const auto& block : col->DataBlocks()) {
-        absl::StrAppend(
-          &codecs, duckdb::CompressionTypeToString(block.codec->type), " ");
-        found = found || block.codec->type == c.codec;
-      }
-      ASSERT_TRUE(found) << codecs;
+    for (const auto compression : kCompressions) {
+      SCOPED_TRACE(magic_enum::enum_name(compression));
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
+      irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+      const auto* col = r.Column(kField);
+      ASSERT_NE(col, nullptr);
+      ASSERT_EQ(col->RowCount(), c.rows);
+      ASSERT_NO_FATAL_FAILURE(CheckScans(c, rows, r, *col));
+      ASSERT_NO_FATAL_FAILURE(CheckGathers(c, rows, r, *col));
+      ASSERT_NO_FATAL_FAILURE(CheckSelections(c, rows, r, *col));
+      ASSERT_NO_FATAL_FAILURE(CheckPoints(c, rows, r, *col));
+      ASSERT_NO_FATAL_FAILURE(CheckFilterForms(c, rows, r, *col));
+      DescribeBlocks(r, *col);
     }
-    ASSERT_NO_FATAL_FAILURE(CheckScans(c, rows, r, *col));
-    ASSERT_NO_FATAL_FAILURE(CheckGathers(c, rows, r, *col));
-    ASSERT_NO_FATAL_FAILURE(CheckSelections(c, rows, r, *col));
-    ASSERT_NO_FATAL_FAILURE(CheckPoints(c, rows, r, *col));
-    ASSERT_NO_FATAL_FAILURE(CheckFilterForms(c, rows, r, *col));
-    DescribeBlocks(r, *col);
+  }
+
+  CheckCase Checks() {
+    return [this](const Case& c) { Check(c); };
   }
 };
 
-TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
-  BitpackingCases([&](const Case& c) { Check(c); });
+TEST_F(ColumnPathsTest, Integers) { IntegerCases(Checks()); }
+
+TEST_F(ColumnPathsTest, EdgesOfTheIntegerTypes) { EdgeCases(Checks()); }
+
+TEST_F(ColumnPathsTest, Floats) { FloatCases(Checks()); }
+
+TEST_F(ColumnPathsTest, Booleans) { BooleanCases(Checks()); }
+
+TEST_F(ColumnPathsTest, Constants) { ConstantCases(Checks()); }
+
+TEST_F(ColumnPathsTest, DatesTimesDecimalsAndIds) { OtherTypeCases(Checks()); }
+
+TEST_F(ColumnPathsTest, Texts) { TextCases(Checks()); }
+
+TEST_F(ColumnPathsTest, RowGroupsThatEndInsideAVector) {
+  OddBlockCases(Checks());
 }
 
-TEST_F(ColCodecPathsTest, RleReadsRunsOfEveryType) {
-  RleCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, WideIntegersReadThroughEveryPath) {
-  WideIntegerCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, NumericCodecsReadEveryTypeThroughEveryPath) {
-  NumericCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, RleReadsARunLongerThanARunCounter) {
-  LongRunCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, UncompressedAndConstantBlocksOfEveryType) {
-  UncompressedAndConstantCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, AlpCodecsReadFloatsAndDoubles) {
-  AlpCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, RoaringReadsEveryContainerKind) {
-  RoaringCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, AutoReadsEveryNumericTypeAndShape) {
-  AutoCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, AutoReadsWideIntegers) {
-  AutoWideIntegerCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, TextCodecsReadEveryShape) {
-  TextCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, AllNullBlocksFillTheirPartOfAVector) {
-  AllNullBlockCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, FiltersSplitAVectorAtBlockBoundaries) {
-  UnalignedBlockCases([&](const Case& c) { Check(c); });
-}
+TEST_F(ColumnPathsTest, LargeRowGroups) { LargeGroupCases(Checks()); }
 
 }  // namespace

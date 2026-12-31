@@ -42,9 +42,10 @@ using encoding::kBlockRows;
 struct NullsScan final : SegmentScanState {
   explicit NullsScan(const ColumnSegment& segment) : every{segment.size == 0} {
     if (!every) {
-      bytes = segment.Pin();
-      encoding::PartCursor in{bytes.Ptr()};
+      bytes = segment.PinPart();
+      auto in = bytes.Cursor();
       nulls.Open(NullsIn::RowSet, nullptr, in, segment.count);
+      bytes.CheckEnd(in);
     }
   }
 
@@ -53,7 +54,7 @@ struct NullsScan final : SegmentScanState {
     return !valid || (valid[row % kBlockRows / 64] >> row % 64 & 1) != 0;
   }
 
-  duckdb::BufferHandle bytes;
+  PinnedPart bytes;
   RowNulls nulls;
   bool every;
 };

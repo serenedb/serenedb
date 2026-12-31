@@ -34,7 +34,6 @@ namespace {
 inline constexpr size_t kHeadBytes = 4;
 inline constexpr unsigned kStartBits = 7;
 inline constexpr size_t kMostStarts = kPageTexts / kStartBits;
-inline constexpr size_t kEndBytes = 3;
 inline constexpr size_t kAnchorParts = 32;
 
 constexpr size_t AnchorsOf(size_t parts) noexcept {
@@ -45,18 +44,25 @@ constexpr size_t ChunksOf(size_t codes) noexcept {
   return (codes + kCodeChunk - 1) / kCodeChunk;
 }
 
+constexpr size_t EndBytesFor(size_t codes) noexcept {
+  return codes < size_t{1} << 22 ? 3 : 4;
+}
+
 struct Chunks {
   Chunks(const byte_type* in, size_t codes) noexcept
     : ends{in},
-      data{in + (std::max<size_t>(1, ChunksOf(codes)) - 1) * kEndBytes} {}
+      end_bytes{EndBytesFor(codes)},
+      data{in + (std::max<size_t>(1, ChunksOf(codes)) - 1) * end_bytes} {}
 
   const byte_type* operator[](size_t chunk) const noexcept {
-    return chunk == 0 ? data
-                      : data + (ReadAs<uint32_t>(ends + (chunk - 1) * kEndBytes) &
-                                ((1U << 8 * kEndBytes) - 1));
+    return chunk == 0
+             ? data
+             : data + (ReadAs<uint32_t>(ends + (chunk - 1) * end_bytes) &
+                       ~uint32_t{0} >> (32 - 8 * end_bytes));
   }
 
   const byte_type* ends;
+  size_t end_bytes;
   const byte_type* data;
 };
 
@@ -185,15 +191,16 @@ void WriteTextPage(const TextPage& page, const CodeBook& codes, Buffer& out) {
   SDB_ASSERT(pieces == page.codes.size());
   out.resize(begin + bytes);
   const size_t chunks = std::max<size_t>(1, ChunksOf(page.codes.size()));
+  const size_t end_bytes = EndBytesFor(page.codes.size());
   const size_t ends = out.size();
-  Grow(out, (chunks - 1) * kEndBytes);
+  Grow(out, (chunks - 1) * end_bytes);
   const size_t data = out.size();
   for (size_t chunk = 0; chunk != chunks; ++chunk) {
     const auto rest = page.codes.subspan(chunk * kCodeChunk);
     codes.Pack(rest.first(std::min(kCodeChunk, rest.size())), out);
     if (chunk + 1 != chunks) {
       const auto end = static_cast<uint32_t>(out.size() - data);
-      std::memcpy(out.data() + ends + chunk * kEndBytes, &end, kEndBytes);
+      std::memcpy(out.data() + ends + chunk * end_bytes, &end, end_bytes);
     }
   }
 }

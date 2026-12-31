@@ -37,6 +37,7 @@ namespace irs::codecs {
 struct WrittenPart {
   Kind kind;
   duckdb::BaseStatistics stats;
+  size_t front_size = 0;
 };
 
 struct PartTarget {

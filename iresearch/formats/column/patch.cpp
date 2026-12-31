@@ -260,16 +260,10 @@ std::vector<ColumnBlockMeta> PatchedBlocks(const ColumnReader& base,
   std::vector<ColumnBlockMeta> blocks;
   blocks.reserve(metas.size());
   for (size_t b = 0; b < metas.size(); ++b) {
-    auto& block = blocks.emplace_back(ColumnBlockMeta{
-      .statistics = covered ? duckdb::BaseStatistics::CreateEmpty(base.Type())
-                            : metas[b].statistics.Copy(),
-      .tuple_count = metas[b].tuple_count,
-      .file_offset = metas[b].file_offset,
-      .byte_size = metas[b].byte_size,
-      .codec = metas[b].codec,
-      .shared_offset = metas[b].shared_offset,
-      .shared_size = metas[b].shared_size,
-    });
+    auto& block = blocks.emplace_back(metas[b].Copy());
+    if (covered) {
+      block.statistics = duckdb::BaseStatistics::CreateEmpty(base.Type());
+    }
     const auto first = base.DataBlockFirstRow(b);
     patch.MergeStats(first, first + metas[b].tuple_count, block.statistics);
   }

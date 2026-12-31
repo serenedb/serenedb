@@ -291,6 +291,10 @@ void PivotTree::Write(Buffer& out) const {
 
 size_t PivotTree::Unpack(const byte_type* in, size_t bit, size_t count,
                          uint8_t* out) const noexcept {
+  if (_size == 0) {
+    std::fill_n(out, count, 0);
+    return bit;
+  }
   std::array<uint16_t, kMostSymbols> counts;
   std::array<size_t, kMostSymbols> starts;
   counts[0] = static_cast<uint16_t>(count);

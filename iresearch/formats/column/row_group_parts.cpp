@@ -121,6 +121,7 @@ void RowGroupParts::Write(RowGroup row_group) {
   for (auto& [part, place] : waiting) {
     place->kind = part.kind;
     place->size = part.size;
+    place->front_size = part.front_size;
     if (part.size != 0) {
       const std::string_view bytes{
         reinterpret_cast<const char*>(part.bytes.data()), part.size};

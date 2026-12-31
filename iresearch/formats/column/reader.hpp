@@ -86,11 +86,14 @@ struct ColumnBlockMeta {
   uint64_t tuple_count = 0;
   uint64_t file_offset = 0;
   uint64_t byte_size = 0;
+  uint64_t front_size = 0;
   const codecs::Codec* codec = nullptr;
   uint64_t shared_offset = 0;
   uint64_t shared_size = 0;
   uint64_t source_offset = 0;
   uint64_t source_size = 0;
+
+  ColumnBlockMeta Copy() const;
 };
 
 struct ColumnMeta;
@@ -153,7 +156,6 @@ class ColumnReader {
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
     double read_share = 0;
-    double prefix_row_bytes = 0;
     size_t advised_end = 0;
     std::optional<ScanColumn> projected;
     duckdb::SelectionVector sel;
@@ -463,12 +465,10 @@ class ColumnReader {
   }
   void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
                  ScanState* s) const noexcept;
-  void PrefetchPrefix(size_t block, const codecs::ColumnSegment& segment,
-                      ScanState* s) const;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
-  bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
+  bool ReadsFront(size_t block, const ScanState& s) const noexcept;
   bool ReadsShared(size_t block, const ScanState& s) const noexcept {
-    return _segments[block].shared_size != 0 && !ReadsPrefix(block, s);
+    return _segments[block].shared_size != 0 && !ReadsFront(block, s);
   }
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
                                               const ScanColumn& column = {},

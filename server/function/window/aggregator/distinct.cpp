@@ -12,7 +12,6 @@
 #include "server/function/window/aggregator/distinct.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
@@ -22,6 +21,7 @@
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/free_memory.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/ordered_words.hpp"
@@ -261,7 +261,7 @@ void WindowDistinctAggregatorGlobalState::Link(KeyRowsMap& linked,
 
 void WindowDistinctAggregatorGlobalState::AddToPartition(
   LinkRun& run, const uint64_t key, const LinkedRows rows) const {
-  const auto partition = (absl::HashOf(key) >> 48) & (link_partitions - 1);
+  const auto partition = irs::RandomPlace(key, link_partitions);
   run.partitions[partition].emplace_back(key, rows);
 }
 
@@ -289,6 +289,9 @@ void WindowDistinctAggregatorGlobalState::AddToRun(
     run.values_differ =
       input_idx + input_count - run.begin < 2 * run.linked.size();
     Split(run);
+    if (!run.values_differ) {
+      run.linked.reserve(MAX_MAP_KEYS);
+    }
   }
 }
 

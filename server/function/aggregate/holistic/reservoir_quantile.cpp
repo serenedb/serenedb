@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/random/distributions.h>
 #include <absl/random/internal/pcg_engine.h>
 
@@ -49,7 +50,7 @@ struct ReservoirQuantileState {
     const auto begin = rows;
     const auto end = begin + added;
     if (begin == 0 && added != 0) {
-      random = Random{Hash(value(0))};
+      random = Random{absl::StableHash(value(0))};
     }
     for (; count < sample_size && rows < end; ++rows) {
       if (count == capacity) {
@@ -113,9 +114,8 @@ struct ReservoirQuantileState {
              : absl::Uniform<uint64_t>(random, 0, limit);
   }
 
-  double NextRandom() {
-    return absl::Uniform<double>(absl::IntervalOpen, random, 0, 1);
-  }
+  //! Above 0, which has no logarithm, up to 1
+  double NextRandom() { return 1 - absl::Uniform<double>(random, 0, 1); }
 
   void AddSample(const ReservoirQuantileState& other, idx_t sample_size,
                  ArenaAllocator& allocator) {
@@ -459,7 +459,7 @@ double CheckReservoirQuantile(const Value& quantile_val) {
 //! argument
 std::unique_ptr<FunctionData> BindReservoirQuantile(
   BindAggregateFunctionInput& input) {
-  Value quantile_val = input.GetConstant(1);
+  const auto quantile_val = input.GetNonNullConstant(1);
   std::vector<double> quantiles;
   if (quantile_val.type().id() != LogicalTypeId::LIST) {
     quantiles.push_back(CheckReservoirQuantile(quantile_val));

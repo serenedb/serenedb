@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/base/optimization.h>
-
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -32,26 +30,19 @@
 #include <span>
 #include <string_view>
 
+#include "iresearch/types/civil_days.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
-#include "server/function/scalar/date/civil_days.hpp"
 
 namespace irs::civil {
 
 inline constexpr size_t kRowStep = 8;
-inline constexpr size_t kMaxRows = 256;
 inline constexpr size_t kSegmentBytes = 16;
 
 inline constexpr int64_t kMicrosPerSecond = 1'000'000;
-
-template<typename T, size_t kRows = kMaxRows>
-struct alignas(kRows == 1 ? alignof(T) : ABSL_CACHELINE_SIZE) Column
-  : std::array<T, kRows> {};
-
-using Words = Column<uint32_t>;
 
 constexpr uint32_t PackWord(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
   return a | b << 8 | c << 16 | d << 24;
@@ -61,19 +52,8 @@ constexpr uint32_t WordPart(uint32_t word, uint32_t part) {
   return word >> (8 * part) & 0xFF;
 }
 
-constexpr bool IsLeap(uint32_t century, uint32_t year) {
-  return ((year ? year : century) & 3) == 0;
-}
-
 IRS_FORCE_INLINE inline uint64_t SinceFirstDay(int64_t micros) {
   return static_cast<uint64_t>(micros) + uint64_t{kEpochDay} * kMicrosPerDay;
-}
-
-inline void SplitDays(const int64_t* IRS_RESTRICT micros, size_t rows,
-                      uint32_t* IRS_RESTRICT days) {
-  for (size_t i = 0; i < rows; ++i) {
-    days[i] = DayOfMicros(SinceFirstDay(micros[i]));
-  }
 }
 
 inline void SplitTimes(const int64_t* IRS_RESTRICT micros,
@@ -89,16 +69,23 @@ inline void SplitTimes(const int64_t* IRS_RESTRICT micros,
   }
 }
 
+IRS_FORCE_INLINE inline uint32_t QuarterOf(uint32_t month) {
+  return (month + 2) * 11 >> 5;
+}
+
+IRS_FORCE_INLINE inline uint32_t WeekOfDay(uint32_t day_of_year) {
+  return ((day_of_year - 1) * 9'363 >> 16) + 1;
+}
+
 inline void DateWords(const uint32_t* IRS_RESTRICT days, size_t rows,
                       uint32_t* IRS_RESTRICT words) {
-  constexpr uint32_t kDaysMarchToDecember = 306;
   for (size_t i = 0; i < rows; ++i) {
     const auto civil = SplitDay(days[i]);
-    const uint32_t next_year = civil.day_of_year >= kDaysMarchToDecember;
+    const uint32_t next_year = civil.IsAfterDecember();
     const uint32_t next_century = civil.year + next_year == 100;
     words[i] = PackWord(civil.century + next_century,
                         civil.year + next_year - 100 * next_century,
-                        civil.Month() - 12 * next_year, civil.Day());
+                        civil.CalendarMonth(), civil.Day());
   }
 }
 
@@ -135,20 +122,23 @@ IRS_FORCE_INLINE inline uint32_t IsoWeekday(uint32_t day) {
   return (day + 2) % 7 + 1;
 }
 
+IRS_FORCE_INLINE inline uint32_t ThursdayOfWeek(uint32_t day) {
+  return day + 4 - IsoWeekday(day);
+}
+
 inline void DayWords(const uint32_t* IRS_RESTRICT days,
                      const uint32_t* IRS_RESTRICT dates, size_t rows,
                      uint32_t* IRS_RESTRICT words) {
   for (size_t i = 0; i < rows; ++i) {
     const uint32_t day_of_year = DayOfYear(dates[i]);
     const uint32_t hundreds = Hundreds(day_of_year);
-    const uint32_t quarter = (WordPart(dates[i], 2) + 2) * 11 >> 5;
     words[i] = PackWord(hundreds, day_of_year - hundreds * 100,
-                        IsoWeekday(days[i]), quarter);
+                        IsoWeekday(days[i]), QuarterOf(WordPart(dates[i], 2)));
   }
 }
 
 IRS_FORCE_INLINE inline uint32_t WeekOfYear(uint32_t date) {
-  return ((DayOfYear(date) - 1) * 9'363 >> 16) + 1;
+  return WeekOfDay(DayOfYear(date));
 }
 
 inline void WeekWords(const uint32_t* IRS_RESTRICT days,
@@ -156,7 +146,7 @@ inline void WeekWords(const uint32_t* IRS_RESTRICT days,
                       uint32_t* IRS_RESTRICT words) {
   Words thursdays;
   for (size_t i = 0; i < rows; ++i) {
-    thursdays[i] = days[i] + 4 - IsoWeekday(days[i]);
+    thursdays[i] = ThursdayOfWeek(days[i]);
   }
   Words iso_dates;
   DateWords(thursdays.data(), rows, iso_dates.data());

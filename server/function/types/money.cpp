@@ -361,18 +361,7 @@ struct MoneyAdd {
   }
 };
 
-struct MoneySum : duckdb::EmptyValAggregate<MoneyAdd, duckdb::ConstantInit<0>> {
-  using Base = duckdb::EmptyValAggregate<MoneyAdd, duckdb::ConstantInit<0>>;
-  using Base::UpdateClusteredLocal;
-
-  template<typename Input, typename State>
-  static void UpdateClusteredLocal(State& local, const Input& input,
-                                   duckdb::idx_t count) {
-    for (duckdb::idx_t i = 0; i < count; ++i) {
-      Base::UpdateClusteredLocal<Input>(local, input);
-    }
-  }
-};
+using MoneySum = duckdb::EmptyValAggregate<MoneyAdd, duckdb::ConstantInit<0>>;
 
 void RegisterFunctions(Functions& functions) {
   const auto money = MONEY();

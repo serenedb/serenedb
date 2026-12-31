@@ -496,12 +496,11 @@ struct MinMaxNOperation {
   static void ClusterUpdate(Vector inputs[], AggregateInputData& aggr_input,
                             idx_t, const ClusteredAggr& clustered, idx_t) {
     ROWS rows(inputs, aggr_input);
-    for (const auto& run : clustered.runs()) {
-      auto& state = *reinterpret_cast<STATE*>(run.state);
+    clustered.VisitRuns([&](data_ptr_t state, const auto& run) {
       for (idx_t i = 0; i < run.count; i++) {
-        rows.Insert(state, run.sel ? run.sel[i] : i);
+        rows.Insert(*reinterpret_cast<STATE*>(state), run[i]);
       }
-    }
+    });
   }
 
   template<typename STATE, typename ROWS, typename FUNCTION>

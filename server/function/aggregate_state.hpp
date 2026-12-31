@@ -84,7 +84,6 @@ struct AggregateInputData {
   ArenaAllocator& allocator;
   AggregateCombineType combine_type;
   bool borrow_strings = false;
-  optional_ptr<const ClusteredAggr> clustered;
   optional_ptr<const Vector> combine_multiplicities;
 };
 

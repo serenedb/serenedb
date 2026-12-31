@@ -22,7 +22,7 @@
 
 #include <array>
 
-#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate_function.hpp"
@@ -35,17 +35,19 @@ class AggregateRuns {
                      DataChunk& arguments, AggregateInputData& input,
                      data_ptr_t state);
 
-  void Add(const idx_t row, const data_ptr_t state) {
-    starts[runs] = UnsafeNumericCast<sel_t>(row);
-    states[runs++] = state;
+  void Add(const idx_t begin, const idx_t count, const data_ptr_t state) {
+    SDB_ASSERT(size < runs.size());
+    auto& run = runs[size++];
+    run.state = state;
+    run.begin = begin;
+    run.count = count;
   }
   void Update(const BoundAggregateFunction& function, DataChunk& arguments,
               AggregateInputData& input);
 
  private:
-  idx_t runs = 0;
-  std::array<sel_t, STANDARD_VECTOR_SIZE + 1> starts;
-  std::array<data_ptr_t, STANDARD_VECTOR_SIZE> states;
+  idx_t size = 0;
+  std::array<ClusteredAggr::GroupRun, ClusteredAggr::MAX_RUNS> runs;
   Vector row_states{LogicalType::POINTER};
   ClusteredAggrState clustering;
 };

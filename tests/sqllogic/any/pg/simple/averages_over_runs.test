@@ -1,0 +1,55 @@
+# Averages and sums over few groups and over partitions, where many rows in a row belong to one result
+
+statement ok
+CREATE TABLE readings AS SELECT id, id % 5 AS few, id / 40 AS part, CASE WHEN id % 7 <> 0 THEN (id * 7919::BIGINT % 40001 - 20000)::SMALLINT END AS i2, CASE WHEN id % 11 <> 3 THEN (id * 7919::BIGINT % 2000003 - 1000000)::INTEGER END AS i4, (id * 7919::BIGINT % 2000003 - 1000000) * 4000000000 AS i8, (CASE WHEN id % 3 <> 1 THEN id * 7919::BIGINT % 100003 - 50000 END / 4.0)::DOUBLE PRECISION AS f8, CASE WHEN id % 13 <> 5 THEN id * 7919::BIGINT % 1003 * INTERVAL '1 minute' END AS iv, TIME '00:00' + id * 7919::BIGINT % 86399 * INTERVAL '1 second' AS tm FROM generate_series(0, 19999) AS t(id);
+
+query
+SELECT few, round(avg(i2), 6) AS i2, round(avg(i4), 6) AS i4, round(avg(i8), 0)::BIGINT AS i8, avg(iv) AS iv, avg(tm) AS tm, avg(5)::INTEGER AS constant, avg(i4) FILTER (WHERE id < 0) AS nothing FROM readings GROUP BY few ORDER BY few;
+----
+few	i2	i4	i8	iv	tm	constant	nothing
+0	116.380105	-1208.793454	-5659029000000	08:21:07.459372	12:00:11.93225	5	NULL
+1	45.802566	-1935.433049	-5983077000000	08:20:44.333694	11:59:42.22425	5	NULL
+2	-34.285006	-2470.096233	-10307131000000	08:21:02.372055	11:59:34.116	5	NULL
+3	-123.649169	-1636.980473	-6631173000000	08:21:06.338028	11:59:47.6075	5	NULL
+4	1.752334	-1645.692244	-8955224000000	08:20:59.512459	11:59:39.49925	5	NULL
+
+query
+SELECT few, sum(i2) AS i2, sum(i4) AS i4, sum(i8) AS i8, sum(f8) AS f8, sum(iv) AS iv, min(iv) AS shortest, max(iv) AS longest, min(f8) AS least, max(i4) AS most FROM readings GROUP BY few ORDER BY few;
+----
+few	i2	i4	i8	f8	iv	shortest	longest	least	most
+0	398951	-4395173	-22636116000000000	15144	30835:51:00	00:00:00	16:42:00	-12500	999303
+1	157057	-7039170	-23932308000000000	-39140.75	30812:08:00	00:00:00	16:42:00	-12496.75	999934
+2	-117529	-8983740	-41228524000000000	44452.5	30838:59:00	00:00:00	16:42:00	-12495.75	999654
+3	-423993	-5952061	-26524692000000000	-45353.25	30834:42:00	00:00:00	16:42:00	-12487.75	999863
+4	6007	-5983737	-35820896000000000	19426.5	30827:42:00	00:00:00	16:42:00	-12496.25	999794
+
+query
+SELECT md5(string_agg(concat_ws(',', id, round(a2, 6)::DECIMAL(18, 6), round(a4, 6)::DECIMAL(18, 6), round(a8, 0)::BIGINT, si, ai, m4, x8::DECIMAL(18, 2)), ';' ORDER BY id)) AS digest, count(ai) AS filled FROM (SELECT id, avg(i2) OVER p AS a2, avg(i4) OVER p AS a4, avg(i8) OVER p AS a8, sum(iv) OVER p AS si, avg(CASE WHEN part % 9 <> 4 THEN iv END) OVER p AS ai, min(i4) OVER p AS m4, max(f8) OVER p AS x8 FROM readings WINDOW p AS (PARTITION BY part)) AS q;
+----
+digest	filled
+7ecea35bbb0e86c23eabd5cf238b3a2c	17760
+
+query
+SELECT md5(string_agg(concat_ws(',', part, round(a2, 6)::DECIMAL(18, 6), round(a4, 6)::DECIMAL(18, 6), round(a8, 0)::BIGINT, s8::DECIMAL(18, 2), si), ';' ORDER BY part)) AS digest, count(*) AS parts FROM (SELECT part, avg(i2) AS a2, avg(i4) AS a4, avg(i8) AS a8, sum(f8) AS s8, sum(iv) AS si FROM readings GROUP BY part) AS q;
+----
+digest	parts
+be5ff5832c7f77ad106fe5e5722a35a4	500
+
+query
+SELECT few, round(avg(n.i4), 6) AS i4, round(avg(n.i8), 0)::BIGINT AS i8, sum(n.i4) AS s4, sum(n.iv) AS si, count(n.i4) AS filled FROM readings AS r JOIN (SELECT id AS k, i4, i8, CASE WHEN id % 4 <> 1 THEN iv END AS iv FROM readings WHERE id < 100) AS n ON r.id % 100 = n.k GROUP BY few ORDER BY few;
+----
+few	i4	i8	s4	si	filled
+0	-628246.944444	-2495390000000000	-2261689000	24843:20:00	3600
+1	-629126.833333	-2463714000000000	-2264856600	17420:00:00	3600
+2	-606967.526316	-2432038000000000	-2306476600	27403:20:00	3800
+3	-582492.722222	-2400362000000000	-2096973800	25350:00:00	3600
+4	-583372.611111	-2368686000000000	-2100141400	21490:00:00	3600
+
+query
+SELECT round(stddev_pop(0.1::double precision)::numeric, 9)::double precision AS same, var_samp(0.1::double precision) FILTER (WHERE id < 2) AS two, stddev_pop('Infinity'::double precision) AS infinite, stddev_samp(NULL::double precision) AS nothing FROM readings;
+----
+same	two	infinite	nothing
+0	0	NaN	NULL
+
+statement ok
+DROP TABLE readings;

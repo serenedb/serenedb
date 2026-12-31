@@ -262,7 +262,6 @@ BoundCastInfo DefaultCasts::GetDefaultCastFunction(BindCastInput& input,
     case LogicalTypeId::MAP:
       return MapCastSwitch(input, source, target);
     case LogicalTypeId::STRUCT:
-      return StructCastSwitch(input, source, target);
     case LogicalTypeId::TUPLE:
       return StructCastSwitch(input, source, target);
     case LogicalTypeId::LIST:

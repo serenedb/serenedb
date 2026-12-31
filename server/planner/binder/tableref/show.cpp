@@ -52,9 +52,13 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression_nullability.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/column_data_get.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/planner/operator/join.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/relation/plan.hpp"
 
@@ -64,14 +68,18 @@ namespace {
 struct BaseColumn {
   const LogicalGet* scan = nullptr;
   idx_t position = 0;
+  bool nullable = false;
 };
+
+using Definitions = irs::containers::FlatHashMap<TableIndex, LogicalOperator*>;
 
 struct Described {
   std::vector<sdb::connector::RelationColumn> columns;
   std::vector<sdb::connector::RelationKey> keys;
 };
 
-BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
+BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding,
+                          Definitions& ctes) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET: {
       const auto& get = downCast<LogicalGet>(op);
@@ -92,7 +100,8 @@ BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
       return expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
                ? FindBaseColumn(
                    *projection.children[0],
-                   downCast<BoundColumnRefExpression>(expression).Binding())
+                   downCast<BoundColumnRefExpression>(expression).Binding(),
+                   ctes)
                : BaseColumn{};
     }
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
@@ -118,21 +127,49 @@ BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
                  source->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
                ? FindBaseColumn(
                    *aggregate.children[0],
-                   downCast<BoundColumnRefExpression>(*source).Binding())
+                   downCast<BoundColumnRefExpression>(*source).Binding(), ctes)
                : BaseColumn{};
     }
+    case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+      ctes.emplace(downCast<LogicalCTE>(op).table_index, op.children[0].get());
+      return FindBaseColumn(*op.children[1], binding, ctes);
+    case LogicalOperatorType::LOGICAL_CTE_REF: {
+      const auto& reference = downCast<LogicalCTERef>(op);
+      const auto definition = ctes.find(reference.cte_index);
+      if (reference.table_index != binding.table_index ||
+          definition == ctes.end()) {
+        return {};
+      }
+      auto& query = *definition->second;
+      return FindBaseColumn(
+        query, query.GetColumnBindings()[binding.column_index.GetIndex()],
+        ctes);
+    }
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+    case LogicalOperatorType::LOGICAL_JOIN:
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
+      for (idx_t i = 0; i < op.children.size(); ++i) {
+        auto found = FindBaseColumn(*op.children[i], binding, ctes);
+        if (found.scan) {
+          found.nullable |= !JoinOutputPreservesChildNonNullability(
+            downCast<LogicalJoin>(op).join_type, i);
+          return found;
+        }
+      }
+      return {};
     case LogicalOperatorType::LOGICAL_LIMIT:
     case LogicalOperatorType::LOGICAL_ORDER_BY:
     case LogicalOperatorType::LOGICAL_TOP_N:
     case LogicalOperatorType::LOGICAL_SAMPLE:
     case LogicalOperatorType::LOGICAL_FILTER:
-    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-    case LogicalOperatorType::LOGICAL_JOIN:
-    case LogicalOperatorType::LOGICAL_ANY_JOIN:
-    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_WINDOW:
+    case LogicalOperatorType::LOGICAL_UNNEST:
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
       for (const auto& child : op.children) {
-        if (const auto found = FindBaseColumn(*child, binding); found.scan) {
+        if (const auto found = FindBaseColumn(*child, binding, ctes);
+            found.scan) {
           return found;
         }
       }
@@ -234,8 +271,10 @@ BoundStatement Binder::BindDescribe(ShowRef& ref) {
   collection->InitializeAppend(append);
 
   irs::containers::FlatHashMap<const LogicalGet*, Described> scans;
+  Definitions ctes;
   for (idx_t i = 0; i < query.types.size(); ++i) {
-    const auto [scan, position] = FindBaseColumn(*query.plan, bindings[i]);
+    const auto [scan, position, nullable] =
+      FindBaseColumn(*query.plan, bindings[i], ctes);
     bool not_null = false;
     Value key;
     Value default_value;
@@ -246,7 +285,7 @@ BoundStatement Binder::BindDescribe(ShowRef& ref) {
         relation.columns = sdb::connector::ColumnsOf(context, *scan->relation);
         relation.keys = sdb::connector::KeysOf(*scan->relation);
       }
-      not_null = relation.columns[position].not_null;
+      not_null = relation.columns[position].not_null && !nullable;
       key = KeyOf(relation, position);
       default_value = DefaultText(*scan, position, printer);
     }

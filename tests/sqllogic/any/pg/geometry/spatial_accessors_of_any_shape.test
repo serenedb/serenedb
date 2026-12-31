@@ -1,0 +1,128 @@
+control substitution on
+
+# The first point, the number of points, closed lines, the smallest Z and the distance for every kind of geometry, also empty ones.
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT shape, ST_X(ST_StartPoint(shape::geometry)) AS x, ST_Y(ST_StartPoint(shape::geometry)) AS y, ST_NumPoints(shape::geometry) AS num, ST_NPoints(shape::geometry) AS n, ST_IsClosed(shape::geometry) AS closed, ST_ZMin(shape::geometry) AS z_min, ST_ZMax(shape::geometry) AS z_max
+FROM (VALUES
+  ('POINT(1 2)'),
+  ('POINT ZM (1 2 3 4)'),
+  ('POINT M (1 2 3)'),
+  ('POINT EMPTY'),
+  ('LINESTRING(1 2,3 4)'),
+  ('LINESTRING(1 2,3 4,1 2)'),
+  ('LINESTRING(1 1,1 1)'),
+  ('LINESTRING M (0 0 1,1 0 2,0 0 3)'),
+  ('LINESTRING Z (0 0 1,1 0 2,0 0 3)'),
+  ('LINESTRING EMPTY'),
+  ('POLYGON((5 6,7 6,7 8,5 6),(6 6.5,6.5 6.5,6.5 7,6 6.5))'),
+  ('POLYGON EMPTY'),
+  ('MULTIPOINT((3 4),(1 1))'),
+  ('MULTILINESTRING((1 2,3 4),(5 6,7 8))'),
+  ('MULTILINESTRING((0 0,1 1,0 0),(2 2,3 3,2 2))'),
+  ('MULTILINESTRING((0 0,1 1,0 0),EMPTY)'),
+  ('MULTIPOLYGON(((3 3,4 3,4 4,3 3)))'),
+  ('GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,1 1))'),
+  ('GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,1 1,0 0))'),
+  ('GEOMETRYCOLLECTION(POINT EMPTY,POINT(5 6))'),
+  ('GEOMETRYCOLLECTION EMPTY')
+) AS v(shape) ORDER BY shape COLLATE "C";
+----
+shape	x	y	num	n	closed	z_min	z_max
+GEOMETRYCOLLECTION EMPTY	NULL	NULL	NULL	0	f	NULL	NULL
+GEOMETRYCOLLECTION(POINT EMPTY,POINT(5 6))	NULL	NULL	NULL	1	f	0	0
+GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,1 1))	1	1	NULL	3	f	0	0
+GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,1 1,0 0))	1	1	NULL	4	t	0	0
+LINESTRING EMPTY	NULL	NULL	0	0	f	NULL	NULL
+LINESTRING M (0 0 1,1 0 2,0 0 3)	0	0	3	3	t	0	0
+LINESTRING Z (0 0 1,1 0 2,0 0 3)	0	0	3	3	f	1	3
+LINESTRING(1 1,1 1)	1	1	2	2	t	0	0
+LINESTRING(1 2,3 4)	1	2	2	2	f	0	0
+LINESTRING(1 2,3 4,1 2)	1	2	3	3	t	0	0
+MULTILINESTRING((0 0,1 1,0 0),(2 2,3 3,2 2))	0	0	NULL	6	t	0	0
+MULTILINESTRING((0 0,1 1,0 0),EMPTY)	0	0	NULL	3	f	0	0
+MULTILINESTRING((1 2,3 4),(5 6,7 8))	1	2	NULL	4	f	0	0
+MULTIPOINT((3 4),(1 1))	3	4	NULL	2	t	0	0
+MULTIPOLYGON(((3 3,4 3,4 4,3 3)))	3	3	NULL	4	t	0	0
+POINT EMPTY	NULL	NULL	NULL	0	f	NULL	NULL
+POINT M (1 2 3)	1	2	NULL	1	t	0	0
+POINT ZM (1 2 3 4)	1	2	NULL	1	t	3	3
+POINT(1 2)	1	2	NULL	1	t	0	0
+POLYGON EMPTY	NULL	NULL	NULL	0	f	NULL	NULL
+POLYGON((5 6,7 6,7 8,5 6),(6 6.5,6.5 6.5,6.5 7,6 6.5))	5	6	NULL	8	t	0	0
+
+
+query
+SELECT a, b, ST_Distance(a::geometry, b::geometry) AS distance, a::geometry <-> b::geometry AS operator
+FROM (VALUES
+  ('POINT(0 0)', 'POINT(3 4)'),
+  ('POINT EMPTY', 'POINT(1 1)'),
+  ('POINT(1 1)', 'GEOMETRYCOLLECTION EMPTY'),
+  ('LINESTRING EMPTY', 'LINESTRING EMPTY'),
+  ('MULTIPOINT(EMPTY,(0 0))', 'POINT(0 2)')
+) AS v(a, b) ORDER BY a COLLATE "C", b COLLATE "C";
+----
+a	b	distance	operator
+LINESTRING EMPTY	LINESTRING EMPTY	NULL	NULL
+MULTIPOINT(EMPTY,(0 0))	POINT(0 2)	2	2
+POINT EMPTY	POINT(1 1)	NULL	NULL
+POINT(0 0)	POINT(3 4)	5	5
+POINT(1 1)	GEOMETRYCOLLECTION EMPTY	NULL	NULL
+
+
+query
+SELECT id FROM (VALUES (1, 'POINT EMPTY'), (2, 'POINT(5 5)'), (3, 'POINT(1 1)')) AS v(id, shape) WHERE ST_Distance(shape::geometry, 'POINT(0 0)'::geometry) < 100 ORDER BY shape::geometry <-> 'POINT(0 0)'::geometry;
+----
+id
+3
+2
+
+
+query
+SELECT ST_Equals(ST_Centroid('LINESTRING Z (0 0 0,2 0 2)'::geometry), 'POINT(1 0)'::geometry) AS line, ST_Zmflag(ST_Centroid('LINESTRING Z (0 0 0,2 0 2)'::geometry)) AS line_axes, ST_Zmflag(ST_Centroid('POINT M (1 2 3)'::geometry)) AS point_axes, ST_X(ST_Centroid('POLYGON Z ((0 0 5,4 0 5,4 4 5,0 4 5,0 0 5))'::geometry)) AS polygon_x, ST_IsEmpty(ST_Centroid('POINT Z EMPTY'::geometry)) AS empty;
+----
+line	line_axes	point_axes	polygon_x	empty
+t	0	0	2	t
+
+
+query
+SELECT ST_NPoints(ST_MakePolygon('LINESTRING M (0 0 0,1 0 1,1 1 2,0 0 3)'::geometry)) AS m_shell, ST_NPoints(ST_MakePolygon('LINESTRING Z (0 0 0,1 0 1,1 1 2,0 0 3)'::geometry)) AS z_shell;
+----
+m_shell	z_shell
+4	4
+
+
+query
+SELECT ST_IsClosed(ST_MakePolygon('LINESTRING Z (0 0 0,1 0 0,1 1 0,0 0 5)'::geometry)) AS open_in_z;
+----
+open_in_z
+f
+
+
+query
+SELECT ST_AsText('01030000000100000000000000'::geometry) = 'POLYGON EMPTY' AS empty_ring, ST_IsEmpty(ST_AsText('01030000000100000000000000'::geometry)::geometry) AS reads_back;
+----
+empty_ring	reads_back
+t	t
+
+
+query
+SELECT ST_NPoints(ST_AsText('010300000002000000040000000000000000000000000000000000000000000000000000400000000000000000000000000000004000000000000000400000000000000000000000000000000000000000'::geometry)::geometry) AS points_beside_an_empty_ring;
+----
+points_beside_an_empty_ring
+4
+
+
+foreach code 01000100 E9030100 A00F0000
+
+statement error
+SELECT ST_AsText('01${code}000000000000f03f0000000000000040'::geometry);
+----
+<REGEX>:(?i).*(type|wkb).*
+
+
+endloop

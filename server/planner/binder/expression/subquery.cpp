@@ -127,6 +127,9 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression& expr,
       ERR_MSG("TRY can not be used in combination with a scalar subquery"),
       CURSOR_POS(expr));
   }
+  if (expr.GetSubqueryType() == SubqueryType::ARRAY) {
+    return BindSubquery(*expr.ArrayAsScalar(), nullptr, depth);
+  }
   if (auto parameter = UnnestedParameter(expr)) {
     return BindOverParameter(expr, *parameter, depth);
   }

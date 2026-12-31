@@ -11,6 +11,7 @@
 
 #include "server/planner/expression/aggregate.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -83,6 +84,11 @@ bool BoundAggregateExpression::Equals(const BaseExpression& other_p) const {
          state_export_mode == other.state_export_mode &&
          function == other.function &&
          Expression::ListEquals(children, other.children) &&
+         absl::c_equal(children, other.children,
+                       [](const auto& lhs, const auto& rhs) {
+                         return lhs->GetReturnType().EqualsIncludingCollation(
+                           rhs->GetReturnType());
+                       }) &&
          Expression::Equals(filter, other.filter) &&
          FunctionData::Equals(bind_info.get(), other.bind_info.get()) &&
          BoundOrderModifier::Equals(order_bys, other.order_bys);

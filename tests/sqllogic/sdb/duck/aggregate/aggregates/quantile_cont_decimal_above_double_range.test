@@ -164,6 +164,15 @@ SELECT median(x) FILTER (x <= 9007199254740992), median(x) FILTER (x >= 90071992
 median	median	quantile_cont	median
 9007199254740991	9007199254740994	9007199254740994	-9007199254740994
 
+# 7 tenths of the way between two rows that are 10 apart
+query
+SELECT g, quantile_cont(x::DECIMAL(18,0), 0.7) AS low, quantile_cont(x::DECIMAL(18,0), 0.75) AS high FROM (VALUES (1, 0), (1, 10), (2, 100000000000000000), (2, 100000000000000010), (3, -100000000000000010), (3, -100000000000000000)) t(g, x) GROUP BY g ORDER BY g;
+----
+g	low	high
+1	7	7
+2	100000000000000007	100000000000000007
+3	-100000000000000003	-100000000000000002
+
 # the median of integers is a DOUBLE, that of a timestamp keeps every digit
 query
 SELECT median(x), typeof(median(x)), (SELECT median(t) FROM (VALUES (TIMESTAMP '290000-01-01 00:00:00.000001'), (TIMESTAMP '290000-01-01 00:00:00.000005')) v(t)) FROM (VALUES (9007199254740993::BIGINT), (9007199254740997::BIGINT)) t(x);

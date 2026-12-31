@@ -12,6 +12,7 @@
 #include "iresearch/types/bit.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
@@ -39,6 +40,17 @@ idx_t GetBitPadding(const bitstring_t& bit_string) {
   auto data = const_data_ptr_cast(bit_string.GetData());
   D_ASSERT(idx_t(data[0]) < 8);
   return data[0];
+}
+
+struct BitText {
+  std::string_view digits;
+  bool hex;
+};
+
+BitText SplitPrefix(std::string_view text) {
+  const auto prefix = text.empty() ? '\0' : absl::ascii_tolower(text.front());
+  const bool hex = prefix == 'x';
+  return {hex || prefix == 'b' ? text.substr(1) : text, hex};
 }
 
 void AssignInvalidCharacterError(char c, std::string* error_message) {
@@ -114,18 +126,16 @@ void Bit::ToString(bitstring_t bits, char* output) {
 }
 
 idx_t Bit::BitStringSize(string_t str) {
-  const auto text = str.AsView();
-  return ComputeBitstringLen(text.starts_with('x') ? 4 * (text.size() - 1)
-                                                   : text.size());
+  const auto [digits, hex] = SplitPrefix(str.AsView());
+  return ComputeBitstringLen(hex ? 4 * digits.size() : digits.size());
 }
 
 bool Bit::ToBit(string_t str, bitstring_t& output_str,
                 std::string* error_message) {
-  auto digits = str.AsView();
+  const auto [digits, hex] = SplitPrefix(str.AsView());
   auto* const output = data_ptr_cast(output_str.GetDataWriteable());
   size_t valid;
-  if (digits.starts_with('x')) {
-    digits.remove_prefix(1);
+  if (hex) {
     output[0] = digits.size() % 2 != 0 ? 4 : 0;
     valid = irs::HexToBytes(digits, output + 1);
   } else {

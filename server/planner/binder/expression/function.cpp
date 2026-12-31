@@ -34,12 +34,14 @@
 #include "server/catalog/kind.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/overloads.hpp"
+#include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/lambda.hpp"
 #include "server/parser/expression/operator.hpp"
 #include "server/parser/expression/star.hpp"
 #include "server/parser/expression/subquery.hpp"
+#include "server/parser/expression/type.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/statement/select.hpp"
@@ -67,6 +69,7 @@ namespace {
 using sdb::catalog::FunctionDefinition;
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
+using sdb::catalog::TypeDefinition;
 
 IRS_NO_INLINE void NoteOrder(const ClientContext& context,
                              DefinitionRecorder& recorder,
@@ -387,6 +390,25 @@ const ScalarFunctionSet& ScalarsOf(const Object& function) {
   return function.As<sdb::catalog::ScalarFunctionDefinition>().functions;
 }
 
+bool TakesArgument(const FoundFunctions& found,
+                   const ParsedExpression& argument) {
+  if (!found.function || !found.routines.empty() ||
+      found.function->header.kind != Kind::ScalarFunction) {
+    return static_cast<bool>(found);
+  }
+  if (argument.GetExpressionClass() == ExpressionClass::CONSTANT) {
+    const auto& literal = downCast<ConstantExpression>(argument).GetLiteral();
+    if (literal.IsNull() || literal.kind == LiteralKind::STRING) {
+      return false;
+    }
+  }
+  return absl::c_any_of(
+    ScalarsOf(*found.function).functions, [](const auto& overload) {
+      const auto& signature = overload->GetSignature();
+      return signature.IsVariadic() || signature.GetParameterCount() == 1;
+    });
+}
+
 idx_t LowestCost(const Object& builtin, std::span<const ArgumentType> types) {
   return irs::Resolve<sdb::catalog::BuiltinFunctionAxis>(
     builtin.header.kind, [&]<typename D> {
@@ -472,9 +494,30 @@ std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(
                                                    std::move(elements));
 }
 
+bool ExpressionBinder::IsCastToType(const FunctionExpression& call,
+                                    const FoundFunctions& found) {
+  const auto& arguments = call.GetArguments();
+  if (arguments.size() != 1 || arguments.front().HasName() ||
+      call.IsOperator() || call.Distinct() || call.Filter() ||
+      !call.OrderBy()->orders.empty() ||
+      TakesArgument(found, arguments.front().GetExpression())) {
+    return false;
+  }
+  const auto found_type =
+    binder.GetLookup().FindType({.name = call.GetQualifiedName()});
+  if (!found_type || !sdb::catalog::IsBuiltin(found_type.object->header.oid)) {
+    return false;
+  }
+  const auto& type = found_type.object->As<TypeDefinition>().type;
+  return type.IsNamed() || !type.IsNested();
+}
+
 FoundFunctions ExpressionBinder::FindFunctions(FunctionExpression& function) {
   ColumnQualifier qualifier(binder, lambda_bindings);
   auto found = qualifier.QualifyFunction(function);
+  if (IsCastToType(function, found)) {
+    return {};
+  }
   if (!found) {
     binder.GetLookup().GetFunctions({.name = function.GetQualifiedName(),
                                      .location = function.GetQueryLocation()},
@@ -667,6 +710,17 @@ BindResult ExpressionBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr) {
   const auto texts = binder.TextsOfCall();
   const auto found = FindFunctions(function);
+  if (!found) {
+    auto type = std::make_unique<TypeExpression>(
+      function.GetQualifiedName(),
+      std::vector<std::unique_ptr<ParsedExpression>>{});
+    type->node = function.node;
+    type->SetQueryLocation(function.GetQueryLocation());
+    expr_ptr = std::make_unique<CastExpression>(
+      std::move(type),
+      std::move(function.GetArgumentsMutable().front().GetExpressionMutable()));
+    return BindExpression(expr_ptr, depth);
+  }
   const auto routines = RoutinesToCall(
     function, found, found.function ? found.function : found.table_function,
     depth);

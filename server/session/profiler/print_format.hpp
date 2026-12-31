@@ -15,6 +15,14 @@
 
 namespace duckdb {
 
+struct ExplainParts {
+  bool operator==(const ExplainParts&) const = default;
+
+  bool costs = true;
+  bool timing = true;
+  bool summary = true;
+};
+
 //! ProfilerPrintFormat identifies an EXPLAIN / profiler output format by name
 //! (e.g. "json", "text").
 struct ProfilerPrintFormat {
@@ -38,11 +46,13 @@ struct ProfilerPrintFormat {
   }
 
   bool operator==(const ProfilerPrintFormat& other) const = default;
+  bool IsDefault() const { return format == "default"; }
 
   //! The canonical (lowercase) format name.
   const std::string& ToString() const { return format; }
 
   std::string format;
+  ExplainParts parts;
 };
 
 }  // namespace duckdb

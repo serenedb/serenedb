@@ -177,6 +177,50 @@ def run(binary):
             "WHERE line_number IS NOT NULL").fetchall(),
             [(os.path.join(latin, "für.conf"),)])
 
+        def write_bytes(name, text, encoding="latin-1"):
+            path = os.path.join(os.fsencode(srv.datadir),
+                                name.encode(encoding))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as out:
+                out.write(text)
+
+        write_bytes("spärre.conf",
+                    "host all müller 127.0.0.1/32 reject\n".encode("latin-1"))
+        write_bytes("zugänge/10.conf",
+                    "host all @länder.txt 127.0.0.1/32 reject\n"
+                    .encode("latin-1"))
+        write_bytes("zugänge/länder.txt", b"h1, h2")
+        write_bytes("größe.conf", b"host all h3 127.0.0.1/32 reject\n", "utf-8")
+        for include in ("include", "include_if_exists"):
+            write_bytes("pg_hba.conf",
+                        f"{include} spärre.conf\ninclude_dir zugänge\n"
+                        .encode("latin-1")
+                        + f"{include} größe.conf\n".encode()
+                        + b"host all all 127.0.0.1/32 trust\n")
+            sql("SELECT pg_reload_conf()")
+            check(f"latin-1 names in the text, {include}", sql(
+                "SELECT file_name, user_name FROM pg_hba_file_rules "
+                "WHERE auth_method = 'reject' ORDER BY rule_number")
+                .fetchall(),
+                [(os.path.join(srv.datadir, "spärre.conf"), ["müller"]),
+                 (os.path.join(srv.datadir, "zugänge/10.conf"), ["h1", "h2"]),
+                 (os.path.join(srv.datadir, "größe.conf"), ["h3"])])
+        check("latin-1 names, the rules hold", [
+            refusal(user) == "connected"
+            for user in ("müller", "h1", "h2", "h3", "h4")],
+            [False, False, False, False, True])
+
+        write_bytes("zuordnung_ü.conf", b"office bob worker2\n")
+        write_bytes("pg_ident.conf",
+                    "include zuordnung_ü.conf\n".encode("latin-1"))
+        sql("SELECT pg_reload_conf()")
+        check("latin-1 name in pg_ident.conf", sql(
+            "SELECT file_name, sys_name FROM pg_ident_file_mappings")
+            .fetchall(),
+            [(os.path.join(srv.datadir, "zuordnung_ü.conf"), "bob")])
+        write(hba, "host all all 127.0.0.1/32 trust\n")
+        sql("SELECT pg_reload_conf()")
+
         with connect("worker1") as conn:
             check("pg_reload_conf needs superuser", conn.execute(
                 "SELECT has_function_privilege('pg_reload_conf()', "

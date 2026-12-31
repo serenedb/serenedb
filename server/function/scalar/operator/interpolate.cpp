@@ -276,7 +276,7 @@ std::optional<absl::uint128> InterpolateOrdered(
 
 void ThrowOppositeInfinities() {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("cannot interpolate between -infinity and infinity"));
+                  ERR_MSG("Cannot interpolate between -infinity and infinity"));
 }
 
 }  // namespace duckdb

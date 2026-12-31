@@ -73,6 +73,7 @@ A cast has one of these forms:
 - `value::type`, a shorter form, as in PostgreSQL
 - `TRY_CAST(value AS type)`, which returns `NULL` where the other forms fail
 - `type 'text'`, a type name before a string constant, which converts the constant
+- `type(value)`, for a built-in type whose name is one plain word, such as `int4('42')` or `float8(price)`. A function of the same name comes first when it takes the value, but a quoted string without a type is always cast, as in `box('(1,1),(0,0)')`
 
 `type` is a [data type](../types/index.md) with its parameters, such as `INTEGER`, `DECIMAL(10, 2)` or `TEXT[]`. When the conversion succeeds, `CAST`, `::` and `TRY_CAST` give the same value:
 

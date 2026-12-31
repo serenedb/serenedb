@@ -13,7 +13,6 @@
 
 #include <atomic>
 #include <memory>
-#include <mutex>
 #include <string>
 
 #include "iresearch/io/cache/object_cache.hpp"
@@ -24,40 +23,27 @@
 
 namespace duckdb {
 
-class TextHashes final {
- public:
-  TextHashes(const idx_t text_count, const idx_t vector_count)
-    : text_count(text_count), vector_count(vector_count) {}
-
-  Vector& Get(const Vector& texts, bool all);
-  bool AreComplete() const { return complete.load(std::memory_order_acquire); }
-  bool AreKept() const { return kept.load(std::memory_order_relaxed); }
-  void Keep() { kept.store(true, std::memory_order_relaxed); }
-
-  const idx_t text_count;
-  const idx_t vector_count;
-
- private:
-  std::atomic<bool> kept{false};
-  std::atomic<bool> complete{false};
-  std::once_flag made;
-  std::unique_ptr<Vector> hashes;
-};
-
 class CachedTexts : public ObjectCacheEntry {
  public:
-  void KeepHashes();
+  idx_t VectorCount() const {
+    return (row_count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
+  }
+  std::shared_ptr<Vector> GetHashes() const {
+    return has_hashes.load(std::memory_order_acquire) ? hashes : nullptr;
+  }
+  void KeepHashes(std::shared_ptr<Vector> made);
 
   GlobalObjectCache::Handle cache;
   object_cache::Key key;
-  std::shared_ptr<TextHashes> hashes;
   idx_t size_with_hashes = 0;
   idx_t row_count = 0;
   idx_t mean_length = 0;
   std::atomic<idx_t> holders{0};
 
  private:
+  std::shared_ptr<Vector> hashes;
   std::atomic<bool> keeps_hashes{false};
+  std::atomic<bool> has_hashes{false};
 };
 
 //! The DictionaryEntry holds a child Vector for dictionary-encoded vectors
@@ -77,9 +63,8 @@ class DictionaryEntry {
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
-  mutable std::unique_ptr<Vector> cached_hashes;
+  mutable std::shared_ptr<Vector> cached_hashes;
   std::weak_ptr<CachedTexts> cached_texts;
-  std::shared_ptr<TextHashes> text_hashes;
 };
 
 //! The DictionaryBuffer holds a selection vector and a reference to a
@@ -224,22 +209,7 @@ struct DictionaryVector {
            downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
   static const Vector& GetCachedHashes(const Vector& input);
-  static optional_ptr<TextHashes> GetTextHashes(const Vector& input) {
-    if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-      return nullptr;
-    }
-    return downCast<DictionaryBuffer>(input.Buffer())
-      .GetEntry()
-      .text_hashes.get();
-  }
-  static optional_ptr<TextHashes> KeptHashes(const Vector& input) {
-    const auto hashes = GetTextHashes(input);
-    return hashes && hashes->AreKept() ? hashes : nullptr;
-  }
-  static bool MissesHashes(const Vector& input) {
-    const auto hashes = GetTextHashes(input);
-    return hashes && !hashes->AreKept();
-  }
+  static bool HasCachedHashes(const Vector& input);
   static void KeepHashes(const Vector& input);
 };
 

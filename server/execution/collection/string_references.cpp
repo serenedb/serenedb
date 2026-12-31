@@ -148,7 +148,6 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
     return false;
   }
   current_block = first;
-  makes_hashes = false;
   block.scanned_rows = first->row_count;
   block.added_rows = first->row_count;
   may_refer = limits->AllRowsFit(*pipeline, seen.added_rows == 0 ? block : seen,
@@ -158,12 +157,9 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
 }
 
 void StringReferences::KeepHashes(const DataChunk& chunk) {
-  if (!limits || !absl::c_any_of(chunk.data, DictionaryVector::MissesHashes) ||
-      !EnterBlock(chunk) || !may_refer) {
-    return;
+  if (limits && EnterBlock(chunk) && may_refer) {
+    absl::c_for_each(chunk.data, DictionaryVector::KeepHashes);
   }
-  absl::c_for_each(chunk.data, DictionaryVector::KeepHashes);
-  makes_hashes = true;
 }
 
 bool StringReferences::TryRefer(const DataChunk& chunk,

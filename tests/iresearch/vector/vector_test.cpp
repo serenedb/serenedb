@@ -23,11 +23,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <barrier>
 #include <cstdint>
 #include <limits>
-#include <memory>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -35,13 +32,11 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -320,53 +315,4 @@ TEST(vector_test, borrowed_data_has_validity_for_every_row) {
     ++row;
   }
   EXPECT_EQ(row, rows.size());
-}
-
-TEST(vector_test, threads_hash_the_same_texts_at_once) {
-  using duckdb::FlatVector;
-  using duckdb::hash_t;
-  using duckdb::LogicalType;
-  using duckdb::Value;
-  constexpr duckdb::idx_t kTexts = 2048;
-  constexpr duckdb::idx_t kThreads = 4;
-  duckdb::Vector texts{LogicalType::VARCHAR, kTexts};
-  for (duckdb::idx_t i = 0; i < kTexts; ++i) {
-    texts.SetValue(i, i % 7 == 0 ? Value{LogicalType::VARCHAR}
-                                 : Value{absl::StrCat(
-                                     "a text too long to be inlined, ", i)});
-  }
-  FlatVector::SetSize(texts, duckdb::count_t(kTexts));
-  duckdb::Vector expected{LogicalType::HASH};
-  duckdb::VectorOperations::Hash(texts, expected, kTexts);
-  for (int round = 0; round < 50; ++round) {
-    const auto hashes = std::make_shared<duckdb::TextHashes>(kTexts, 1);
-    hashes->Keep();
-    std::barrier start{kThreads};
-    std::vector<std::jthread> threads;
-    for (duckdb::idx_t thread = 0; thread < kThreads; ++thread) {
-      threads.emplace_back([&, thread] {
-        constexpr duckdb::idx_t kRows = kTexts / 2;
-        duckdb::SelectionVector entries{kRows};
-        for (duckdb::idx_t i = 0; i < kRows; ++i) {
-          entries.set_index(i, (i * 5 + thread) % kTexts);
-        }
-        duckdb::Vector rows{texts, entries, kRows};
-        auto& dictionary =
-          duckdb::downCast<duckdb::DictionaryBuffer>(rows.BufferMutable())
-            .GetEntry();
-        dictionary.text_hashes = hashes;
-        if (thread % 2 == 0) {
-          dictionary.id = "texts";
-        }
-        duckdb::Vector actual{LogicalType::HASH};
-        start.arrive_and_wait();
-        duckdb::VectorOperations::Hash(rows, actual, kRows);
-        for (duckdb::idx_t i = 0; i < kRows; ++i) {
-          EXPECT_EQ(
-            FlatVector::GetData<hash_t>(actual)[i],
-            FlatVector::GetData<hash_t>(expected)[entries.get_index(i)]);
-        }
-      });
-    }
-  }
 }

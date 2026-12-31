@@ -266,7 +266,7 @@ Returns the largest value in lexicographical order, or in the order of a [collat
 
 #### `hash(value, ...)`
 
-Returns a `UBIGINT` with the hash of the `value`. Note that this is not a cryptographic hash.
+Returns a `UBIGINT` with the hash of the `value`, or of several values together. Note that this is not a cryptographic hash. When two hashes can be compared is described with the [utility functions](./utility.md#hashvalue).
 
 <SqlLogicTest id="reference/sql/functions/text/hash" />
 

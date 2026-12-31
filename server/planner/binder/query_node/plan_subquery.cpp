@@ -684,11 +684,10 @@ PulledUpValue PullUpValue(ClientContext& context,
         colref.DepthMutable()--;
         return;
       }
-      auto entry = projected_columns.find(colref.Binding());
-      if (entry == projected_columns.end()) {
-        entry =
-          projected_columns.emplace(colref.Binding(), project(colref.Copy()))
-            .first;
+      const auto [entry, is_new] =
+        projected_columns.try_emplace(colref.Binding());
+      if (is_new) {
+        entry->second = project(colref.Copy());
       }
       colref.BindingMutable() = entry->second;
     });
@@ -1511,16 +1510,17 @@ static bool SubtreeNeedsPlanning(LogicalOperator& op) {
 
 bool RecursiveDependentJoinPlanner::NeedsPlanning(LogicalOperator& op) {
   StackDepth::Check();
-  auto entry = needs_planning.find(op);
-  if (entry != needs_planning.end()) {
-    D_ASSERT_V(entry->second || !SubtreeNeedsPlanning(op));
-    return entry->second;
+  const auto [entry, is_new] = needs_planning.try_emplace(op);
+  auto& result = entry->second;
+  if (!is_new) {
+    D_ASSERT_V(result || !SubtreeNeedsPlanning(op));
+    return result;
   }
-  bool result = OperatorNeedsPlanning(op);
-  for (auto& child : op.children) {
-    result = result || NeedsPlanning(*child);
-  }
-  needs_planning.emplace(op, result);
+  result = OperatorNeedsPlanning(op) ||
+           absl::c_any_of(op.children,
+                          [&](const std::unique_ptr<LogicalOperator>& child) {
+                            return NeedsPlanning(*child);
+                          });
   return result;
 }
 

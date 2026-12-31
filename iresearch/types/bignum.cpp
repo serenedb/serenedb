@@ -117,6 +117,8 @@ namespace {
 constexpr size_t kChunkDigits = 18;
 constexpr auto kChunkBase = kPowersOfTen<uint64_t>[kChunkDigits];
 
+constexpr size_t kMaxDigits = 20201779;
+
 using BignumWords = absl::InlinedVector<uint64_t, 16>;
 
 struct ParsedBignum {
@@ -163,6 +165,13 @@ void AppendWord(BignumWords& chunks, uint64_t word) {
 }
 
 const char* ReadDigits(const char* pos, const char* end, BignumWords& words) {
+  if (static_cast<size_t>(end - pos) > kMaxDigits) [[unlikely]] {
+    pos = std::find_if(pos, end, [](char digit) { return digit != '0'; });
+    if (std::find_if_not(pos, end, absl::ascii_isdigit) - pos >
+        static_cast<ptrdiff_t>(kMaxDigits)) {
+      return nullptr;
+    }
+  }
   size_t digits;
   do {
     uint64_t chunk = 0;
@@ -192,6 +201,9 @@ bool ParsePlainBignum(std::string_view text, ParsedBignum& number) {
   }
   const char* const integer = pos;
   pos = ReadDigits(pos, end, number.words);
+  if (!pos) {
+    return false;
+  }
   bool has_digits = pos != integer;
   if (pos != end && *pos == '.') {
     const char* const fraction = ++pos;
@@ -250,7 +262,10 @@ bool ParseScaledBignum(std::string_view text, ParsedBignum& number) {
   const auto integral =
     static_cast<size_t>(std::max<int64_t>(scaled.integral, 0));
   const auto integer = digits.substr(0, integral);
-  ReadDigits(integer.data(), integer.data() + integer.size(), number.words);
+  if (!ReadDigits(integer.data(), integer.data() + integer.size(),
+                  number.words)) {
+    return false;
+  }
   for (auto zeros = integral - integer.size(); zeros != 0;) {
     const auto shift = std::min(zeros, kChunkDigits);
     MultiplyAdd(number.words, kPowersOfTen<uint64_t>[shift], 0);
@@ -275,7 +290,9 @@ bool ParseBignum(std::string_view text, ParsedBignum& number) {
     number.words.push_back(0);
     number.is_negative = false;
   }
-  return true;
+  return number.words.size() <= Bignum::MAX_DATA_SIZE / sizeof(uint64_t) ||
+         Bignum::BlobSize(number.words) <=
+           Bignum::BIGNUM_HEADER_SIZE + Bignum::MAX_DATA_SIZE;
 }
 
 }  // namespace

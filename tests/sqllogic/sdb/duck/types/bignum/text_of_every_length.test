@@ -44,3 +44,14 @@ FROM range(1, 401) d(digits);
 ----
 numbers	one_digit_more	below_zero
 400	400	400
+
+# A BIGNUM holds at most 8388607 bytes, which are 20201779 digits
+
+query
+SELECT TRY_CAST(repeat('9', 20201780) AS BIGNUM) IS NULL AS too_long,
+       TRY_CAST('-' || repeat('9', 30000000) || '.5' AS BIGNUM) IS NULL AS far_too_long,
+       TRY_CAST(repeat('9', 20201780) || 'e0' AS BIGNUM) IS NULL AS scaled,
+       (repeat('0', 20201800) || '7')::BIGNUM AS zeros_first;
+----
+too_long	far_too_long	scaled	zeros_first
+t	t	t	7

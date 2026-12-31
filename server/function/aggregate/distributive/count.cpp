@@ -9,48 +9,17 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/types/operator/add.hpp"
-#include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
 namespace {
 
-struct BaseCountFunction {
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    target += source;
-  }
-
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData&, idx_t count) {
-    STATE repeated_count;
-    if (!TryMultiplyOperator::Operation(source, static_cast<STATE>(count),
-                                        repeated_count)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("Overflow in repeated aggregate state combine"));
-    }
-    if (!TryAddOperator::Operation(target, repeated_count, target)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("Overflow in repeated aggregate state combine"));
-    }
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    target = state;
-  }
-};
-
-struct CountStarFunction : public BaseCountFunction {
+struct CountStarFunction : public BaseCountOperation {
   template<typename STATE, typename OP>
   static void Operation(STATE& state, AggregateInputData&, idx_t idx) {
     state += 1;
@@ -63,7 +32,7 @@ struct CountStarFunction : public BaseCountFunction {
   }
 };
 
-struct CountFunction : public BaseCountFunction {
+struct CountFunction : public BaseCountOperation {
   using STATE = int64_t;
 
   static void Operation(STATE& state) { state += 1; }

@@ -242,6 +242,25 @@ struct AddSmallToHugeint : public AddToHugeint {
   }
 };
 
+struct BaseCountOperation {
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    target += source;
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    RepeatedStateValue::Add(target,
+                            RepeatedStateValue::Multiply(source, count));
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target, AggregateFinalizeData&) {
+    target = static_cast<T>(state);
+  }
+};
+
 template<typename STATEOP, typename ADDOP>
 struct BaseSumOperation {
   static constexpr bool PLAIN_STATE = true;

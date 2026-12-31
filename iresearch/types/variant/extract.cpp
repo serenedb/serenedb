@@ -35,11 +35,7 @@ bool TryShreddedExtractRecursive(
     Vector shredded_vector(shredded_type, count);
     auto& top_shredded = StructVector::GetEntries(shredded_vector);
     // NULL out everything in the unshredded part
-    auto& unshredded_child = top_shredded[0];
-    for (auto& unshredded_entry : StructVector::GetEntries(unshredded_child)) {
-      ConstantVector::SetNull(unshredded_entry, count_t(count));
-    }
-    ConstantVector::SetNull(unshredded_child, count_t(count));
+    ConstantVector::SetNull(top_shredded[0], count_t(count));
     auto& shredded_child = top_shredded[1];
     shredded_child.Reference(input);
 

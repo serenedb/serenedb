@@ -636,16 +636,43 @@ void PackRuns(const uint64_t* kept, uint32_t count, const U* runs,
 }
 
 template<typename U, typename T>
+uint32_t SelectFewRuns(const uint64_t* ended, std::span<const uint64_t> mask,
+                       size_t count, const U* values, T* out) noexcept {
+  constexpr ptrdiff_t kAtOnce = 4;
+  const auto* const stop = out + count;
+  uint32_t run = 0;
+  for (size_t word = 0; word != mask.size(); ++word) {
+    const auto own = ended[word];
+    auto rows = mask[word];
+    const ptrdiff_t picked = std::popcount(rows);
+    const auto written =
+      stop - out < kAtOnce ? picked : std::max(picked, kAtOnce);
+    for (ptrdiff_t i = 0; i < written; ++i) {
+      const auto before = own & (rows ^ (rows - 1)) >> 1;
+      out[i] = std::bit_cast<T>(values[run + std::popcount(before)]);
+      rows &= rows - 1;
+    }
+    out += picked;
+    run += std::popcount(own);
+  }
+  return run;
+}
+
+template<typename U, typename T>
 uint32_t SelectRuns(const uint64_t* ended, std::span<const uint64_t> mask,
                     size_t count, const U* values, T* out) noexcept {
   constexpr uint32_t kBits = BitsRequired<uint64_t>();
   constexpr uint32_t kWords = STANDARD_VECTOR_SIZE / kBits;
-  constexpr uint32_t kPackedRows = 2;
-  const bool packs = count >= kPackedRows * mask.size();
+  constexpr uint32_t kFewRows = 4;
+  constexpr uint32_t kQuietWords = 2;
+  if (count < kFewRows * mask.size()) {
+    return SelectFewRuns(ended, mask, count, values, out);
+  }
   const auto skips = [&](size_t word) IRS_FORCE_INLINE {
     return (ended[word] & ~mask[word]) != 0;
   };
   uint64_t ends[kWords + 2];
+  uint64_t kept[8 * kWords + 1];
   U packed[STANDARD_VECTOR_SIZE + kRunPad];
   uint32_t run = 0;
   for (size_t word = 0; word != mask.size();) {
@@ -663,13 +690,13 @@ uint32_t SelectRuns(const uint64_t* ended, std::span<const uint64_t> mask,
         run += std::popcount(ended[word]);
       }
       given = rows.Finish();
-    } else if (packs) {
-      uint64_t kept[8 * kWords + 1];
+    } else {
       BitAppender runs{kept};
       unsigned long long in_run = 0;
       unsigned long long begins = 0;
       uint64_t before = 0;
-      for (; word != mask.size() && mask[word] != 0 && skips(word); ++word) {
+      for (uint32_t quiet = 0; word != mask.size() && quiet != kQuietWords;
+           ++word) {
         const auto own = ended[word];
         const auto picked = mask[word];
         const auto reached =
@@ -681,6 +708,7 @@ uint32_t SelectRuns(const uint64_t* ended, std::span<const uint64_t> mask,
           __builtin_addcll(starts & ~picked, ~picked, begins, &begins);
         rows.Append(CompressBits(starts | first, picked),
                     std::popcount(picked));
+        quiet = picked == 0 || !skips(word) ? quiet + 1 : 0;
       }
       runs.Append(in_run, 1);
       const auto seen = runs.Finish();
@@ -692,12 +720,6 @@ uint32_t SelectRuns(const uint64_t* ended, std::span<const uint64_t> mask,
       }
       PackRuns(kept, seen, from, packed);
       from = packed;
-    } else {
-      const auto own = ended[word];
-      ForEachSetBit(mask[word++], [&](uint32_t row) IRS_FORCE_INLINE {
-        *out++ = std::bit_cast<T>(from[std::popcount(own & LowBits(row))]);
-      });
-      run += std::popcount(own);
     }
     ExpandRuns(ends, from, given, out);
     out += given;

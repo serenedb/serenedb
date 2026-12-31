@@ -91,6 +91,7 @@ KeySpec ReferenceOf(const catalog::CatalogVersion& version,
   KeySpec spec{
     .kind = KeyKind::Reference,
     .validated = constraint.validated,
+    .check_mode = constraint.check_mode,
     .oid = constraint.oid,
     .referenced_table = constraint.referenced_table,
     .referenced_field = constraint.referenced_key,
@@ -463,7 +464,7 @@ std::vector<KeySpec> KeysOf(const catalog::CatalogVersion& version,
     if (constraint.IsKey()) {
       auto& spec = keys.emplace_back(KeySpec{
         .kind = KeyKind::Unique,
-        .deferred = constraint.IsDeferred(),
+        .check_mode = constraint.check_mode,
         .oid = constraint.oid,
         .key = {.field = constraint.oid},
         .constraint = constraint.name,

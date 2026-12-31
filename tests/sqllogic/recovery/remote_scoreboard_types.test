@@ -1,0 +1,37 @@
+statement ok
+SET VARIABLE replay_dsn = 'host=127.0.0.1 port=' || inet_server_port() || ' user=' || current_user || ' dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('replay_dsn') AS spectator (TYPE POSTGRES);
+
+statement ok
+CREATE SCHEMA spectator.roshan;
+
+statement ok
+CREATE DOMAIN spectator.roshan.hp AS INTEGER DEFAULT 100 NOT NULL CONSTRAINT alive CHECK (VALUE > 0);
+
+statement ok
+CREATE TYPE spectator.roshan.draft AS ENUM ('Pudge', 'Chinchopa', 'Nature''s Prophet');
+
+statement ok
+CREATE TYPE spectator.roshan.combo AS ("meat hook" INTEGER, devour BOOLEAN);
+
+statement ok
+CREATE TABLE roshan.boss(health roshan.hp, hero roshan.draft, spells roshan.combo);
+
+statement ok
+INSERT INTO roshan.boss(hero, spells) VALUES ('Nature''s Prophet', ROW(0, false)), ('Pudge', ROW(3, true));
+
+query
+SELECT health, hero, (spells)."meat hook" AS hooks, (spells).devour AS devour
+FROM roshan.boss ORDER BY hero;
+----
+health	hero	hooks	devour
+100	Pudge	3	t
+100	Nature's Prophet	0	f
+
+statement ok
+DROP SCHEMA spectator.roshan CASCADE;
+
+statement ok
+DETACH spectator;

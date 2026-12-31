@@ -1,0 +1,53 @@
+control substitution on
+
+statement ok
+CREATE TABLE picks(hero TEXT PRIMARY KEY, tips INT);
+
+statement count 2
+INSERT INTO picks VALUES ('Pudge', 322), ('Chinchopa', 0);
+
+query
+SELECT (SELECT count(*) FROM (DESC SELECT hero FROM picks)) AS hidden_tips,
+       (SELECT count(*) FROM (DESC SELECT hero, tips FROM picks)) AS full_draft,
+       (SELECT count(*) FROM (DESC SELECT hero, tips FROM picks) AS replay) AS replayed,
+       (SELECT count(*) FROM (SHOW TABLES)) AS boards
+ORDER BY full_draft;
+----
+hidden_tips	full_draft	replayed	boards
+1	2	2	1
+
+query
+SELECT (WITH RECURSIVE buyback(n) AS (
+           VALUES (1) UNION ALL SELECT n + 1 FROM buyback WHERE n < 3
+       ) SELECT sum(n) FROM buyback) AS triple,
+       (WITH RECURSIVE buyback(n) AS (
+           VALUES (1) UNION SELECT n + 1 FROM buyback WHERE n < 2
+       ) SELECT sum(n) FROM buyback) AS double_pick,
+       (WITH RECURSIVE buyback(n) AS (
+           VALUES (1) UNION ALL SELECT n + 1 FROM buyback WHERE n < 5
+       ) SELECT sum(n) FROM buyback) AS rampage
+ORDER BY triple;
+----
+triple	double_pick	rampage
+6	3	15
+
+statement error
+SELECT (WITH clips AS (
+          COPY picks TO '${__TEST_DIR__}/draft.csv' (FORMAT csv, HEADER true)
+       ) SELECT count(*) FROM clips) AS public_draft,
+       (WITH clips AS (
+          COPY picks TO '${__TEST_DIR__}/draft.csv' (FORMAT csv, HEADER false)
+       ) SELECT count(*) FROM clips) AS anonymous_draft,
+       (WITH clips AS (
+          COPY picks TO '${__TEST_DIR__}/draft.csv' (FORMAT csv, FORCE_QUOTE (hero))
+       ) SELECT count(*) FROM clips) AS quoted_draft
+ORDER BY public_draft;
+----
+db error: ERROR: WITH clause containing a COPY statement must be at the top level
+
+
+query
+SELECT count(*) AS leaked FROM glob('${__TEST_DIR__}/draft.csv');
+----
+leaked
+0

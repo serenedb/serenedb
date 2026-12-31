@@ -50,7 +50,6 @@
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression_binder/row.hpp"
 #include "server/planner/stored_definition.hpp"
-#include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace irs::analysis {
@@ -405,16 +404,17 @@ BoundSqlExpression::~BoundSqlExpression() = default;
 const duckdb::Expression& BoundSqlExpression::Get(std::string_view owner) {
   const absl::MutexLock lock{&_mutex};
   if (!_expr) {
-    const duckdb::Connection session{sdb::SessionIdentity{}};
-    auto& context = *session.context;
+    auto session =
+      std::make_unique<sdb::ConnectionContext>(sdb::SessionIdentity{});
     std::unique_ptr<duckdb::Expression> expression;
-    context.RunFunctionInTransaction([&] {
+    session->RunFunctionInTransaction([&] {
       try {
-        expression = _stored.Read(context);
+        expression = _stored.Read(*session);
       } catch (const std::exception& e) {
         irs::pg::ThrowWithContext(owner, e);
       }
     });
+    _session = std::move(session);
     _expr = std::move(expression);
   }
   return *_expr;

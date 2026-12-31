@@ -1,0 +1,140 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+foreach type INTEGER DOUBLE
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.numbers (id INTEGER, p ${type}) PARTITIONED BY (p);
+
+statement ok
+BEGIN;
+
+statement count 6
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.numbers VALUES (1, 10), (2, 100), (3, 2), (4, -3), (5, 7), (6, NULL);
+
+query
+SELECT id, p FROM srv_${__DATABASE__}.${__DATABASE__}.numbers WHERE p > 5 ORDER BY id;
+----
+id	p
+1	10
+2	100
+5	7
+
+statement count 3
+UPDATE srv_${__DATABASE__}.${__DATABASE__}.numbers SET id = id + 10 WHERE p > 5;
+
+statement count 2
+DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.numbers WHERE p > 8;
+
+statement ok
+COMMIT;
+
+query
+SELECT id, p FROM srv_${__DATABASE__}.${__DATABASE__}.numbers ORDER BY id;
+----
+id	p
+3	2
+4	-3
+6	NULL
+15	7
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.numbers;
+
+endloop
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.months (id INTEGER, ts TIMESTAMP) PARTITIONED BY (month(ts));
+
+statement ok
+BEGIN;
+
+statement count 5
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.months
+VALUES (1, '1969-06-01'), (2, '1970-05-01'), (3, '1978-01-01'), (4, '1979-01-01'), (5, '2026-12-01');
+
+query
+SELECT id, ts FROM srv_${__DATABASE__}.${__DATABASE__}.months WHERE ts >= '1978-01-01' ORDER BY id;
+----
+id	ts
+3	1978-01-01 00:00:00
+4	1979-01-01 00:00:00
+5	2026-12-01 00:00:00
+
+statement count 3
+UPDATE srv_${__DATABASE__}.${__DATABASE__}.months SET id = id + 10 WHERE ts >= '1978-01-01';
+
+statement count 2
+DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.months WHERE ts > '1978-01-01';
+
+statement ok
+COMMIT;
+
+query
+SELECT id, ts FROM srv_${__DATABASE__}.${__DATABASE__}.months ORDER BY id;
+----
+id	ts
+1	1969-06-01 00:00:00
+2	1970-05-01 00:00:00
+13	1978-01-01 00:00:00
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.months;
+
+# the values written before the type of their column changes are of the new type
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.widened (id INTEGER, p INTEGER) PARTITIONED BY (p);
+
+statement ok
+BEGIN;
+
+statement count 3
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.widened VALUES (1, 7), (2, 10), (3, NULL);
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.widened ALTER p TYPE BIGINT;
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.widened VALUES (4, 9000000000);
+
+query
+SELECT id, p FROM srv_${__DATABASE__}.${__DATABASE__}.widened WHERE p > 8 ORDER BY id;
+----
+id	p
+2	10
+4	9000000000
+
+query
+SELECT partition_constants."2" AS p, typeof(partition_constants."2") AS type
+FROM iceberg_scan_plan('srv_${__DATABASE__}.${__DATABASE__}.widened') ORDER BY p;
+----
+p	type
+7	BIGINT
+10	BIGINT
+9000000000	BIGINT
+NULL	BIGINT
+
+statement ok
+COMMIT;
+
+query
+SELECT id, p FROM srv_${__DATABASE__}.${__DATABASE__}.widened WHERE p > 8 ORDER BY id;
+----
+id	p
+2	10
+4	9000000000
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.widened;
+
+statement ok
+DROP SCHEMA srv_${__DATABASE__}.${__DATABASE__};

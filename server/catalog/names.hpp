@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/object.hpp"
@@ -78,7 +79,7 @@ struct OwnTypes {
 
 OwnTypes OwnTypesOf(const Object& object);
 
-using ArrayNames = irs::containers::FlatHashMap<Oid, std::string>;
+using ArrayNames = irs::containers::NodeHashMap<Oid, std::string>;
 
 std::string ArrayTypeName(const CatalogVersion& version, const Object& element,
                           ArrayNames& known);

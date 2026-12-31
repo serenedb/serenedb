@@ -37,30 +37,35 @@
 
 namespace irs::detail {
 
-template<typename Result, bool Scored, NGramMatch M, typename F>
+template<typename Result, bool Scored, bool Offs = false, NGramMatch M,
+         typename F>
 Result Build(NGramKind<M>, const NGramSimilarityQuery& query, uint64_t, F&& f) {
   const auto& state = query.State();
   const auto& h = state.handles;
   const std::span metas{state.metas.data(), state.metas.size()};
   const std::span positions{state.positions.data(), state.positions.size()};
   return Resolve(h.doc, [&]<typename Input> {
-    using Leaf = PostingPos<Input>;
-    return Resolve<ArityAxis<kSlotArity, kSlotFloor>>(
-      metas.size(), [&]<size_t N> {
-        if constexpr (M == NGramMatch::All) {
-          return f.template operator()<NGramAllSlots<Leaf, N, Scored>>(
-            metas, positions, h.doc, h.Layout(), h.bounds, *h.pos, h.pay,
-            query.TotalTerms());
-        } else {
-          return f.template operator()<NGramSlots<Leaf, Scored, false, N>>(
-            metas.size(),
-            [&](Leaf& leaf, size_t i) {
-              leaf.Prepare(metas[i], positions[i], h.doc, h.Layout(), h.bounds,
-                           *h.pos, h.pay);
-            },
-            static_cast<uint32_t>(query.MinMatchCount()), query.TotalTerms());
-        }
-      });
+    using Leaf = PostingPos<Input, Offs>;
+    const auto build = [&]<size_t N> {
+      if constexpr (M == NGramMatch::All) {
+        return f.template operator()<NGramAllSlots<Leaf, N, Scored, Offs>>(
+          metas, positions, h.doc, h.Layout(), h.bounds, *h.pos, h.pay,
+          query.TotalTerms());
+      } else {
+        return f.template operator()<NGramSlots<Leaf, Scored, Offs, N>>(
+          metas.size(),
+          [&](Leaf& leaf, size_t i) {
+            leaf.Prepare(metas[i], positions[i], h.doc, h.Layout(), h.bounds,
+                         *h.pos, h.pay);
+          },
+          static_cast<uint32_t>(query.MinMatchCount()), query.TotalTerms());
+      }
+    };
+    if constexpr (Offs) {
+      return build.template operator()<kAnyArity>();
+    } else {
+      return Resolve<ArityAxis<kSlotArity, kSlotFloor>>(metas.size(), build);
+    }
   });
 }
 

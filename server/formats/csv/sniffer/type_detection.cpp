@@ -19,7 +19,6 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/time.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -94,12 +93,10 @@ std::string GenerateDateFormat(const std::string& separator,
 
 const StrpTimeFormat& CSVSniffer::ParsedDateFormat(
   const std::string& format_specifier) {
-  auto entry = parsed_date_formats.find(format_specifier);
-  if (entry == parsed_date_formats.end()) {
-    StrpTimeFormat format;
-    StrTimeFormat::ParseFormatSpecifier(format_specifier, format);
-    entry =
-      parsed_date_formats.emplace(format_specifier, std::move(format)).first;
+  const auto [entry, is_new] =
+    parsed_date_formats.try_emplace(format_specifier);
+  if (is_new) {
+    StrTimeFormat::ParseFormatSpecifier(format_specifier, entry->second);
   }
   return entry->second;
 }
@@ -365,11 +362,11 @@ void CSVSniffer::DetectDateAndTimeStampFormats(CSVStateMachine& candidate,
   SetDateFormat(candidate, type_format_candidates.back(), sql_type.id());
 }
 
-void CSVSniffer::SniffTypes(
-  DataChunk& data_chunk, CSVStateMachine& state_machine,
-  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
-    info_sql_types_candidates,
-  idx_t start_idx_detection) {
+void CSVSniffer::SniffTypes(DataChunk& data_chunk,
+                            CSVStateMachine& state_machine,
+                            TypeCandidates& info_sql_types_candidates,
+                            idx_t start_idx_detection) {
+  D_ASSERT(data_chunk.ColumnCount() <= info_sql_types_candidates.size());
   const idx_t chunk_size = data_chunk.size();
   HasType has_type;
   const char decimal_separator = state_machine.options.decimal_separator[0];
@@ -477,12 +474,8 @@ void CSVSniffer::DetectTypes() {
   // columns...
   for (auto& candidate_cc : candidates) {
     auto& sniffing_state_machine = candidate_cc->GetStateMachine();
-    irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>
-      info_sql_types_candidates;
-    for (idx_t i = 0; i < max_columns_found; i++) {
-      info_sql_types_candidates[i] =
-        sniffing_state_machine.options.auto_type_candidates;
-    }
+    TypeCandidates info_sql_types_candidates(
+      max_columns_found, sniffing_state_machine.options.auto_type_candidates);
     D_ASSERT(max_columns_found > 0);
 
     // Set all return_types to VARCHAR, so we can do datatype detection based on

@@ -234,7 +234,7 @@ struct MarkdownTag {
 struct MarkdownTable {
   std::vector<std::string> headers;  // Table headers
   std::vector<std::string>
-    alignments;  // Column alignments (left, right, center)
+    alignments;  // Column alignments (none, left, right, center)
   std::vector<std::vector<std::string>> rows;  // Table data rows
   idx_t line_number;
   idx_t num_columns;
@@ -300,6 +300,7 @@ std::string NormalizeMarkdown(std::string_view markdown_str);
 bool NeedsMarkdownEscape(std::string_view text, bool line_start);
 bool IsPlainMarkdown(std::string_view text, bool line_start);
 std::string EscapeMarkdownText(std::string_view text, bool line_start);
+std::string EscapeMarkdownLabel(std::string_view text);
 void AppendLink(std::string& out, std::string_view label,
                 std::string_view address, std::string_view title);
 void AppendImage(std::string& out, std::string_view label,
@@ -322,6 +323,7 @@ std::string TableToMarkdown(const std::vector<std::string>& headers,
                             const std::vector<std::string>& alignments);
 
 constexpr std::string_view kTableMarkdown = "markdown";
+constexpr std::string_view kTableAlignment = "alignment";
 
 void RestoreTableFormatting(std::string_view markdown,
                             std::vector<std::string>& headers,

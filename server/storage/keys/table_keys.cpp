@@ -89,7 +89,7 @@ std::vector<ConflictKey> ConflictKeys(const catalog::CatalogView& view,
   const auto& definition = table.As<catalog::TableDefinition>();
   std::vector<ConflictKey> keys;
   for (const auto& constraint : definition.constraints) {
-    if (!constraint.IsKey() || constraint.IsDeferred()) {
+    if (!constraint.IsKey() || constraint.IsDeferrable()) {
       continue;
     }
     UniqueForm key;
@@ -143,8 +143,8 @@ void KeyProbe::AddLive(const LiveSegments& live,
   }
 }
 
-void KeyProbe::ForEach(std::string_view key,
-                       absl::FunctionRef<bool(const KeyHolder&)> visit) const {
+bool KeyProbe::ForEachInSegments(
+  std::string_view key, absl::FunctionRef<bool(const KeyHolder&)> visit) const {
   bool more = true;
   for (const auto& source : _segments) {
     source.field->ReadDocs(Bytes(key), [&](irs::doc_id_t doc) {
@@ -155,9 +155,15 @@ void KeyProbe::ForEach(std::string_view key,
       return more;
     });
     if (!more) {
-      return;
+      break;
     }
   }
+  return more;
+}
+
+bool KeyProbe::ForEachBuffered(
+  const HashedKey& key, absl::FunctionRef<bool(const KeyHolder&)> visit) const {
+  bool more = true;
   for (const auto& hot : _hots) {
     hot.keys->ForEach(_field, key, [&](irs::doc_id_t doc) {
       if (doc >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
@@ -167,8 +173,23 @@ void KeyProbe::ForEach(std::string_view key,
       return more;
     });
     if (!more) {
-      return;
+      break;
     }
+  }
+  return more;
+}
+
+void KeyProbe::ForEach(std::string_view key,
+                       absl::FunctionRef<bool(const KeyHolder&)> visit) const {
+  if (ForEachInSegments(key, visit) && !_hots.empty()) {
+    ForEachBuffered(HashedKey{key}, visit);
+  }
+}
+
+void KeyProbe::ForEach(const HashedKey& key,
+                       absl::FunctionRef<bool(const KeyHolder&)> visit) const {
+  if (ForEachInSegments(key.key.AsView(), visit)) {
+    ForEachBuffered(key, visit);
   }
 }
 
@@ -199,15 +220,6 @@ void KeyProbe::ForEachSorted(
       });
     std::erase_if(rest, [&](uint32_t index) { return found[index]; });
   }
-}
-
-bool KeyProbe::Exists(std::string_view key) const {
-  bool found = false;
-  ForEach(key, [&](const KeyHolder&) {
-    found = true;
-    return false;
-  });
-  return found;
 }
 
 void ForEachSegmentKey(

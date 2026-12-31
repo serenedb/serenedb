@@ -14,15 +14,14 @@
 #include <algorithm>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
-#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
@@ -60,24 +59,19 @@ std::optional<int> CompareEach(std::span<const Value> left,
   return CompareAs(left.size(), right.size());
 }
 
-Value FromVariant(const Value& variant) {
-  const Vector vector(variant, count_t(1));
-  RecursiveUnifiedVectorFormat format;
-  Vector::RecursiveToUnifiedFormat(vector, format);
-  return VariantUtils::ConvertVariantToValue(UnifiedVariantVectorData(format),
-                                             0, 0);
+int CompareTexts(std::string_view left, std::string_view right) {
+  const auto order = left.compare(right);
+  return (order > 0) - (order < 0);
 }
 
 std::optional<int> CompareVariableSize(const Value& left, const Value& right) {
   switch (left.type().InternalType()) {
-    case PhysicalType::VARCHAR: {
-      const auto order =
-        StringValue::Get(left).compare(StringValue::Get(right));
-      return (order > 0) - (order < 0);
-    }
+    case PhysicalType::VARCHAR:
+      return CompareTexts(StringValue::Get(left), StringValue::Get(right));
     case PhysicalType::STRUCT:
       if (left.type().id() == LogicalTypeId::VARIANT) {
-        return CompareNullable(FromVariant(left), FromVariant(right));
+        return CompareTexts(VariantValue::GetKey(left),
+                            VariantValue::GetKey(right));
       }
       return CompareEach(StructValue::GetChildren(left),
                          StructValue::GetChildren(right));

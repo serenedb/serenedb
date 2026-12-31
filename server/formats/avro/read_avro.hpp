@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <initializer_list>
-
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/function/set.hpp"
@@ -30,7 +28,7 @@
 namespace duckdb {
 
 struct ReadAvro {
-  static constexpr std::initializer_list<BlockCodec> BLOCK_CODECS = {
+  static constexpr BlockCodec BLOCK_CODECS[] = {
     BlockCodec::DEFLATE,
     BlockCodec::SNAPPY,
     BlockCodec::ZSTD,

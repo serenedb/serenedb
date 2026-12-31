@@ -1,0 +1,57 @@
+# A filter for one value skips the parts of a column that cannot hold it and never one that does: texts and numbers, in
+# a table and among the included columns of an index, in both choices.
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY bounds_words AS
+    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE bounds_tbl (pk INT, body TEXT, v TEXT, n BIGINT, d DOUBLE, u UUID)
+WITH (compression = '${compression}', row_group_size = 2048, compaction_interval = 0);
+
+statement ok
+CREATE INDEX bounds_idx ON bounds_tbl USING inverted (body bounds_words) INCLUDE (pk, v, n, d, u);
+
+statement ok
+INSERT INTO bounds_tbl SELECT i, 'fox', CASE WHEN i % 10 = 5 THEN NULL ELSE md5(i::TEXT) END, (hash(i) >> 1)::BIGINT, (hash(i) % 100000) / 100.0, md5(i::TEXT)::UUID
+FROM generate_series(1, 9000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) bounds_tbl;
+
+foreach relation bounds_tbl bounds_idx
+
+foreach row 1 42 2048 2049 8999 9000
+
+query
+SELECT (SELECT count(*) FROM ${relation} WHERE v = md5('${row}')) AS text, (SELECT count(*) FROM ${relation} WHERE n = (hash(${row}::BIGINT) >> 1)::BIGINT) AS number,
+       (SELECT count(*) FROM ${relation} WHERE u = md5('${row}')::UUID) AS uuid, (SELECT count(*) > 0 FROM ${relation} WHERE d = (hash(${row}::BIGINT) % 100000) / 100.0) AS double;
+----
+text	number	uuid	double
+1	1	1	t
+
+endloop
+
+query
+SELECT (SELECT count(*) FROM ${relation} WHERE v = md5('5')) AS missing_text, (SELECT count(*) FROM ${relation} WHERE v = md5('9001')) AS no_such_text,
+       (SELECT count(*) FROM ${relation} WHERE v IS NULL) AS nulls, (SELECT count(*) FROM ${relation} WHERE n < 0) AS below, (SELECT count(*) FROM ${relation} WHERE d >= 1000) AS above;
+----
+missing_text	no_such_text	nulls	below	above
+0	0	900	0	0
+
+endloop
+
+query
+SELECT count(*) AS n FROM bounds_idx WHERE body @@ 'fox' AND v = md5('42');
+----
+n
+1
+
+statement ok
+DROP TABLE bounds_tbl;
+
+endloop

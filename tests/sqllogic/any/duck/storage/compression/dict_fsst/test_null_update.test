@@ -1,8 +1,16 @@
 show-column-names false
 
+onlyif duckdb
 statement ok
 CREATE OR REPLACE TABLE t(
 	compressed VARCHAR USING COMPRESSION 'DICT_FSST'
+);
+
+# serened chooses how a column is stored, so its table names no codec
+skipif duckdb
+statement ok
+CREATE OR REPLACE TABLE t(
+	compressed VARCHAR
 );
 
 statement ok

@@ -1,0 +1,185 @@
+# Columns whose texts share one shape: trace ids, UUIDs, phone numbers, names with a number, times. Every text comes
+# back as it was written, also where some rows are NULL, empty or of another shape.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE MACRO shaped(shape, i) AS CASE shape
+    WHEN 'trace' THEN md5(i::TEXT)
+    WHEN 'span' THEN left(md5('span' || i), 16)
+    WHEN 'upper' THEN upper(md5('upper' || i))
+    WHEN 'uuid' THEN md5('uuid' || i)::UUID::TEXT
+    WHEN 'customer' THEN 'Customer#' || lpad(i::TEXT, 9, '0')
+    WHEN 'phone' THEN '+49-' || lpad((hash(i::BIGINT) % 1000)::TEXT, 3, '0') || '-' || lpad((hash(i::BIGINT + 1) % 10000000)::TEXT, 7, '0')
+    WHEN 'clock' THEN (TIMESTAMP '2024-01-01' + to_seconds((hash(i::BIGINT) % 30000000)::BIGINT))::TEXT
+    WHEN 'price' THEN lpad((hash(i::BIGINT) % 1000000)::TEXT, 6, '0') || '.' || lpad((hash(i::BIGINT + 2) % 100)::TEXT, 2, '0') || ' EUR'
+    WHEN 'host' THEN 'web' || (1 + hash(i::BIGINT) % 9) || '.eu.example.org:' || (1000 + hash(i::BIGINT + 3) % 9000)
+END;
+
+statement ok
+CREATE MACRO mixed(shape, i) AS CASE
+    WHEN i % 97 = 0 THEN NULL
+    WHEN i % 89 = 0 THEN ''
+    WHEN i % 83 = 0 THEN 'no such shape ' || i
+    WHEN i % 79 = 0 THEN left(shaped(shape, i), 5)
+    WHEN i % 73 = 0 THEN shaped(shape, i) || '0'
+    WHEN i % 71 = 0 THEN replace(shaped(shape, i), '1', 'é')
+    WHEN i % 67 = 0 THEN replace(shaped(shape, i), '0', 'O')
+    ELSE shaped(shape, i)
+END;
+
+foreach compression default compact
+
+foreach shape trace span upper uuid customer phone clock price host
+
+statement ok
+CREATE TABLE shapes (i INT PRIMARY KEY, plain TEXT, mixed TEXT) WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+INSERT INTO shapes SELECT i, shaped('${shape}', i), mixed('${shape}', i) FROM range(60000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) shapes;
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression FROM pragma_storage_info('shapes')
+WHERE column_name IN ('plain', 'mixed') AND segment_type = 'VARCHAR' GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+mixed	Texts
+plain	Texts
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE plain IS DISTINCT FROM shaped('${shape}', i)) AS wrong_plain,
+       count(*) FILTER (WHERE mixed IS DISTINCT FROM mixed('${shape}', i)) AS wrong_mixed
+FROM shapes;
+----
+rows	wrong_plain	wrong_mixed
+60000	0	0
+
+query
+SELECT i, plain = shaped('${shape}', i) AS plain, mixed IS NOT DISTINCT FROM mixed('${shape}', i) AS mixed, mixed IS NULL AS missing, mixed = '' AS empty
+FROM shapes WHERE i IN (0, 67, 71, 73, 79, 83, 89, 97, 1023, 1024, 31337, 59999) ORDER BY i;
+----
+i	plain	mixed	missing	empty
+0	t	t	t	NULL
+67	t	t	f	f
+71	t	t	f	f
+73	t	t	f	f
+79	t	t	f	f
+83	t	t	f	f
+89	t	t	f	t
+97	t	t	t	NULL
+1023	t	t	f	f
+1024	t	t	f	f
+31337	t	t	f	f
+59999	t	t	f	f
+
+query
+WITH expected AS (SELECT i, shaped('${shape}', i) AS plain, mixed('${shape}', i) AS mixed FROM range(60000) t(i))
+SELECT (SELECT string_agg(i::TEXT, ',' ORDER BY i) FROM shapes WHERE plain = shaped('${shape}', 4242))
+         = (SELECT string_agg(i::TEXT, ',' ORDER BY i) FROM expected WHERE plain = shaped('${shape}', 4242)) AS equal,
+       (SELECT count(*) FROM shapes WHERE mixed = '') = (SELECT count(*) FROM expected WHERE mixed = '') AS empty,
+       (SELECT count(*) FROM shapes WHERE mixed IN (shaped('${shape}', 1), 'no such shape 83', '', 'nobody'))
+         = (SELECT count(*) FROM expected WHERE mixed IN (shaped('${shape}', 1), 'no such shape 83', '', 'nobody')) AS in_list,
+       (SELECT count(*) FROM shapes WHERE mixed < shaped('${shape}', 7)) = (SELECT count(*) FROM expected WHERE mixed < shaped('${shape}', 7)) AS less,
+       (SELECT count(*) FROM shapes WHERE plain LIKE left(shaped('${shape}', 7), 11) || '%')
+         = (SELECT count(*) FROM expected WHERE plain LIKE left(shaped('${shape}', 7), 11) || '%') AS prefix,
+       (SELECT count(*) FROM shapes WHERE mixed LIKE '%é%') = (SELECT count(*) FROM expected WHERE mixed LIKE '%é%') AS contains,
+       (SELECT min(mixed) || '/' || max(mixed) || '/' || min(plain) || '/' || max(plain) FROM shapes)
+         = (SELECT min(mixed) || '/' || max(mixed) || '/' || min(plain) || '/' || max(plain) FROM expected) AS bounds,
+       (SELECT count(DISTINCT mixed) FROM shapes) = (SELECT count(DISTINCT mixed) FROM expected) AS distinct_texts;
+----
+equal	empty	in_list	less	prefix	contains	bounds	distinct_texts
+t	t	t	t	t	t	t	t
+
+query
+SELECT count(*) AS out_of_order FROM (SELECT mixed, i, row_number() OVER (ORDER BY mixed, i) AS n FROM (SELECT mixed, i FROM shapes ORDER BY mixed, i LIMIT 50) s) s
+JOIN (SELECT mixed('${shape}', i) AS mixed, i, row_number() OVER (ORDER BY mixed('${shape}', i), i) AS n FROM range(60000) t(i)) e USING (n)
+WHERE s.mixed IS DISTINCT FROM e.mixed OR s.i <> e.i;
+----
+out_of_order
+0
+
+statement ok
+UPDATE shapes SET plain = '' WHERE i % 501 = 0;
+
+statement ok
+UPDATE shapes SET plain = NULL WHERE i % 503 = 0;
+
+statement ok
+UPDATE shapes SET plain = 'changed ' || i WHERE i BETWEEN 20000 AND 21000;
+
+statement ok
+UPDATE shapes SET mixed = shaped('${shape}', i + 1) WHERE i % 89 = 0;
+
+statement ok
+DELETE FROM shapes WHERE i % 11 = 3;
+
+statement ok
+CREATE MACRO plain_after(i) AS CASE WHEN i BETWEEN 20000 AND 21000 THEN 'changed ' || i WHEN i % 503 = 0 THEN NULL WHEN i % 501 = 0 THEN ''
+                                    ELSE shaped('${shape}', i) END;
+
+statement ok
+CREATE MACRO mixed_after(i) AS CASE WHEN i % 89 = 0 THEN shaped('${shape}', i + 1) ELSE mixed('${shape}', i) END;
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE plain IS DISTINCT FROM plain_after(i)) AS wrong_plain,
+       count(*) FILTER (WHERE mixed IS DISTINCT FROM mixed_after(i)) AS wrong_mixed
+FROM shapes;
+----
+rows	wrong_plain	wrong_mixed
+54545	0	0
+
+statement ok
+INSERT INTO shapes SELECT i, shaped('${shape}', i), mixed('${shape}', i) FROM range(60000, 90000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) shapes;
+
+statement ok
+INSERT INTO shapes SELECT i, 'another shape ' || i, shaped('trace', i) FROM range(90000, 100000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) shapes;
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE plain IS DISTINCT FROM CASE WHEN i < 60000 THEN plain_after(i) WHEN i < 90000 THEN shaped('${shape}', i) ELSE 'another shape ' || i END) AS wrong_plain,
+       count(*) FILTER (WHERE mixed IS DISTINCT FROM CASE WHEN i < 60000 THEN mixed_after(i) WHEN i < 90000 THEN mixed('${shape}', i) ELSE shaped('trace', i) END) AS wrong_mixed
+FROM shapes;
+----
+rows	wrong_plain	wrong_mixed
+94545	0	0
+
+query
+SELECT i, plain IS NOT DISTINCT FROM CASE WHEN i < 60000 THEN plain_after(i) WHEN i < 90000 THEN shaped('${shape}', i) ELSE 'another shape ' || i END AS plain,
+       mixed IS NOT DISTINCT FROM CASE WHEN i < 60000 THEN mixed_after(i) WHEN i < 90000 THEN mixed('${shape}', i) ELSE shaped('trace', i) END AS mixed
+FROM shapes WHERE i IN (0, 89, 501, 503, 20500, 59999, 60000, 89999, 90000, 99999) ORDER BY i;
+----
+i	plain	mixed
+0	t	t
+89	t	t
+501	t	t
+503	t	t
+20500	t	t
+59999	t	t
+60000	t	t
+89999	t	t
+90000	t	t
+99999	t	t
+
+statement ok
+DROP MACRO plain_after;
+
+statement ok
+DROP MACRO mixed_after;
+
+statement ok
+DROP TABLE shapes;
+
+endloop
+
+endloop

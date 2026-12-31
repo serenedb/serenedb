@@ -21,7 +21,7 @@ db error: ERROR: Adding a sequence to nested fields is not supported
 
 
 statement error
-ALTER TABLE meetings ADD COLUMN slot.label text USING COMPRESSION zstd;
+ALTER TABLE meetings ADD COLUMN slot.label text USING COMPRESSION compact;
 ----
 db error: ERROR: Adding compression to nested fields is not supported
 

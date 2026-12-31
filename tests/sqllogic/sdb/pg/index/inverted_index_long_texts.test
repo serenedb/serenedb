@@ -1,0 +1,61 @@
+# CREATE INDEX ... INCLUDE of a code-sized VARCHAR corpus: ~2 KB per row of
+# md5 hex garbage, which hardly compresses, in more rows than one vector holds
+# (issue #970).
+
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY long_texts_dict AS
+    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+statement ok
+CREATE TABLE long_texts_src AS
+SELECT 'src/file_' || i || '.c' AS path,
+       (SELECT string_agg(md5((i * 100 + j)::VARCHAR), ' ')
+        FROM generate_series(1, 60) g(j)) AS content
+FROM generate_series(1, 3000) t(i);
+
+foreach compression default compact
+
+statement ok
+CREATE INDEX long_texts_idx ON long_texts_src USING inverted(content long_texts_dict)
+  INCLUDE (path, content included (compression = '${compression}'));
+
+# Whole corpus is indexed.
+query
+SELECT count(*) AS n FROM long_texts_idx;
+----
+n
+3000
+
+# The included content comes back byte for byte.
+query
+SELECT count(*) AS mismatches
+FROM long_texts_idx i
+JOIN (SELECT 'src/file_' || i || '.c' AS path,
+             (SELECT string_agg(md5((i * 100 + j)::VARCHAR), ' ') FROM generate_series(1, 60) g(j)) AS content
+      FROM generate_series(1, 3000) t(i)) s ON i.path = s.path
+WHERE i.content IS DISTINCT FROM s.content;
+----
+mismatches
+0
+
+# Full-text search still resolves and returns the covering columns.
+query
+SELECT path, length(content) AS len FROM long_texts_idx
+WHERE content @@ md5('101');
+----
+path	len
+src/file_1.c	1979
+
+statement ok
+DROP INDEX long_texts_idx;
+
+endloop
+
+statement ok
+DROP TABLE long_texts_src;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY long_texts_dict;

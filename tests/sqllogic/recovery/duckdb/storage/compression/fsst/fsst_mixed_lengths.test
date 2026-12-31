@@ -6,7 +6,7 @@ control substitution on
 # description: FSST round trip of empty strings, strings around 511 bytes and longer ones mixed in every vector
 
 statement ok
-CREATE DATABASE db WITH (BLOCK_SIZE = 262144);
+CREATE DATABASE db;
 
 statement ok
 CREATE TABLE db.public.t AS SELECT i, left(repeat('https://example.org/' || (i % 97)::VARCHAR || '/item/' || ((i * 31) % 1000)::VARCHAR || '?q=', 120), CASE WHEN i % 11 = 0 THEN 0 WHEN i % 7 = 0 THEN 510 + (i % 4) ELSE (i * 7919) % 1300 END) AS s FROM range(20000) tbl(i);

@@ -1,21 +1,19 @@
+control substitution on
+
+
+foreach compression default compact
+
 statement ok
 CREATE TABLE hnsw_cr (
   pk INTEGER PRIMARY KEY, emb FLOAT[8], tag VARCHAR, url VARCHAR, body VARCHAR,
-  price DOUBLE, ratio DOUBLE, qty BIGINT, run BIGINT, flag BOOLEAN, opt INTEGER);
+  price DOUBLE, ratio DOUBLE, qty BIGINT, run BIGINT, flag BOOLEAN, opt INTEGER)
+  WITH (compression = '${compression}');
 
 
 statement ok
 CREATE INDEX hnsw_cr_idx ON hnsw_cr
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'none'))
-  INCLUDE (tag included (compression = 'dict_fsst'),
-           url included (compression = 'dict_fsst'),
-           body included (compression = 'zstd'),
-           price included (compression = 'alp'),
-           ratio included (compression = 'alprd'),
-           qty included (compression = 'bitpacking'),
-           run included (compression = 'rle'),
-           flag included (compression = 'roaring'),
-           opt included (compression = 'bitpacking'));
+  INCLUDE (tag, url, body, price, ratio, qty, run, flag, opt);
 
 
 statement ok
@@ -355,6 +353,12 @@ RESET sdb_hnsw_column_filter;
 statement ok
 RESET sdb_hnsw_filter_mode;
 
+
+statement ok
+DROP TABLE hnsw_cr;
+
+
+endloop
 
 statement ok
 CREATE TABLE hnsw_nest (pk INTEGER PRIMARY KEY, emb FLOAT[8],

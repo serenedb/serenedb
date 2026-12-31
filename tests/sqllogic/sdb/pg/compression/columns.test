@@ -1,0 +1,122 @@
+# A column that asks for compact in a table of another choice is stored as in a compact table, whatever its type and
+# with everything inside it: lists, records, maps, unions, documents. Its values come back unchanged.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TYPE cc_mood AS ENUM ('sad', 'ok', 'glad');
+
+statement ok
+CREATE MACRO r(i, k) AS (hash(i::BIGINT * k) >> 1)::BIGINT;
+
+statement ok
+CREATE VIEW cc_rows AS
+SELECT i::INT AS i,
+       (['sad', 'ok', 'glad'])[1 + (r(i, 3) % 3)::INT]::cc_mood AS mood,
+       [i * 1000 + r(i, 5) % 900, r(i, 7) % 100]::BIGINT[2] AS arr,
+       row((r(i, 13) % 900)::INTEGER, 'field ' || r(i, 17) % 800)::TUPLE(INTEGER, TEXT) AS tup,
+       CASE WHEN r(i, 19) % 3 = 0 THEN union_value(s := 'word ' || r(i, 23) % 900)::UNION(n INTEGER, s TEXT)
+            ELSE union_value(n := (r(i, 23) % 900)::INTEGER)::UNION(n INTEGER, s TEXT) END AS uni,
+       ['tag ' || r(i, 29) % 300, 'other ' || r(i, 31) % 70] AS tags,
+       MAP {'host ' || r(i, 37) % 90: (r(i, 41) % 1000)::INTEGER, 'port': (r(i, 43) % 1000)::INTEGER} AS attrs,
+       range(r(i, 47) % 5)::INTEGER[] || [(r(i, 53) % 777)::INTEGER] AS nums,
+       {'a': r(i, 59) % 90000, 'b': 'name ' || r(i, 61) % 5000} AS rec,
+       ('{"id": ' || r(i, 67) % 5000 || ', "name": "user ' || r(i, 71) % 1000 || '"}')::JSON AS doc,
+       {'id': r(i, 73) % 5000, 'name': 'user ' || r(i, 79) % 1000}::VARIANT AS var
+FROM range(20000) t(i);
+
+statement ok
+CREATE TABLE cc_default (i INT, mood cc_mood, arr BIGINT[2], tup TUPLE(INTEGER, TEXT), uni UNION(n INTEGER, s TEXT), tags TEXT[],
+    attrs MAP(TEXT, INTEGER), nums INTEGER[], rec STRUCT(a BIGINT, b TEXT), doc JSON, var VARIANT)
+WITH (compaction_interval = 0);
+
+statement ok
+CREATE TABLE cc_table (i INT, mood cc_mood, arr BIGINT[2], tup TUPLE(INTEGER, TEXT), uni UNION(n INTEGER, s TEXT), tags TEXT[],
+    attrs MAP(TEXT, INTEGER), nums INTEGER[], rec STRUCT(a BIGINT, b TEXT), doc JSON, var VARIANT)
+WITH (compression = 'compact', compaction_interval = 0);
+
+statement ok
+CREATE TABLE cc_named (i INT, mood cc_mood USING COMPRESSION compact, arr BIGINT[2] USING COMPRESSION compact,
+    tup TUPLE(INTEGER, TEXT) USING COMPRESSION compact, uni UNION(n INTEGER, s TEXT) USING COMPRESSION compact,
+    tags TEXT[] USING COMPRESSION compact, attrs MAP(TEXT, INTEGER) USING COMPRESSION compact, nums INTEGER[] USING COMPRESSION compact,
+    rec STRUCT(a BIGINT, b TEXT) USING COMPRESSION compact, doc JSON USING COMPRESSION compact, var VARIANT USING COMPRESSION compact)
+WITH (compression = 'default', compaction_interval = 0);
+
+statement ok
+CREATE TEMP TABLE cc_temp (i INT, mood cc_mood USING COMPRESSION compact, arr BIGINT[2] USING COMPRESSION compact,
+    tup TUPLE(INTEGER, TEXT) USING COMPRESSION compact, uni UNION(n INTEGER, s TEXT) USING COMPRESSION compact,
+    tags TEXT[] USING COMPRESSION compact, attrs MAP(TEXT, INTEGER) USING COMPRESSION compact, nums INTEGER[] USING COMPRESSION compact,
+    rec STRUCT(a BIGINT, b TEXT) USING COMPRESSION compact, doc JSON USING COMPRESSION compact, var VARIANT USING COMPRESSION compact)
+WITH (compaction_interval = 0);
+
+statement ok
+CREATE TABLE cc_set (i INT, mood cc_mood, arr BIGINT[2], tup TUPLE(INTEGER, TEXT), uni UNION(n INTEGER, s TEXT), tags TEXT[],
+    attrs MAP(TEXT, INTEGER), nums INTEGER[], rec STRUCT(a BIGINT, b TEXT), doc JSON, var VARIANT)
+WITH (compaction_interval = 0);
+
+statement ok
+ALTER TABLE cc_set ALTER mood SET COMPRESSION compact, ALTER arr SET COMPRESSION compact, ALTER tup SET COMPRESSION compact,
+    ALTER uni SET COMPRESSION compact, ALTER tags SET COMPRESSION compact, ALTER attrs SET COMPRESSION compact,
+    ALTER nums SET COMPRESSION compact, ALTER rec SET COMPRESSION compact, ALTER doc SET COMPRESSION compact, ALTER var SET COMPRESSION compact;
+
+foreach table default table named temp set
+
+statement ok
+INSERT INTO cc_${table} SELECT * FROM cc_rows;
+
+statement ok
+VACUUM (FLUSH_TABLE) cc_${table};
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE t.mood IS DISTINCT FROM r.mood) AS mood, count(*) FILTER (WHERE t.arr IS DISTINCT FROM r.arr) AS arr,
+       count(*) FILTER (WHERE t.tup IS DISTINCT FROM r.tup) AS tup, count(*) FILTER (WHERE t.uni IS DISTINCT FROM r.uni) AS uni,
+       count(*) FILTER (WHERE t.tags IS DISTINCT FROM r.tags) AS tags, count(*) FILTER (WHERE t.attrs IS DISTINCT FROM r.attrs) AS attrs,
+       count(*) FILTER (WHERE t.nums IS DISTINCT FROM r.nums) AS nums, count(*) FILTER (WHERE t.rec IS DISTINCT FROM r.rec) AS rec,
+       count(*) FILTER (WHERE t.doc IS DISTINCT FROM r.doc) AS doc, count(*) FILTER (WHERE t.var IS DISTINCT FROM r.var) AS var
+FROM cc_${table} t JOIN cc_rows r USING (i);
+----
+rows	mood	arr	tup	uni	tags	attrs	nums	rec	doc	var
+20000	0	0	0	0	0	0	0	0	0	0
+
+endloop
+
+query
+WITH bytes AS (
+    SELECT 'default' AS t, column_name, segment_info FROM pragma_storage_info('cc_default', include_segment_info = true) UNION ALL
+    SELECT 'table', column_name, segment_info FROM pragma_storage_info('cc_table', include_segment_info = true) UNION ALL
+    SELECT 'named', column_name, segment_info FROM pragma_storage_info('cc_named', include_segment_info = true) UNION ALL
+    SELECT 'temp', column_name, segment_info FROM pragma_storage_info('cc_temp', include_segment_info = true) UNION ALL
+    SELECT 'set', column_name, segment_info FROM pragma_storage_info('cc_set', include_segment_info = true)),
+sizes AS (
+    SELECT t, column_name, sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) AS bytes FROM bytes GROUP BY t, column_name)
+SELECT c.column_name, named.bytes = c.bytes AS named, temp.bytes = c.bytes AS temp, set.bytes = c.bytes AS set, d.bytes <> c.bytes AS default_differs
+FROM sizes c JOIN sizes named USING (column_name) JOIN sizes temp USING (column_name) JOIN sizes set USING (column_name) JOIN sizes d USING (column_name)
+WHERE c.t = 'table' AND named.t = 'named' AND temp.t = 'temp' AND set.t = 'set' AND d.t = 'default' AND c.column_name <> 'i'
+ORDER BY c.column_name;
+----
+column_name	named	temp	set	default_differs
+arr	t	t	t	t
+attrs	t	t	t	t
+doc	t	t	t	t
+mood	t	t	t	t
+nums	t	t	t	t
+rec	t	t	t	t
+tags	t	t	t	t
+tup	t	t	t	t
+uni	t	t	t	t
+var	t	t	t	t
+
+# An empty record takes a choice too, though nothing of it is stored
+statement ok
+CREATE TABLE cc_empty AS SELECT 1 AS a, row() AS tuple, struct_pack() AS record;
+
+statement ok
+ALTER TABLE cc_empty ALTER COLUMN tuple SET COMPRESSION compact, ALTER COLUMN record SET COMPRESSION compact;
+
+query
+SELECT a, tuple IS NOT NULL AS tuple, record IS NOT NULL AS record FROM cc_empty;
+----
+a	tuple	record
+1	t	t

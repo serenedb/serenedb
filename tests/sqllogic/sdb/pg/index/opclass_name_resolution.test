@@ -120,7 +120,7 @@ CREATE TABLE parens_inc_col(id INT PRIMARY KEY, s VARCHAR);
 
 statement ok
 CREATE INDEX parens_inc_col_idx ON parens_inc_col USING inverted(
-    id, s included(compression = 'uncompressed'));
+    id, s included(compression = 'compact'));
 
 statement ok
 INSERT INTO parens_inc_col VALUES (1, 'foo'), (2, 'bar');
@@ -157,7 +157,7 @@ CREATE TABLE parens_inc_expr(id INT PRIMARY KEY, a INT, b INT);
 
 statement ok
 CREATE INDEX parens_inc_expr_idx ON parens_inc_expr USING inverted(
-    id, (a + b) included(compression = 'uncompressed'));
+    id, (a + b) included(compression = 'compact'));
 
 statement ok
 INSERT INTO parens_inc_expr VALUES (1, 10, 20), (2, 5, 5);
@@ -281,7 +281,7 @@ CREATE TEXT SEARCH DICTIONARY hint_only_dict AS keyword() WITH (frequency);
 
 statement error
 CREATE INDEX hint_parens_dict ON hint_ivf_col USING inverted(
-    id, s hint_only_dict (compression = 'zstd'));
+    id, s hint_only_dict (compression = 'compact'));
 ----
 db error: ERROR: Unknown built-in opclass 'hint_only_dict' on 's' (known: included, ivf, hnsw)
 

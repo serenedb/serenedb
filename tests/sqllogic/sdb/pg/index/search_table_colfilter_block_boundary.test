@@ -1,9 +1,6 @@
-# Bulk `.col` filters over blocks that are not vector-aligned. String
-# dictionary blocks split when the dictionary fills, so a block boundary can
-# land mid-vector; the bulk scan's 2048-row windows then cross it and
-# GatherFilter must take the decode path (the codec filter path covers one
-# segment). 100k unique short strings split the first dictionary block at an
-# unaligned row.
+# A pushed filter on a hundred thousand different texts, alone, with a filter
+# on a number column, and with the column in the result, selects the rows that
+# the same filter selects when it can't be pushed.
 
 statement ok
 CREATE TABLE stbb (pk BIGINT PRIMARY KEY, x BIGINT, s TEXT)
@@ -57,8 +54,7 @@ n
 0
 
 
-# Two pushed filters whose columns have different block layouts: the window is
-# capped by one column's blocks and must still evaluate cleanly on the other.
+# Two pushed filters on columns of different types.
 # i % 1000 in {0, 1} intersected with s < 'r2': 0, 1, 1000, 1001, then
 # 1x000/1x001 for each thousand within 10000..19999.
 query
@@ -68,7 +64,7 @@ n
 24
 
 
-# Projected filter column across the same boundary.
+# The filtered column in the result.
 query
 SELECT min(s) AS lo, max(s) AS hi, count(*) AS n
 FROM stbb WHERE s BETWEEN 'r99995' AND 'r99999';

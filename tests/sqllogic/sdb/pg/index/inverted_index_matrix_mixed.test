@@ -32,7 +32,7 @@ CREATE TEXT SEARCH DICTIONARY geopoint_dict AS encode_geopoint('lat', 'lng');
 # index (text term_dict + geo + implicit numeric, keyword + ngram + INCLUDE,
 # ivf with mixed INCLUDE types, two JSON columns with different opclasses).
 # For each accepted index we verify:
-#   * a single-column filter routes through the per-column codec, and
+#   * a filter on a single column uses that column's opclass, and
 #   * a multi-column AND filter combines posting lists across the heterogeneous
 #     opclasses on one index.
 # ============================================================================
@@ -172,7 +172,7 @@ pk
 # Mixed-tokenizer multi-column inverted indexes  --  combos omitted from g10.
 # ----------------------------------------------------------------------------
 # Each subsection builds one mixed-opclass inverted index, inserts two rows,
-# and verifies (i) a single-column probe routes through the per-column codec
+# and verifies (i) a probe of a single column uses that column's opclass
 # and (ii) a multi-predicate AND probe intersects posting lists across the
 # heterogeneous opclasses on one index. All dicts are reused from the
 # top-of-file and g1/g4 declarations.

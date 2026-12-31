@@ -24,7 +24,7 @@ SELECT compression, count FROM pragma_storage_info('filtered_chunks') WHERE colu
 ----
 compression	count
 Constant	100
-DICT_LZ4	2869
+Texts	2869
 Constant	31
 
 foreach threads 1 4

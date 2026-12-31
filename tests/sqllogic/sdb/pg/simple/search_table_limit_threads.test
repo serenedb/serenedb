@@ -6,7 +6,7 @@ SET threads = 1;
 
 
 statement ok
-CREATE TABLE limit_threads (i INT, d TEXT USING COMPRESSION dict_fsst, p TEXT USING COMPRESSION lz4)
+CREATE TABLE limit_threads (i INT, d TEXT, p TEXT)
   WITH (compaction_interval = 0, row_group_size = 2048);
 
 

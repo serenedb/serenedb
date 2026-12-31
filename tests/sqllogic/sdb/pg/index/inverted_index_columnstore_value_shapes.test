@@ -1,0 +1,196 @@
+# Included columns whose values invite different ways to store them: one value in every row, a few texts that repeat,
+# mostly NULLs, numbers in sequence. Each reads back what was written, for all rows and for the hits of a search, in
+# both choices of compression.
+control substitution on
+
+hash-threshold 1000
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY shape_english AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+foreach compression default compact
+
+# --- 1. One value in every row --------------------------------------------
+statement ok
+CREATE TABLE shape_const (
+  pk INTEGER PRIMARY KEY,
+  flag BOOLEAN,
+  marker INTEGER,
+  txt VARCHAR
+) WITH (compression = '${compression}');
+
+statement ok
+INSERT INTO shape_const VALUES
+  (1, TRUE, 42, 'alpha'),
+  (2, TRUE, 42, 'bravo'),
+  (3, TRUE, 42, 'charlie'),
+  (4, TRUE, 42, 'delta');
+
+statement ok
+CREATE INDEX shape_const_idx ON shape_const USING inverted(txt shape_english)
+  INCLUDE (pk, flag, marker);
+
+query
+SELECT pk, flag, marker FROM shape_const_idx ORDER BY pk;
+----
+pk	flag	marker
+1	t	42
+2	t	42
+3	t	42
+4	t	42
+
+query
+SELECT pk, flag, marker FROM shape_const_idx WHERE txt @@ ts_phrase('charlie');
+----
+pk	flag	marker
+3	t	42
+
+# --- 2. Three texts that repeat -------------------------------------------
+statement ok
+CREATE TABLE shape_dict (
+  pk INTEGER PRIMARY KEY,
+  category VARCHAR,
+  txt VARCHAR
+) WITH (compression = '${compression}');
+
+statement ok
+INSERT INTO shape_dict VALUES
+  (1, 'alpha', 'lookup one'),   (2, 'beta',  'lookup two'),
+  (3, 'alpha', 'lookup three'), (4, 'gamma', 'lookup four'),
+  (5, 'beta',  'lookup five'),  (6, 'alpha', 'lookup six'),
+  (7, 'gamma', 'lookup seven'), (8, 'beta',  'lookup eight');
+
+statement ok
+CREATE INDEX shape_dict_idx ON shape_dict USING inverted(txt shape_english)
+  INCLUDE (pk, category);
+
+query
+SELECT pk, category FROM shape_dict_idx ORDER BY pk;
+----
+pk	category
+1	alpha
+2	beta
+3	alpha
+4	gamma
+5	beta
+6	alpha
+7	gamma
+8	beta
+
+query
+SELECT pk, category FROM shape_dict_idx WHERE txt @@ ts_phrase('seven');
+----
+pk	category
+7	gamma
+
+# --- 3. Mostly NULLs ------------------------------------------------------
+statement ok
+CREATE TABLE shape_sparse (
+  pk INTEGER PRIMARY KEY,
+  maybe_int BIGINT,
+  txt VARCHAR
+) WITH (compression = '${compression}');
+
+statement ok
+INSERT INTO shape_sparse VALUES
+  (1, NULL,  'one'),   (2, NULL,  'two'),
+  (3, 99,    'three'), (4, NULL,  'four'),
+  (5, NULL,  'five'),  (6, NULL,  'six'),
+  (7, 12345, 'seven'), (8, NULL,  'eight');
+
+statement ok
+CREATE INDEX shape_sparse_idx ON shape_sparse USING inverted(txt shape_english)
+  INCLUDE (pk, maybe_int);
+
+query
+SELECT pk, maybe_int FROM shape_sparse_idx ORDER BY pk;
+----
+pk	maybe_int
+1	NULL
+2	NULL
+3	99
+4	NULL
+5	NULL
+6	NULL
+7	12345
+8	NULL
+
+query
+SELECT pk, maybe_int FROM shape_sparse_idx
+WHERE txt @@ ts_phrase('three') OR txt @@ ts_phrase('seven') ORDER BY pk;
+----
+pk	maybe_int
+3	99
+7	12345
+
+# --- 4. Numbers in sequence -----------------------------------------------
+statement ok
+CREATE TABLE shape_seq (
+  pk INTEGER PRIMARY KEY,
+  seq_int BIGINT,
+  step_int INTEGER,
+  txt VARCHAR
+) WITH (compression = '${compression}');
+
+statement ok
+INSERT INTO shape_seq VALUES
+  (1, 1000, 10, 'word one'),   (2, 1001, 20, 'word two'),
+  (3, 1002, 30, 'word three'), (4, 1003, 40, 'word four'),
+  (5, 1004, 50, 'word five'),  (6, 1005, 60, 'word six'),
+  (7, 1006, 70, 'word seven'), (8, 1007, 80, 'word eight');
+
+statement ok
+CREATE INDEX shape_seq_idx ON shape_seq USING inverted(txt shape_english)
+  INCLUDE (pk, seq_int, step_int);
+
+query
+SELECT pk, seq_int, step_int FROM shape_seq_idx ORDER BY pk;
+----
+pk	seq_int	step_int
+1	1000	10
+2	1001	20
+3	1002	30
+4	1003	40
+5	1004	50
+6	1005	60
+7	1006	70
+8	1007	80
+
+query
+SELECT seq_int, step_int FROM shape_seq_idx WHERE txt @@ ts_phrase('five');
+----
+seq_int	step_int
+1004	50
+
+# --- 5. Parts of different shapes merged into one --------------------------
+statement ok
+INSERT INTO shape_const VALUES
+  (5, FALSE, 7, 'epsilon'),
+  (6, TRUE,  9, 'zeta');
+
+statement ok
+VACUUM (COMPACT_TABLE) shape_const;
+
+query
+SELECT pk, flag, marker FROM shape_const_idx ORDER BY pk;
+----
+pk	flag	marker
+1	t	42
+2	t	42
+3	t	42
+4	t	42
+5	f	7
+6	t	9
+
+query
+SELECT pk, flag, marker FROM shape_const_idx WHERE txt @@ ts_phrase('zeta');
+----
+pk	flag	marker
+6	t	9
+
+statement ok
+DROP TABLE shape_const, shape_dict, shape_sparse, shape_seq;
+
+endloop

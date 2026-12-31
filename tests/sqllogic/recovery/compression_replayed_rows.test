@@ -1,0 +1,103 @@
+# Rows that only the write-ahead log held at a crash are compressed for the first time after the recovery, in the
+# choice of their table: texts that turn from unique to repeating, texts inside lists, timestamps with one far-off value.
+control substitution on
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE wal_flip_${compression} (ord BIGINT, v TEXT) WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+CREATE TABLE nested_${compression} (ord BIGINT, l TEXT[]) WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+CREATE TABLE temporal_${compression} (ord BIGINT, ts TIMESTAMP, d DATE) WITH (compression = '${compression}', compaction_interval = 0);
+
+foreach part 0 1 2 3 4 5 6 7 8 9
+
+statement ok
+INSERT INTO wal_flip_${compression}
+  SELECT ord, CASE WHEN ord < 7000 THEN substr(md5(ord::VARCHAR), 1, 12) ELSE substr(md5('0'), 1, 12) END
+  FROM range(${part} * 1000, ${part} * 1000 + 1000) t(ord);
+
+statement ok
+INSERT INTO nested_${compression}
+  SELECT ord, [md5(ord::VARCHAR), 'tag' || (ord % 50)::VARCHAR, CASE WHEN ord % 700 < 600 THEN 'u' || md5((ord * 7)::VARCHAR) ELSE 'dup' END]
+  FROM range(${part} * 1000, ${part} * 1000 + 1000) t(ord);
+
+statement ok
+INSERT INTO temporal_${compression}
+  SELECT ord, CASE WHEN ord = 9500 THEN TIMESTAMP '2200-01-01' ELSE TIMESTAMP '2026-01-01' + to_seconds(ord) END, DATE '2026-01-01' + (ord % 3000)::INT
+  FROM range(${part} * 1000, ${part} * 1000 + 1000) t(ord);
+
+endloop
+
+endloop
+
+query
+SELECT count(*) AS written_parts FROM (
+    SELECT * FROM pragma_storage_info('wal_flip_default', include_segment_info = true) UNION ALL
+    SELECT * FROM pragma_storage_info('nested_default', include_segment_info = true) UNION ALL
+    SELECT * FROM pragma_storage_info('temporal_default', include_segment_info = true) UNION ALL
+    SELECT * FROM pragma_storage_info('wal_flip_compact', include_segment_info = true) UNION ALL
+    SELECT * FROM pragma_storage_info('nested_compact', include_segment_info = true) UNION ALL
+    SELECT * FROM pragma_storage_info('temporal_compact', include_segment_info = true)) s
+WHERE compression NOT IN ('Uncompressed', 'Constant', 'Nulls');
+----
+written_parts
+0
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+foreach compression default compact
+
+foreach table wal_flip nested temporal
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) ${table}_${compression};
+
+endloop
+
+connection after_crash
+query
+SELECT 'nested' AS shape, count(*) AS n,
+       count(*) FILTER (WHERE l IS DISTINCT FROM [md5(ord::VARCHAR), 'tag' || (ord % 50)::VARCHAR,
+                                                  CASE WHEN ord % 700 < 600 THEN 'u' || md5((ord * 7)::VARCHAR) ELSE 'dup' END]) AS wrong
+  FROM nested_${compression}
+UNION ALL SELECT 'temporal', count(*),
+       count(*) FILTER (WHERE ts IS DISTINCT FROM CASE WHEN ord = 9500 THEN TIMESTAMP '2200-01-01' ELSE TIMESTAMP '2026-01-01' + to_seconds(ord) END
+                           OR d IS DISTINCT FROM DATE '2026-01-01' + (ord % 3000)::INT)
+  FROM temporal_${compression}
+UNION ALL SELECT 'wal_flip', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord < 7000 THEN substr(md5(ord::VARCHAR), 1, 12) ELSE substr(md5('0'), 1, 12) END)
+  FROM wal_flip_${compression}
+ORDER BY shape;
+----
+shape	n	wrong
+nested	10000	0
+temporal	10000	0
+wal_flip	10000	0
+
+connection after_crash
+query
+SELECT 'nested' AS shape, segment_type, string_agg(DISTINCT compression, ',') AS compression FROM pragma_storage_info('nested_${compression}') WHERE column_name = 'l' AND segment_type = 'VARCHAR' GROUP BY segment_type
+UNION ALL SELECT 'temporal', segment_type, string_agg(DISTINCT compression, ',') FROM pragma_storage_info('temporal_${compression}') WHERE column_name IN ('ts', 'd') GROUP BY segment_type
+UNION ALL SELECT 'wal_flip', segment_type, string_agg(DISTINCT compression, ',') FROM pragma_storage_info('wal_flip_${compression}') WHERE column_name = 'v' GROUP BY segment_type
+ORDER BY shape, segment_type;
+----
+shape	segment_type	compression
+nested	VARCHAR	Texts
+temporal	DATE	Numbers
+temporal	TIMESTAMP	Numbers
+wal_flip	VARCHAR	Texts
+
+endloop

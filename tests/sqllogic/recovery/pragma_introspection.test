@@ -2,7 +2,7 @@ statement ok
 SET threads = 1;
 
 statement ok
-CREATE TABLE pin_txn (i INTEGER PRIMARY KEY, s VARCHAR USING COMPRESSION zstd, j INTEGER);
+CREATE TABLE pin_txn (i INTEGER PRIMARY KEY, s VARCHAR USING COMPRESSION compact, j INTEGER);
 
 statement ok
 INSERT INTO pin_txn SELECT i, md5(i::VARCHAR), i * 2 FROM generate_series(0, 4999) t(i);
@@ -75,7 +75,6 @@ s	VARCHAR	YES	NULL	NULL	NULL
 
 # --- pragma_storage_info: transactional facade table -----------------------
 
-# CHECKPOINT compresses appended rows so the forced zstd column is observable.
 statement ok
 CHECKPOINT;
 
@@ -83,7 +82,7 @@ query
 SELECT DISTINCT column_name, compression FROM pragma_storage_info('pin_txn') WHERE segment_type = 'VARCHAR';
 ----
 column_name	compression
-s	ZSTD
+s	Texts
 
 
 query
@@ -115,7 +114,6 @@ row_group_id	column_name	column_id	column_path	segment_type	start	count	persiste
 0	tags	2	[2]	VARCHAR[]	0	2000	t
 0	info	3	[3, 1]	INTEGER	0	2000	t
 0	info	3	[3, 2]	VARCHAR	0	2000	t
-0	maybe	4	[4, 0]	VALIDITY	0	2000	t
 0	maybe	4	[4]	INTEGER	0	2000	t
 
 

@@ -1,0 +1,146 @@
+# Included columns of every kind of number, booleans and texts, in both choices, read from an index before a crash and
+# after it.
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iac_eng AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+foreach compression default compact
+
+# --- 1. A BIGINT in steps ------------------------------------------------
+statement ok
+CREATE TABLE iac_steps_${compression} (pk INTEGER PRIMARY KEY, v BIGINT, txt VARCHAR);
+
+statement ok
+INSERT INTO iac_steps_${compression} SELECT i, i * 1000, 't' || i::VARCHAR FROM range(64) t(i);
+
+# --- 2. An INTEGER in long runs ------------------------------------------
+statement ok
+CREATE TABLE iac_runs_${compression} (pk INTEGER PRIMARY KEY, v INTEGER, txt VARCHAR);
+
+statement ok
+INSERT INTO iac_runs_${compression} SELECT i, (i // 64) * 7, 'r' || i::VARCHAR FROM range(256) t(i);
+
+# --- 3. A narrow INTEGER -------------------------------------------------
+statement ok
+CREATE TABLE iac_narrow_${compression} (pk INTEGER PRIMARY KEY, v INTEGER, txt VARCHAR);
+
+statement ok
+INSERT INTO iac_narrow_${compression} SELECT i, i % 16, 'b' || i::VARCHAR FROM range(512) t(i);
+
+# --- 4. A DOUBLE of short decimals ---------------------------------------
+statement ok
+CREATE TABLE iac_decimals_${compression} (pk INTEGER PRIMARY KEY, v DOUBLE, txt VARCHAR);
+
+statement ok
+INSERT INTO iac_decimals_${compression} SELECT i, (i * 0.25), 'a' || i::VARCHAR FROM range(256) t(i);
+
+# --- 5. A DOUBLE of many digits ------------------------------------------
+statement ok
+CREATE TABLE iac_digits_${compression} (pk INTEGER PRIMARY KEY, v DOUBLE, txt VARCHAR);
+
+statement ok
+INSERT INTO iac_digits_${compression} SELECT i, sin(i * 0.001) * 1e12, 'A' || i::VARCHAR FROM range(256) t(i);
+
+# --- 6. A BOOLEAN --------------------------------------------------------
+statement ok
+CREATE TABLE iac_flags_${compression} (pk INTEGER PRIMARY KEY, v BOOL, txt VARCHAR);
+
+statement ok
+INSERT INTO iac_flags_${compression} SELECT i, (i % 7 = 0), 'R' || i::VARCHAR FROM range(512) t(i);
+
+# --- 7. Eight long texts -------------------------------------------------
+statement ok
+CREATE TABLE iac_few_${compression} (pk INTEGER PRIMARY KEY, v VARCHAR, txt VARCHAR);
+
+statement ok
+INSERT INTO iac_few_${compression} SELECT i, 'lorem ipsum dolor sit amet consectetur adipiscing elit_00' || (i % 8) + 1, 'D' || i::VARCHAR FROM range(256) t(i);
+
+# --- 8. Texts that repeat inside a row -----------------------------------
+statement ok
+CREATE TABLE iac_repeat_${compression} (pk INTEGER PRIMARY KEY, v VARCHAR, txt VARCHAR);
+
+statement ok
+INSERT INTO iac_repeat_${compression} SELECT i, repeat(md5(i::VARCHAR || '_padding_' || (i * 31337)::VARCHAR), 4), 'z' || i::VARCHAR FROM range(4096) t(i);
+
+# --- 9. Two thousand bytes of digests in every row ------------------------
+statement ok
+CREATE TABLE iac_long_${compression} (pk INTEGER PRIMARY KEY, v VARCHAR, txt VARCHAR);
+
+statement ok
+INSERT INTO iac_long_${compression}
+  SELECT i, (SELECT string_agg(md5((i * 100 + j)::VARCHAR), ' ' ORDER BY j) FROM generate_series(1, 60) g(j)), 'm' || i::VARCHAR
+  FROM range(2500) t(i);
+
+foreach table steps runs narrow decimals digits flags few repeat long
+
+statement ok
+CREATE INDEX iac_${table}_${compression}_idx ON iac_${table}_${compression} USING inverted(txt iac_eng)
+  INCLUDE (pk, v included (compression = '${compression}'));
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE i.v IS DISTINCT FROM t.v) AS mismatches
+FROM iac_${table}_${compression}_idx i FULL JOIN iac_${table}_${compression} t USING (pk);
+----
+rows	mismatches
+<slt:ignore>	0
+
+endloop
+
+endloop
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+----
+?column?
+1
+
+connection after_crash
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+foreach compression default compact
+
+connection after_crash
+query
+SELECT (SELECT count(*) || ' ' || sum(v) FROM iac_steps_${compression}_idx) AS steps,
+       (SELECT count(*) || ' ' || sum(v) FROM iac_runs_${compression}_idx) AS runs,
+       (SELECT count(*) || ' ' || sum(v) FROM iac_narrow_${compression}_idx) AS narrow,
+       (SELECT count(*) || ' ' || round(sum(v), 2) FROM iac_decimals_${compression}_idx) AS decimals,
+       (SELECT count(*) || ' ' || count(*) FILTER (WHERE v = sin(pk * 0.001) * 1e12) FROM iac_digits_${compression}_idx) AS digits,
+       (SELECT count(*) || ' ' || count(*) FILTER (WHERE v) FROM iac_flags_${compression}_idx) AS flags,
+       (SELECT count(*) || ' ' || count(DISTINCT v) FROM iac_few_${compression}_idx) AS few;
+----
+steps	runs	narrow	decimals	digits	flags	few
+64 2016000	256 2688	512 3840	256 8160	256 256	512 74	256 8
+
+connection after_crash
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE v IS DISTINCT FROM repeat(md5(pk::VARCHAR || '_padding_' || (pk * 31337::BIGINT)::VARCHAR), 4)) AS mismatches,
+       min(length(v)) AS lo, max(length(v)) AS hi FROM iac_repeat_${compression}_idx;
+----
+n	mismatches	lo	hi
+4096	0	128	128
+
+connection after_crash
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE length(v) <> 1979) AS wrong_length,
+       count(*) FILTER (WHERE v IS DISTINCT FROM (SELECT string_agg(md5((pk * 100 + j)::VARCHAR), ' ' ORDER BY j) FROM generate_series(1, 60) g(j))) AS mismatches
+FROM iac_long_${compression}_idx;
+----
+n	wrong_length	mismatches
+2500	0	0
+
+endloop

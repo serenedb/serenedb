@@ -12,7 +12,7 @@ CREATE TABLE strings (
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE tbl (s VARCHAR USING COMPRESSION zstd);
+CREATE TABLE tbl (s VARCHAR USING COMPRESSION compact);
 
 # DOCS_TEST: example_003
 

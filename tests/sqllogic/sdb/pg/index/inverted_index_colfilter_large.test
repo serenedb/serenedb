@@ -1,13 +1,12 @@
 # Large-cardinality `.col` table-filter coverage: 100k rows across 3 index
 # segments so pushed filters cross every internal boundary the small tests
-# never reach -- 2048-row emit windows, 65536-row `.col` blocks (zonemap +
-# codec choice), whole-segment MergedStatistics pruning, and the partial tail
-# vector of the bulk path. Every expected value is arithmetic over the
-# generate_series construction; top-k is cross-checked against the
-# sdb_disable_top_k_optimization streaming oracle.
+# never reach -- 2048-row emit windows, row groups, whole segments that a filter
+# rules out, and the partial tail vector of the bulk path. Every expected value
+# is arithmetic over the generate_series construction; top-k is cross-checked
+# against the sdb_disable_top_k_optimization streaming oracle.
 #
-# Filter columns here are INT (or a projected VARCHAR): the filter-only
-# dict-compressed VARCHAR path is covered by
+# Filter columns here are INT (or a projected VARCHAR): a VARCHAR column that is
+# filtered but not projected is covered by
 # inverted_index_colfilter_dict_scratch.test.
 
 hash-threshold 100

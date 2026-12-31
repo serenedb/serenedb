@@ -1,0 +1,138 @@
+# Columns whose values follow from another column of the table, in all rows or only up to some row of a row group, and
+# columns that repeat another one take little room and still give back every value.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE MACRO follows(i) AS (hash(i) % 500)::BIGINT * 7919 % 100000;
+
+statement ok
+CREATE MACRO alone(i) AS (hash(i * 3) % 100000)::BIGINT;
+
+foreach compression default compact
+
+foreach until 0 1 2048 61440 92160 97280 102400 106496 108544 117760 122879 122880
+
+statement ok
+CREATE TABLE related_${compression}_${until} WITH (compression = '${compression}', compaction_interval = 0) AS
+SELECT i::INT AS i, (hash(i) % 500)::BIGINT AS a,
+       CASE WHEN i < ${until} THEN follows(i) ELSE alone(i) END AS b
+FROM range(122880) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) related_${compression}_${until};
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a IS DISTINCT FROM (hash(i::BIGINT) % 500)::BIGINT) AS wrong_a,
+       count(*) FILTER (WHERE b IS DISTINCT FROM CASE WHEN i < ${until} THEN follows(i::BIGINT) ELSE alone(i::BIGINT) END) AS wrong_b
+FROM related_${compression}_${until};
+----
+rows	wrong_a	wrong_b
+122880	0	0
+
+query
+SELECT (SELECT count(*) FROM related_${compression}_${until} WHERE b < 5000)
+         = (SELECT count(*) FROM range(122880) t(i) WHERE CASE WHEN i < ${until} THEN follows(i) ELSE alone(i) END < 5000) AS same_count,
+       (SELECT sum(b) FROM related_${compression}_${until} WHERE a = 77)
+         = (SELECT sum(CASE WHEN i < ${until} THEN follows(i) ELSE alone(i) END) FROM range(122880) t(i) WHERE hash(i) % 500 = 77) AS same_sum;
+----
+same_count	same_sum
+t	t
+
+endloop
+
+endloop
+
+query
+SELECT follows.bytes * 100 < alone.bytes AS a_compact_column_that_follows_is_small
+FROM (SELECT sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) AS bytes
+      FROM pragma_storage_info('related_compact_122880', include_segment_info = true) WHERE column_name = 'b') follows,
+     (SELECT sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) AS bytes
+      FROM pragma_storage_info('related_compact_0', include_segment_info = true) WHERE column_name = 'b') alone;
+----
+a_compact_column_that_follows_is_small
+t
+
+# Changed rows, deleted rows and a merge with rows where nothing follows
+foreach compression default compact
+
+statement ok
+CREATE TABLE changed (i INT PRIMARY KEY, a BIGINT, b BIGINT, t TEXT, d DATE, s TIMESTAMP)
+WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+INSERT INTO changed
+SELECT i, (hash(i) % 500)::BIGINT, follows(i), 'customer ' || follows(i),
+       DATE '2024-01-01' + (i // 1000)::INT, TIMESTAMP '2024-01-01' + to_seconds(i * 86 + (hash(i) % 80)::BIGINT)
+FROM range(150000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) changed;
+
+statement ok
+UPDATE changed SET b = -b WHERE i % 1009 = 0;
+
+statement ok
+UPDATE changed SET a = a + 1000, t = 'someone else ' || i WHERE i % 2003 = 0;
+
+statement ok
+UPDATE changed SET t = NULL, d = NULL WHERE i BETWEEN 70000 AND 72500;
+
+statement ok
+DELETE FROM changed WHERE i % 13 = 5;
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE a IS DISTINCT FROM (hash(i::BIGINT) % 500)::BIGINT + CASE WHEN i % 2003 = 0 THEN 1000 ELSE 0 END) AS wrong_a,
+       count(*) FILTER (WHERE b IS DISTINCT FROM CASE WHEN i % 1009 = 0 THEN -follows(i::BIGINT) ELSE follows(i::BIGINT) END) AS wrong_b,
+       count(*) FILTER (WHERE t IS DISTINCT FROM CASE WHEN i BETWEEN 70000 AND 72500 THEN NULL WHEN i % 2003 = 0 THEN 'someone else ' || i
+                                                      ELSE 'customer ' || follows(i::BIGINT) END) AS wrong_t,
+       count(*) FILTER (WHERE d IS DISTINCT FROM CASE WHEN i BETWEEN 70000 AND 72500 THEN NULL ELSE DATE '2024-01-01' + i // 1000 END) AS wrong_d,
+       count(*) FILTER (WHERE s IS DISTINCT FROM TIMESTAMP '2024-01-01' + to_seconds(i * 86::BIGINT + (hash(i::BIGINT) % 80)::BIGINT)) AS wrong_s
+FROM changed;
+----
+rows	wrong_a	wrong_b	wrong_t	wrong_d	wrong_s
+138461	0	0	0	0	0
+
+statement ok
+INSERT INTO changed
+SELECT i, (hash(i) % 500)::BIGINT, alone(i), md5(i::TEXT), DATE '2020-01-01' + (hash(i) % 3000)::INT, TIMESTAMP '2020-01-01' + to_seconds((hash(i) % 100000000)::BIGINT)
+FROM range(150000, 260000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) changed;
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE a IS DISTINCT FROM (hash(i::BIGINT) % 500)::BIGINT + CASE WHEN i < 150000 AND i % 2003 = 0 THEN 1000 ELSE 0 END) AS wrong_a,
+       count(*) FILTER (WHERE b IS DISTINCT FROM CASE WHEN i >= 150000 THEN alone(i::BIGINT) WHEN i % 1009 = 0 THEN -follows(i::BIGINT)
+                                                      ELSE follows(i::BIGINT) END) AS wrong_b,
+       count(*) FILTER (WHERE t IS DISTINCT FROM CASE WHEN i >= 150000 THEN md5(i::TEXT) WHEN i BETWEEN 70000 AND 72500 THEN NULL
+                                                      WHEN i % 2003 = 0 THEN 'someone else ' || i ELSE 'customer ' || follows(i::BIGINT) END) AS wrong_t,
+       count(*) FILTER (WHERE d IS DISTINCT FROM CASE WHEN i >= 150000 THEN DATE '2020-01-01' + (hash(i::BIGINT) % 3000)::INT
+                                                      WHEN i BETWEEN 70000 AND 72500 THEN NULL ELSE DATE '2024-01-01' + i // 1000 END) AS wrong_d,
+       count(*) FILTER (WHERE s IS DISTINCT FROM CASE WHEN i >= 150000 THEN TIMESTAMP '2020-01-01' + to_seconds((hash(i::BIGINT) % 100000000)::BIGINT)
+                                                      ELSE TIMESTAMP '2024-01-01' + to_seconds(i * 86::BIGINT + (hash(i::BIGINT) % 80)::BIGINT) END) AS wrong_s
+FROM changed;
+----
+rows	wrong_a	wrong_b	wrong_t	wrong_d	wrong_s
+248461	0	0	0	0	0
+
+query
+SELECT i, b = CASE WHEN i % 1009 = 0 THEN -follows(i::BIGINT) ELSE follows(i::BIGINT) END AS b,
+       t IS NOT DISTINCT FROM CASE WHEN i BETWEEN 70000 AND 72500 THEN NULL WHEN i % 2003 = 0 THEN 'someone else ' || i ELSE 'customer ' || follows(i::BIGINT) END AS t
+FROM changed WHERE i IN (0, 1009, 2003, 70000, 149998) ORDER BY i;
+----
+i	b	t
+0	t	t
+1009	t	t
+2003	t	t
+70000	t	t
+149998	t	t
+
+statement ok
+DROP TABLE changed;
+
+endloop

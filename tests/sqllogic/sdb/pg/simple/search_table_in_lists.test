@@ -1,18 +1,17 @@
-# An IN list of two to 32 constants is a filter of the scan itself, with no filter above it, for every codec; a longer
-# list stays a mark join above the scan with an optional filter in it. One row group, one thread.
+# An IN list of two to 32 constants is a filter of the scan itself, with no filter above it, however the column is stored;
+# a longer list stays a mark join above the scan with an optional filter in it. One row group, one thread: s has few
+# values, l repeats s, p has a value of its own in every row, r comes in runs, n changes in every row, c is one value.
+control substitution on
 
 statement ok
 SET threads = 1
 
 
+foreach compression default compact
+
 statement ok
-CREATE TABLE inl (id INTEGER PRIMARY KEY,
-                  s TEXT USING COMPRESSION dict_fsst,
-                  l TEXT USING COMPRESSION dict_lz4,
-                  p TEXT USING COMPRESSION fsst,
-                  r BIGINT USING COMPRESSION rle,
-                  c BIGINT USING COMPRESSION bitpacking)
-  WITH (compaction_interval = 0);
+CREATE TABLE inl (id INTEGER PRIMARY KEY, s TEXT, l TEXT, p TEXT, r BIGINT, n BIGINT, c BIGINT)
+  WITH (compaction_interval = 0, compression = '${compression}');
 
 
 statement ok
@@ -20,8 +19,9 @@ INSERT INTO inl
 SELECT i,
        CASE WHEN (i // 8) % 13 = 0 THEN NULL ELSE 'svc-' || ((i // 8) * 7919 % 17) END,
        CASE WHEN (i // 8) % 13 = 0 THEN NULL ELSE 'svc-' || ((i // 8) * 7919 % 17) END,
-       CASE WHEN (i // 8) % 13 = 0 THEN NULL ELSE 'svc-' || ((i // 8) * 7919 % 17) END,
+       CASE WHEN (i // 8) % 13 = 0 THEN NULL ELSE 'host-' || i END,
        CASE WHEN (i // 16) % 37 = 0 THEN NULL ELSE (i // 16) * 7919 % 50 END,
+       hash(i) % 1000,
        7
 FROM range(49152) t(i);
 
@@ -33,15 +33,16 @@ VACUUM (FLUSH_TABLE) inl;
 query
 SELECT column_name, compression, count(*) AS segments, sum(count) AS rows
 FROM pragma_storage_info('inl')
-WHERE column_name IN ('s', 'l', 'p', 'r', 'c') AND segment_type <> 'VALIDITY'
+WHERE column_name IN ('s', 'l', 'p', 'r', 'n', 'c')
 GROUP BY ALL ORDER BY column_name;
 ----
 column_name	compression	segments	rows
 c	Constant	1	49152
-l	DICT_LZ4	1	49152
-p	FSST	1	49152
-r	RLE	1	49152
-s	DICT_FSST	1	49152
+l	Texts	1	49152
+n	Numbers	1	49152
+p	Texts	1	49152
+r	Numbers	1	49152
+s	Texts	1	49152
 
 
 query
@@ -75,18 +76,18 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
 
 
 query
-SELECT count(*) FROM inl WHERE p IN ('svc-1', 'svc-5', 'svc-16');
+SELECT count(*) FROM inl WHERE p IN ('host-1', 'host-100', 'host-20000', 'host-49151', 'host-49152');
 ----
 count
-8016
+3
 
 
 query
-EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE p IN ('svc-1', 'svc-5', 'svc-16');
+EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE p IN ('host-1', 'host-100', 'host-20000', 'host-49151', 'host-49152');
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (p IN ('svc-1', 'svc-5', 'svc-16'))
+  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (p IN ('host-1', 'host-100', 'host-20000', 'host-49151', 'host-49152'))
 
 
 query
@@ -197,6 +198,21 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
 
 
 query
+SELECT (SELECT count(*) FROM inl WHERE n IN (3, 17, 41)) = (SELECT count(*) FROM range(49152) t(i) WHERE hash(i) % 1000 IN (3, 17, 41)) AS same;
+----
+same
+t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE n IN (3, 17, 41);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (n IN (3, 17, 41))
+
+
+query
 SELECT count(*) FROM inl WHERE c IN (1, 2);
 ----
 count
@@ -215,3 +231,10 @@ SELECT count(*) FROM inl JOIN (VALUES ('svc-1'), ('svc-5')) v(k) ON inl.s = v.k;
 ----
 count
 5344
+
+
+statement ok
+DROP TABLE inl;
+
+
+endloop

@@ -87,7 +87,7 @@ A `JSON[]` or `JSON[N]` key with a dictionary is indexed element by element too,
 The index only stores what you ask it to -- keep it lean:
 
 - **Feature flags** (`frequency`, `position`, `offset`, `norm`) each enlarge the index. Enable only what your queries need -- see [Text Analysis](./text-analysis.md#token-positions-and-feature-flags).
-- **`INCLUDE` codecs**: each `INCLUDE`d column can set a `compression` codec (`auto` by default); the codecs are listed in [Columnstore Storage & Compression](../data/compression.md#codecs).
+- **`INCLUDE` compression**: an `INCLUDE`d column can ask for `compression = 'compact'`, which stores it in less space, for more CPU time to write and read it -- see [Columnstore Storage & Compression](../data/compression.md#for-the-columns-of-an-index).
 - **Vector columns**: the index kind (`ivf` or `hnsw`) decides how a search narrows -- an `ivf` index takes no sizing options (its number of clusters follows each segment's row count), `m` / `ef_construction` trade build time against query precision for an HNSW graph, and `quant` trades index size against recall (recoverable with `sdb_ann_rescore_width`) -- see [Vector Search](./vector-search.md).
 - **Partial indexes**: a `WHERE <predicate>` on `CREATE INDEX` keeps only matching rows in the index -- see [Partial indexes](../reference/sql/statements/create-index.md#partial-indexes).
 - Prefer `INCLUDE` over post-hoc materialization for columns you routinely return.

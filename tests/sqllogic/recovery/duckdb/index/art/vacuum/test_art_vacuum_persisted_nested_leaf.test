@@ -9,7 +9,7 @@ statement ok
 SET threads = 1;
 
 statement ok
-CREATE DATABASE leaf_db WITH (BLOCK_SIZE = 16384);
+CREATE DATABASE leaf_db;
 
 statement ok
 CREATE TABLE leaf_db.public.t AS SELECT i // 256 AS k, i AS id FROM range(338944) r(i);

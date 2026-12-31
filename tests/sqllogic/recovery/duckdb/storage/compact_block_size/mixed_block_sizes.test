@@ -3,14 +3,15 @@ control comparemode duckdb
 
 # description: Tests queries with mixed block sizes.
 
+# serened's databases have no block size, so they differ in the size of their row groups
 statement ok
-CREATE DATABASE small WITH (BLOCK_SIZE = 16384);
+CREATE DATABASE small WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
 CREATE TABLE small.public.tbl AS SELECT range AS i FROM range(10000);
 
 statement ok
-CREATE DATABASE large WITH (BLOCK_SIZE = 262144);
+CREATE DATABASE large WITH (ROW_GROUP_SIZE = 122880);
 
 statement ok
 CREATE TABLE large.public.tbl AS SELECT range AS i FROM range(10000);

@@ -1,0 +1,229 @@
+# Tables of both choices, and one whose choice changed between its parts, come back whole from a crash and from a
+# restart: rows on disk, rows still in memory, updates and deletes of both, and the choices themselves.
+control substitution on
+
+statement ok
+CREATE TYPE ccr_mood AS ENUM ('sad', 'ok', 'glad');
+
+statement ok
+CREATE MACRO ccr_n(n, k) AS (hash(n::BIGINT * k) >> 1)::BIGINT;
+
+statement ok
+CREATE MACRO ccr_rows(first, last, shift) AS TABLE
+SELECT i::INT AS i,
+       CASE WHEN n % 7 = 1 THEN NULL ELSE ccr_n(n, 3) % 2 = 0 END AS bool,
+       (ccr_n(n, 5) % 60000 - 30000)::SMALLINT AS small,
+       CASE WHEN n % 5 = 2 THEN NULL ELSE (ccr_n(n, 7) % 1000000)::INT END AS num,
+       ccr_n(n, 11) AS big,
+       ccr_n(n, 13)::HUGEINT * 100000000003 AS huge,
+       ccr_n(n, 13)::HUGEINT * 100000000003 AS huge_again,
+       md5(n::TEXT)::UUID AS uuid,
+       (ccr_n(n, 17) % 100000 / 7.0)::REAL AS real,
+       CASE WHEN n % 3 = 0 THEN NULL ELSE ccr_n(n, 19) % 1000000 / 100.0 END::DOUBLE AS price,
+       (ccr_n(n, 23) % 1000000 / 100.0)::DECIMAL(9,2) AS dec,
+       (ccr_n(n, 29)::HUGEINT * 1000003)::DECIMAL(38,6) AS wide_dec,
+       DATE '1990-01-01' + (ccr_n(n, 31) % 20000)::INT AS day,
+       TIMESTAMP '2020-01-01' + to_seconds(n * 60 + ccr_n(n, 37) % 60) AS at,
+       TIMESTAMPTZ '2020-01-01 00:00:00+00' + to_seconds(ccr_n(n, 41) % 100000000) AS at_tz,
+       to_seconds(ccr_n(n, 43) % 1000000) AS span,
+       'word ' || ccr_n(n, 47) % 3000 AS word,
+       CASE WHEN n % 50 = 3 THEN '' WHEN n % 50 = 4 THEN NULL WHEN n % 50 = 5 THEN 'no trace ' || n ELSE md5('trace' || n) END AS trace,
+       repeat(md5((n % 400)::TEXT) || ' ё ', 100) AS long,
+       ('\x' || md5('raw' || n))::BYTEA AS raw,
+       (['sad', 'ok', 'glad'])[1 + (ccr_n(n, 53) % 3)::INT]::ccr_mood AS mood,
+       ('{"id": ' || n || ', "name": "user ' || ccr_n(n, 59) % 1000 || '"}')::JSON AS doc,
+       range(ccr_n(n, 61) % 5) || [n, NULL] AS nums,
+       CASE WHEN n % 11 = 0 THEN NULL ELSE ['tag ' || ccr_n(n, 67) % 100, NULL, ''] END AS tags,
+       [ccr_n(n, 71) % 100 / 3.0, 0.5, n % 10, -1]::REAL[4] AS vec,
+       {'a': n, 'b': 'name ' || ccr_n(n, 73) % 100, 'c': [n % 3]} AS rec,
+       MAP {'key ' || n % 5: n, 'other': NULL} AS attrs,
+       CASE WHEN n % 3 = 0 THEN union_value(str := 's' || n)::UNION(num BIGINT, str TEXT) ELSE union_value(num := n)::UNION(num BIGINT, str TEXT) END AS uni,
+       CASE n % 4 WHEN 0 THEN n::VARIANT WHEN 1 THEN ('text ' || n)::VARIANT WHEN 2 THEN [n, 1]::VARIANT ELSE {'k': n}::VARIANT END AS var,
+       ccr_n(n, 79) % 500 AS code,
+       CASE WHEN n % 40000 < 25000 THEN ccr_n(n, 79) % 500 * 7919 % 100000 ELSE ccr_n(n, 83) % 100000 END AS follows
+FROM (SELECT i, i + shift AS n FROM range(first, last) r(i)) r;
+
+statement ok
+CREATE TABLE ccr_default WITH (compression = 'default', compaction_interval = 0) AS SELECT * FROM ccr_rows(0, 0, 0);
+
+statement ok
+CREATE TABLE ccr_compact WITH (compression = 'compact', compaction_interval = 0) AS SELECT * FROM ccr_rows(0, 0, 0);
+
+statement ok
+CREATE TABLE ccr_mixed WITH (compression = 'default', compaction_interval = 0) AS SELECT * FROM ccr_rows(0, 0, 0);
+
+statement ok
+ALTER TABLE ccr_mixed ALTER COLUMN word SET COMPRESSION compact, ALTER COLUMN doc SET COMPRESSION compact;
+
+statement ok
+CREATE VIEW ccr_expected AS
+SELECT * FROM ccr_rows(0, 40000, 0) WHERE i % 10 <> 4 AND i % 13 <> 6 UNION ALL
+SELECT * FROM ccr_rows(0, 40000, 1000000) WHERE i % 10 = 4 AND i % 13 <> 6;
+
+foreach table default compact mixed
+
+statement ok
+INSERT INTO ccr_${table} SELECT * FROM ccr_rows(0, 25000, 0);
+
+statement ok
+VACUUM (FLUSH_TABLE) ccr_${table};
+
+endloop
+
+statement ok
+ALTER TABLE ccr_mixed SET (compression = 'compact');
+
+foreach table default compact mixed
+
+statement ok
+INSERT INTO ccr_${table} SELECT * FROM ccr_rows(25000, 39000, 0);
+
+statement ok
+VACUUM (FLUSH_TABLE) ccr_${table};
+
+statement ok
+INSERT INTO ccr_${table} SELECT * FROM ccr_rows(39000, 40000, 0);
+
+statement ok
+DELETE FROM ccr_${table} WHERE i % 10 = 4;
+
+statement ok
+INSERT INTO ccr_${table} SELECT * FROM ccr_rows(0, 40000, 1000000) WHERE i % 10 = 4;
+
+statement ok
+UPDATE ccr_${table} SET word = NULL, follows = 0, tags = NULL WHERE i % 13 = 7;
+
+statement ok
+UPDATE ccr_${table} t SET word = r.word, follows = r.follows, tags = r.tags FROM ccr_expected r WHERE t.i = r.i AND t.i % 13 = 7;
+
+statement ok
+DELETE FROM ccr_${table} WHERE i % 13 = 6;
+
+endloop
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+----
+?column?
+1
+
+foreach table default compact mixed
+
+connection after_crash
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE t.i IS NULL OR e.i IS NULL) AS unmatched,
+       count(*) FILTER (WHERE t.bool IS DISTINCT FROM e.bool OR t.small IS DISTINCT FROM e.small OR t.num IS DISTINCT FROM e.num OR t.big IS DISTINCT FROM e.big
+           OR t.huge IS DISTINCT FROM e.huge OR t.huge_again IS DISTINCT FROM e.huge_again OR t.uuid IS DISTINCT FROM e.uuid OR t.real IS DISTINCT FROM e.real
+           OR t.price IS DISTINCT FROM e.price OR t.dec IS DISTINCT FROM e.dec OR t.wide_dec IS DISTINCT FROM e.wide_dec) AS wrong_numbers,
+       count(*) FILTER (WHERE t.day IS DISTINCT FROM e.day OR t.at IS DISTINCT FROM e.at OR t.at_tz IS DISTINCT FROM e.at_tz OR t.span IS DISTINCT FROM e.span) AS wrong_times,
+       count(*) FILTER (WHERE t.word IS DISTINCT FROM e.word OR t.trace IS DISTINCT FROM e.trace OR t.long IS DISTINCT FROM e.long OR t.raw IS DISTINCT FROM e.raw
+           OR t.mood IS DISTINCT FROM e.mood OR t.doc IS DISTINCT FROM e.doc) AS wrong_texts,
+       count(*) FILTER (WHERE t.nums IS DISTINCT FROM e.nums OR t.tags IS DISTINCT FROM e.tags OR t.vec IS DISTINCT FROM e.vec OR t.rec IS DISTINCT FROM e.rec
+           OR t.attrs IS DISTINCT FROM e.attrs OR t.uni IS DISTINCT FROM e.uni OR t.var IS DISTINCT FROM e.var) AS wrong_nested,
+       count(*) FILTER (WHERE t.code IS DISTINCT FROM e.code OR t.follows IS DISTINCT FROM e.follows) AS wrong_related
+FROM ccr_${table} t FULL JOIN ccr_expected e USING (i);
+----
+rows	unmatched	wrong_numbers	wrong_times	wrong_texts	wrong_nested	wrong_related
+36923	0	0	0	0	0	0
+
+endloop
+
+connection after_crash
+query
+SELECT relname, reloptions FROM pg_class WHERE relname IN ('ccr_default', 'ccr_compact', 'ccr_mixed') ORDER BY relname;
+----
+relname	reloptions
+ccr_compact	{compaction_interval=0,compression=compact}
+ccr_default	{compaction_interval=0,compression=default}
+ccr_mixed	{compaction_interval=0,compression=compact}
+
+connection after_crash
+query
+SELECT sql LIKE '%word VARCHAR USING COMPRESSION compact,%' AS word, sql LIKE '%doc JSON USING COMPRESSION compact,%' AS doc, sql LIKE '%trace VARCHAR,%' AS trace
+FROM sdb_tables() WHERE table_name = 'ccr_mixed';
+----
+word	doc	trace
+t	t	t
+
+# A change of the choice and a merge after the recovery, then a restart
+connection after_crash
+statement ok
+ALTER TABLE ccr_default SET (compression = 'compact');
+
+connection after_crash
+statement ok
+ALTER TABLE ccr_compact RESET (compression);
+
+foreach table default compact mixed
+
+connection after_crash
+statement ok
+DELETE FROM ccr_${table} WHERE i % 10 = 4;
+
+connection after_crash
+statement ok
+VACUUM (COMPACT_TABLE) ccr_${table};
+
+connection after_crash
+statement ok
+INSERT INTO ccr_${table} SELECT * FROM ccr_expected WHERE i % 10 = 4;
+
+endloop
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+connection after_crash
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+connection after_restart
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+----
+?column?
+1
+
+foreach table default compact mixed
+
+connection after_restart
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE t.i IS NULL OR e.i IS NULL) AS unmatched,
+       count(*) FILTER (WHERE t.bool IS DISTINCT FROM e.bool OR t.small IS DISTINCT FROM e.small OR t.num IS DISTINCT FROM e.num OR t.big IS DISTINCT FROM e.big
+           OR t.huge IS DISTINCT FROM e.huge OR t.huge_again IS DISTINCT FROM e.huge_again OR t.uuid IS DISTINCT FROM e.uuid OR t.real IS DISTINCT FROM e.real
+           OR t.price IS DISTINCT FROM e.price OR t.dec IS DISTINCT FROM e.dec OR t.wide_dec IS DISTINCT FROM e.wide_dec) AS wrong_numbers,
+       count(*) FILTER (WHERE t.day IS DISTINCT FROM e.day OR t.at IS DISTINCT FROM e.at OR t.at_tz IS DISTINCT FROM e.at_tz OR t.span IS DISTINCT FROM e.span) AS wrong_times,
+       count(*) FILTER (WHERE t.word IS DISTINCT FROM e.word OR t.trace IS DISTINCT FROM e.trace OR t.long IS DISTINCT FROM e.long OR t.raw IS DISTINCT FROM e.raw
+           OR t.mood IS DISTINCT FROM e.mood OR t.doc IS DISTINCT FROM e.doc) AS wrong_texts,
+       count(*) FILTER (WHERE t.nums IS DISTINCT FROM e.nums OR t.tags IS DISTINCT FROM e.tags OR t.vec IS DISTINCT FROM e.vec OR t.rec IS DISTINCT FROM e.rec
+           OR t.attrs IS DISTINCT FROM e.attrs OR t.uni IS DISTINCT FROM e.uni OR t.var IS DISTINCT FROM e.var) AS wrong_nested,
+       count(*) FILTER (WHERE t.code IS DISTINCT FROM e.code OR t.follows IS DISTINCT FROM e.follows) AS wrong_related
+FROM ccr_${table} t FULL JOIN ccr_expected e USING (i);
+----
+rows	unmatched	wrong_numbers	wrong_times	wrong_texts	wrong_nested	wrong_related
+36923	0	0	0	0	0	0
+
+endloop
+
+connection after_restart
+query
+SELECT relname, reloptions FROM pg_class WHERE relname IN ('ccr_default', 'ccr_compact', 'ccr_mixed') ORDER BY relname;
+----
+relname	reloptions
+ccr_compact	{compaction_interval=0}
+ccr_default	{compaction_interval=0,compression=compact}
+ccr_mixed	{compaction_interval=0,compression=compact}

@@ -108,13 +108,13 @@ statement ok
 CREATE TABLE iebo_words (id INTEGER PRIMARY KEY, body VARCHAR, note VARCHAR);
 
 statement ok
-CREATE INDEX iebo_words_idx ON iebo_words USING inverted (id, body included) INCLUDE (note included (compression = 'zstd'));
+CREATE INDEX iebo_words_idx ON iebo_words USING inverted (id, body included) INCLUDE (note included (compression = 'compact'));
 
 query
 SELECT pg_get_indexdef(i.indexrelid) AS def, i.indnatts, i.indnkeyatts FROM pg_index i WHERE i.indexrelid = 'iebo_words_idx'::regclass;
 ----
 def	indnatts	indnkeyatts
-CREATE INDEX iebo_words_idx ON public.iebo_words USING inverted (id, body included) INCLUDE (note included (compression = 'zstd'))	3	2
+CREATE INDEX iebo_words_idx ON public.iebo_words USING inverted (id, body included) INCLUDE (note included (compression = 'compact'))	3	2
 
 statement ok
 CREATE TABLE iebo_codes (id INTEGER, code VARCHAR, note VARCHAR);

@@ -6,7 +6,7 @@ control substitution on
 # description: Test storage with dictionary compression and a smaller block size.
 
 statement ok
-CREATE DATABASE db WITH (BLOCK_SIZE = 16384);
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
 CREATE TABLE db.public.t AS FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/rabo-anon.csv.gz', strict_mode=FALSE);

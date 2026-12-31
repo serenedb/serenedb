@@ -7,7 +7,7 @@ statement ok
 BEGIN TRANSACTION;
 
 statement ok
-CREATE DATABASE rollback WITH (BLOCK_SIZE = 16384);
+CREATE DATABASE rollback WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
 CREATE TABLE rollback.public.tbl AS SELECT range AS i FROM range(100);
@@ -17,4 +17,4 @@ ROLLBACK;
 
 # serened's ROLLBACK above removed the database it created, so the name is free again (sdb/pg/ddl/create_database_uncommitted_visibility.test)
 statement ok
-CREATE DATABASE rollback WITH (BLOCK_SIZE = 262144);
+CREATE DATABASE rollback WITH (ROW_GROUP_SIZE = 122880);

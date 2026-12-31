@@ -124,7 +124,7 @@ SHOW sdb_fault;
 ----
 db error: ERROR: unrecognized configuration parameter "sdb_fault"
 
-Did you mean: "default_block_size"
+Did you mean: "default_collation"
 
 
 connection c_ved user=evis_vedernikoff password=evis_pw

@@ -44,10 +44,9 @@ As an alternative to reconnecting, switch to the new database within the current
 
 | Option           | Description                                                                         | Default  |
 |------------------|-------------------------------------------------------------------------------------|----------|
-| `BLOCK_SIZE`     | The block size in bytes of the tables created in the database: a power of two from 16384 to 262144. | `262144` |
 | `ROW_GROUP_SIZE` | The number of rows in a row group of the tables created in the database: a multiple of 2048. | `122880` |
 
-The options are stored with the database and become the defaults of the tables created in it; a table's own `WITH (block_size = …)` or `WITH (row_group_size = …)` overrides them. Any other option is refused.
+The option is stored with the database and becomes the default of the tables created in it; a table's own `WITH (row_group_size = …)` overrides it. Any other option is refused.
 
 ## Tablespace
 

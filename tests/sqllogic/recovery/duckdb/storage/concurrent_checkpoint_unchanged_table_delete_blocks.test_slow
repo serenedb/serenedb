@@ -5,10 +5,9 @@ control substitution on
 
 # description: A delete committed while a checkpoint reuses its table's metadata keeps the persisted delete blocks
 
-# small blocks and one large row group: the persisted deletes below span several metadata blocks that hold
-# nothing else
+# one large row group: DuckDB's persisted deletes below span several metadata blocks that hold nothing else
 statement ok
-CREATE DATABASE db WITH (BLOCK_SIZE = 16384, ROW_GROUP_SIZE = 1048576);
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 1048576);
 
 statement ok
 CREATE TABLE db.public.test AS SELECT i, 'str' || i AS s FROM range(400000) t(i)

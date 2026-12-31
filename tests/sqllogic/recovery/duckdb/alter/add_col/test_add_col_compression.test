@@ -6,17 +6,18 @@ control comparemode duckdb
 statement ok
 CREATE TABLE compression_test(i INTEGER)
 
-statement error unrecognized value
+statement error invalid compression method "invalid"
 ALTER TABLE compression_test ADD COLUMN invalid INTEGER USING COMPRESSION invalid
 
+# DuckDB names a codec here; serened's compression is default or compact
 statement ok
-ALTER TABLE compression_test ADD COLUMN added INTEGER USING COMPRESSION UNCOMPRESSED DEFAULT 42
+ALTER TABLE compression_test ADD COLUMN added INTEGER USING COMPRESSION COMPACT DEFAULT 42
 
 statement ok
 INSERT INTO compression_test SELECT i, i FROM range(10000) t(i)
 
 query
-SELECT contains(sql, 'USING COMPRESSION Uncompressed')
+SELECT contains(sql, 'USING COMPRESSION compact')
 FROM sdb_tables()
 WHERE table_name = 'compression_test'
 ----

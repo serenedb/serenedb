@@ -1,0 +1,121 @@
+# Texts that turn from unique to repeating and back every thousand rows, bytes, texts far longer than the others, a
+# fourth distinct value after many rows, integers and decimals of every width; and a column whose values an update
+# replaces and a delete thins out before its table is merged again.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE flip WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord % 1300 < 1200 THEN 'u' || md5(ord::VARCHAR)
+              ELSE 'dup' || ((ord // 1300) % 7)::VARCHAR END AS v
+  FROM range(60000) t(ord);
+
+statement ok
+CREATE TABLE bytes WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, (CASE WHEN ord % 900 < 800 THEN 'sensor/' || md5(ord::VARCHAR)
+               ELSE 'sensor/dup' END)::BLOB AS v
+  FROM range(40000) t(ord);
+
+statement ok
+CREATE TABLE giants WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord % 5000 = 2500 THEN repeat('B', 60000) || ord::VARCHAR
+              ELSE 'row' || md5(ord::VARCHAR) END AS v
+  FROM range(20000) t(ord);
+
+statement ok
+CREATE TABLE fourth WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord < 49000 THEN 'k' || (ord % 3)::VARCHAR
+              ELSE 'k' || (ord % 4)::VARCHAR END AS v
+  FROM range(52000) t(ord);
+
+statement ok
+CREATE TABLE widths WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, (ord % 100)::TINYINT AS t1, (ord % 30000)::SMALLINT AS t2, ord::INTEGER AS t4,
+         ord::BIGINT * 1000 AS t8, ord::HUGEINT * 100000000000000 AS t16,
+         (ord * 0.001)::DECIMAL(18,3) AS dec18
+  FROM range(300000) t(ord);
+
+statement ok
+CREATE TABLE replaced WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, 'c' || lpad((ord // 8)::VARCHAR, 7, '0') || chr(31) || substr(md5(ord::VARCHAR), 1, 12) AS v
+  FROM range(34600) t(ord);
+
+foreach table flip bytes giants fourth widths replaced
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table};
+
+endloop
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression FROM pragma_storage_info('widths') GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+dec18	Numbers
+ord	Numbers
+t1	Numbers
+t16	Numbers
+t2	Numbers
+t4	Numbers
+t8	Numbers
+
+statement ok
+UPDATE replaced SET v = 'UPD' || md5((ord * 31)::VARCHAR) WHERE ord % 5 = 0;
+
+statement ok
+VACUUM (FLUSH_TABLE) replaced;
+
+statement ok
+DELETE FROM replaced WHERE ord % 10 = 3;
+
+statement ok
+INSERT INTO replaced SELECT ord, 'c' || lpad((ord // 8)::VARCHAR, 7, '0') || chr(31) || substr(md5(ord::VARCHAR), 1, 12) FROM range(34600, 34603) t(ord);
+
+statement ok
+VACUUM (COMPACT_TABLE) replaced;
+
+query
+SELECT 'bytes' AS shape, count(*) AS n,
+       count(*) FILTER (WHERE v IS DISTINCT FROM (CASE WHEN ord % 900 < 800 THEN 'sensor/' || md5(ord::VARCHAR) ELSE 'sensor/dup' END)::BLOB) AS wrong
+  FROM bytes
+UNION ALL SELECT 'flip', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord % 1300 < 1200 THEN 'u' || md5(ord::VARCHAR) ELSE 'dup' || ((ord // 1300) % 7)::VARCHAR END)
+  FROM flip
+UNION ALL SELECT 'fourth', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord < 49000 THEN 'k' || (ord % 3)::VARCHAR ELSE 'k' || (ord % 4)::VARCHAR END)
+  FROM fourth
+UNION ALL SELECT 'giants', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord % 5000 = 2500 THEN repeat('B', 60000) || ord::VARCHAR ELSE 'row' || md5(ord::VARCHAR) END)
+  FROM giants
+UNION ALL SELECT 'replaced', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord % 5 = 0 AND ord < 34600 THEN 'UPD' || md5((ord * 31)::VARCHAR)
+                                                      ELSE 'c' || lpad((ord // 8)::VARCHAR, 7, '0') || chr(31) || substr(md5(ord::VARCHAR), 1, 12) END)
+  FROM replaced
+UNION ALL SELECT 'widths', count(*),
+       count(*) FILTER (WHERE t1 IS DISTINCT FROM (ord % 100)::TINYINT OR t2 IS DISTINCT FROM (ord % 30000)::SMALLINT OR t4 IS DISTINCT FROM ord::INTEGER
+            OR t8 IS DISTINCT FROM ord::BIGINT * 1000 OR t16 IS DISTINCT FROM ord::HUGEINT * 100000000000000 OR dec18 IS DISTINCT FROM (ord * 0.001)::DECIMAL(18,3))
+  FROM widths
+ORDER BY shape;
+----
+shape	n	wrong
+bytes	40000	0
+flip	60000	0
+fourth	52000	0
+giants	20000	0
+replaced	31143	0
+widths	300000	0
+
+query
+SELECT (SELECT count(*) FROM replaced WHERE ord % 10 = 3 AND ord < 34600) AS deleted_rows, (SELECT count(DISTINCT row_group_id) FROM pragma_storage_info('replaced')) AS segments;
+----
+deleted_rows	segments
+0	1
+
+statement ok
+DROP TABLE flip, bytes, giants, fourth, widths, replaced;
+
+endloop

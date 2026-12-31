@@ -46,7 +46,7 @@ An inverted index is created with [`CREATE INDEX`](../reference/sql/statements/c
 
 <SqlLogicTest id="search/index/example_001" />
 
-This page covers the concepts. For the complete `CREATE INDEX … USING inverted` grammar — every operator-class option, `INCLUDE` codec, index `WITH` option and supported column type — see the [statement reference](../reference/sql/statements/create-index.md).
+This page covers the concepts. For the complete `CREATE INDEX … USING inverted` grammar — every operator-class option, `INCLUDE` option, index `WITH` option and supported column type — see the [statement reference](../reference/sql/statements/create-index.md).
 
 A trailing `WHERE <predicate>` builds a [partial index](../reference/sql/statements/create-index.md#partial-indexes) that contains only the matching rows; DML keeps membership current as rows cross the predicate boundary.
 

@@ -1,0 +1,123 @@
+# UUIDs in sequence with and without one far-off value, enums, the fields of records and the keys and values of maps
+# in large parts; and a table whose parts a large delete thins out before they are merged into one.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TYPE nm_mood AS ENUM ('ok', 'warn', 'crit', 'dead');
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE uuid_enum WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord,
+         CASE WHEN ord = 580000 THEN 'ffffffff-ffff-4fff-8fff-ffffffffffff'::UUID
+              ELSE ('00000000-0000-4000-8000-' || lpad(to_hex(ord), 12, '0'))::UUID END AS u,
+         ('00000000-0000-4000-8000-' || lpad(to_hex(ord), 12, '0'))::UUID AS u2,
+         ((['ok','warn','crit','dead'])[1 + (ord % 4)::INT])::nm_mood AS m
+  FROM range(600000) t(ord);
+
+statement ok
+VACUUM (FLUSH_TABLE) uuid_enum;
+
+statement ok
+CREATE TABLE struct_map WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord,
+         {'name': CASE WHEN ord % 900 < 800 THEN md5(ord::VARCHAR) ELSE 'flip' END,
+          'kind': 'k' || (ord % 30)::VARCHAR} AS st,
+         MAP(['a', 'b'], [md5((ord * 3)::VARCHAR), 'v' || (ord % 20)::VARCHAR]) AS mp
+  FROM range(120000) t(ord);
+
+statement ok
+VACUUM (FLUSH_TABLE) struct_map;
+
+statement ok
+CREATE TABLE vac (ord BIGINT, v TEXT) WITH (compression = '${compression}', compaction_interval = 0);
+
+foreach part 0 1 2 3 4
+
+statement ok
+INSERT INTO vac SELECT ord, 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR) FROM range(${part} * 120000, ${part} * 120000 + 120000) t(ord);
+
+statement ok
+VACUUM (FLUSH_TABLE) vac;
+
+endloop
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('vac');
+----
+segments
+5
+
+statement ok
+DELETE FROM vac WHERE ord % 10 != 0 OR (ord >= 300000 AND ord < 400000);
+
+statement ok
+VACUUM (COMPACT_TABLE) vac;
+
+query
+SELECT count(DISTINCT row_group_id) AS segments, string_agg(DISTINCT compression, ',') FILTER (WHERE column_name = 'v') AS compression, sum(count) FILTER (WHERE column_name = 'v') AS rows
+FROM pragma_storage_info('vac');
+----
+segments	compression	rows
+1	Texts	50000
+
+query
+SELECT 'struct_map' AS shape, count(*) AS n,
+       count(*) FILTER (WHERE st IS DISTINCT FROM {'name': CASE WHEN ord % 900 < 800 THEN md5(ord::VARCHAR) ELSE 'flip' END,
+                                                   'kind': 'k' || (ord % 30)::VARCHAR}
+                           OR mp IS DISTINCT FROM MAP(['a', 'b'], [md5((ord * 3)::VARCHAR), 'v' || (ord % 20)::VARCHAR])) AS wrong
+  FROM struct_map
+UNION ALL SELECT 'uuid_enum', count(*),
+       count(*) FILTER (WHERE u IS DISTINCT FROM CASE WHEN ord = 580000 THEN 'ffffffff-ffff-4fff-8fff-ffffffffffff'::UUID
+                                                      ELSE ('00000000-0000-4000-8000-' || lpad(to_hex(ord), 12, '0'))::UUID END
+                           OR u2 IS DISTINCT FROM ('00000000-0000-4000-8000-' || lpad(to_hex(ord), 12, '0'))::UUID
+                           OR m IS DISTINCT FROM ((['ok','warn','crit','dead'])[1 + (ord % 4)::INT])::nm_mood)
+  FROM uuid_enum
+UNION ALL SELECT 'vac', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM 'g' || lpad((ord // 8)::VARCHAR, 7, '0') || md5(ord::VARCHAR))
+  FROM vac
+ORDER BY shape;
+----
+shape	n	wrong
+struct_map	120000	0
+uuid_enum	600000	0
+vac	50000	0
+
+query
+SELECT min(ord) AS lo, max(ord) AS hi, count(*) FILTER (WHERE ord >= 300000 AND ord < 400000) AS band_left FROM vac;
+----
+lo	hi	band_left
+0	599990	0
+
+query
+SELECT (SELECT ord FROM uuid_enum WHERE u = 'ffffffff-ffff-4fff-8fff-ffffffffffff') AS far_off,
+       (SELECT ord FROM uuid_enum WHERE u2 = '00000000-0000-4000-8000-00000008d9a0') AS in_sequence, (SELECT count(*) FROM uuid_enum WHERE m = 'crit') AS crit;
+----
+far_off	in_sequence	crit
+580000	580000	150000
+
+# One far-off UUID costs a column in sequence next to nothing
+query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression, sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) < 1000000 AS small
+FROM pragma_storage_info('uuid_enum', include_segment_info = true) WHERE column_name IN ('u', 'u2', 'm') GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression	small
+m	Numbers	t
+u	Numbers	t
+u2	Numbers	t
+
+query
+SELECT column_name, count(DISTINCT column_path) AS texts FROM pragma_storage_info('struct_map') WHERE segment_type = 'VARCHAR' AND compression = 'Texts' GROUP BY column_name ORDER BY column_name;
+----
+column_name	texts
+mp	2
+st	2
+
+statement ok
+DROP TABLE uuid_enum, struct_map, vac;
+
+endloop

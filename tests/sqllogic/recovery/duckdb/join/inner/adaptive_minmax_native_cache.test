@@ -16,7 +16,7 @@ statement ok
 SET dynamic_or_filter_threshold=0;
 
 statement ok
-CREATE DATABASE native_cache WITH (BLOCK_SIZE = 16384);
+CREATE DATABASE native_cache;
 
 statement ok
 USE native_cache;

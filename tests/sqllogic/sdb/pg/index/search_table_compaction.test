@@ -234,10 +234,10 @@ HINT: The parameter has the type UINTEGER.
 
 
 statement error
-CREATE TABLE sc_word WITH (block_size = large) AS SELECT 1 AS id
+CREATE TABLE sc_word WITH (compression = large) AS SELECT 1 AS id
 ----
-db error: ERROR: invalid value for parameter "block_size": "large"
-HINT: The parameter has the type UINTEGER.
+db error: ERROR: invalid compression method "large"
+HINT: Use default or compact.
 
 
 statement error

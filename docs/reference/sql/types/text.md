@@ -3,7 +3,7 @@ redirect_from:
     - /docs/sql/data_types/text
 title: "Text type: VARCHAR, TEXT and strings"
 sidebar_label: Text
-description: "Store strings in VARCHAR columns, also called TEXT or STRING. Limit length with a CHECK constraint, pick a compression codec, and write special characters."
+description: "Store strings in VARCHAR columns, also called TEXT or STRING. Limit length with a CHECK constraint, store a column compactly, and write special characters."
 split: headings
 sidebar_position: 2
 ---
@@ -30,14 +30,13 @@ If you wish to restrict the number of characters in a `VARCHAR` column for data 
 
 The `VARCHAR` field allows storage of Unicode characters. Internally, the data is encoded as UTF-8.
 
-## Specifying a Compression Type
+## Compression {#specifying-a-compression-type}
 
-You can specify a compression type for a string with the `USING COMPRESSION` clause.
-For example, to apply zstd compression, run:
+Text columns are stored compressed. `USING COMPRESSION compact` stores a column in less disk space, for more CPU time to write and read it:
 
 <SqlLogicTest id="reference/sql/types/text/example_002" />
 
-The codecs a text column takes, and the level some of them accept, are listed in [Columnstore Storage & Compression](../../../data/compression.md#codecs).
+[Columnstore Storage & Compression](../../../data/compression.md) tells when that pays, and which texts take the least space.
 
 ## Text Type Values
 

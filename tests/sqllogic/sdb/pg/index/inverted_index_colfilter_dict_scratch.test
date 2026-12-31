@@ -1,15 +1,9 @@
-# Regression for the filter-only dict-compressed VARCHAR scratch: HitBatcher /
-# FullScanner reuse one scratch Vector across emit windows. A full 2048-doc
-# window takes DictFSSTFilter's dictionary path, which turns the scratch into a
-# DICTIONARY vector over the codec's cached buffers; the following partial
-# window (block/segment tail) takes the fallback StringScan, whose FlatVector
-# writes then land in the dictionary's selection buffer (D_ASSERT on a dev
-# build, silent heap smash in release). TableFilterDocIterator resets its
-# scratch from a VectorCache per block and is not affected.
+# A filter on an included text column that isn't in the result, over windows of
+# hits that end in a partial one: such a window once wrote over the buffers of
+# the full window before it.
 #
-# tag is INCLUDE-only, low-cardinality (dictionary-compressed), FILTERED but
-# NOT projected; the text term matches every row, so the streaming windows are
-# dense: two full 2048 windows, then a 904-row tail.
+# tag holds four different texts, and the text term matches every row, so the
+# windows are dense: two full ones of 2048 rows, then a tail of 904.
 
 hash-threshold 100
 

@@ -1,0 +1,161 @@
+# The length of a text, its bytes, its first characters and whether it is empty are the same however its row is read: by
+# a scan, by its key, among the first rows of an order, as a hit of an index, and in a table with deleted rows.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE MACRO kind(name, i) AS CASE name
+    WHEN 'words' THEN 'word ' || i
+    WHEN 'shape' THEN md5(i::TEXT)
+    WHEN 'mixed' THEN CASE WHEN i % 11 = 0 THEN NULL WHEN i % 13 = 0 THEN '' WHEN i % 17 = 0 THEN 'другое ' || i ELSE md5(i::TEXT) END
+    WHEN 'few' THEN CASE WHEN i % 10 = 0 THEN '' ELSE repeat('слово ', (i % 7)::INT) || i % 10 END
+    WHEN 'long' THEN repeat(md5((i % 3000)::TEXT) || ' ё ', 60)
+    WHEN 'same' THEN 'одно и то же'
+END;
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY text_lengths_words AS split_text(case := 'lower') WITH (frequency);
+
+foreach compression default compact
+
+foreach name words shape mixed few long same
+
+statement ok
+CREATE TABLE lengths (i INT PRIMARY KEY, ord INT, tag TEXT, t TEXT) WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+CREATE INDEX lengths_idx ON lengths USING inverted (tag text_lengths_words) INCLUDE (i, t);
+
+statement ok
+INSERT INTO lengths SELECT i, (i * 7919 % 20011)::INT, CASE WHEN i % 2500 = 3 THEN 'rare common' ELSE 'common' END, kind('${name}', i) FROM range(20000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) lengths;
+
+query
+SELECT count(*) FILTER (WHERE length IS DISTINCT FROM length(kind('${name}', i))) AS wrong FROM (SELECT i, length(t) AS length FROM lengths) s;
+----
+wrong
+0
+
+query
+SELECT count(*) FILTER (WHERE bytes IS DISTINCT FROM octet_length(kind('${name}', i))) AS wrong FROM (SELECT i, octet_length(t) AS bytes FROM lengths) s;
+----
+wrong
+0
+
+query
+SELECT i, length(t) IS NOT DISTINCT FROM length(kind('${name}', i)) AS length FROM lengths WHERE i IN (1, 13, 17, 1700, 19999) ORDER BY i;
+----
+i	length
+1	t
+13	t
+17	t
+1700	t
+19999	t
+
+query
+SELECT i, octet_length(t) IS NOT DISTINCT FROM octet_length(kind('${name}', i)) AS bytes FROM lengths WHERE i IN (1, 13, 17, 1700, 19999) ORDER BY i;
+----
+i	bytes
+1	t
+13	t
+17	t
+1700	t
+19999	t
+
+query
+SELECT i, (t = '') IS NOT DISTINCT FROM (kind('${name}', i) = '') AS empty FROM lengths WHERE i IN (1, 13, 17, 1700, 19999) ORDER BY i;
+----
+i	empty
+1	t
+13	t
+17	t
+1700	t
+19999	t
+
+query
+SELECT i, left(t, 5) IS NOT DISTINCT FROM left(kind('${name}', i), 5) AS start FROM lengths WHERE i IN (1, 13, 17, 1700, 19999) ORDER BY i;
+----
+i	start
+1	t
+13	t
+17	t
+1700	t
+19999	t
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE length IS DISTINCT FROM length(kind('${name}', i))) AS wrong
+FROM (SELECT i, length(t) AS length FROM lengths ORDER BY ord LIMIT 20) s;
+----
+rows	wrong
+20	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE bytes IS DISTINCT FROM octet_length(kind('${name}', i))) AS wrong
+FROM (SELECT i, octet_length(t) AS bytes FROM lengths ORDER BY ord LIMIT 20) s;
+----
+rows	wrong
+20	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE length IS DISTINCT FROM length(kind('${name}', i))) AS wrong
+FROM (SELECT i, length(t) AS length FROM lengths_idx WHERE tag @@ 'rare') s;
+----
+rows	wrong
+8	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE bytes IS DISTINCT FROM octet_length(kind('${name}', i))) AS wrong
+FROM (SELECT i, octet_length(t) AS bytes FROM lengths_idx WHERE tag @@ 'rare') s;
+----
+rows	wrong
+8	0
+
+query
+SELECT (SELECT sum(length(t)) FROM lengths WHERE i % 7 = 1) = (SELECT sum(length(kind('${name}', i))) FROM range(20000) r(i) WHERE i % 7 = 1) AS sum_of_lengths,
+       (SELECT count(*) FROM lengths WHERE length(t) > 30) = (SELECT count(*) FROM range(20000) r(i) WHERE length(kind('${name}', i)) > 30) AS longer,
+       (SELECT count(*) FROM lengths WHERE t <> '') = (SELECT count(*) FROM range(20000) r(i) WHERE kind('${name}', i) <> '') AS not_empty;
+----
+sum_of_lengths	longer	not_empty
+t	t	t
+
+statement ok
+DELETE FROM lengths WHERE i % 9 = 2;
+
+statement ok
+UPDATE lengths SET t = 'ё' || i WHERE i % 1000 = 4;
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE length IS DISTINCT FROM CASE WHEN i % 1000 = 4 THEN length('ё' || i) ELSE length(kind('${name}', i)) END) AS wrong
+FROM (SELECT i, length(t) AS length FROM lengths) s;
+----
+rows	wrong
+17778	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE bytes IS DISTINCT FROM CASE WHEN i % 1000 = 4 THEN octet_length('ё' || i) ELSE octet_length(kind('${name}', i)) END) AS wrong
+FROM (SELECT i, octet_length(t) AS bytes FROM lengths) s;
+----
+rows	wrong
+17778	0
+
+query
+SELECT i, length(t) IS NOT DISTINCT FROM CASE WHEN i % 1000 = 4 THEN length('ё' || i) ELSE length(kind('${name}', i)) END AS length
+FROM lengths WHERE i IN (1, 2, 13, 1004, 1700, 19999) ORDER BY i;
+----
+i	length
+1	t
+13	t
+1004	t
+1700	t
+19999	t
+
+statement ok
+DROP TABLE lengths;
+
+endloop
+
+endloop

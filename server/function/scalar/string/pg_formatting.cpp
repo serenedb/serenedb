@@ -33,7 +33,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
@@ -70,6 +69,7 @@
 #include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
+#include "server/function/scalar/date/civil_write.hpp"
 #include "server/function/scalar/string/roman.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar_function.hpp"
@@ -1394,14 +1394,8 @@ std::optional<DigitRun> DigitsOf(DchKey key) {
   }
 }
 
-struct PartValues {
-  civil::Word word;
-  uint8_t part;
-  int32_t first;
-  int32_t last;
-};
-
-std::optional<PartValues> ValuesOf(DchKey key) {
+std::optional<civil::PartValues> ValuesOf(DchKey key) {
+  using civil::PartValues;
   using enum DchKey;
   using enum civil::Word;
   switch (key) {
@@ -1447,7 +1441,7 @@ std::optional<PartValues> ValuesOf(DchKey key) {
   }
 }
 
-TmToChar TmWith(const PartValues& values, int32_t value) {
+TmToChar TmWith(const civil::PartValues& values, int32_t value) {
   constexpr int32_t kDayBeforeMonday = 3;
   TmToChar tm;
   if (values.word == civil::Word::kDay) {
@@ -1475,78 +1469,8 @@ bool IsEraKey(DchKey key) {
          key == kBcPeriodsLower;
 }
 
-struct WritePlan {
-  std::vector<civil::Segment> segments;
-  std::vector<std::vector<civil::Name>> tables;
-  std::array<civil::Word, 4> digit_words{};
-  uint8_t digit_word_count = 0;
-  civil::WordSet words = 0;
-  uint32_t size = 0;
-  int64_t first = civil::kFirstMicros;
-  int64_t last = civil::kLastMicros;
-};
-
-civil::Segment& OpenSegment(WritePlan& plan) {
-  if (plan.segments.empty() || plan.segments.back().names ||
-      plan.segments.back().size == civil::kSegmentBytes) {
-    plan.segments.emplace_back();
-  }
-  return plan.segments.back();
-}
-
-void AddText(WritePlan& plan, std::string_view text) {
-  for (const char c : text) {
-    auto& segment = OpenSegment(plan);
-    segment.text[segment.size++] = static_cast<uint8_t>(c);
-    ++plan.size;
-  }
-}
-
-bool AddDigits(WritePlan& plan, const DigitRun& run) {
-  const auto words = std::span{plan.digit_words}.first(plan.digit_word_count);
-  const auto index =
-    static_cast<size_t>(absl::c_find(words, run.word) - words.begin());
-  if (index == words.size()) {
-    if (index == plan.digit_words.size()) {
-      return false;
-    }
-    plan.digit_words[plan.digit_word_count++] = run.word;
-    plan.words |= civil::Only(run.word);
-  }
-  for (uint8_t i = 0; i < run.count; ++i) {
-    auto& segment = OpenSegment(plan);
-    segment.digits[index / 2][segment.size] =
-      static_cast<uint8_t>(index % 2 * civil::kDigitsPerWord + run.first + i);
-    segment.text[segment.size++] = '0';
-    ++plan.size;
-  }
-  return true;
-}
-
-void AddNames(WritePlan& plan, const DchNode& node, bool is_interval,
-              const PartValues& values) {
-  auto& table = plan.tables.emplace_back(values.last + 1);
-  size_t longest = 0;
-  for (int32_t value = values.first; value <= values.last; ++value) {
-    auto& name = table[value];
-    auto* const text = name.text.data();
-    const auto size = static_cast<size_t>(
-      DchToChar({&node, 1}, is_interval, TmWith(values, value), text) - text);
-    SDB_ASSERT(size <= name.text.size());
-    name.size = static_cast<uint8_t>(size);
-    longest = std::max(longest, size);
-  }
-  plan.segments.push_back({
-    .names = table.data(),
-    .word = values.word,
-    .part = values.part,
-  });
-  plan.words |= civil::Only(values.word);
-  plan.size += static_cast<uint32_t>(longest);
-}
-
-bool AddNode(WritePlan& plan, const DchNode& node, bool is_interval,
-             const TmToChar& constants) {
+bool AddNode(civil::WritePlanner& planner, const DchNode& node,
+             bool is_interval, const TmToChar& constants) {
   if (node.type == NodeType::kAction) {
     using enum DchKey;
     const auto key = node.key->id;
@@ -1555,27 +1479,30 @@ bool AddNode(WritePlan& plan, const DchNode& node, bool is_interval,
     if (const auto run = DigitsOf(key); run && !ordinal) {
       if (!fill_mode || run->count == 1 ||
           run->word == civil::Word::kFraction) {
-        return AddDigits(plan, *run);
+        return planner.AddDigits(*run);
       }
       if (key == kYyyy) {
-        plan.first = duckdb::Timestamp::FromDatetime(
-                       duckdb::Date::FromDate(1000, 1, 1), duckdb::dtime_t{0})
-                       .value;
-        return AddDigits(plan, *run);
+        planner.StartAt(
+          duckdb::Timestamp::FromDatetime(duckdb::Date::FromDate(1000, 1, 1),
+                                          duckdb::dtime_t{0})
+            .value);
+        return planner.AddDigits(*run);
       }
     }
     if (key == kYCommaYyy && !ordinal && !fill_mode) {
-      if (!AddDigits(plan, {civil::Word::kDate, 0, 1})) {
+      if (!planner.AddDigits({civil::Word::kDate, 0, 1})) {
         return false;
       }
-      AddText(plan, ",");
-      return AddDigits(plan, {civil::Word::kDate, 1, 3});
+      planner.AddText(",");
+      return planner.AddDigits({civil::Word::kDate, 1, 3});
     }
     if (const auto values = ValuesOf(key)) {
       if (is_interval && !(civil::Only(values->word) & civil::kTimeOfDay)) {
         return false;
       }
-      AddNames(plan, node, is_interval, *values);
+      planner.AddNames(*values, [&](int32_t value, char* out) {
+        return DchToChar({&node, 1}, is_interval, TmWith(*values, value), out);
+      });
       return true;
     }
     if (key != kFx && (is_interval || (!IsZoneKey(key) && !IsEraKey(key)))) {
@@ -1585,49 +1512,26 @@ bool AddNode(WritePlan& plan, const DchNode& node, bool is_interval,
   std::array<char, kDchMaxItemSize> text;
   const auto* const end =
     DchToChar({&node, 1}, is_interval, constants, text.data());
-  AddText(plan, {text.data(), static_cast<size_t>(end - text.data())});
+  planner.AddText({text.data(), static_cast<size_t>(end - text.data())});
   return true;
 }
 
-void MakeInlined(civil::Segment& segment, uint32_t size) {
-  const auto prepend = [](irs::simd::U8x16& bytes, uint32_t header) {
-    bytes = std::bit_cast<irs::simd::U8x16>(
-      std::bit_cast<unsigned __int128>(bytes) << 32 | header);
-  };
-  prepend(segment.text, size);
-  for (auto& digits : segment.digits) {
-    prepend(digits, 0x0101'0101U * civil::kNoDigit);
-  }
-}
-
-std::optional<WritePlan> PlanWrite(std::span<const DchNode> nodes,
-                                   bool is_interval,
-                                   const TmToChar& constants) {
-  WritePlan plan;
+std::optional<civil::WritePlan> PlanWrite(std::span<const DchNode> nodes,
+                                          bool is_interval,
+                                          const TmToChar& constants) {
+  civil::WritePlanner planner;
   for (const auto& node : nodes) {
-    if (!AddNode(plan, node, is_interval, constants)) {
+    if (!AddNode(planner, node, is_interval, constants)) {
       return std::nullopt;
     }
   }
-  if (plan.segments.empty() ||
-      (is_interval && (plan.words & ~civil::kTimeOfDay) != 0)) {
-    return std::nullopt;
-  }
-  if (is_interval) {
-    plan.first = 0;
-    plan.last = kUsecsPerDay - 1;
-  }
-  if (plan.words == 0) {
-    plan.words = civil::Only(civil::Word::kClock);
-  }
-  if (plan.digit_word_count == 0) {
-    plan.digit_words[plan.digit_word_count++] =
-      static_cast<civil::Word>(std::countr_zero(plan.words));
-  }
-  absl::c_fill(std::span{plan.digit_words}.subspan(plan.digit_word_count),
-               plan.digit_words.front());
-  if (plan.tables.empty() && plan.size <= duckdb::string_t::INLINE_LENGTH) {
-    MakeInlined(plan.segments.front(), plan.size);
+  auto plan = std::move(planner).Plan();
+  if (plan && is_interval) {
+    if ((plan->words & ~civil::kTimeOfDay) != 0) {
+      return std::nullopt;
+    }
+    plan->first = 0;
+    plan->last = kUsecsPerDay - 1;
   }
   return plan;
 }
@@ -3348,7 +3252,7 @@ NumberText PrepareFloat(T value, NumDesc& num) {
 struct WriteTemplate {
   struct OffsetPlan {
     int64_t offset;
-    std::optional<WritePlan> plan;
+    std::optional<civil::WritePlan> plan;
   };
 
   explicit WriteTemplate(std::string_view text)
@@ -3357,7 +3261,7 @@ struct WriteTemplate {
         return node.type == NodeType::kAction && IsZoneKey(node.key->id);
       })} {}
 
-  const WritePlan* PlanFor(bool is_interval, const TmToChar& constants) {
+  const civil::WritePlan* PlanFor(bool is_interval, const TmToChar& constants) {
     const int64_t offset = has_zone ? constants.tm_gmtoff : 0;
     auto it = absl::c_find_if(
       plans, [&](const OffsetPlan& known) { return known.offset == offset; });
@@ -3598,76 +3502,9 @@ duckdb::string_t FormatRow(duckdb::ArenaAllocator& heap,
   });
 }
 
-void FormatRows(const WritePlan& plan, civil::RowWords& words, int64_t* micros,
-                size_t rows, duckdb::ArenaAllocator& heap,
-                duckdb::string_t* out) {
-  const auto rounded = duckdb::AlignValue<size_t, civil::kRowStep>(rows);
-  std::fill(micros + rows, micros + rounded, micros[0]);
-  words.Fill(micros, rounded, plan.words);
-  civil::WordColumns digits;
-  absl::c_transform(plan.digit_words, digits.begin(),
-                    [&](civil::Word word) { return words[word]; });
-  const bool wide = plan.digit_word_count > 2;
-  const bool inlined = plan.size <= duckdb::string_t::INLINE_LENGTH;
-  if (plan.tables.empty()) {
-    const size_t bytes =
-      inlined ? 0 : rounded * plan.size + civil::kSegmentBytes;
-    civil::WriteFixedRows(digits, wide, rounded, plan.segments, plan.size,
-                          reinterpret_cast<char*>(heap.Allocate(bytes)), out);
-    heap.ShrinkHead(inlined ? 0 : bytes - rows * plan.size);
-    return;
-  }
-  std::array<char, civil::kMaxRows * duckdb::string_t::INLINE_LENGTH +
-                     civil::kSegmentBytes>
-    inlined_text;
-  const size_t bytes = rows * plan.size + civil::kSegmentBytes;
-  char* const text = inlined ? inlined_text.data()
-                             : reinterpret_cast<char*>(heap.Allocate(bytes));
-  std::array<uint32_t, civil::kMaxRows> sizes;
-  const char* const end = civil::WriteRows(digits, wide, words, rows,
-                                           plan.segments, text, sizes.data());
-  if (!inlined) {
-    heap.ShrinkHead(static_cast<size_t>(text + bytes - end));
-  }
-  const char* begin = text;
-  for (size_t i = 0; i < rows; ++i) {
-    out[i] = duckdb::string_t{begin, sizes[i]};
-    begin += sizes[i];
-  }
-}
-
-using RowList = std::array<uint16_t, civil::kMaxRows>;
-
-constexpr RowList kAllRows = [] {
-  RowList rows;
-  std::iota(rows.begin(), rows.end(), uint16_t{0});
-  return rows;
-}();
-
-size_t TakeIrregular(std::span<int64_t> micros, const WritePlan& plan,
-                     RowList& irregular) {
-  const auto first = plan.first;
-  const auto last = plan.last;
-  bool regular = true;
-  for (const auto value : micros) {
-    regular &= civil::IsWithin(value, first, last);
-  }
-  if (regular) {
-    return 0;
-  }
-  size_t count = 0;
-  for (size_t i = 0; i < micros.size(); ++i) {
-    const bool taken = !civil::IsWithin(micros[i], first, last);
-    irregular[count] = static_cast<uint16_t>(i);
-    count += taken;
-    micros[i] = taken ? first : micros[i];
-  }
-  return count;
-}
-
 template<typename Same, typename Write>
 void ForEachGroup(std::span<uint16_t> rows, Same&& same, Write&& write) {
-  RowList group;
+  civil::RowList group;
   while (!rows.empty()) {
     const auto first = rows.front();
     size_t size = 0;
@@ -3729,11 +3566,9 @@ void ToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   const bool one_format =
     args.data[1].GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
     !formats->Empty();
-  civil::RowWords words;
-  civil::Column<int64_t> micros;
-  civil::Column<int64_t> group_micros;
+  civil::RowWriter writer{heap};
+  auto& micros = writer.micros;
   std::array<int64_t, civil::kMaxRows> offsets{};
-  std::array<duckdb::string_t, civil::kMaxRows> group_texts;
   for (size_t begin = 0; begin < args.size(); begin += civil::kMaxRows) {
     const auto count = std::min<size_t>(civil::kMaxRows, args.size() - begin);
     const auto value_of = [&](size_t row) -> const T& {
@@ -3745,7 +3580,7 @@ void ToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     for (size_t row = 0; row < count; ++row) {
       micros[row] = MicrosOf(value_of(row));
     }
-    auto rows = kAllRows;
+    auto rows = civil::kAllRows;
     size_t used = count;
     if (!one_format || !inputs[0].validity.CannotHaveNull()) {
       used = 0;
@@ -3773,17 +3608,6 @@ void ToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       one_offset = local.zone->ToWalls({micros.data(), count}, offsets.data());
     }
     const auto write = [&](std::span<const uint16_t> group) {
-      auto* walls = micros.data();
-      auto* out = texts + begin;
-      if (group.size() != count) {
-        for (size_t i = 0; i < group.size(); ++i) {
-          group_micros[i] = micros[group[i]];
-        }
-        walls = group_micros.data();
-      }
-      if (group.size() != count || count % civil::kRowStep != 0) {
-        out = group_texts.data();
-      }
       auto& format = templates.Get(format_of(group.front()));
       TmToChar zone;
       zone.tm_year = 2000;
@@ -3791,33 +3615,28 @@ void ToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       if (local.zone) {
         zone.tzn = local.zone->Abbreviation(zone.tm_gmtoff);
       }
-      auto irregular = kAllRows;
-      size_t irregular_count = group.size();
-      if (const auto* const plan = format.PlanFor(kIsInterval<T>, zone)) {
-        irregular_count =
-          TakeIrregular({walls, group.size()}, *plan, irregular);
-        FormatRows(*plan, words, walls, group.size(), heap, out);
-      }
-      for (const auto index : std::span{irregular}.first(irregular_count)) {
-        const size_t row = group[index];
+      const auto* const plan = format.PlanFor(kIsInterval<T>, zone);
+      const auto write_row = [&](size_t row) -> duckdb::string_t {
         if (!validity.RowIsValid(begin + row)) {
-          continue;
+          return {};
         }
         if (!duckdb::Value::IsFinite(value_of(row))) {
           validity.SetInvalid(begin + row);
-          continue;
+          return {};
         }
         zone.tm_gmtoff = offsets[row] / kUsecsPerSec;
-        out[index] = FormatRow(heap, format.nodes, kIsInterval<T>,
-                               ToTm(value_of(row), zone));
-      }
-      for (size_t i = 0; out != texts + begin && i < group.size(); ++i) {
-        texts[begin + group[i]] = out[i];
+        return FormatRow(heap, format.nodes, kIsInterval<T>,
+                         ToTm(value_of(row), zone));
+      };
+      if (group.size() == count) {
+        writer.Write(plan, count, texts + begin, write_row);
+      } else {
+        writer.WriteGroup(plan, group, texts + begin, write_row);
       }
     };
     if (one_format &&
         (one_offset || !templates.Get(formats->AsView()).has_zone)) {
-      write(std::span{kAllRows}.first(count));
+      write(std::span{civil::kAllRows}.first(count));
       continue;
     }
     ForEachGroup(

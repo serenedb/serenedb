@@ -908,10 +908,9 @@ static int64_t ValuesPerFileUnit(const ParquetColumnSchema& schema) {
 
 static uint64_t HashTime(const Value& constant,
                          const ParquetColumnSchema& schema) {
-  auto value =
-    constant.type().id() == LogicalTypeId::TIME_TZ
-      ? Time::NormalizeTimeTZ(constant.GetValue<dtime_tz_t>()).value
-      : constant.GetValueUnsafe<int64_t>();
+  auto value = constant.type().id() == LogicalTypeId::TIME_TZ
+                 ? Time::NormalizeTimeTZ(constant.GetValue<dtime_tz_t>()).value
+                 : constant.GetValueUnsafe<int64_t>();
   // DuckDB stores times in microseconds or nanoseconds, while the Parquet bloom
   // filter hashes them in the unit of the file.
   if (timestamp_t{value}.IsFinite()) {

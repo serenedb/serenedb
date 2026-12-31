@@ -165,10 +165,10 @@ static IcebergManifestListEntry CreateManifestListEntry(
     manifest_file.counts.Add(manifest_entry);
     if (manifest_entry.status != IcebergManifestEntryStatusType::EXISTING) {
       if (is_data != (manifest_content == IcebergManifestContentType::DATA)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-          ERR_MSG("Encountered data_file.content ", is_data ? "==" : "!=",
-                  " DATA in ", is_data ? "DELETE" : "DATA", " manifest"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Encountered data_file.content ",
+                                is_data ? "==" : "!=", " DATA in ",
+                                is_data ? "DELETE" : "DATA", " manifest"));
       }
       auto& change =
         manifest_entry.status == IcebergManifestEntryStatusType::ADDED
@@ -273,13 +273,8 @@ void IcebergManifestFile::SetPartitionsFromEntries(
       }
     }
     const auto serialize = [&](const Value& value, SerializeBound bound) {
-      if (!value.IsNull()) {
-        const auto result = IcebergValue::SerializeValue(value, type, bound);
-        if (result.HasValue()) {
-          return result.GetValue();
-        }
-      }
-      return Value(LogicalType::BLOB);
+      return value.IsNull() ? Value(LogicalType::BLOB)
+                            : IcebergValue::SerializeValue(value, type, bound);
     };
     summary.lower_bound = serialize(min_value, SerializeBound::LOWER_BOUND);
     summary.upper_bound = serialize(max_value, SerializeBound::UPPER_BOUND);

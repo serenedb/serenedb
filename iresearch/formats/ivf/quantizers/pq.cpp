@@ -55,8 +55,8 @@ constexpr bool Pq8Direct(size_t dsub, size_t m) noexcept {
 
 constexpr size_t kPqTrainResiduals = kFastScanKsub * 256;
 
-struct DsubAxis : Axis<size_t{1}, size_t{2}, size_t{4}, size_t{8}, size_t{16},
-                       kAnyArity> {
+struct DsubAxis
+  : Axis<size_t{1}, size_t{2}, size_t{4}, size_t{8}, size_t{16}, kAnyArity> {
   static constexpr size_t Of(size_t dsub) noexcept { return dsub; }
 
   static constexpr bool Matches(size_t dsub, size_t key) noexcept {
@@ -528,8 +528,7 @@ uint32_t NearestCentroid(const float* IRS_RESTRICT x, uint32_t dsub,
 }
 
 void TransposeWithNorms(const float* IRS_RESTRICT cent, size_t dsub,
-                        float* IRS_RESTRICT cent_t,
-                        float* IRS_RESTRICT cnorm) {
+                        float* IRS_RESTRICT cent_t, float* IRS_RESTRICT cnorm) {
   for (size_t c = 0; c < kPq8Ksub; ++c) {
     float s = 0.f;
     for (size_t j = 0; j < dsub; ++j) {
@@ -1135,9 +1134,8 @@ class ProductQuantizer8Reader final : public QuantizerReader {
 
   bool Decode(const byte_type* code, float* out) const final {
     const auto* c = reinterpret_cast<const uint8_t*>(code);
-    Resolve<DsubAxis>(_dsub, [&]<size_t Dsub> IRS_FORCE_INLINE {
-      DecodeRow<Dsub>(c, out);
-    });
+    Resolve<DsubAxis>(
+      _dsub, [&]<size_t Dsub> IRS_FORCE_INLINE { DecodeRow<Dsub>(c, out); });
     return true;
   }
 

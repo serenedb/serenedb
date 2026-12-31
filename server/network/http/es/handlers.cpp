@@ -482,10 +482,7 @@ struct ScrollState {
 };
 
 std::string EncodeScrollId(const ScrollState& state) {
-  utils::JsonBuilder json;
-  utils::JsonSink sink{json};
-  irs::utils::WriteObject(sink, state);
-  return absl::WebSafeBase64Escape(json.View());
+  return absl::WebSafeBase64Escape(utils::ToJson(state));
 }
 
 bool DecodeScrollId(std::string_view id, ScrollState& state) {
@@ -1188,7 +1185,7 @@ class CatIndicesHandler final : public HttpHandler {
     const bool json = request.Query("format") == "json";
     utils::JsonBuilder body;
     if (json) {
-      body.StartArray();
+      body.AppendRaw('[');
     }
     const ColumnTexts indexes{*result, 0, CellText::kSqlText};
     const auto docs_counts = ColumnValues<int64_t>(*result, 1);
@@ -1210,7 +1207,7 @@ class CatIndicesHandler final : public HttpHandler {
       }
     }
     if (json) {
-      body.EndArray();
+      body.AppendRaw(']');
       WriteJson(writer, HttpStatus::Ok, body.View());
     } else {
       WriteText(writer, HttpStatus::Ok, body.View());

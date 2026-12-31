@@ -119,9 +119,10 @@ bool ConstantInList::TryExecute(const BoundOperatorExpression& expr,
   }
   const bool negate =
     expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN;
-  irs::Resolve<ListTypes>(type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
-    Execute<T>(expr, left, count, result, negate);
-  });
+  irs::Resolve<ListTypes>(type.InternalType(),
+                          [&]<typename T> IRS_FORCE_INLINE {
+                            Execute<T>(expr, left, count, result, negate);
+                          });
   return true;
 }
 

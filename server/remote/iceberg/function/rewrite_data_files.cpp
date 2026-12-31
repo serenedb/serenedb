@@ -36,6 +36,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/oid.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/iceberg_files.hpp"
@@ -224,7 +225,7 @@ class RewriteSink final : public RemoteSink {
   RewriteSink(ClientContext& context, const Rewrite& rewrite)
     : _context{context}, _rewrite{rewrite} {}
 
-  void Written(DataChunk& written) final {
+  void Written(std::span<const std::unique_ptr<CopyToFileInfo>> written) final {
     const auto& table = *_rewrite.table;
     sdb::remote::AddWrittenFiles(_context,
                                  *sdb::remote::TableOf(table).metadata,

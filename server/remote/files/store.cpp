@@ -157,9 +157,9 @@ bool Store::CreateMarker(Call& call, std::string_view id_header) {
 
 void Store::Throw(const Call& call, const Failure& failure) const {
   const auto method = http::MethodName(call.method);
-  const auto address = http::RedactUrl(
-    failure.Received() || failure.url.empty() ? Display(call.key)
-                                              : failure.url);
+  const auto address = http::RedactUrl(failure.Received() || failure.url.empty()
+                                         ? Display(call.key)
+                                         : failure.url);
   if (!failure.Received()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_CONNECTION_FAILURE),

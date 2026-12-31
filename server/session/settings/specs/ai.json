@@ -1,0 +1,108 @@
+[
+  {
+    "name": "sdb_ai_allow_insecure_endpoint",
+    "description": "When false, AI functions refuse a secret whose base_url sends requests over plain http:// to a host other than localhost, 127.0.0.0/8 or ::1, because the prompts and the API key would travel unencrypted. Default: false.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false"
+  },
+  {
+    "name": "sdb_ai_embedding_default_secret",
+    "description": "Name of the openai secret used by ai_embed and ai_similarity when the call does not pass secret_name. Default: '' (no default).",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "",
+    "check": "CheckDefaultSecret"
+  },
+  {
+    "name": "sdb_ai_embedding_max_batch_size",
+    "description": "Maximum number of texts ai_embed and ai_similarity send in one embeddings request. Default: 100.",
+    "type": "UINTEGER",
+    "default_scope": "local",
+    "default_value": "100",
+    "check": "RejectZero",
+    "context": "user"
+  },
+  {
+    "name": "sdb_ai_max_api_calls_per_query",
+    "description": "Maximum number of AI provider requests a single query may send. 0 = unlimited. Default: 0.",
+    "type": "UINTEGER",
+    "default_scope": "local",
+    "default_value": "0",
+    "context": "user"
+  },
+  {
+    "name": "sdb_ai_max_concurrent_requests",
+    "description": "Maximum number of AI provider requests a query has in flight, across all of its AI calls and threads. Requests are sent by async tasks (async_threads) and by the threads that evaluate the calls. Default: 16.",
+    "type": "UINTEGER",
+    "default_scope": "local",
+    "default_value": "16",
+    "check": "RejectZero",
+    "context": "user"
+  },
+  {
+    "name": "sdb_ai_max_output_tokens_per_query",
+    "description": "Maximum number of output tokens, as reported by the provider, a single query may consume; checked before each request, so requests already in flight may exceed it. 0 = unlimited. Default: 0.",
+    "type": "UINTEGER",
+    "default_scope": "local",
+    "default_value": "0",
+    "context": "user"
+  },
+  {
+    "name": "sdb_ai_max_retries",
+    "description": "How many times an AI provider request is retried after a connection error or HTTP 408, 429, 5xx or 529. Default: 3.",
+    "type": "UINTEGER",
+    "default_scope": "local",
+    "default_value": "3",
+    "context": "user"
+  },
+  {
+    "name": "sdb_ai_request_timeout",
+    "description": "Timeout of a single AI provider request, in seconds. Default: 120.",
+    "type": "UINTEGER",
+    "default_scope": "local",
+    "default_value": "120",
+    "check": "RejectZero",
+    "context": "user"
+  },
+  {
+    "name": "sdb_ai_retry_initial_delay_ms",
+    "description": "Delay before the first AI provider retry, in milliseconds; each further retry doubles it, up to 60 seconds. A Retry-After response header overrides it, up to 60 seconds. Default: 500.",
+    "type": "UINTEGER",
+    "default_scope": "local",
+    "default_value": "500",
+    "context": "user"
+  },
+  {
+    "name": "sdb_ai_system_one_default_secret",
+    "description": "Name of the typesafe secret used by ai_system_one when the call does not pass secret_name. Default: '' (no default).",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "",
+    "check": "CheckDefaultSecret"
+  },
+  {
+    "name": "sdb_ai_text_default_secret",
+    "description": "Name of the openai secret used by ai_generate, ai_classify, ai_classify_labels, ai_extract, ai_filter, ai_translate, ai_redact, ai_score, ai_rerank, ai_agg and ai_summarize_agg when the call does not pass secret_name. Default: '' (no default).",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "",
+    "check": "CheckDefaultSecret"
+  },
+  {
+    "name": "sdb_ai_throw_on_error",
+    "description": "When true, a row whose AI function request fails fails the query; when false, that row returns NULL. Authentication, not-found, validation (422) and exhausted-quota (429 insufficient_quota) errors always fail the query. Default: true.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  },
+  {
+    "name": "sdb_ai_throw_on_quota_exceeded",
+    "description": "When true, exceeding sdb_ai_max_api_calls_per_query or sdb_ai_max_output_tokens_per_query fails the query; when false, the remaining rows return NULL. Default: true.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "context": "user"
+  }
+]

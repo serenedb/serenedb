@@ -390,57 +390,36 @@ void PrimitiveColumnWriter::SetParquetStatistics(
   if (!state.stats_state) {
     return;
   }
-  column_chunk.meta_data.statistics.null_count =
-    NumericCast<int64_t>(state.null_count + state.parent_null_count);
-  column_chunk.meta_data.statistics.__isset.null_count = true;
+  auto& statistics = column_chunk.meta_data.statistics;
   column_chunk.meta_data.__isset.statistics = true;
+  statistics.__set_null_count(
+    NumericCast<int64_t>(state.null_count + state.parent_null_count));
+  const auto nan_count = state.stats_state->GetNaNCount();
   if (column_chunk.meta_data.type == duckdb_parquet::Type::FLOAT ||
       column_chunk.meta_data.type == duckdb_parquet::Type::DOUBLE) {
-    column_chunk.meta_data.statistics.nan_count =
-      NumericCast<int64_t>(state.stats_state->GetNaNCount());
-    column_chunk.meta_data.statistics.__isset.nan_count = true;
+    statistics.__set_nan_count(NumericCast<int64_t>(nan_count));
   }
 
   // if we have NaN values - don't write the min/max here
-  if (!state.stats_state->HasNaN()) {
-    // set min/max/min_value/max_value
-    // this code is not going to win any beauty contests, but well
-    auto min = state.stats_state->GetMin();
-    if (!min.empty()) {
-      column_chunk.meta_data.statistics.min = writer.KeepString(min);
-      column_chunk.meta_data.statistics.__isset.min = true;
-      column_chunk.meta_data.__isset.statistics = true;
-    }
-    auto max = state.stats_state->GetMax();
-    if (!max.empty()) {
-      column_chunk.meta_data.statistics.max = writer.KeepString(max);
-      column_chunk.meta_data.statistics.__isset.max = true;
-      column_chunk.meta_data.__isset.statistics = true;
-    }
-
-    if (state.stats_state->HasStats()) {
-      column_chunk.meta_data.statistics.min_value =
-        writer.KeepString(state.stats_state->GetMinValue());
-      column_chunk.meta_data.statistics.__isset.min_value = true;
-      column_chunk.meta_data.__isset.statistics = true;
-      column_chunk.meta_data.statistics.is_min_value_exact =
-        state.stats_state->MinIsExact();
-      column_chunk.meta_data.statistics.__isset.is_min_value_exact = true;
-
-      column_chunk.meta_data.statistics.max_value =
-        writer.KeepString(state.stats_state->GetMaxValue());
-      column_chunk.meta_data.statistics.__isset.max_value = true;
-      column_chunk.meta_data.__isset.statistics = true;
-      column_chunk.meta_data.statistics.is_max_value_exact =
-        state.stats_state->MaxIsExact();
-      column_chunk.meta_data.statistics.__isset.is_max_value_exact = true;
+  if (nan_count == 0 && state.stats_state->HasStats()) {
+    const auto min = writer.KeepString(state.stats_state->GetMinValue());
+    const auto max = writer.KeepString(state.stats_state->GetMaxValue());
+    statistics.__set_min_value(min);
+    statistics.__set_max_value(max);
+    statistics.__set_is_min_value_exact(state.stats_state->MinIsExact());
+    statistics.__set_is_max_value_exact(state.stats_state->MaxIsExact());
+    if (state.stats_state->HasDeprecatedMinMax()) {
+      if (!min.empty()) {
+        statistics.__set_min(min);
+      }
+      if (!max.empty()) {
+        statistics.__set_max(max);
+      }
     }
   }
   if (HasDictionary(state)) {
-    column_chunk.meta_data.statistics.distinct_count =
-      UnsafeNumericCast<int64_t>(DictionarySize(state));
-    column_chunk.meta_data.statistics.__isset.distinct_count = true;
-    column_chunk.meta_data.__isset.statistics = true;
+    statistics.__set_distinct_count(
+      UnsafeNumericCast<int64_t>(DictionarySize(state)));
   }
 
   if (state.stats_state->HasGeoStats()) {
@@ -511,9 +490,6 @@ void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
 
   auto start_offset = writer.GetTotalWritten();
   if (HasDictionary(state)) {
-    column_chunk.meta_data.statistics.distinct_count =
-      UnsafeNumericCast<int64_t>(DictionarySize(state));
-    column_chunk.meta_data.statistics.__isset.distinct_count = true;
     column_chunk.meta_data.dictionary_page_offset =
       UnsafeNumericCast<int64_t>(writer.GetTotalWritten());
     column_chunk.meta_data.__isset.dictionary_page_offset = true;
@@ -566,7 +542,7 @@ void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
     writer.BufferBloomFilter(state.col_idx, std::move(state.bloom_filter));
   }
   // finalize the stats
-  writer.FlushColumnStats(state.col_idx, column_chunk, state.stats_state.get());
+  writer.FlushColumnStats(SchemaIndex(), column_chunk, state.stats_state.get());
 }
 
 void PrimitiveColumnWriter::FlushDictionary(PrimitiveColumnWriterState& state,

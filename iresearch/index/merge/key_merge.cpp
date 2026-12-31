@@ -335,9 +335,8 @@ class SortedRunsItem final : public MergeItem {
   }
 
   bool Assign() {
-    if (NumberLiveRows(_doc_map, _order, _input, _first, [&] IRS_FORCE_INLINE {
-          return _rank_rows[_rank++];
-        })) {
+    if (NumberLiveRows(_doc_map, _order, _input, _first,
+                       [&] IRS_FORCE_INLINE { return _rank_rows[_rank++]; })) {
       return true;
     }
     SDB_ASSERT(_rank == _rows);

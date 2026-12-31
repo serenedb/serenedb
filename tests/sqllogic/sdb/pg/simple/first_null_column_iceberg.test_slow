@@ -1,0 +1,42 @@
+# A row has a NULL in several NOT NULL columns: the error names the first of them in the table, as in PostgreSQL.
+
+control substitution on
+
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.heroes (weather INTEGER, pudge INTEGER NOT NULL, clickclack INTEGER NOT NULL);
+
+
+statement error
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.heroes VALUES (NULL, NULL, NULL);
+----
+db error: ERROR: null value in column "pudge" of relation "heroes" violates not-null constraint
+
+
+statement error
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.heroes VALUES (NULL, 1, NULL);
+----
+db error: ERROR: null value in column "clickclack" of relation "heroes" violates not-null constraint
+
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.heroes VALUES (NULL, 1, 2);
+
+
+query
+SELECT * FROM srv_${__DATABASE__}.${__DATABASE__}.heroes;
+----
+weather	pudge	clickclack
+NULL	1	2

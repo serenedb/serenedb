@@ -51,7 +51,7 @@ std::unique_ptr<AsyncFileWriter> OpenCopyFile(
 void GetWrittenStatistics(ClientContext&, FunctionData&,
                           GlobalFunctionData& gstate,
                           CopyFunctionFileStatistics& statistics) {
-  downCast<CopyFileGlobalState>(gstate).SetWrittenStatistics(statistics);
+  downCast<CopyFileGlobalState>(gstate).File().SetWrittenStatistics(statistics);
 }
 
 idx_t FileSizeBytes(GlobalFunctionData& gstate) {

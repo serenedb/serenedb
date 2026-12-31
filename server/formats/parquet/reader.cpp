@@ -893,10 +893,10 @@ static ColumnIndex CreateVariantTypedValuePushdown(
 static std::unique_ptr<ColumnReader> ExpressionReader(
   ClientContext& context, std::vector<std::unique_ptr<ColumnReader>> children,
   std::unique_ptr<Expression> expression) {
-  auto schema = std::make_unique<ParquetColumnSchema>(
-    ParquetColumnSchema::FromParentSchema(children[0]->Schema(),
-                                          expression->GetReturnType(),
-                                          ParquetColumnSchemaType::EXPRESSION));
+  auto schema =
+    std::make_unique<ParquetColumnSchema>(ParquetColumnSchema::FromParentSchema(
+      children[0]->Schema(), expression->GetReturnType(),
+      ParquetColumnSchemaType::EXPRESSION));
   return std::make_unique<ExpressionColumnReader>(
     context, std::move(children), std::move(expression), std::move(schema));
 }
@@ -1779,10 +1779,9 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
         scan_filter->verdict == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
       // check the bloom filter if present
       const auto bloom_source = TryGetBloomFilterSource(column_reader);
-      if (bloom_source &&
-          ParquetStatisticsUtils::BloomFilterExcludes(
-            scan_filter->filter, bloom_source->Schema(), group,
-            *state.transport, *this)) {
+      if (bloom_source && ParquetStatisticsUtils::BloomFilterExcludes(
+                            scan_filter->filter, bloom_source->Schema(), group,
+                            *state.transport, *this)) {
         // this effectively will skip this chunk - count the skipped rows
         // towards the progress
         rows_read += row_group_num_rows - state.offset_in_group;
@@ -1906,8 +1905,8 @@ void ParquetReader::InitializeScan(ClientContext& context,
         auto& schema = root_schema->children[id.GetPrimaryIndex()];
         child_readers.push_back(CreateReaderRecursive(context, id, schema));
       }
-      state.column_readers[i] = ExpressionReader(
-        context, std::move(child_readers), expression->Copy());
+      state.column_readers[i] =
+        ExpressionReader(context, std::move(child_readers), expression->Copy());
     } else {
       auto& index = column_indexes[i];
       auto column_id = index.GetPrimaryIndex();

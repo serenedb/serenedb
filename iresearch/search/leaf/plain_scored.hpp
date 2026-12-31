@@ -178,15 +178,15 @@ class ConstCountScored {
 
   doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts,
                  uint64_t* IRS_RESTRICT mask, score_t* IRS_RESTRICT window) {
-    return VisitWords(
-      _leaf, min, max, mask, [&](size_t base, uint64_t word) IRS_FORCE_INLINE {
-        auto* const tally = counts + base;
-        auto* const scores = window + base;
-        ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
-          ++tally[bit];
-          irs::Merge<MergeType>(scores[bit], _value);
-        });
-      });
+    return VisitWords(_leaf, min, max, mask,
+                      [&](size_t base, uint64_t word) IRS_FORCE_INLINE {
+                        auto* const tally = counts + base;
+                        auto* const scores = window + base;
+                        ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
+                          ++tally[bit];
+                          irs::Merge<MergeType>(scores[bit], _value);
+                        });
+                      });
   }
 
  private:

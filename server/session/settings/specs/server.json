@@ -1,0 +1,59 @@
+[
+  {
+    "name": "debug_verification",
+    "description": "Toggle the engine's debug Verify() calls. SET debug_verification = false to disable verification projections in EXPLAIN and speed up tests in debug builds. Default: false.",
+    "type": "BOOLEAN",
+    "scope": "global",
+    "default_value": "false",
+    "on_callbacks": [
+      "set"
+    ],
+    "no_show_all": true,
+    "only_with": "DEBUG"
+  },
+  {
+    "name": "sdb_faults",
+    "description": "Fault injection control. SET sdb_faults = 'name' to add a failure point, SET sdb_faults = 'name=value' to add one with a value in place of its earlier value, SET sdb_faults = '-name' to remove one, RESET sdb_faults to clear all and release parked threads. Superuser only: the failure-point registry is process-global, so an armed point fires for every session.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "",
+    "on_callbacks": [
+      "set"
+    ],
+    "survives_rollback": true,
+    "no_show_all": true,
+    "only_with": "SDB_FAULT_INJECTION"
+  },
+  {
+    "name": "sdb_job_history_size",
+    "description": "Number of recent job runs, across all jobs, that sdb_job_runs() returns; the oldest run is dropped first. 0 keeps none. Default 1024. Server-global.",
+    "type": "UBIGINT",
+    "scope": "global",
+    "default_function": true
+  },
+  {
+    "name": "sdb_job_max_depth",
+    "description": "Maximum number of job runs in one chain of EXECUTE JOB calls, where a job's body executes another job; a run that would go deeper fails. Default 16. Server-global.",
+    "type": "UINTEGER",
+    "scope": "global",
+    "default_value": "16"
+  },
+  {
+    "name": "sdb_reindex_history_size",
+    "description": "Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.",
+    "type": "UBIGINT",
+    "scope": "global",
+    "default_function": true
+  },
+  {
+    "name": "sdb_stack_trace_timeout",
+    "description": "How long sdb_stack_trace() waits for each thread to report its stack, in milliseconds, from 1 to 10000; a thread that does not report in time is returned with no frames. Default: 100.",
+    "type": "UINTEGER",
+    "default_scope": "local",
+    "default_value": "100",
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  }
+]

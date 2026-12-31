@@ -107,11 +107,6 @@ std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformInsertTarget(
   return base_table_name;
 }
 
-Identifier PEGTransformerFactory::TransformInsertAlias(
-  PEGTransformer& transformer, const Identifier& identifier) {
-  return identifier;
-}
-
 std::unique_ptr<OnConflictInfo>
 PEGTransformerFactory::TransformOnConflictClause(
   PEGTransformer& transformer,
@@ -188,21 +183,9 @@ InsertColumnOrder PEGTransformerFactory::TransformInsertByPosition(
   return InsertColumnOrder::INSERT_BY_POSITION;
 }
 
-std::vector<std::string> PEGTransformerFactory::TransformInsertColumnList(
-  PEGTransformer& transformer, const std::vector<std::string>& column_list) {
-  return column_list;
-}
-
 std::vector<std::string> PEGTransformerFactory::TransformColumnList(
   PEGTransformer& transformer, const std::vector<Identifier>& col_id) {
   return IdentifiersToStrings(col_id);
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformReturningClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> target_list) {
-  return target_list;
 }
 
 }  // namespace duckdb

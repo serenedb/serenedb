@@ -314,21 +314,6 @@ PEGTransformerFactory::TransformUnqualifiedBaseTableName(
   return std::make_unique<BaseTableRef>(QualifiedName{std::move(table_name)});
 }
 
-Identifier PEGTransformerFactory::TransformSchemaQualification(
-  PEGTransformer& transformer, Identifier schema_name) {
-  return schema_name;
-}
-
-Identifier PEGTransformerFactory::TransformReservedSchemaQualification(
-  PEGTransformer& transformer, Identifier reserved_schema_name) {
-  return reserved_schema_name;
-}
-
-Identifier PEGTransformerFactory::TransformCatalogQualification(
-  PEGTransformer& transformer, Identifier catalog_name) {
-  return catalog_name;
-}
-
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaIdentifier(
   PEGTransformer& transformer, const Identifier& catalog_qualification,
   const std::vector<Identifier>& reserved_schema_qualification,
@@ -812,16 +797,6 @@ PEGTransformerFactory::TransformTableFunctionAliasColon(
   return result;
 }
 
-std::string PEGTransformerFactory::TransformVersionAtUnit(
-  PEGTransformer& transformer) {
-  return "VERSION";
-}
-
-std::string PEGTransformerFactory::TransformTimestampAtUnit(
-  PEGTransformer& transformer) {
-  return "TIMESTAMP";
-}
-
 OrderType PEGTransformerFactory::TransformDescendingOrder(
   PEGTransformer& transformer) {
   return OrderType::DESCENDING;
@@ -985,16 +960,6 @@ std::vector<GroupingSet> PEGTransformerFactory::GroupByExpressionUnfolding(
     }
   }
   return result_sets;
-}
-
-std::string PEGTransformerFactory::TransformCubeKeyword(
-  PEGTransformer& transformer) {
-  return "CUBE";
-}
-
-std::string PEGTransformerFactory::TransformRollupKeyword(
-  PEGTransformer& transformer) {
-  return "ROLLUP";
 }
 
 GroupByNode PEGTransformerFactory::TransformGroupByList(
@@ -1242,12 +1207,6 @@ bool PEGTransformerFactory::TransformSampleRows(PEGTransformer& transformer) {
   return false;
 }
 
-std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformSelectParens(
-  PEGTransformer& transformer,
-  std::unique_ptr<SelectStatement> select_statement_internal) {
-  return select_statement_internal;
-}
-
 std::vector<std::unique_ptr<ResultModifier>>
 PEGTransformerFactory::TransformResultModifiers(
   PEGTransformer& transformer,
@@ -1314,12 +1273,6 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformTableStatement(
     SelectNode::AllOf(std::move(target)));
 }
 
-std::unique_ptr<SelectStatement>
-PEGTransformerFactory::TransformSimpleSelectParens(
-  PEGTransformer& transformer, std::unique_ptr<SelectStatement> simple_select) {
-  return simple_select;
-}
-
 std::unique_ptr<SelectNode> PEGTransformerFactory::TransformSelectFromClause(
   PEGTransformer& transformer, std::unique_ptr<SelectNode> select_clause,
   std::optional<std::unique_ptr<TableRef>> from_clause) {
@@ -1343,13 +1296,6 @@ std::unique_ptr<SelectNode> PEGTransformerFactory::TransformFromSelectClause(
   }
   result->from_table = std::move(from_clause);
   return result;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformUsingKey(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> target_list) {
-  return target_list;
 }
 
 std::unique_ptr<SelectNode> PEGTransformerFactory::TransformSelectClause(
@@ -1394,18 +1340,6 @@ PEGTransformerFactory::TransformSelectIntoTable(
   return info;
 }
 
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformTargetList(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> aliased_expression) {
-  return aliased_expression;
-}
-
-std::vector<Identifier> PEGTransformerFactory::TransformColumnAliases(
-  PEGTransformer& transformer, std::vector<Identifier> col_id_or_string) {
-  return col_id_or_string;
-}
-
 DistinctClause PEGTransformerFactory::TransformDistinctAll(
   PEGTransformer& transformer) {
   DistinctClause result;
@@ -1423,13 +1357,6 @@ DistinctClause PEGTransformerFactory::TransformDistinctOn(
     result.distinct_targets = std::move(*distinct_on_targets);
   }
   return result;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformDistinctOnTargets(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> expression) {
-  return expression;
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableSubquery(
@@ -1484,11 +1411,6 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformFileTableRef(
   return result;
 }
 
-Identifier PEGTransformerFactory::TransformTableAliasColon(
-  PEGTransformer& transformer, const Identifier& col_id_or_string) {
-  return col_id_or_string;
-}
-
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformValuesRef(
   PEGTransformer& transformer,
   const std::optional<Identifier>& table_alias_colon,
@@ -1514,18 +1436,6 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformParensTableRef(
   SetAliasAndSample(*subquery, table_alias_colon, std::move(table_alias),
                     std::move(sample_clause));
   return std::move(subquery);
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformPivotGroupByList(
-  PEGTransformer& transformer,
-  const std::vector<std::string>& optional_parens_name_list) {
-  return optional_parens_name_list;
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformPivotHeader(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> base_expression) {
-  return base_expression;
 }
 
 PivotColumn PEGTransformerFactory::TransformUnpivotValueList(
@@ -1637,11 +1547,6 @@ TableAlias PEGTransformerFactory::TransformTableAliasWithoutAs(
   return result;
 }
 
-std::unique_ptr<AtClause> PEGTransformerFactory::TransformAtClause(
-  PEGTransformer& transformer, std::unique_ptr<AtClause> at_specifier) {
-  return at_specifier;
-}
-
 std::unique_ptr<AtClause> PEGTransformerFactory::TransformAtSpecifier(
   PEGTransformer& transformer, const std::string& at_unit,
   std::unique_ptr<ParsedExpression> expression) {
@@ -1719,44 +1624,6 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformFromClause(
   return result_table_ref;
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformWhereClause(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
-}
-
-GroupByNode PEGTransformerFactory::TransformGroupByClause(
-  PEGTransformer& transformer, GroupByNode group_by_expressions) {
-  return group_by_expressions;
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformHavingClause(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformQualifyClause(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
-}
-
-std::unique_ptr<SampleOptions> PEGTransformerFactory::TransformSampleClause(
-  PEGTransformer& transformer, std::unique_ptr<SampleOptions> sample_entry) {
-  return sample_entry;
-}
-
-std::unique_ptr<SampleOptions>
-PEGTransformerFactory::TransformSelectSampleClause(
-  PEGTransformer& transformer, std::unique_ptr<SampleOptions> sample_entry) {
-  return sample_entry;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformWindowClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> window_definition) {
-  return window_definition;
-}
-
 SampleMethod PEGTransformerFactory::TransformSampleFunction(
   PEGTransformer& transformer, const Identifier& col_id) {
   return SampleMethodNamed(col_id);
@@ -1768,11 +1635,6 @@ PEGTransformerFactory::TransformSampleProperties(
   const std::optional<optional_idx>& sample_seed) {
   return {EnumFromString<SampleMethod>(col_id.GetIdentifierName()),
           sample_seed ? *sample_seed : optional_idx()};
-}
-
-optional_idx PEGTransformerFactory::TransformRepeatableSample(
-  PEGTransformer& transformer, const optional_idx& sample_seed) {
-  return sample_seed;
 }
 
 optional_idx PEGTransformerFactory::TransformSampleSeed(
@@ -1842,16 +1704,6 @@ OrderType PEGTransformerFactory::TransformOrderUsing(PEGTransformer&,
              "operator families."));
 }
 
-std::vector<OrderByNode> PEGTransformerFactory::TransformOrderByClause(
-  PEGTransformer& transformer, std::vector<OrderByNode> order_by_expressions) {
-  return order_by_expressions;
-}
-
-std::vector<OrderByNode> PEGTransformerFactory::TransformOrderByExpressionList(
-  PEGTransformer& transformer, std::vector<OrderByNode> order_by_expression) {
-  return order_by_expression;
-}
-
 std::vector<OrderByNode> PEGTransformerFactory::TransformOrderByAll(
   PEGTransformer& transformer, const std::optional<OrderType>& desc_or_asc,
   const std::optional<OrderByNullType>& nulls_first_or_last) {
@@ -1863,16 +1715,6 @@ std::vector<OrderByNode> PEGTransformerFactory::TransformOrderByAll(
     nulls_first_or_last.value_or(OrderByNullType::ORDER_DEFAULT),
     std::move(star_expr));
   return result;
-}
-
-LimitPercentResult PEGTransformerFactory::TransformLimitClause(
-  PEGTransformer& transformer, LimitPercentResult limit_value) {
-  return limit_value;
-}
-
-LimitPercentResult PEGTransformerFactory::TransformOffsetClause(
-  PEGTransformer& transformer, LimitPercentResult offset_value) {
-  return offset_value;
 }
 
 LimitPercentResult PEGTransformerFactory::TransformOffsetValue(
@@ -1964,13 +1806,6 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformValuesClause(
 
   return std::make_unique<SelectStatement>(
     SelectNode::AllOf(std::move(result)));
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformValuesExpressions(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> expression) {
-  return expression;
 }
 
 }  // namespace duckdb

@@ -10,6 +10,16 @@
 #       - RuleName
 #       - ...
 #
+# A rule needs a function, PEGTransformerFactory::Transform<RuleName> in
+# server/parser/peg/transformer/, only where the grammar doesn't say what it returns:
+#   - a choice returns what its alternative returns: a literal its text in lower
+#     case, an excluded rule an empty value
+#   - a rule that holds one value of the rule's type returns this value. Literals,
+#     Parens() and excluded rules hold none, List() and + hold a vector. A rule with
+#     an optional part, even if that is only a literal, needs a function
+#   - a std::string rule that is one literal returns it as the grammar spells it
+# The generator names the rules that lack a function.
+#
 # Edge cases:
 #   Rules with unique or complex return types that don't share a category with
 #   other rules are listed in the top-level 'overrides' map:
@@ -21,14 +31,14 @@
 # parse results a hand-written transform reads itself; matcher-provided rules
 # belong in matcher_rule_overrides instead.
 #
-# matcher_rule_overrides: named grammar rules that matcher.cpp replaces with a
-# specialized Matcher instead of constructing from the grammar rule body. The
-# transformer generator should treat only `identifier` and `reserved_identifier`
-# entries as direct IdentifierParseResult-producing rules.
+# matcher_rule_overrides: named grammar rules that get a specialized Matcher
+# instead of one constructed from the grammar rule body. The transformer
+# generator should treat only `identifier` and `reserved_identifier` entries as
+# direct IdentifierParseResult-producing rules.
 #
 # packrat_memoized_rules: named grammar rules that should use packrat
-# memoization in MatchParseResult. Keep this selective because cache lookup and
-# parse-result sharing are only worthwhile for rules with repeated backtracking.
+# memoization. Keep this selective because cache lookup and parse-result
+# sharing are only worthwhile for rules with repeated backtracking.
 #
 # ---------------------------------------------------------------------------
 # std::unique_ptr<T> categories

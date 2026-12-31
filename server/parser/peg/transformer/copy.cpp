@@ -112,11 +112,6 @@ void SetFile(CopyInfo& info, std::unique_ptr<ParsedExpression> path,
 
 }  // namespace
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyStatement(
-  PEGTransformer& transformer, std::unique_ptr<SQLStatement> copy_variations) {
-  return copy_variations;
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopySelect(
   PEGTransformer& transformer, std::unique_ptr<SelectStatement> query,
   std::unique_ptr<ParsedExpression> path,
@@ -187,11 +182,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFromDatabase(
     statement->rows = !*only_objects;
   }
   return statement;
-}
-
-bool PEGTransformerFactory::TransformCopyDatabaseFlag(
-  PEGTransformer& transformer, const bool& only_objects) {
-  return only_objects;
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyTable(
@@ -343,12 +333,6 @@ std::vector<std::string>
 PEGTransformerFactory::TransformStarPartitionByColumnList(
   PEGTransformer& transformer) {
   return {};
-}
-
-std::vector<std::string>
-PEGTransformerFactory::TransformParenthesizedPartitionByColumnList(
-  PEGTransformer& transformer, const std::vector<std::string>& column_list) {
-  return column_list;
 }
 
 std::vector<std::string>

@@ -264,13 +264,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefineElement(
   return expression;
 }
 
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformMeasuresClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> measures_element) {
-  return measures_element;
-}
-
 MatchRecognizeSubset PEGTransformerFactory::TransformSubsetElement(
   PEGTransformer& transformer, const Identifier& col_label_or_string,
   const std::vector<Identifier>& col_label_or_string_1) {
@@ -280,19 +273,6 @@ MatchRecognizeSubset PEGTransformerFactory::TransformSubsetElement(
     result.members.push_back(member.GetIdentifierName());
   }
   return result;
-}
-
-std::vector<MatchRecognizeSubset> PEGTransformerFactory::TransformSubsetClause(
-  PEGTransformer& transformer,
-  std::vector<MatchRecognizeSubset> subset_element) {
-  return subset_element;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformDefineClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> define_element) {
-  return define_element;
 }
 
 //===--------------------------------------------------------------------===//

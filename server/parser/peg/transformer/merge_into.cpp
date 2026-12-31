@@ -70,11 +70,6 @@ PEGTransformerFactory::TransformMergeIntoStatement(
   return std::move(result);
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformMergeIntoUsingClause(
-  PEGTransformer& transformer, std::unique_ptr<TableRef> table_ref) {
-  return table_ref;
-}
-
 std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>
 PEGTransformerFactory::TransformMatchedClause(
   PEGTransformer& transformer,
@@ -188,11 +183,6 @@ PEGTransformerFactory::TransformErrorMatchClause(
     result->expressions.push_back(std::move(*expression));
   }
   return result;
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAndExpression(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
 }
 
 std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>

@@ -58,13 +58,6 @@ Identifier PEGTransformerFactory::TransformTargetAlias(
   return col_id;
 }
 
-std::vector<std::unique_ptr<TableRef>>
-PEGTransformerFactory::TransformDeleteUsingClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<TableRef>> table_ref) {
-  return table_ref;
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTruncateStatement(
   PEGTransformer& transformer, const bool& table_keyword,
   std::vector<std::unique_ptr<BaseTableRef>> tables,

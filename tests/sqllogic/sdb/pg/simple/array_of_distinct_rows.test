@@ -1,0 +1,34 @@
+# ARRAY(SELECT DISTINCT ...) sorted by a column that the SELECT list doesn't have
+statement ok
+CREATE TABLE aodr (g INT, x INT);
+
+
+statement ok
+INSERT INTO aodr VALUES (1, 3), (1, 1), (2, 2), (2, NULL), (3, 5);
+
+
+query
+SELECT ARRAY(SELECT DISTINCT g FROM aodr ORDER BY x) AS up, ARRAY(SELECT DISTINCT g FROM aodr ORDER BY x DESC) AS down, ARRAY(SELECT DISTINCT g FROM aodr ORDER BY x DESC LIMIT 2) AS two, ARRAY(SELECT DISTINCT g FROM aodr ORDER BY g DESC) AS by_itself, ARRAY(SELECT DISTINCT g FROM aodr ORDER BY 1) AS by_position, ARRAY(SELECT DISTINCT g % 2 FROM aodr ORDER BY g % 2, x) AS computed;
+----
+up	down	two	by_itself	by_position	computed
+{1,2,3}	{3,1,2}	{3,1}	{3,2,1}	{1,2,3}	{0,1}
+
+
+query
+SELECT ARRAY(SELECT DISTINCT ON (g) x FROM aodr ORDER BY g, x) AS given, ARRAY(SELECT g FROM aodr ORDER BY x) AS every_row;
+----
+given	every_row
+{1,2,5}	{1,2,1,3,2}
+
+
+query
+SELECT o.g, ARRAY(SELECT DISTINCT i.g FROM aodr i WHERE i.g <= o.g ORDER BY i.x DESC) AS below FROM (SELECT DISTINCT g FROM aodr) o ORDER BY g;
+----
+g	below
+1	{1}
+2	{1,2}
+3	{3,1,2}
+
+
+statement ok
+DROP TABLE aodr;

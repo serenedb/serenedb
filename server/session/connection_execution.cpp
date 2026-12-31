@@ -57,6 +57,7 @@
 #include "server/parser/statement/set.hpp"
 #include "server/parser/statement/transaction.hpp"
 #include "server/parser/tableref/show.hpp"
+#include "server/planner/index/expression.hpp"
 #include "server/planner/operator/prepare.hpp"
 #include "server/planner/plan_verifier.hpp"
 #include "server/planner/planner.hpp"
@@ -74,6 +75,7 @@
 #include "server/session/result/format.hpp"
 #include "server/session/result/simple_buffered_data.hpp"
 #include "server/session/settings/settings.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb {
 namespace {
@@ -663,9 +665,15 @@ std::shared_ptr<duckdb::BufferedData> ConnectionContext::StartExecutor(
   }
   executor.SetResultBuffer(buffer);
   executor.SetCallerDrives(parameters.caller_drives);
-  executor.SetDriverOnly(statement.properties.parallel_unsafe ||
-                         statement.physical_plan->IsParallelUnsafe());
-  statement.physical_plan->SeedSamples(random_engine);
+  auto& plan = *statement.physical_plan;
+  executor.SetDriverOnly(
+    statement.properties.parallel_unsafe || plan.IsParallelUnsafe() ||
+    absl::c_any_of(plan.FilledTables(), [&](catalog::Oid table) {
+      const auto& store = View().Get(table).RunningAs<search::Store>();
+      return connector::IsParallelUnsafe(*this,
+                                         *store.CurrentLayout()->Config());
+    }));
+  plan.SeedSamples(random_engine);
   executor.Initialize(std::move(collector));
   SDB_ASSERT(executor.GetTypes() == statement.types);
 

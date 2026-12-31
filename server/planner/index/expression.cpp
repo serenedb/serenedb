@@ -223,6 +223,9 @@ std::unique_ptr<duckdb::Expression> OverColumns(
 
 bool IsParallelUnsafe(duckdb::ClientContext& context,
                       const search::IndexConfig& config) {
+  if (!config.uses_types) {
+    return false;
+  }
   const auto unsafe = [&](const std::string& expression) {
     return !expression.empty() &&
            DeserializeBoundExpression(expression, context)->IsParallelUnsafe();

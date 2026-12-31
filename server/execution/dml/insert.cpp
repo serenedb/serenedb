@@ -29,6 +29,7 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/view.hpp"
+#include "server/execution/pipeline/executor.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/storage/keys/table_keys.hpp"
@@ -44,6 +45,7 @@ struct SearchInsertGlobalState : TableWriteState {
                           const catalog::Object& target,
                           duckdb::RowIdHandling row_id_handling)
     : table{context, target} {
+    table.parallel = !duckdb::Executor::Get(context).IsDriverOnly();
     if (row_id_handling == duckdb::RowIdHandling::KEEP_FIRST_OF_STATEMENT) {
       of_statement =
         ConnectionContext::Get(context).Transaction().Writes().RowsOfStatement(
@@ -115,6 +117,7 @@ SereneDBSearchInsert::SereneDBSearchInsert(
                order},
     _row_id_handling{row_id_handling},
     _rules{std::move(rules)} {
+  plan.Fills(_table);
   if (_rules.parallel_unsafe) {
     plan.SetParallelUnsafe();
   }

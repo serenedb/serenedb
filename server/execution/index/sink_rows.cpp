@@ -33,6 +33,7 @@
 #include "server/catalog/definition.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
+#include "server/planner/index/expression.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/storage/table_changes.hpp"
 
@@ -48,6 +49,9 @@ SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
       ConnectionContext::Get(context).Transaction().Writes().LayoutToWrite(
         *table.store);
     SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_after_config");
+    if (table.parallel && IsParallelUnsafe(context, *writer.layout->Config())) {
+      catalog::ThrowConcurrentUpdate();
+    }
   }
   writer.trx =
     std::make_unique<irs::SegmentSession>(table.store->Session(*writer.layout));

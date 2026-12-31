@@ -229,6 +229,18 @@ async def test_other_statements_run_while_a_cursor_is_open(conn):
 
 
 @pytest.mark.asyncio
+async def test_a_cursor_skips_rows(conn):
+    async with conn.transaction():
+        cursor = await conn.cursor("SELECT i::int4 AS i FROM generate_series(1, $1) g(i)", 20)
+        assert await cursor.forward(5) == 5
+        assert [record["i"] for record in await cursor.fetch(3)] == [6, 7, 8]
+        assert await cursor.forward(2) == 2
+        assert (await cursor.fetchrow())["i"] == 11
+        assert await cursor.forward(100) == 9
+        assert await cursor.fetch(1) == []
+
+
+@pytest.mark.asyncio
 async def test_fixed_size_array_parameter_of_the_wrong_length(conn):
     with pytest.raises(asyncpg.exceptions.InvalidBinaryRepresentationError):
         await conn.fetchval("SELECT $1::FLOAT[3]", [1.0, 2.0])

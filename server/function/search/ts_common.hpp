@@ -158,12 +158,13 @@ inline BoolTarget MaybeNegated(BoolTarget parent, const FilterContext& ctx,
   return ctx.negated ? NegateScoped(parent, info) : parent;
 }
 
-inline const irs::Scorer* LeafScorer(const SearchColumnInfo& info) {
-  const auto type = info.logical_type.id();
+inline bool IsText(duckdb::LogicalTypeId type) noexcept {
   return type == duckdb::LogicalTypeId::VARCHAR ||
-             type == duckdb::LogicalTypeId::BLOB
-           ? nullptr
-           : &irs::ForceConstScore();
+         type == duckdb::LogicalTypeId::BLOB;
+}
+
+inline const irs::Scorer* LeafScorer(const SearchColumnInfo& info) {
+  return IsText(info.logical_type.id()) ? nullptr : &irs::ForceConstScore();
 }
 
 inline void SetLeafScorer(irs::Filter& filter, const SearchColumnInfo& info) {
@@ -209,6 +210,8 @@ struct ArgError {
   std::string_view label;
   std::string_view hint;
 };
+
+void RequireText(const SearchColumnInfo& column_info, ArgError err);
 
 void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
                    ArgError err);

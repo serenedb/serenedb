@@ -63,11 +63,6 @@ bool AnalyzeRangeBound(irs::analysis::Tokenizer& analyzer,
   return true;
 }
 
-bool IsText(duckdb::LogicalTypeId id) noexcept {
-  return id == duckdb::LogicalTypeId::VARCHAR ||
-         id == duckdb::LogicalTypeId::BLOB;
-}
-
 void AddRange(BoolTarget parent, const FilterContext& ctx,
               const SearchColumnInfo& column_info, const RangeArgs& args,
               std::string_view label) {

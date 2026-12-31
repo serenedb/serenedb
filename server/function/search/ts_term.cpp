@@ -159,8 +159,7 @@ bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text) {
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
                     const SearchColumnInfo& column_info, std::string_view text,
                     bool require_all) {
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
+  if (!IsText(column_info.logical_type.id())) {
     BuildFtsTerm(parent, ctx, column_info, duckdb::Value(text));
     return;
   }

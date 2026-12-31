@@ -302,9 +302,7 @@ std::optional<uint32_t> TryGetMinMatchModifier(
 }
 
 bool TermsAreValues(const SearchColumnInfo& info) {
-  const auto element = irs::analysis::ElementType(info.logical_type).id();
-  if (element != duckdb::LogicalTypeId::VARCHAR &&
-      element != duckdb::LogicalTypeId::BLOB) {
+  if (!IsText(irs::analysis::ElementType(info.logical_type).id())) {
     return true;
   }
   return !info.tokenizer.analyzer || info.tokenizer.analyzer->type() ==
@@ -1433,12 +1431,9 @@ std::unique_ptr<duckdb::Expression> WrapTextAsConstantList(
 std::unique_ptr<duckdb::Expression> BuildAnyToken(
   std::vector<std::unique_ptr<duckdb::Expression>>&& args,
   const std::vector<duckdb::Identifier>&) {
-  const auto type = args.at(0)->GetReturnType().id();
-  const bool is_text = type == duckdb::LogicalTypeId::VARCHAR ||
-                       type == duckdb::LogicalTypeId::BLOB;
   const bool has_min_match = args.size() >= 2;
 
-  if (!is_text) {
+  if (!IsText(args.at(0)->GetReturnType().id())) {
     auto tokenize = MakeTSQueryTokenizeList(std::move(args[0]));
     return MakeTSQueryCall(
       kTSQAnyOf, has_min_match
@@ -2388,8 +2383,7 @@ bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
   if (val) {
     // Don't recurse on a folded constant: its type still carries the
     // modifier and would re-enter this branch.
-    if (val->IsNull() || (val->type().id() != duckdb::LogicalTypeId::VARCHAR &&
-                          val->type().id() != duckdb::LogicalTypeId::BLOB)) {
+    if (val->IsNull() || !IsText(val->type().id())) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("::tokenize(<name>): inner value must be "
                               "VARCHAR or BLOB"));
@@ -3032,8 +3026,7 @@ void SetNumericBound(irs::ByGranularRangeOptions::range_type& range, bool upper,
 bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
                    const duckdb::Value& value, irs::TermClause& out) {
   const auto type_id = type.id();
-  if (type_id == duckdb::LogicalTypeId::VARCHAR ||
-      type_id == duckdb::LogicalTypeId::BLOB) {
+  if (IsText(type_id)) {
     out.dict = {.layout = layout, .member = irs::DictMember::Strings};
     out.term.assign(AsRawBytes(value));
     return true;
@@ -3243,6 +3236,12 @@ namespace {
 }
 
 }  // namespace
+
+void RequireText(const SearchColumnInfo& column_info, ArgError err) {
+  if (!IsText(column_info.logical_type.id())) {
+    ThrowArgError(err, " field is not VARCHAR");
+  }
+}
 
 void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
                    ArgError err) {
@@ -3523,15 +3522,12 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
     }
     RejectSlopOnNonPhrase(ctx);
     RejectWholeIndexOperand(column_info, "a bare string");
-    if (val.type().id() == duckdb::LogicalTypeId::VARCHAR ||
-        val.type().id() == duckdb::LogicalTypeId::BLOB) {
+    if (IsText(val.type().id())) {
       BuildFtsTokens(parent, ctx, column_info, duckdb::StringValue::Get(val),
                      /*require_all=*/false);
       return;
     }
-    if (const auto column = column_info.logical_type.id();
-        column == duckdb::LogicalTypeId::VARCHAR ||
-        column == duckdb::LogicalTypeId::BLOB) {
+    if (IsText(column_info.logical_type.id())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_CANNOT_COERCE),
         ERR_MSG("cannot search a text column for a value of type ",

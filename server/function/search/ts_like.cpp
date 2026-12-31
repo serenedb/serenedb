@@ -45,14 +45,10 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
   std::string pattern;
   GetVarcharArg(*func.GetChildren()[0], pattern,
                 {"ts_like pattern", "Example: ts_like('foo%bar')."});
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ts_like field is not VARCHAR"),
-      ERR_HINT("ts_like requires a VARCHAR column with identity or wildcard "
-               "analyzer."));
-  }
+  RequireText(column_info,
+              {"ts_like",
+               "ts_like requires a VARCHAR column with identity or wildcard "
+               "analyzer."});
   CheckLikePattern(pattern);
   const bool bytes = ComparesBytes(column_info, func);
 

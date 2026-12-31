@@ -1,0 +1,43 @@
+control substitution on
+
+statement ok
+SET threads = 2;
+
+statement ok
+CREATE TABLE dispatch AS WITH parcels AS (
+    COPY (
+        SELECT i AS parcel, CASE WHEN i % 2 = 0 THEN 'Pudge' ELSE 'Chinchopa' END AS recipient
+        FROM range(32769) t(i)
+    ) TO '${__TEST_DIR__}/shop'
+    (FORMAT csv, HEADER true, PER_THREAD_OUTPUT, FILENAME_PATTERN 'courier_{i}', FILE_EXTENSION 'csv.gz',
+     COMPRESSION gzip, RETURN_STATS)
+)
+SELECT filename, "count" AS sent, file_size_bytes FROM parcels;
+
+query
+SELECT sum(sent) AS delivered, bool_and(sent > 0) AS used,
+       bool_and(regexp_matches(filename, '/shop/courier_[0-9]+[.]csv[.]gz$')) AS named,
+       bool_and(coalesce(file_size_bytes = size, false)) AS accounted
+FROM dispatch FULL JOIN read_blob('${__TEST_DIR__}/shop/*.csv.gz') USING (filename);
+----
+delivered	used	named	accounted
+32769	t	t	t
+
+query
+WITH delivery AS (
+    COPY (SELECT parcel, recipient FROM read_csv('${__TEST_DIR__}/shop/*.csv.gz') WHERE recipient = 'Pudge')
+    TO '${__TEST_DIR__}/pudge.csv.zst'
+    (FORMAT csv, HEADER true, COMPRESSION zstd, WRITE_EMPTY_FILE false, PRESERVE_ORDER false, RETURN_FILES)
+)
+SELECT "Count" AS delivered, "Files" = ['${__TEST_DIR__}/pudge.csv.zst'] AS listed FROM delivery;
+----
+delivered	listed
+16385	t
+
+query
+SELECT recipient, count(DISTINCT parcel) AS parcels, min(parcel) AS first_id, max(parcel) AS last_id,
+       bool_and(parcel % 2 = 0) AS ours
+FROM read_csv('${__TEST_DIR__}/pudge.csv.zst') GROUP BY recipient ORDER BY recipient;
+----
+recipient	parcels	first_id	last_id	ours
+Pudge	16385	0	32768	t

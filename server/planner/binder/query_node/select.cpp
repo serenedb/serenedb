@@ -12,6 +12,7 @@
 #include "server/parser/query_node/select.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <limits>
@@ -38,6 +39,7 @@
 #include "server/parser/expression/star.hpp"
 #include "server/parser/expression/subquery.hpp"
 #include "server/parser/expression/window.hpp"
+#include "server/parser/expression_map.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/join.hpp"
@@ -181,24 +183,14 @@ void Binder::PrepareModifiers(OrderBinder& order_binder, QueryNode& statement,
                                           : DistinctType::DISTINCT_ON;
         order_binder.SetQueryComponent("DISTINCT ON");
         auto& order_binders = order_binder.GetBinders();
+        expression_set_t targets;
         for (auto& distinct_on_target : distinct.distinct_on_targets) {
           std::vector<std::unique_ptr<ParsedExpression>> target_list;
           order_binders[0].get().ExpandStarExpression(
             std::move(distinct_on_target), target_list);
           for (auto& target : target_list) {
             auto expr = BindOrderExpression(order_binder, std::move(target));
-            if (!expr) {
-              continue;
-            }
-            // Skip duplicates
-            bool duplicate = false;
-            for (auto& existing : bound_distinct->target_distincts) {
-              if (expr->Equals(*existing)) {
-                duplicate = true;
-                break;
-              }
-            }
-            if (!duplicate) {
+            if (expr && targets.emplace(*expr).second) {
               bound_distinct->target_distincts.push_back(std::move(expr));
             }
           }
@@ -719,7 +711,7 @@ IRS_NO_INLINE std::vector<bool> Binder::NameSelectList(
       }
     }
     if (has_modifiers) {
-      bind_state.projection_map[*expr] = i;
+      bind_state.projection_map[ExpressionKey(*expr)] = i;
     }
     if (has_modifiers || has_alias[i] || !expr->HasSubquery()) {
       bind_state.original_expressions.push_back(expr->Copy());
@@ -815,14 +807,8 @@ IRS_NO_INLINE void Binder::BindGroups(SelectNode& statement,
       // expr, but also push a first(x) aggregate in case x is selected
       // (uncollated)
 
-      auto first_fun = GetBuiltinAggregateFunction(
-        context, FirstFun::Name, {uncollated_expr->GetReturnType()});
-      std::vector<std::unique_ptr<Expression>> first_children;
-      first_children.push_back(std::move(uncollated_expr));
-
-      FunctionBinder function_binder(*this);
-      auto function = function_binder.BindAggregateFunction(
-        std::move(first_fun), std::move(first_children));
+      auto function =
+        FunctionBinder{*this}.BindFirst(std::move(uncollated_expr));
       function->SetAlias("__collated_group");
 
       auto collated_idx =
@@ -1044,6 +1030,9 @@ BoundStatement Binder::BindSelectNode(SelectNode& statement,
   result.prune_index = GenerateTableIndex();
 
   result.from_table = std::move(from_table);
+  const absl::Cleanup keep_scans = [&] {
+    Reads().Keep(std::move(result.from_table.plan));
+  };
   // bind the sample clause
   if (statement.sample) {
     result.from_table.plan = std::make_unique<LogicalSample>(

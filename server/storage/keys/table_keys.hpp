@@ -102,12 +102,27 @@ class KeyProbe {
   // Visits the live rows holding `key` until `visit` returns false.
   void ForEach(std::string_view key,
                absl::FunctionRef<bool(const KeyHolder&)> visit) const;
+  void ForEach(const HashedKey& key,
+               absl::FunctionRef<bool(const KeyHolder&)> visit) const;
   void ForEachSorted(
     std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
     absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const;
-  bool Exists(std::string_view key) const;
+  bool Exists(const auto& key) const {
+    bool found = false;
+    ForEach(key, [&](const KeyHolder&) {
+      found = true;
+      return false;
+    });
+    return found;
+  }
 
  private:
+  // Both return whether `visit` wants more rows.
+  bool ForEachInSegments(std::string_view key,
+                         absl::FunctionRef<bool(const KeyHolder&)> visit) const;
+  bool ForEachBuffered(const HashedKey& key,
+                       absl::FunctionRef<bool(const KeyHolder&)> visit) const;
+
   struct Source {
     uint64_t id = 0;
     const irs::TermReader* field = nullptr;

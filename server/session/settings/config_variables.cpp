@@ -67,6 +67,7 @@
 #include "server/catalog/static_strings.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/trigger_type.hpp"
+#include "server/catalog/types/logical.hpp"
 #include "server/function/types/bytea.hpp"
 #include "server/function/types/xml.hpp"
 #include "server/network/auth/hba.hpp"
@@ -1942,7 +1943,7 @@ constexpr NamedVariable kSettings[] = {
       LogicalTypeId::INTEGER,
       "Shows the maximum identifier length. SereneDB keeps longer "
       "identifiers in full.",
-      [] { return duckdb::Value::INTEGER(63); },
+      [] { return duckdb::Value::INTEGER(irs::pg::kNameDataLen - 1); },
     },
   },
   {

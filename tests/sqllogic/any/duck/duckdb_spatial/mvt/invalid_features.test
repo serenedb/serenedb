@@ -1,0 +1,152 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+statement error
+SELECT ST_AsMVT(1);
+----
+<REGEX>:.*ST_AsMVT: first argument must be a STRUCT \(i\.e\. a row type\).*
+
+
+statement error
+SELECT ST_AsMVT({'id': 1});
+----
+<REGEX>:.*ST_AsMVT: input row must contain a geometry column.*
+
+
+statement error
+SELECT ST_AsMVT({'x': ST_Point(1, 2), 'y': ST_Point(3, 4)});
+----
+<REGEX>:.*ST_AsMVT: only one geometry column is allowed in the input row.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, '');
+----
+<REGEX>:.*ST_AsMVT: layer name cannot be empty.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 0);
+----
+<REGEX>:.*ST_AsMVT: extent must be greater than zero.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', NULL::INTEGER);
+----
+<REGEX>:.*ST_AsMVT: extent cannot be NULL.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, '');
+----
+<REGEX>:.*ST_AsMVT: geometry column name cannot be empty.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, 'id');
+----
+<REGEX>:.*ST_AsMVT: input row must contain a geometry column.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, 'g', '');
+----
+<REGEX>:.*ST_AsMVT: feature id column name cannot be empty.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, 'g', 'key');
+----
+<REGEX>:.*ST_AsMVT: feature id column not found in input row.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 'x'}, 'a', 32, 'g', 'id');
+----
+<REGEX>:.*ST_AsMVT: feature id column must be of type INTEGER or BIGINT.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('POINT EMPTY')});
+----
+<REGEX>:.*ST_AsMVT: POINT geometry cant be empty.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('POLYGON EMPTY')});
+----
+<REGEX>:.*ST_AsMVT: POLYGON geometry cant be empty.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('MULTIPOINT EMPTY')});
+----
+<REGEX>:.*ST_AsMVT: MULTI_POINT geometry cant be empty.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('MULTILINESTRING EMPTY')});
+----
+<REGEX>:.*ST_AsMVT: MULTI_LINESTRING geometry cant be empty.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('MULTIPOLYGON EMPTY')});
+----
+<REGEX>:.*ST_AsMVT: MULTI_POLYGON geometry cant be empty.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('LINESTRING EMPTY')});
+----
+<REGEX>:.*ST_AsMVT: LINESTRING geometry cant contain less than 2 vertices.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('GEOMETRYCOLLECTION (POINT (1 2))')});
+----
+<REGEX>:.*ST_AsMVT: Geometries of type "GEOMETRYCOLLECTION" are not supported.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_Point(2147483648, 0)});
+----
+<REGEX>:.*ST_AsMVT: coordinate out of range for int32_t.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'hero': ['Pudge', 'Chinchopa']});
+----
+<REGEX>:(?s).*ST_AsMVT: property column "hero" has unsupported type "VARCHAR\[\]".*
+
+
+onlyif duckdb
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 2147483648::BIGINT}, 'hooks', 4096, 'g', 'id');
+----
+<REGEX>:.*ST_AsMVT: feature id out of range for int32.*
+
+
+skipif duckdb
+statement ok
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 2147483648::BIGINT}, 'hooks', 4096, 'g', 'id');
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('MULTIPOINT ((1 1), EMPTY)')});
+----
+<REGEX>:.*ST_AsMVT: POINT geometry cant be empty.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('MULTILINESTRING ((1 2, 3 4), EMPTY)')});
+----
+<REGEX>:.*ST_AsMVT: LINESTRING geometry cant contain less than 2 vertices.*
+
+
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('MULTIPOLYGON (((1 1, 3 1, 2 2, 1 1)), EMPTY)')});
+----
+<REGEX>:.*ST_AsMVT: POLYGON geometry cant be empty.*

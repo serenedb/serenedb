@@ -21,7 +21,6 @@
 
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/containers/arena_linked_list.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"

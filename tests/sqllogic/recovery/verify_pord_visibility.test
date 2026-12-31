@@ -1,0 +1,53 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET sdb_faults = 'verify_progress';
+
+foreach threshold 0 100
+
+statement ok
+SET nested_loop_join_threshold = ${threshold};
+
+query
+SELECT hook, ward
+FROM (VALUES (1), (3), (5)) pudge(hook)
+FULL OUTER JOIN (VALUES (1), (2), (4)) chinchopa(ward) ON hook < ward
+ORDER BY hook NULLS LAST, ward;
+----
+hook	ward
+1	2
+1	4
+3	4
+5	NULL
+NULL	1
+
+endloop
+
+statement ok
+SET nested_loop_join_threshold = 0;
+
+statement ok
+SET merge_join_threshold = 0;
+
+statement ok
+SET prefer_range_joins = true;
+
+query
+SELECT hero, weather
+FROM (VALUES ('Pudge', 'mid', 1, 5), ('Chinchopa', 'bot', 1, 5), ('Roshan', 'pit', 2, 9)) p(hero, lane, game, tick)
+FULL JOIN (VALUES ('pord weather', 'mid', 1, 5, 6), ('fog', 'bot', 1, 1, 5), ('rain', 'pit', 1, 6, 12)) w(weather, lane, game, starts, ends)
+ON p.tick >= w.starts AND p.tick < w.ends AND p.lane = w.lane AND p.game = w.game
+ORDER BY hero NULLS LAST, weather;
+----
+hero	weather
+Chinchopa	NULL
+Pudge	pord weather
+Roshan	NULL
+NULL	fog
+NULL	rain

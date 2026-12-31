@@ -50,20 +50,7 @@ namespace object_cache {
 
 using Key = std::pair<irs::TypeInfo::type_id, std::string>;
 using KeyView = std::pair<irs::TypeInfo::type_id, std::string_view>;
-
-struct KeyHash {
-  using is_transparent = void;
-
-  size_t operator()(KeyView key) const noexcept { return absl::HashOf(key); }
-};
-
-struct KeyEqual {
-  using is_transparent = void;
-
-  bool operator()(KeyView lhs, KeyView rhs) const noexcept {
-    return lhs == rhs;
-  }
-};
+using KeyHash = absl::TransparentHash<Key, KeyView>;
 
 }  // namespace object_cache
 

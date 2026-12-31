@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <bit>
 #include <cstring>
 #include <string_view>
@@ -39,67 +40,128 @@ static constexpr idx_t CSV_BLOCK_BYTES = 64;
 inline uint64_t CsvSpread(uint64_t bit) { return uint64_t(0) - bit; }
 
 struct CsvVector {
-  CsvVector() : bytes{} {}
-  explicit CsvVector(const char* block)
-    : bytes{irs::simd::Load<irs::simd::U8x64>(block)} {}
+#if defined(__AVX2__)
+  using Part = irs::simd::U8x32;
+#else
+  using Part = irs::simd::U8x16;
+#endif
+  static constexpr size_t kParts = CSV_BLOCK_BYTES / sizeof(Part);
+  using Hits = irs::simd::Vec<int8_t, sizeof(Part)>;
+  using BlockHits = std::array<Hits, kParts>;
 
-  void Merge(const CsvVector& other) { bytes |= other.bytes; }
+  CsvVector() : parts{} {}
+  explicit CsvVector(const char* block) {
+    for (size_t i = 0; i < kParts; ++i) {
+      parts[i] = irs::simd::Load<Part>(block + i * sizeof(Part));
+    }
+  }
+
+  void Merge(const CsvVector& other) {
+    for (size_t i = 0; i < kParts; ++i) {
+      parts[i] |= other.parts[i];
+    }
+  }
+
   void MergeEqual(const CsvVector& block, char byte) {
-    bytes |= std::bit_cast<irs::simd::U8x64>(block.Is(byte));
+    for (size_t i = 0; i < kParts; ++i) {
+      parts[i] |= std::bit_cast<Part>(HitsOf(block.parts[i], byte));
+    }
   }
 
-  bool Any() const {
-    const auto halves = irs::simd::Halves(bytes);
-    return AnyByte(halves[0] | halves[1]);
-  }
+  bool Any() const { return AnyByte(Folded()); }
 
-  uint64_t Equal(char byte) const { return irs::simd::MoveMask(Is(byte)); }
+  uint64_t Equal(char byte) const { return EqualAny(byte); }
 
   template<typename... BYTES>
   uint64_t EqualAny(BYTES... needles) const {
-    return irs::simd::MoveMask((Is(needles) | ...));
+    return Bits(ForParts([&](const Part& part) IRS_FORCE_INLINE {
+      return HitsOf(part, needles...);
+    }));
   }
 
   template<typename... BYTES>
   bool ContainsAny(BYTES... needles) const {
-    const auto hits = [&](const irs::simd::U8x32& half) IRS_FORCE_INLINE {
-      return ((half == static_cast<uint8_t>(needles)) | ...);
-    };
-    const auto halves = irs::simd::Halves(bytes);
-    return AnyByte(hits(halves[0]) | hits(halves[1]));
+#if defined(__AVX2__)
+    return AnyByte(HitsOf(parts[0], needles...) | HitsOf(parts[1], needles...));
+#else
+    return EqualAny(needles...) != 0;
+#endif
   }
 
   uint64_t NonAscii() const {
-    return irs::simd::MoveMask(std::bit_cast<irs::simd::I8x64>(bytes) < 0);
+#if defined(__AVX2__)
+    return Bits(ForParts([](const Part& part) IRS_FORCE_INLINE -> Hits {
+      return std::bit_cast<Hits>(part) < 0;
+    }));
+#else
+    return HasNonAscii() ? ~uint64_t{0} : 0;
+#endif
   }
 
-  bool HasNonAscii() const { return irs::simd::AnyHighBit(bytes); }
+  bool HasNonAscii() const { return irs::simd::AnyHighBit(Folded()); }
 
   uint64_t Lookup(const uint8_t* low_nibbles,
                   const uint8_t* high_nibbles) const {
     using irs::simd::U8x16;
-    const auto by_low = irs::simd::Lookup16(irs::simd::Load<U8x16>(low_nibbles),
-                                            bytes & uint8_t{0x0F});
-    const auto by_high =
-      irs::simd::Lookup16(irs::simd::Load<U8x16>(high_nibbles), bytes >> 4);
-    return irs::simd::MoveMask((by_low & by_high) != 0);
+    const auto by_low = irs::simd::Load<U8x16>(low_nibbles);
+    const auto by_high = irs::simd::Load<U8x16>(high_nibbles);
+    return Bits(ForParts([&](const Part& part) IRS_FORCE_INLINE -> Hits {
+      return (irs::simd::Lookup16(by_low, part & uint8_t{0x0F}) &
+              irs::simd::Lookup16(by_high, part >> 4)) != 0;
+    }));
   }
 
-  template<typename V>
-  static IRS_FORCE_INLINE bool AnyByte(const V& half) {
+  template<typename... BYTES>
+  static IRS_FORCE_INLINE Hits HitsOf(const Part& part, BYTES... needles) {
+    return ((part == static_cast<uint8_t>(needles)) | ...);
+  }
+
+  template<typename F>
+  IRS_FORCE_INLINE BlockHits ForParts(F&& f) const {
+    BlockHits hits;
+    for (size_t i = 0; i < kParts; ++i) {
+      hits[i] = f(parts[i]);
+    }
+    return hits;
+  }
+
+  IRS_FORCE_INLINE Part Folded() const {
+    auto folded = parts[0];
+    for (size_t i = 1; i < kParts; ++i) {
+      folded |= parts[i];
+    }
+    return folded;
+  }
+
+  static IRS_FORCE_INLINE uint64_t Bits(const BlockHits& hits) {
 #if defined(__AVX2__)
-    const auto bits = std::bit_cast<__m256i>(half);
-    return !_mm256_testz_si256(bits, bits);
+    return irs::simd::MoveMask(hits[0]) |
+           (uint64_t{irs::simd::MoveMask(hits[1])} << sizeof(Part));
 #else
-    return irs::simd::AnyLane(half);
+    static constexpr uint8_t kWeights[] = {1, 2, 4, 8, 16, 32, 64, 128,
+                                           1, 2, 4, 8, 16, 32, 64, 128};
+    const auto weights = vld1q_u8(kWeights);
+    const auto weighted = [&](size_t i) IRS_FORCE_INLINE {
+      return vandq_u8(std::bit_cast<uint8x16_t>(hits[i]), weights);
+    };
+    auto sums = vpaddq_u8(vpaddq_u8(weighted(0), weighted(1)),
+                          vpaddq_u8(weighted(2), weighted(3)));
+    sums = vpaddq_u8(sums, sums);
+    return vgetq_lane_u64(vreinterpretq_u64_u8(sums), 0);
 #endif
   }
 
-  IRS_FORCE_INLINE irs::simd::I8x64 Is(char byte) const {
-    return bytes == static_cast<uint8_t>(byte);
+  template<typename V>
+  static IRS_FORCE_INLINE bool AnyByte(const V& part) {
+#if defined(__AVX2__)
+    const auto bits = std::bit_cast<__m256i>(part);
+    return !_mm256_testz_si256(bits, bits);
+#else
+    return vmaxvq_u8(std::bit_cast<uint8x16_t>(part)) != 0;
+#endif
   }
 
-  irs::simd::U8x64 bytes;
+  std::array<Part, kParts> parts;
 };
 
 inline uint64_t CsvFindEscaped(uint64_t escapes, uint64_t& carry) {

@@ -736,8 +736,9 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
     const char* block = data + (pos - base);
     __builtin_prefetch(block + PREFETCH_BYTES);
     const CsvVector vector(block);
-    if (vector.Equal('\r') || (d.comment && vector.Equal(d.comment)) ||
-        (escape && vector.Equal(escape))) {
+    if (vector.ContainsAny('\r') ||
+        (d.comment && vector.ContainsAny(d.comment)) ||
+        (escape && vector.ContainsAny(escape))) {
       break;
     }
     const uint64_t raw_quote = d.quote ? vector.Equal(d.quote) : 0;

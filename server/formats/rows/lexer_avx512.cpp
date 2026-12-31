@@ -38,13 +38,23 @@ namespace duckdb {
 namespace {
 
 struct Avx512RunSimd {
-  struct Vector : CsvVector {
-    using CsvVector::CsvVector;
+  struct Vector {
+    Vector() : bytes(_mm512_setzero_si512()) {}
+    explicit Vector(const char* block) : bytes(_mm512_loadu_si512(block)) {}
 
+    uint64_t Equal(char byte) const {
+      return _mm512_cmpeq_epi8_mask(bytes, _mm512_set1_epi8(byte));
+    }
     template<typename... BYTES>
     bool ContainsAny(BYTES... needles) const {
-      return EqualAny(needles...) != 0;
+      return (Equal(needles) | ...) != 0;
     }
+    void Merge(const Vector& other) {
+      bytes = _mm512_or_si512(bytes, other.bytes);
+    }
+    bool HasNonAscii() const { return _mm512_movepi8_mask(bytes) != 0; }
+
+    __m512i bytes;
   };
 
   static __m512i Top(uint64_t bit) {
@@ -149,8 +159,8 @@ struct Avx512RunSimd {
 
   struct QuoteScan {
     void Note(const Vector& vector, char quote, uint64_t* masks, idx_t block) {
-      const __mmask64 mask = _mm512_cmpeq_epi8_mask(
-        __builtin_bit_cast(__m512i, vector.bytes), _mm512_set1_epi8(quote));
+      const __mmask64 mask =
+        _mm512_cmpeq_epi8_mask(vector.bytes, _mm512_set1_epi8(quote));
       _store_mask64(reinterpret_cast<__mmask64*>(masks + block), mask);
       found = _kor_mask64(found, mask);
     }
@@ -175,8 +185,8 @@ struct Avx512RunSimd {
                                 _mm512_clmulepi64_epi128(quote, ones, 0x01));
         parities[group] = _mm512_movepi64_mask(local[group]);
       }
-      carries =
-        (irs::simd::PrefixXor(JoinMasks(parities)) << 1) ^ CsvSpread(in_quotes);
+      carries = (irs::simd::PrefixXor(JoinMasks(parities)) << 1) ^
+                (uint64_t(0) - in_quotes);
       __m512i previous_bounds = Top(after_term | after_delimiter);
       __m512i previous_closers = Top(after_closer);
       __mmask8 wrong_blocks[GROUPS];

@@ -157,25 +157,6 @@ template<typename V>
 IRS_FORCE_INLINE MaskBits<kLanes<V>> MoveMask(const V& lanes) noexcept {
   constexpr size_t kN = kLanes<V>;
   static_assert(std::has_single_bit(kN) && kN >= 2 && kN <= 64);
-#if defined(__aarch64__)
-  if constexpr (sizeof(V) == kN && kN >= 32) {
-    constexpr U8x16 kWeights{1, 2, 4, 8, 16, 32, 64, 128,
-                             1, 2, 4, 8, 16, 32, 64, 128};
-    auto sums = std::bit_cast<std::array<uint8x16_t, kN / 16>>(lanes);
-    for (auto& part : sums) {
-      part = vandq_u8(part, std::bit_cast<uint8x16_t>(kWeights));
-    }
-    auto pairs = vpaddq_u8(sums[0], sums[1]);
-    if constexpr (kN == 64) {
-      pairs = vpaddq_u8(pairs, vpaddq_u8(sums[2], sums[3]));
-    } else {
-      pairs = vpaddq_u8(pairs, pairs);
-    }
-    pairs = vpaddq_u8(pairs, pairs);
-    return static_cast<MaskBits<kN>>(
-      vgetq_lane_u64(vreinterpretq_u64_u8(pairs), 0));
-  }
-#endif
   const auto bits =
     std::bit_cast<MaskBits<kN>>(__builtin_convertvector(lanes, Bools<kN>));
   if constexpr (kN < 8) {
@@ -250,12 +231,6 @@ IRS_FORCE_INLINE inline U8x32 Lookup16(U8x16 table, U8x32 index) noexcept {
   const auto halves = Halves(index);
   return Join(Lookup16(table, halves[0]), Lookup16(table, halves[1]));
 #endif
-}
-
-IRS_FORCE_INLINE inline U8x64 Lookup16(const U8x16& table,
-                                       const U8x64& index) noexcept {
-  const auto halves = Halves(index);
-  return Join(Lookup16(table, halves[0]), Lookup16(table, halves[1]));
 }
 
 IRS_FORCE_INLINE inline U8x32 Lookup16PerHalf(U8x32 tables,

@@ -57,7 +57,7 @@ class VariantJSONWriter {
   char* ScalarBuffer(idx_t size);
   std::vector<std::pair<std::string_view, uint32_t>>& UnifiedMembers(
     idx_t depth);
-  std::vector<VariantObjectEntry>& NodeMembers(idx_t depth);
+  std::vector<VariantObjectEntry<VariantNode>>& NodeMembers(idx_t depth);
 
  private:
   template<typename VISIT>
@@ -73,7 +73,8 @@ class VariantJSONWriter {
   std::vector<
     std::unique_ptr<std::vector<std::pair<std::string_view, uint32_t>>>>
     unified_members;
-  std::vector<std::unique_ptr<std::vector<VariantObjectEntry>>> node_members;
+  std::vector<std::unique_ptr<std::vector<VariantObjectEntry<VariantNode>>>>
+    node_members;
 };
 
 }  // namespace duckdb

@@ -143,12 +143,6 @@ class ParquetVariantNode {
   const_data_ptr_t binary_end = nullptr;
 };
 
-//! A single (key, value) entry of an OBJECT
-struct ParquetObjectEntry {
-  string_t key;
-  ParquetVariantNode value;
-};
-
 //! Iterates the (key, value) children of a binary OBJECT, sorted
 //! lexicographically
 class ParquetObjectIterator {
@@ -157,12 +151,12 @@ class ParquetObjectIterator {
                         const_data_ptr_t data, const_data_ptr_t end);
 
  public:
-  std::vector<ParquetObjectEntry> OrderedEntries() && {
+  std::vector<VariantObjectEntry<ParquetVariantNode>> OrderedEntries() && {
     return std::move(ordered_entries);
   }
 
  private:
-  std::vector<ParquetObjectEntry> ordered_entries;
+  std::vector<VariantObjectEntry<ParquetVariantNode>> ordered_entries;
 };
 
 //! Iterates the element values of a binary ARRAY. Random-access.

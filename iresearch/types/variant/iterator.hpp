@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
 
 #include <vector>
@@ -262,10 +263,21 @@ class VariantArrayIterator {
 };
 
 //! A single (key, value) entry of an OBJECT
+template<typename NODE>
 struct VariantObjectEntry {
   string_t key;
-  VariantNode value;
+  NODE value;
 };
+
+template<typename NODE>
+void SortVariantEntries(std::vector<VariantObjectEntry<NODE>>& entries) {
+  const auto by_key = [](const auto& a, const auto& b) {
+    return a.key < b.key;
+  };
+  if (!absl::c_is_sorted(entries, by_key)) {
+    absl::c_sort(entries, by_key);
+  }
+}
 
 //! Iterates the (key, value) children of an OBJECT VariantNode, merging the
 //! shredded (typed) fields with the leftover unshredded fields. There are two
@@ -287,8 +299,10 @@ class VariantObjectIterator {
       : parent(parent), pos(pos) {
       Load();
     }
-    const VariantObjectEntry& operator*() const { return current; }
-    const VariantObjectEntry* operator->() const { return &current; }
+    const VariantObjectEntry<VariantNode>& operator*() const { return current; }
+    const VariantObjectEntry<VariantNode>* operator->() const {
+      return &current;
+    }
     Iterator& operator++() {  // NOLINT: match stl API
       ++pos;
       Load();
@@ -303,7 +317,7 @@ class VariantObjectIterator {
    private:
     const VariantObjectIterator& parent;
     idx_t pos;
-    VariantObjectEntry current;
+    VariantObjectEntry<VariantNode> current;
   };
   Iterator begin() const {  // NOLINT: match stl API
     return Iterator(*this, 0);
@@ -312,11 +326,11 @@ class VariantObjectIterator {
     return Iterator(*this, EndPos());
   }
 
-  const std::vector<VariantObjectEntry>& OrderedEntries() const& {
+  const std::vector<VariantObjectEntry<VariantNode>>& OrderedEntries() const& {
     D_ASSERT(order == VariantIterationOrder::LEXICOGRAPHIC);
     return ordered_entries;
   }
-  std::vector<VariantObjectEntry> OrderedEntries() && {
+  std::vector<VariantObjectEntry<VariantNode>> OrderedEntries() && {
     D_ASSERT(order == VariantIterationOrder::LEXICOGRAPHIC);
     return std::move(ordered_entries);
   }
@@ -324,7 +338,7 @@ class VariantObjectIterator {
  private:
   //! Materializes the entry at the given raw position (before missing-field
   //! skipping)
-  VariantObjectEntry RawEntry(idx_t raw_pos) const;
+  VariantObjectEntry<VariantNode> RawEntry(idx_t raw_pos) const;
   //! The end position in the iteration space
   idx_t EndPos() const {
     return order == VariantIterationOrder::LEXICOGRAPHIC
@@ -351,7 +365,7 @@ class VariantObjectIterator {
   idx_t typed_field_count;
 
   //! LEXICOGRAPHIC: the entries materialized and sorted by key up-front
-  std::vector<VariantObjectEntry> ordered_entries;
+  std::vector<VariantObjectEntry<VariantNode>> ordered_entries;
 
   friend class Iterator;
 };

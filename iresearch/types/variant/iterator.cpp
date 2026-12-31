@@ -11,8 +11,6 @@
 
 #include "iresearch/types/variant/iterator.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -285,27 +283,24 @@ VariantObjectIterator::VariantObjectIterator(const VariantNode& object,
     }
     ordered_entries.push_back(entry);
   }
-  absl::c_sort(ordered_entries,
-               [](const VariantObjectEntry& a, const VariantObjectEntry& b) {
-                 return a.key < b.key;
-               });
+  SortVariantEntries(ordered_entries);
 }
 
-VariantObjectEntry VariantObjectIterator::RawEntry(idx_t raw_pos) const {
+VariantObjectEntry<VariantNode> VariantObjectIterator::RawEntry(
+  idx_t raw_pos) const {
   if (raw_pos < typed_field_count) {
     //! A shredded (typed) field - struct fields preserve the (logical) index of
     //! the parent
     auto& name =
       StructType::GetChildTypes(content->logical_type)[raw_pos].first;
-    return VariantObjectEntry{
-      string_t(name.c_str(), NumericCast<uint32_t>(name.size())),
-      VariantNode::ResolveShredded(unshredded, content->children[raw_pos],
-                                   shredded_index)};
+    return {string_t(name.c_str(), NumericCast<uint32_t>(name.size())),
+            VariantNode::ResolveShredded(unshredded, content->children[raw_pos],
+                                         shredded_index)};
   }
   //! A field of the unshredded object, or a leftover field from the overlay
   const auto child_idx = base + (raw_pos - typed_field_count);
-  return VariantObjectEntry{unshredded.GetChildKey(child_idx),
-                            VariantNode(unshredded.GetChild(child_idx))};
+  return {unshredded.GetChildKey(child_idx),
+          VariantNode(unshredded.GetChild(child_idx))};
 }
 
 void VariantObjectIterator::Iterator::Load() {

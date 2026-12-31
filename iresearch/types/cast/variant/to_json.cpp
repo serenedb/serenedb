@@ -241,10 +241,10 @@ struct NodeJSONConverter : JSONConverterBase<TEXT> {
     json.Writer().StartObject();
     WriteOrderedMembers(
       members,
-      [](const VariantObjectEntry& member) {
+      [](const VariantObjectEntry<VariantNode>& member) {
         return std::string_view(member.key.GetData(), member.key.GetSize());
       },
-      [&](const VariantObjectEntry& member) {
+      [&](const VariantObjectEntry<VariantNode>& member) {
         json.Writer().Key(
           std::string_view(member.key.GetData(), member.key.GetSize()));
         VariantVisitor<NodeJSONConverter<false>>::Visit(member.value, depth + 1,
@@ -280,9 +280,11 @@ VariantJSONWriter::UnifiedMembers(idx_t depth) {
   return *unified_members[depth];
 }
 
-std::vector<VariantObjectEntry>& VariantJSONWriter::NodeMembers(idx_t depth) {
+std::vector<VariantObjectEntry<VariantNode>>& VariantJSONWriter::NodeMembers(
+  idx_t depth) {
   while (node_members.size() <= depth) {
-    node_members.push_back(std::make_unique<std::vector<VariantObjectEntry>>());
+    node_members.push_back(
+      std::make_unique<std::vector<VariantObjectEntry<VariantNode>>>());
   }
   return *node_members[depth];
 }

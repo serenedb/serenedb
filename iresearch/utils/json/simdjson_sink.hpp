@@ -181,13 +181,20 @@ class JsonSource {
   absl::InlinedVector<ArrayRange, 4> _frames;
 };
 
+inline constexpr auto kObjectJsonFlags =
+  duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE |
+  duckdb::JSONWriteFlags::QUOTE_INF_AND_NAN;
+
 template<typename T>
-std::string ToJson(const T& value) {
-  duckdb::JSONStringWriter writer{
-    duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE |
-    duckdb::JSONWriteFlags::QUOTE_INF_AND_NAN};
+void WriteJson(duckdb::JSONStringWriter& writer, const T& value) {
   JsonSink sink{writer};
   irs::utils::WriteObject(sink, value);
+}
+
+template<typename T>
+std::string ToJson(const T& value) {
+  duckdb::JSONStringWriter writer{kObjectJsonFlags};
+  WriteJson(writer, value);
   return writer.ToString();
 }
 

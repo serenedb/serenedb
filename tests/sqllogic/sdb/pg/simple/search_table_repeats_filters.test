@@ -47,11 +47,8 @@ same	Constant
 u	RLE
 z	DICT_ZSTD
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true}
-
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(DISTINCT r) FROM rep_filter_runs WHERE r > 1000
 UNION ALL SELECT count(DISTINCT d) FROM rep_filter_runs WHERE d BETWEEN 100 AND 200
 UNION ALL SELECT count(DISTINCT k) FROM rep_filter_runs WHERE k < 'key 2'
@@ -64,129 +61,125 @@ UNION ALL SELECT count(*) FROM (SELECT DISTINCT r, u FROM rep_filter_runs WHERE 
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT n, u FROM rep_filter_runs WHERE n IS NOT NULL)
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNION (rows=0, time=0.000000s)
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=9830, rows=1457, time=0.000000s) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=9830, rows=1457, time=0.000000s) Groups: #0
-            PROJECTION (est=19660, rows=1459, time=0.000000s) Projections: CAST(r AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=1459, time=0.000000s) Table: rep_filter_runs; Projections: r
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=9830, rows=1457) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=9830, rows=1457) Groups: #0
+            PROJECTION (est=19660, rows=1459) Projections: CAST(r AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=1459) Table: rep_filter_runs; Projections: r
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: r; Check: r > 1000}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=9830, rows=11, time=0.000000s) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=9830, rows=11, time=0.000000s) Groups: #0
-            PROJECTION (est=19660, rows=66, time=0.000000s) Projections: CAST(d AS UTINYINT)
-              TABLE_SCAN (est=19660, rows=66, time=0.000000s) Table: rep_filter_runs; Projections: d
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=9830, rows=11) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=9830, rows=11) Groups: #0
+            PROJECTION (est=19660, rows=66) Projections: CAST(d AS UTINYINT)
+              TABLE_SCAN (est=19660, rows=66) Table: rep_filter_runs; Projections: d
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: d; Check: (d >= 100) AND (d <= 200)}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=9830, rows=112, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=9830, rows=112, time=0.000000s) Groups: #0; Counted Groups: #0
-            PROJECTION (est=19660, rows=672, time=0.000000s) Projections: __internal_compress_string_ubigint(k)
-              TABLE_SCAN (est=19660, rows=672, time=0.000000s) Table: rep_filter_runs; Projections: k
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=9830, rows=112) Projections: 42
+          HASH_GROUP_BY (est=9830, rows=112) Groups: #0; Counted Groups: #0
+            PROJECTION (est=19660, rows=672) Projections: __internal_compress_string_ubigint(k)
+              TABLE_SCAN (est=19660, rows=672) Table: rep_filter_runs; Projections: k
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: k; Check: k < 'key 2'}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=9830, rows=6, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=9830, rows=6, time=0.000000s) Groups: #0; Unread Groups: #0
-            PROJECTION (est=19660, rows=36, time=0.000000s) Projections: __internal_compress_string_uhugeint(z)
-              TABLE_SCAN (est=19660, rows=36, time=0.000000s) Table: rep_filter_runs; Projections: z
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=9830, rows=6) Projections: 42
+          HASH_GROUP_BY (est=9830, rows=6) Groups: #0; Unread Groups: #0
+            PROJECTION (est=19660, rows=36) Projections: __internal_compress_string_uhugeint(z)
+              TABLE_SCAN (est=19660, rows=36) Table: rep_filter_runs; Projections: z
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: z; Check: suffix(z, '77')}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=9830, rows=1500, time=0.000000s) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=9830, rows=1500, time=0.000000s) Groups: #0
-            PROJECTION (est=19660, rows=15394, time=0.000000s) Projections: CAST(u AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=15394, time=0.000000s) Table: rep_filter_runs; Projections: u
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=9830, rows=1500) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=9830, rows=1500) Groups: #0
+            PROJECTION (est=19660, rows=15394) Projections: CAST(u AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=15394) Table: rep_filter_runs; Projections: u
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: day; Check: day >= '2026-01-05'::DATE}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=14202, rows=3133, time=0.000000s) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=14202, rows=3133, time=0.000000s) Groups: #0, #1
-            PROJECTION (est=19660, rows=3137, time=0.000000s) Projections: day, CAST(u AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=3137, time=0.000000s) Table: rep_filter_runs; Projections: day, u
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=14202, rows=3133) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=14202, rows=3133) Groups: #0, #1
+            PROJECTION (est=19660, rows=3137) Projections: day, CAST(u AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=3137) Table: rep_filter_runs; Projections: day, u
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: day; Check: day >= '2026-01-05'::DATE}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=0, rows=1500, time=0.000000s) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=0, rows=1500, time=0.000000s) Groups: #0
-            PROJECTION (est=1, rows=49152, time=0.000000s) Projections: CAST(u AS SMALLINT)
-              TABLE_SCAN (est=1, rows=49152, time=0.000000s) Table: rep_filter_runs; Projections: u
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=0, rows=1500) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=0, rows=1500) Groups: #0
+            PROJECTION (est=1, rows=49152) Projections: CAST(u AS SMALLINT)
+              TABLE_SCAN (est=1, rows=49152) Table: rep_filter_runs; Projections: u
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: id; Check: (id % 2) = 0}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=19604, rows=3497, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=19604, rows=3497, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=19660, rows=3499, time=0.000000s) Projections: CAST(r AS SMALLINT), CAST(u AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=3499, time=0.000000s) Table: rep_filter_runs; Projections: r, u
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=19604, rows=3497) Projections: 42
+          HASH_GROUP_BY (est=19604, rows=3497) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=19660, rows=3499) Projections: CAST(r AS SMALLINT), CAST(u AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=3499) Table: rep_filter_runs; Projections: r, u
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: r; Check: r > 1000}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=39, rows=2, time=0.000000s) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=39, rows=2, time=0.000000s) Groups: #0, #1
-            PROJECTION (est=40, rows=2, time=0.000000s) Projections: __internal_compress_integral_utinyint(r, 1000), CAST(u AS SMALLINT)
-              TABLE_SCAN (est=40, rows=2, time=0.000000s) Table: rep_filter_runs; Projections: r, u
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=39, rows=2) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=39, rows=2) Groups: #0, #1
+            PROJECTION (est=40, rows=2) Projections: __internal_compress_integral_utinyint(r, 1000), CAST(u AS SMALLINT)
+              TABLE_SCAN (est=40, rows=2) Table: rep_filter_runs; Projections: r, u
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: r; Check: r = 1000}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=19591, rows=3933, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=19591, rows=3933, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=19660, rows=3958, time=0.000000s) Projections: CAST(n AS SMALLINT), CAST(u AS SMALLINT)
-              TABLE_SCAN (est=19660, rows=3958, time=0.000000s) Table: rep_filter_runs; Projections: n, u
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=19591, rows=3933) Projections: 42
+          HASH_GROUP_BY (est=19591, rows=3933) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=19660, rows=3958) Projections: CAST(n AS SMALLINT), CAST(u AS SMALLINT)
+              TABLE_SCAN (est=19660, rows=3958) Table: rep_filter_runs; Projections: n, u
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: n; Check: n IS NOT NULL}
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT r, max(u) FROM rep_filter_runs GROUP BY r ORDER BY r LIMIT 5
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT r, max(u) FROM rep_filter_runs GROUP BY r ORDER BY r LIMIT 5
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: r ASC
-      PERFECT_HASH_GROUP_BY (est=2458, rows=5, time=0.000000s) Groups: #0; Aggregates: max(#1); Group Limit: 5
-        TABLE_SCAN (est=98304, rows=123, time=0.000000s) Table: rep_filter_runs; Projections: r, u
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=5, rows=5) Top: 5; Order By: r ASC
+      PERFECT_HASH_GROUP_BY (est=2458, rows=5) Groups: #0; Aggregates: max(#1); Group Limit: 5
+        TABLE_SCAN (est=98304, rows=123) Table: rep_filter_runs; Projections: r, u
+          Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: r; Check: optional: Dynamic Filter (r <= ?)}
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT r FROM rep_filter_runs ORDER BY r DESC LIMIT 3
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT DISTINCT r FROM rep_filter_runs ORDER BY r DESC LIMIT 3
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: r DESC
-      PERFECT_HASH_GROUP_BY (est=98304, rows=3, time=0.000000s) Groups: #0; Group Limit: 3
-        TABLE_SCAN (est=98304, rows=413, time=0.000000s) Table: rep_filter_runs; Projections: r
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=3, rows=3) Top: 3; Order By: r DESC
+      PERFECT_HASH_GROUP_BY (est=98304, rows=3) Groups: #0; Group Limit: 3
+        TABLE_SCAN (est=98304, rows=413) Table: rep_filter_runs; Projections: r
+          Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: r; Check: optional: Dynamic Filter (r >= ?)}
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT k FROM rep_filter_runs ORDER BY k LIMIT 3
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT DISTINCT k FROM rep_filter_runs ORDER BY k LIMIT 3
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    HASH_GROUP_BY (est=98304, rows=3, time=0.000000s) Groups: #0; Top: 3; Order By: #0 ASC
-      TABLE_SCAN (est=98304, rows=816, time=0.000000s) Table: rep_filter_runs; Projections: k
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    HASH_GROUP_BY (est=98304, rows=3) Groups: #0; Top: 3; Order By: #0 ASC
+      TABLE_SCAN (est=98304, rows=816) Table: rep_filter_runs; Projections: k
+        Index Filter Prepare: Segments: 1 of 1
         Column Filter:
           Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
 

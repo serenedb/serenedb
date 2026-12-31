@@ -37,45 +37,39 @@ segment	blocks
 0	3
 1	1
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true}
-
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT run FROM rep_placed
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT DISTINCT run FROM rep_placed
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=306000, rows=3060, time=0.000000s) Projections: CAST(#0 AS BIGINT)
-      PERFECT_HASH_GROUP_BY (est=306000, rows=3060, time=0.000000s) Groups: #0
-        PROJECTION (est=306000, rows=3062, time=0.000000s) Projections: CAST(run AS SMALLINT)
-          TABLE_SCAN (est=306000, rows=3062, time=0.000000s) Table: rep_placed; Projections: run
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=306000, rows=3060) Projections: CAST(#0 AS BIGINT)
+      PERFECT_HASH_GROUP_BY (est=306000, rows=3060) Groups: #0
+        PROJECTION (est=306000, rows=3062) Projections: CAST(run AS SMALLINT)
+          TABLE_SCAN (est=306000, rows=3062) Table: rep_placed; Projections: run
+            Index Filter Prepare: Segments: 2 of 2
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT code FROM rep_placed
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT DISTINCT code FROM rep_placed
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=306000, rows=7, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-      PERFECT_HASH_GROUP_BY (est=306000, rows=7, time=0.000000s) Groups: #0
-        PROJECTION (est=306000, rows=28, time=0.000000s) Projections: CAST(code AS TINYINT)
-          TABLE_SCAN (est=306000, rows=28, time=0.000000s) Table: rep_placed; Projections: code
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=306000, rows=7) Projections: CAST(#0 AS INTEGER)
+      PERFECT_HASH_GROUP_BY (est=306000, rows=7) Groups: #0
+        PROJECTION (est=306000, rows=28) Projections: CAST(code AS TINYINT)
+          TABLE_SCAN (est=306000, rows=28) Table: rep_placed; Projections: code
+            Index Filter Prepare: Segments: 2 of 2
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT first(run) AS run, first(code) AS code FROM rep_placed
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT first(run) AS run, first(code) AS code FROM rep_placed
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: first(#0), first(#1)
-      TABLE_SCAN (est=306000, rows=306000, time=0.000000s) Table: rep_placed; Projections: run, code
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: first(#0), first(#1)
+      TABLE_SCAN (est=306000, rows=306000) Table: rep_placed; Projections: run, code
+        Index Filter Prepare: Segments: 2 of 2
 
 query
 SELECT first(id) AS id, first(run) AS run, first(code) AS code FROM rep_placed

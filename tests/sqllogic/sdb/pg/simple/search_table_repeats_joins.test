@@ -36,13 +36,10 @@ statement ok
 CREATE TABLE rep_ranges AS SELECT i * 100 AS low, i * 100 + 30 AS high, i AS w FROM generate_series(0, 1999) t(i)
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true}
-
-statement ok
 SET disabled_optimizers = 'compressed_materialization'
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*) FROM rep_many WHERE k IN (SELECT k FROM rep_join_runs)
 UNION ALL SELECT count(*) FROM rep_few WHERE k IN (SELECT k FROM rep_join_runs)
 UNION ALL SELECT count(*) FROM rep_few f WHERE NOT EXISTS (SELECT 1 FROM rep_join_runs r WHERE r.k = f.k)
@@ -54,155 +51,153 @@ UNION ALL SELECT count(*) FROM (SELECT DISTINCT r.k, f.w FROM rep_join_runs r CR
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT r.g, w.w FROM rep_join_runs r JOIN rep_ranges w ON r.k >= w.low AND r.k < w.high) q
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNION (rows=0, time=0.000000s)
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        HASH_JOIN (est=60000, rows=125000, time=0.000000s) Join Type: SEMI; Conditions: k = #0
-          TABLE_SCAN (est=300000, rows=125000, time=0.000000s) Table: rep_many; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        HASH_JOIN (est=60000, rows=125000) Join Type: SEMI; Conditions: k = #0
+          TABLE_SCAN (est=300000, rows=125000) Table: rep_many; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: k; Check: (k <= 1249) AND optional: k IN PRF(#0)}
-          TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        HASH_JOIN (est=600, rows=1250, time=0.000000s) Join Type: RIGHT_SEMI; Conditions: #0 = k
-          TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          TABLE_SCAN (est=50000, rows=1253) Table: rep_join_runs; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        HASH_JOIN (est=600, rows=1250) Join Type: RIGHT_SEMI; Conditions: #0 = k
+          TABLE_SCAN (est=50000, rows=1253) Table: rep_join_runs; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: k; Check: optional: k IN PRF(k)}
-          TABLE_SCAN (est=3000, rows=3000, time=0.000000s) Table: rep_few; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        HASH_JOIN (est=600, rows=1750, time=0.000000s) Join Type: RIGHT_ANTI; Conditions: k = k
-          TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          TABLE_SCAN (est=3000, rows=3000) Table: rep_few; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        HASH_JOIN (est=600, rows=1750) Join Type: RIGHT_ANTI; Conditions: k = k
+          TABLE_SCAN (est=50000, rows=1253) Table: rep_join_runs; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: k; Check: optional: k IN PRF(k)}
-          TABLE_SCAN (est=3000, rows=3000, time=0.000000s) Table: rep_few; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        FILTER (est=60000, rows=0, time=0.000000s) Expression: (NOT SUBQUERY)
-          HASH_JOIN (est=300000, rows=300000, time=0.000000s) Join Type: MARK; Conditions: v = #0
-            TABLE_SCAN (est=300000, rows=300000, time=0.000000s) Table: rep_many; Projections: v
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-            TABLE_SCAN (est=50000, rows=1432, time=0.000000s) Table: rep_join_runs; Projections: v
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=2000, rows=572, time=0.000000s) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=2000, rows=572, time=0.000000s) Groups: #0
-            HASH_GROUP_BY (est=300000, rows=572, time=0.000000s) Groups: #0
-              HASH_JOIN (est=300000, rows=85800, time=0.000000s) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0
-                TABLE_SCAN (est=300000, rows=300000, time=0.000000s) Table: rep_many; Projections: v
-                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-                TABLE_SCAN (est=50000, rows=1432, time=0.000000s) Table: rep_join_runs; Projections: v
-                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PERFECT_HASH_GROUP_BY (est=2500000, rows=2000, time=0.000000s) Groups: #0
-          PROJECTION (est=5000000, rows=125300, time=0.000000s) Projections: v
-            HASH_JOIN (est=5000000, rows=125300, time=0.000000s) Join Type: INNER; Conditions: k = k
-              TABLE_SCAN (est=300000, rows=125000, time=0.000000s) Table: rep_many; Projections: k, v
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          TABLE_SCAN (est=3000, rows=3000) Table: rep_few; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        FILTER (est=60000, rows=0) Expression: (NOT SUBQUERY)
+          HASH_JOIN (est=300000, rows=300000) Join Type: MARK; Conditions: v = #0
+            TABLE_SCAN (est=300000, rows=300000) Table: rep_many; Projections: v
+              Index Filter Prepare: Segments: 1 of 1
+            TABLE_SCAN (est=50000, rows=1432) Table: rep_join_runs; Projections: v
+              Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=2000, rows=572) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=2000, rows=572) Groups: #0
+            HASH_GROUP_BY (est=300000, rows=572) Groups: #0
+              HASH_JOIN (est=300000, rows=85800) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0
+                TABLE_SCAN (est=300000, rows=300000) Table: rep_many; Projections: v
+                  Index Filter Prepare: Segments: 1 of 1
+                TABLE_SCAN (est=50000, rows=1432) Table: rep_join_runs; Projections: v
+                  Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PERFECT_HASH_GROUP_BY (est=2500000, rows=2000) Groups: #0
+          PROJECTION (est=5000000, rows=125300) Projections: v
+            HASH_JOIN (est=5000000, rows=125300) Join Type: INNER; Conditions: k = k
+              TABLE_SCAN (est=300000, rows=125000) Table: rep_many; Projections: k, v
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: k; Check: (k <= 1249) AND optional: k IN PRF(k)}
-              TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        HASH_JOIN (est=5000000, rows=5000000, time=0.000000s) Join Type: INNER; Conditions: k = k
-          TABLE_SCAN (est=300000, rows=125000, time=0.000000s) Table: rep_many; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              TABLE_SCAN (est=50000, rows=1253) Table: rep_join_runs; Projections: k
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        HASH_JOIN (est=5000000, rows=5000000) Join Type: INNER; Conditions: k = k
+          TABLE_SCAN (est=300000, rows=125000) Table: rep_many; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: k; Check: (k <= 1249) AND optional: k IN PRF(k)}
-          TABLE_SCAN (est=50000, rows=50000, time=0.000000s) Table: rep_join_runs; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=2374477, rows=3750, time=0.000000s) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=2374477, rows=3750, time=0.000000s) Groups: #0, #1
-            CROSS_PRODUCT (rows=3759, time=0.000000s)
-              TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-              TABLE_SCAN (est=400, rows=3, time=0.000000s) Table: rep_ranges; Projections: w
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          TABLE_SCAN (est=50000, rows=50000) Table: rep_join_runs; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=2374477, rows=3750) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=2374477, rows=3750) Groups: #0, #1
+            CROSS_PRODUCT (rows=3759)
+              TABLE_SCAN (est=50000, rows=1253) Table: rep_join_runs; Projections: k
+                Index Filter Prepare: Segments: 1 of 1
+              TABLE_SCAN (est=400, rows=3) Table: rep_ranges; Projections: w
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: w; Check: w < 3}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=18999, rows=16, time=0.000000s) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=18999, rows=16, time=0.000000s) Groups: #0, #1
-            PROJECTION (est=629960, rows=393, time=0.000000s) Projections: g, w
-              IE_JOIN (est=629960, rows=393, time=0.000000s) Join Type: INNER; Conditions: k >= CAST(low AS BIGINT), k < CAST(high AS BIGINT)
-                TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k, g
-                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=18999, rows=16) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=18999, rows=16) Groups: #0, #1
+            PROJECTION (est=629960, rows=393) Projections: g, w
+              IE_JOIN (est=629960, rows=393) Join Type: INNER; Conditions: k >= CAST(low AS BIGINT), k < CAST(high AS BIGINT)
+                TABLE_SCAN (est=50000, rows=1253) Table: rep_join_runs; Projections: k, g
+                  Index Filter Prepare: Segments: 1 of 1
                   Column Filter:
                     Column {Field: k; Check: optional: (k >= 0) AND optional: (k <= 199930)}
-                TABLE_SCAN (est=2000, rows=2000, time=0.000000s) Table: rep_ranges; Projections: low, high, w
-                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                TABLE_SCAN (est=2000, rows=2000) Table: rep_ranges; Projections: low, high, w
+                  Index Filter Prepare: Segments: 1 of 1
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*) FROM rep_few p WHERE p.k < 40 AND EXISTS (SELECT 1 FROM rep_join_runs r WHERE r.k < p.k - 20)
 UNION ALL SELECT count(*) FROM rep_few p WHERE p.k < 40 AND EXISTS (SELECT 1 FROM rep_join_runs r WHERE r.k = p.k + 1240 OR r.v = p.v + 5)
 UNION ALL SELECT count(*) FROM rep_few p WHERE p.k < 40 AND EXISTS (SELECT 1 FROM rep_join_runs r WHERE r.k = p.k AND r.v + random() > p.v)
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNION (rows=0, time=0.000000s)
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        CTE (est=120, rows=0, time=0.000000s) CTE Name: __correlated_rows_54; Table Index: 54; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
-          TABLE_SCAN (est=600, rows=40, time=0.000000s) Table: rep_few; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        CTE (est=120, rows=0) CTE Name: __correlated_rows_54; Table Index: 54; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
+          TABLE_SCAN (est=600, rows=40) Table: rep_few; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: k; Check: k < 40}
-          PROJECTION (est=120, rows=19, time=0.000000s) Projections: 42
-            HASH_JOIN (est=120, rows=19, time=0.000000s) Join Type: SEMI; Conditions: k IS NOT DISTINCT FROM k
-              CTE_SCAN (est=600, rows=40, time=0.000000s) CTE Index: 54
-              PROJECTION (est=72112, rows=7600, time=0.000000s) Projections: k
-                PIECEWISE_MERGE_JOIN (est=72112, rows=7600, time=0.000000s) Join Type: INNER; Conditions: k < (k - 20)
-                  TABLE_SCAN (est=50000, rows=800, time=0.000000s) Table: rep_join_runs; Projections: k
-                    Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          PROJECTION (est=120, rows=19) Projections: 42
+            HASH_JOIN (est=120, rows=19) Join Type: SEMI; Conditions: k IS NOT DISTINCT FROM k
+              CTE_SCAN (est=600, rows=40) CTE Index: 54
+              PROJECTION (est=72112, rows=7600) Projections: k
+                PIECEWISE_MERGE_JOIN (est=72112, rows=7600) Join Type: INNER; Conditions: k < (k - 20)
+                  TABLE_SCAN (est=50000, rows=800) Table: rep_join_runs; Projections: k
+                    Index Filter Prepare: Segments: 1 of 1
                     Column Filter:
                       Column {Field: k; Check: optional: (k <= 19)}
-                  PERFECT_HASH_GROUP_BY (est=300, rows=40, time=0.000000s) Groups: #0
-                    CTE_SCAN (est=600, rows=40, time=0.000000s) CTE Index: 54; CTE Mode: DIRECT; Consumer: 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        CTE (est=120, rows=0, time=0.000000s) CTE Name: __correlated_rows_60; Table Index: 60; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
-          TABLE_SCAN (est=600, rows=40, time=0.000000s) Table: rep_few; Projections: k, v
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                  PERFECT_HASH_GROUP_BY (est=300, rows=40) Groups: #0
+                    CTE_SCAN (est=600, rows=40) CTE Index: 54; CTE Mode: DIRECT; Consumer: 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        CTE (est=120, rows=0) CTE Name: __correlated_rows_60; Table Index: 60; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
+          TABLE_SCAN (est=600, rows=40) Table: rep_few; Projections: k, v
+            Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: k; Check: k < 40}
-          PROJECTION (est=120, rows=36, time=0.000000s) Projections: 42
-            HASH_JOIN (est=120, rows=36, time=0.000000s) Join Type: SEMI; Conditions: v IS NOT DISTINCT FROM v, k IS NOT DISTINCT FROM k
-              CTE_SCAN (est=600, rows=40, time=0.000000s) CTE Index: 60
-              PROJECTION (est=50000, rows=1420, time=0.000000s) Projections: v, k
-                BLOCKWISE_NL_JOIN (est=50000, rows=1420, time=0.000000s) Join Type: INNER; Condition: ((k = (k + 1240)) OR (v = (v + 5)))
-                  TABLE_SCAN (est=50000, rows=50000, time=0.000000s) Table: rep_join_runs; Projections: k, v
-                    Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-                  PERFECT_HASH_GROUP_BY (est=300, rows=40, time=0.000000s) Groups: #0, #1
-                    PROJECTION (est=600, rows=40, time=0.000000s) Projections: #[16.1], #[16.0]
-                      CTE_SCAN (est=600, rows=40, time=0.000000s) CTE Index: 60; CTE Mode: DIRECT; Consumer: 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        CTE (est=120, rows=0, time=0.000000s) CTE Name: __correlated_rows_66; Table Index: 66; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
-          FILTER (est=600, rows=40, time=0.000000s) Expression: (k < 40)
-            STREAMING_WINDOW (est=3000, rows=3000, time=0.000000s) Projections: limit_rownum
-              TABLE_SCAN (est=3000, rows=3000, time=0.000000s) Table: rep_few; Projections: k, v
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          PROJECTION (est=120, rows=40, time=0.000000s) Projections: 42
-            HASH_JOIN (est=120, rows=40, time=0.000000s) Join Type: SEMI; Conditions: row_number IS NOT DISTINCT FROM row_number
-              CTE_SCAN (est=600, rows=40, time=0.000000s) CTE Index: 66
-              PROJECTION (est=5000, rows=1360, time=0.000000s) Projections: row_number
-                HASH_JOIN (est=5000, rows=1360, time=0.000000s) Join Type: INNER; Conditions: k = k, (CAST(v AS DOUBLE) + random()) > CAST(v AS DOUBLE)
-                  TABLE_SCAN (est=50000, rows=1640, time=0.000000s) Table: rep_join_runs; Projections: k, v
-                    Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          PROJECTION (est=120, rows=36) Projections: 42
+            HASH_JOIN (est=120, rows=36) Join Type: SEMI; Conditions: v IS NOT DISTINCT FROM v, k IS NOT DISTINCT FROM k
+              CTE_SCAN (est=600, rows=40) CTE Index: 60
+              PROJECTION (est=50000, rows=1420) Projections: v, k
+                BLOCKWISE_NL_JOIN (est=50000, rows=1420) Join Type: INNER; Condition: ((k = (k + 1240)) OR (v = (v + 5)))
+                  TABLE_SCAN (est=50000, rows=50000) Table: rep_join_runs; Projections: k, v
+                    Index Filter Prepare: Segments: 1 of 1
+                  PERFECT_HASH_GROUP_BY (est=300, rows=40) Groups: #0, #1
+                    PROJECTION (est=600, rows=40) Projections: #[16.1], #[16.0]
+                      CTE_SCAN (est=600, rows=40) CTE Index: 60; CTE Mode: DIRECT; Consumer: 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        CTE (est=120, rows=0) CTE Name: __correlated_rows_66; Table Index: 66; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
+          FILTER (est=600, rows=40) Expression: (k < 40)
+            STREAMING_WINDOW (est=3000, rows=3000) Projections: limit_rownum
+              TABLE_SCAN (est=3000, rows=3000) Table: rep_few; Projections: k, v
+                Index Filter Prepare: Segments: 1 of 1
+          PROJECTION (est=120, rows=40) Projections: 42
+            HASH_JOIN (est=120, rows=40) Join Type: SEMI; Conditions: row_number IS NOT DISTINCT FROM row_number
+              CTE_SCAN (est=600, rows=40) CTE Index: 66
+              PROJECTION (est=5000, rows=1360) Projections: row_number
+                HASH_JOIN (est=5000, rows=1360) Join Type: INNER; Conditions: k = k, (CAST(v AS DOUBLE) + random()) > CAST(v AS DOUBLE)
+                  TABLE_SCAN (est=50000, rows=1640) Table: rep_join_runs; Projections: k, v
+                    Index Filter Prepare: Segments: 1 of 1
                     Column Filter:
                       Column {Field: k; Check: k <= 40}
-                  HASH_GROUP_BY (est=300, rows=40, time=0.000000s) Groups: #0, #1, #2
-                    PROJECTION (est=600, rows=40, time=0.000000s) Projections: #[45.0], #[31.1], #[31.0]
-                      CTE_SCAN (est=600, rows=40, time=0.000000s) CTE Index: 66; CTE Mode: DIRECT; Consumer: 1
+                  HASH_GROUP_BY (est=300, rows=40) Groups: #0, #1, #2
+                    PROJECTION (est=600, rows=40) Projections: #[45.0], #[31.1], #[31.0]
+                      CTE_SCAN (est=600, rows=40) CTE Index: 66; CTE Mode: DIRECT; Consumer: 1
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*) FROM rep_few f SEMI JOIN rep_join_runs r ON r.k = f.k AND 100000 / (r.g + 1) > f.k * 10
 UNION ALL SELECT count(*) FROM rep_few f ANTI JOIN rep_join_runs r ON r.k = f.k AND 100000 / (r.g + 1) > f.k * 10
 UNION ALL SELECT count(q.v) FROM (SELECT k, max(100000 / (g + 1)) AS v FROM rep_join_runs GROUP BY k) q JOIN (SELECT k FROM rep_few WHERE g = 3) f ON f.k = q.k
@@ -210,61 +205,60 @@ UNION ALL SELECT count(DISTINCT q.v) FROM (SELECT 100000 / (k + 1) AS v FROM rep
 UNION ALL SELECT count(DISTINCT 100000 / (r.k + f.w + 1)) FROM rep_join_runs r CROSS JOIN (SELECT w FROM rep_ranges WHERE w < 3) f
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNION (rows=0, time=0.000000s)
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        HASH_JOIN (est=600, rows=1112, time=0.000000s) Join Type: RIGHT_SEMI; Conditions: k = k, CAST((100000 // (g + 1)) AS BIGINT) > (k * 10)
-          TABLE_SCAN (est=50000, rows=50000, time=0.000000s) Table: rep_join_runs; Projections: k, g
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        HASH_JOIN (est=600, rows=1112) Join Type: RIGHT_SEMI; Conditions: k = k, CAST((100000 // (g + 1)) AS BIGINT) > (k * 10)
+          TABLE_SCAN (est=50000, rows=50000) Table: rep_join_runs; Projections: k, g
+            Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: k; Check: optional: k IN PRF(k)}
-          TABLE_SCAN (est=3000, rows=3000, time=0.000000s) Table: rep_few; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        HASH_JOIN (est=600, rows=1888, time=0.000000s) Join Type: RIGHT_ANTI; Conditions: k = k, CAST((100000 // (g + 1)) AS BIGINT) > (k * 10)
-          TABLE_SCAN (est=50000, rows=50000, time=0.000000s) Table: rep_join_runs; Projections: k, g
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          TABLE_SCAN (est=3000, rows=3000) Table: rep_few; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        HASH_JOIN (est=600, rows=1888) Join Type: RIGHT_ANTI; Conditions: k = k, CAST((100000 // (g + 1)) AS BIGINT) > (k * 10)
+          TABLE_SCAN (est=50000, rows=50000) Table: rep_join_runs; Projections: k, g
+            Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: k; Check: optional: k IN PRF(k)}
-          TABLE_SCAN (est=3000, rows=3000, time=0.000000s) Table: rep_few; Projections: k
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        HASH_JOIN (est=104, rows=104, time=0.000000s) Join Type: INNER; Conditions: k = k
-          PERFECT_HASH_GROUP_BY (est=1250, rows=104, time=0.000000s) Groups: #0
-            TABLE_SCAN (est=50000, rows=105, time=0.000000s) Table: rep_join_runs; Projections: k
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          TABLE_SCAN (est=3000, rows=3000) Table: rep_few; Projections: k
+            Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        HASH_JOIN (est=104, rows=104) Join Type: INNER; Conditions: k = k
+          PERFECT_HASH_GROUP_BY (est=1250, rows=104) Groups: #0
+            TABLE_SCAN (est=50000, rows=105) Table: rep_join_runs; Projections: k
+              Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Column {Field: k; Check: optional: k IN PRF(k)}
-          FILTER (est=250, rows=104, time=0.000000s) Expression: (k <= 1249)
-            TABLE_SCAN (est=250, rows=250, time=0.000000s) Table: rep_few; Projections: k
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          FILTER (est=250, rows=104) Expression: (k <= 1249)
+            TABLE_SCAN (est=250, rows=250) Table: rep_few; Projections: k
+              Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Column {Field: g; Check: g = 3}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PERFECT_HASH_GROUP_BY (est=10000000, rows=552, time=0.000000s) Groups: #0
-          PROJECTION (est=20000000, rows=150000, time=0.000000s) Projections: v
-            CROSS_PRODUCT (rows=150000, time=0.000000s)
-              PROJECTION (est=50000, rows=50000, time=0.000000s) Projections: v
-                TABLE_SCAN (est=50000, rows=50000, time=0.000000s) Table: rep_join_runs; Projections: k
-                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-              PROJECTION (est=400, rows=3, time=0.000000s) Projections: 42
-                TABLE_SCAN (est=400, rows=3, time=0.000000s) Table: rep_ranges; Output: row-count only
-                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-                    All {Estimated Matches: 2,000; Time: 0µs}
-                  Index Filter Execute: Total: 0µs; Rows: 3
-                    count::Walk<lead::AllDocs> {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 3}
-                  Column Filter: Rows: 2,000; Rows Removed: 1,997; Time: 0µs
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PERFECT_HASH_GROUP_BY (est=10000000, rows=552) Groups: #0
+          PROJECTION (est=20000000, rows=150000) Projections: v
+            CROSS_PRODUCT (rows=150000)
+              PROJECTION (est=50000, rows=50000) Projections: v
+                TABLE_SCAN (est=50000, rows=50000) Table: rep_join_runs; Projections: k
+                  Index Filter Prepare: Segments: 1 of 1
+              PROJECTION (est=400, rows=3) Projections: 42
+                TABLE_SCAN (est=400, rows=3) Table: rep_ranges; Output: row-count only
+                  Index Filter Prepare: Segments: 1 of 1
+                    All {Estimated Matches: 2,000}
+                  Index Filter Execute: Rows: 3
+                    count::Walk<lead::AllDocs> {Plans: 1; Calls: 3; Rows: 3}
+                  Column Filter: Rows: 2,000; Rows Removed: 1,997
                     Column {Field: w; Check: w < 3}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PERFECT_HASH_GROUP_BY (est=10000000, rows=553, time=0.000000s) Groups: #0
-          PROJECTION (est=20000000, rows=3759, time=0.000000s) Projections: (100000 // ((k + CAST(w AS BIGINT)) + 1))
-            CROSS_PRODUCT (rows=3759, time=0.000000s)
-              TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-              TABLE_SCAN (est=400, rows=3, time=0.000000s) Table: rep_ranges; Projections: w
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PERFECT_HASH_GROUP_BY (est=10000000, rows=553) Groups: #0
+          PROJECTION (est=20000000, rows=3759) Projections: (100000 // ((k + CAST(w AS BIGINT)) + 1))
+            CROSS_PRODUCT (rows=3759)
+              TABLE_SCAN (est=50000, rows=1253) Table: rep_join_runs; Projections: k
+                Index Filter Prepare: Segments: 1 of 1
+              TABLE_SCAN (est=400, rows=3) Table: rep_ranges; Projections: w
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: w; Check: w < 3}
 

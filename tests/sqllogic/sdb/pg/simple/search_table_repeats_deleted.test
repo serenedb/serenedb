@@ -129,43 +129,39 @@ endloop
 statement ok
 SET disabled_optimizers = 'compressed_materialization'
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true}
-
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*) FROM (SELECT DISTINCT r FROM rep_gone_runs) q
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT r, s FROM rep_gone_runs) q
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT r, s FROM rep_gone_runs WHERE r BETWEEN 9 AND 93) q
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT d FROM rep_gone_runs) q
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNION (rows=0, time=0.000000s)
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=656, rows=491, time=0.000000s) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=656, rows=491, time=0.000000s) Groups: #0
-            TABLE_SCAN (est=48452, rows=492, time=0.000000s) Table: rep_gone_runs; Projections: r
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=48413, rows=1702, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=48413, rows=1702, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            TABLE_SCAN (est=48452, rows=1703, time=0.000000s) Table: rep_gone_runs; Projections: r, s
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=9688, rows=279, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=9688, rows=279, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            TABLE_SCAN (est=9690, rows=279, time=0.000000s) Table: rep_gone_runs; Projections: r, s
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=656, rows=491) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=656, rows=491) Groups: #0
+            TABLE_SCAN (est=48452, rows=492) Table: rep_gone_runs; Projections: r
+              Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=48413, rows=1702) Projections: 42
+          HASH_GROUP_BY (est=48413, rows=1702) Groups: #0, #1; Unread Groups: #0, #1
+            TABLE_SCAN (est=48452, rows=1703) Table: rep_gone_runs; Projections: r, s
+              Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=9688, rows=279) Projections: 42
+          HASH_GROUP_BY (est=9688, rows=279) Groups: #0, #1; Unread Groups: #0, #1
+            TABLE_SCAN (est=9690, rows=279) Table: rep_gone_runs; Projections: r, s
+              Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Column {Field: r; Check: (r >= 9) AND (r <= 93)}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=30627, rows=700, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=30627, rows=700, time=0.000000s) Groups: #0; Counted Groups: #0
-            TABLE_SCAN (est=48452, rows=32768, time=0.000000s) Table: rep_gone_runs; Projections: d
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=30627, rows=700) Projections: 42
+          HASH_GROUP_BY (est=30627, rows=700) Groups: #0; Counted Groups: #0
+            TABLE_SCAN (est=48452, rows=32768) Table: rep_gone_runs; Projections: d
+              Index Filter Prepare: Segments: 1 of 1
 
 statement ok
 RESET disabled_optimizers

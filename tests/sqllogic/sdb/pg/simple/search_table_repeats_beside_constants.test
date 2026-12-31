@@ -32,11 +32,8 @@ VACUUM (FLUSH_TABLE) ${table}
 
 endloop
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true}
-
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*) FROM (SELECT DISTINCT day, country FROM rep_days) q
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT version, note FROM rep_days) q
 UNION ALL SELECT count(*) FROM (SELECT day, count(DISTINCT status) FROM rep_days GROUP BY day) q
@@ -44,45 +41,44 @@ UNION ALL SELECT count(*) FROM (SELECT DISTINCT day, version, country FROM rep_d
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT day, country, note FROM rep_days) q
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNION (rows=0, time=0.000000s)
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=57622, rows=420, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=57622, rows=420, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=65536, rows=25091, time=0.000000s) Projections: day, __internal_compress_string_uhugeint(country)
-              TABLE_SCAN (est=65536, rows=25091, time=0.000000s) Table: rep_days; Projections: day, country
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=65535, rows=273, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=65535, rows=273, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=65536, rows=728, time=0.000000s) Projections: __internal_compress_string_uhugeint(version), __internal_compress_string_ubigint(note)
-              TABLE_SCAN (est=65536, rows=728, time=0.000000s) Table: rep_days; Projections: version, note
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=16384, rows=4, time=0.000000s) Projections: 42
-          PROJECTION (est=16384, rows=4, time=0.000000s) Projections: 42
-            PROJECTION (est=16384, rows=4, time=0.000000s) Projections: 42
-              PERFECT_HASH_GROUP_BY (est=16384, rows=4, time=0.000000s) Groups: #0
-                PROJECTION (est=32768, rows=28, time=0.000000s) Projections: #0
-                  PERFECT_HASH_GROUP_BY (est=32768, rows=28, time=0.000000s) Groups: #0, #1
-                    TABLE_SCAN (est=65536, rows=24611, time=0.000000s) Table: rep_days; Projections: day, status
-                      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=13106, rows=114, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=13106, rows=114, time=0.000000s) Groups: #0, #1, #2; Unread Groups: #0, #1, #2
-            PROJECTION (est=13107, rows=4566, time=0.000000s) Projections: day, __internal_compress_string_uhugeint(version), __internal_compress_string_uhugeint(country)
-              TABLE_SCAN (est=13107, rows=4566, time=0.000000s) Table: rep_days; Projections: country, day, version
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=57622, rows=420) Projections: 42
+          HASH_GROUP_BY (est=57622, rows=420) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=65536, rows=25091) Projections: day, __internal_compress_string_uhugeint(country)
+              TABLE_SCAN (est=65536, rows=25091) Table: rep_days; Projections: day, country
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=65535, rows=273) Projections: 42
+          HASH_GROUP_BY (est=65535, rows=273) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=65536, rows=728) Projections: __internal_compress_string_uhugeint(version), __internal_compress_string_ubigint(note)
+              TABLE_SCAN (est=65536, rows=728) Table: rep_days; Projections: version, note
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=16384, rows=4) Projections: 42
+          PROJECTION (est=16384, rows=4) Projections: 42
+            PROJECTION (est=16384, rows=4) Projections: 42
+              PERFECT_HASH_GROUP_BY (est=16384, rows=4) Groups: #0
+                PROJECTION (est=32768, rows=28) Projections: #0
+                  PERFECT_HASH_GROUP_BY (est=32768, rows=28) Groups: #0, #1
+                    TABLE_SCAN (est=65536, rows=24611) Table: rep_days; Projections: day, status
+                      Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=13106, rows=114) Projections: 42
+          HASH_GROUP_BY (est=13106, rows=114) Groups: #0, #1, #2; Unread Groups: #0, #1, #2
+            PROJECTION (est=13107, rows=4566) Projections: day, __internal_compress_string_uhugeint(version), __internal_compress_string_uhugeint(country)
+              TABLE_SCAN (est=13107, rows=4566) Table: rep_days; Projections: country, day, version
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: country; Check: contains(country, '7')}
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=65535, rows=27801, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=65535, rows=27801, time=0.000000s) Groups: #0, #1, #2; Unread Groups: #0, #1, #2
-            PROJECTION (est=65536, rows=65536, time=0.000000s) Projections: day, __internal_compress_string_uhugeint(country), __internal_compress_string_ubigint(note)
-              TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: rep_days; Projections: day, country, note
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=65535, rows=27801) Projections: 42
+          HASH_GROUP_BY (est=65535, rows=27801) Groups: #0, #1, #2; Unread Groups: #0, #1, #2
+            PROJECTION (est=65536, rows=65536) Projections: day, __internal_compress_string_uhugeint(country), __internal_compress_string_ubigint(note)
+              TABLE_SCAN (est=65536, rows=65536) Table: rep_days; Projections: day, country, note
+                Index Filter Prepare: Segments: 1 of 1
 
 foreach columns day,country version,country day,status version,note day,version,country status,version note,day,version day,hour load,country day,country,note day,load version
 
@@ -160,34 +156,33 @@ first_row_group	second	compression
 2	1	Constant,DICT_FSST
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*) FROM (SELECT DISTINCT t, n FROM rep_turns) q
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT r, t FROM rep_turns) q
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT t, n FROM rep_turns WHERE t LIKE '%long%') q
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNION (rows=0, time=0.000000s)
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=64850, rows=1515, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=64850, rows=1515, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=65536, rows=17838, time=0.000000s) Projections: t, CAST(n AS TINYINT)
-              TABLE_SCAN (est=65536, rows=17838, time=0.000000s) Table: rep_turns; Projections: t, n
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=65465, rows=6971, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=65465, rows=6971, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=65536, rows=17952, time=0.000000s) Projections: CAST(r AS SMALLINT), t
-              TABLE_SCAN (est=65536, rows=17952, time=0.000000s) Table: rep_turns; Projections: r, t
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-        PROJECTION (est=12969, rows=51, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=12969, rows=51, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=13107, rows=10438, time=0.000000s) Projections: t, CAST(n AS TINYINT)
-              TABLE_SCAN (est=13107, rows=10438, time=0.000000s) Table: rep_turns; Projections: t, n
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=64850, rows=1515) Projections: 42
+          HASH_GROUP_BY (est=64850, rows=1515) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=65536, rows=17838) Projections: t, CAST(n AS TINYINT)
+              TABLE_SCAN (est=65536, rows=17838) Table: rep_turns; Projections: t, n
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=65465, rows=6971) Projections: 42
+          HASH_GROUP_BY (est=65465, rows=6971) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=65536, rows=17952) Projections: CAST(r AS SMALLINT), t
+              TABLE_SCAN (est=65536, rows=17952) Table: rep_turns; Projections: r, t
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=12969, rows=51) Projections: 42
+          HASH_GROUP_BY (est=12969, rows=51) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=13107, rows=10438) Projections: t, CAST(n AS TINYINT)
+              TABLE_SCAN (est=13107, rows=10438) Table: rep_turns; Projections: t, n
+                Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: t; Check: contains(t, 'long')}
 

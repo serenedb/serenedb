@@ -49,7 +49,7 @@ void RegisterTypes(duckdb::BuiltinFunctions& loader) {
   irs::pg::RegisterPgLsn(casts, functions);
   irs::pg::RegisterBytea(casts);
   RegisterAclitem(casts);
-  irs::pg::RegisterChar(casts);
+  irs::pg::RegisterChar(casts, functions);
   irs::pg::RegisterFloat(casts);
   irs::pg::RegisterVectors(casts);
   irs::pg::RegisterTid(casts);

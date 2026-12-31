@@ -58,11 +58,8 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: bit_or(#0), approx_count_distinct(#0)
   IRESEARCH_SCAN (est=100000) Table: rep_runs; Projections: b
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true}
-
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(DISTINCT a) FROM rep_runs
 UNION ALL SELECT sum(low + every::INTEGER) FROM (SELECT a, min(b) AS low, bool_and(b > 0) AS every FROM rep_runs GROUP BY a) q
 UNION ALL SELECT sum(in_all + in_any + bit_count(bits) + about)
@@ -71,62 +68,60 @@ UNION ALL SELECT max(n) FROM (SELECT count(*) AS n FROM rep_runs GROUP BY a) q
 UNION ALL SELECT count(DISTINCT CASE WHEN a >= 0 THEN gen_random_uuid() END) FROM rep_runs
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNION (rows=0, time=0.000000s)
-      PROJECTION (est=1, rows=1, time=0.000000s) Projections: count(DISTINCT a)
-        UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-          PROJECTION (est=50000, rows=2703, time=0.000000s) Projections: 42
-            HASH_GROUP_BY (est=50000, rows=2703, time=0.000000s) Groups: #0; Counted Groups: #0
-              PROJECTION (est=100000, rows=2709, time=0.000000s) Projections: CAST(a AS UINTEGER)
-                TABLE_SCAN (est=100000, rows=2709, time=0.000000s) Table: rep_runs; Projections: a
-                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: sum(#0)
-        PROJECTION (est=63212, rows=2703, time=0.000000s) Projections: (low + CAST(every AS INTEGER))
-          PROJECTION (est=63212, rows=2703, time=0.000000s) Projections: low, every
-            HASH_GROUP_BY (est=63212, rows=2703, time=0.000000s) Groups: #0; Aggregates: min(#1), bool_and(#2); Unread Groups: #0
-              PROJECTION (est=100000, rows=4654, time=0.000000s) Projections: CAST(a AS UINTEGER), b, (b > 0)
-                TABLE_SCAN (est=100000, rows=4654, time=0.000000s) Table: rep_runs; Projections: a, b
-                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: sum(#0)
-        PROJECTION (est=12, rows=12, time=0.000000s) Projections: ((CAST((in_all + in_any) AS BIGINT) + bit_count(bits)) + about)
-          PROJECTION (est=12, rows=12, time=0.000000s) Projections: in_all, in_any, bits, about
-            HASH_GROUP_BY (est=12, rows=12, time=0.000000s) Groups: #0; Aggregates: bit_and(#1), bit_or(#1), bitstring_agg(#0), approx_count_distinct(#1); Unread Groups: #0
-              TABLE_SCAN (est=100000, rows=2006, time=0.000000s) Table: rep_runs; Projections: c, b
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      PROJECTION (est=1, rows=1, time=0.000000s) Projections: max(n)
-        UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: max(#0)
-          PROJECTION (est=63212, rows=2703, time=0.000000s) Projections: n
-            HASH_GROUP_BY (est=63212, rows=2703, time=0.000000s) Groups: #0; Aggregates: count_star(); Unread Groups: #0
-              PROJECTION (est=100000, rows=100000, time=0.000000s) Projections: CAST(a AS UINTEGER)
-                TABLE_SCAN (est=100000, rows=100000, time=0.000000s) Table: rep_runs; Projections: a
-                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-      PROJECTION (est=1, rows=1, time=0.000000s) Projections: count(DISTINCT CASE  WHEN ((a >= CAST(0 AS BIGINT))) THEN (gen_random_uuid()) ELSE CAST(NULL AS UUID) END)
-        UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
-          HASH_GROUP_BY (est=50000, rows=100000, time=0.000000s) Groups: #0
-            PROJECTION (est=100000, rows=100000, time=0.000000s) Projections: CASE  WHEN (true) THEN (gen_random_uuid()) ELSE NULL::UUID END
-              TABLE_SCAN (est=100000, rows=100000, time=0.000000s) Table: rep_runs; Output: row-count only
-                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-                  All {Estimated Matches: 100,000; Time: 0µs}
-                Index Filter Execute: Total: 0µs; Rows: 100,000
-                  count::AllCount {Plans: 1; Calls: 15; Plan: 0µs; Time: 0µs; Rows: 100,000}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      PROJECTION (est=1, rows=1) Projections: count(DISTINCT a)
+        UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+          PROJECTION (est=50000, rows=2703) Projections: 42
+            HASH_GROUP_BY (est=50000, rows=2703) Groups: #0; Counted Groups: #0
+              PROJECTION (est=100000, rows=2709) Projections: CAST(a AS UINTEGER)
+                TABLE_SCAN (est=100000, rows=2709) Table: rep_runs; Projections: a
+                  Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: sum(#0)
+        PROJECTION (est=63212, rows=2703) Projections: (low + CAST(every AS INTEGER))
+          PROJECTION (est=63212, rows=2703) Projections: low, every
+            HASH_GROUP_BY (est=63212, rows=2703) Groups: #0; Aggregates: min(#1), bool_and(#2); Unread Groups: #0
+              PROJECTION (est=100000, rows=4654) Projections: CAST(a AS UINTEGER), b, (b > 0)
+                TABLE_SCAN (est=100000, rows=4654) Table: rep_runs; Projections: a, b
+                  Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: sum(#0)
+        PROJECTION (est=12, rows=12) Projections: ((CAST((in_all + in_any) AS BIGINT) + bit_count(bits)) + about)
+          PROJECTION (est=12, rows=12) Projections: in_all, in_any, bits, about
+            HASH_GROUP_BY (est=12, rows=12) Groups: #0; Aggregates: bit_and(#1), bit_or(#1), bitstring_agg(#0), approx_count_distinct(#1); Unread Groups: #0
+              TABLE_SCAN (est=100000, rows=2006) Table: rep_runs; Projections: c, b
+                Index Filter Prepare: Segments: 1 of 1
+      PROJECTION (est=1, rows=1) Projections: max(n)
+        UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: max(#0)
+          PROJECTION (est=63212, rows=2703) Projections: n
+            HASH_GROUP_BY (est=63212, rows=2703) Groups: #0; Aggregates: count_star(); Unread Groups: #0
+              PROJECTION (est=100000, rows=100000) Projections: CAST(a AS UINTEGER)
+                TABLE_SCAN (est=100000, rows=100000) Table: rep_runs; Projections: a
+                  Index Filter Prepare: Segments: 1 of 1
+      PROJECTION (est=1, rows=1) Projections: count(DISTINCT CASE  WHEN ((a >= CAST(0 AS BIGINT))) THEN (gen_random_uuid()) ELSE CAST(NULL AS UUID) END)
+        UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+          HASH_GROUP_BY (est=50000, rows=100000) Groups: #0
+            PROJECTION (est=100000, rows=100000) Projections: CASE  WHEN (true) THEN (gen_random_uuid()) ELSE NULL::UUID END
+              TABLE_SCAN (est=100000, rows=100000) Table: rep_runs; Output: row-count only
+                Index Filter Prepare: Segments: 1 of 1
+                  All {Estimated Matches: 100,000}
+                Index Filter Execute: Rows: 100,000
+                  count::AllCount {Plans: 1; Calls: 15; Rows: 100,000}
 
 statement ok
 SET disabled_optimizers = 'distinct_pushdown'
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT a FROM rep_runs
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT DISTINCT a FROM rep_runs
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=100000, rows=2703, time=0.000000s) Projections: CAST(#0 AS BIGINT)
-      HASH_GROUP_BY (est=100000, rows=2703, time=0.000000s) Groups: #0
-        PROJECTION (est=100000, rows=100000, time=0.000000s) Projections: CAST(a AS UINTEGER)
-          TABLE_SCAN (est=100000, rows=100000, time=0.000000s) Table: rep_runs; Projections: a
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=100000, rows=2703) Projections: CAST(#0 AS BIGINT)
+      HASH_GROUP_BY (est=100000, rows=2703) Groups: #0
+        PROJECTION (est=100000, rows=100000) Projections: CAST(a AS UINTEGER)
+          TABLE_SCAN (est=100000, rows=100000) Table: rep_runs; Projections: a
+            Index Filter Prepare: Segments: 1 of 1
 
 statement ok
 RESET disabled_optimizers
@@ -385,17 +380,16 @@ n	v	b
 2500	21866250	3123759371250
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT v FROM rep_codec
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT DISTINCT v FROM rep_codec
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=65536, rows=2500, time=0.000000s) Projections: CAST(#0 AS INTEGER)
-      PERFECT_HASH_GROUP_BY (est=65536, rows=2500, time=0.000000s) Groups: #0
-        PROJECTION (est=65536, rows=3280, time=0.000000s) Projections: CAST(v AS SMALLINT)
-          TABLE_SCAN (est=65536, rows=3280, time=0.000000s) Table: rep_codec; Projections: v
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=65536, rows=2500) Projections: CAST(#0 AS INTEGER)
+      PERFECT_HASH_GROUP_BY (est=65536, rows=2500) Groups: #0
+        PROJECTION (est=65536, rows=3280) Projections: CAST(v AS SMALLINT)
+          TABLE_SCAN (est=65536, rows=3280) Table: rep_codec; Projections: v
+            Index Filter Prepare: Segments: 1 of 1
 
 statement ok
 DROP TABLE rep_codec

@@ -1,0 +1,317 @@
+# LIKE takes the columns of a relation into a new table, and more of it with INCLUDING.
+statement ok
+CREATE TABLE ctl_source (
+  a INT PRIMARY KEY,
+  b TEXT CONSTRAINT ctl_b_there NOT NULL DEFAULT 'x',
+  c INT GENERATED ALWAYS AS (a + 1) STORED,
+  d INT CONSTRAINT ctl_d_positive CHECK (d > 0),
+  e INT UNIQUE,
+  f INT REFERENCES ctl_source,
+  g NUMERIC(10, 2)
+);
+
+
+statement ok
+CREATE UNIQUE INDEX ctl_source_pair ON ctl_source (d, b);
+
+
+statement ok
+COMMENT ON COLUMN ctl_source.b IS 'the text';
+
+
+statement ok
+COMMENT ON CONSTRAINT ctl_d_positive ON ctl_source IS 'above zero';
+
+
+statement ok
+COMMENT ON INDEX ctl_source_pair IS 'a pair';
+
+
+statement ok
+COMMENT ON TABLE ctl_source IS 'the source';
+
+
+statement ok
+CREATE TABLE ctl_plain (LIKE ctl_source);
+
+
+statement ok
+CREATE TABLE ctl_all (first INT, LIKE ctl_source INCLUDING ALL, last INT DEFAULT 7);
+
+
+statement ok
+CREATE TABLE ctl_some (LIKE ctl_source INCLUDING ALL EXCLUDING INDEXES EXCLUDING constraints EXCLUDING COMMENTS);
+
+
+statement ok
+CREATE TABLE ctl_defaults (LIKE ctl_source INCLUDING DEFAULTS INCLUDING STORAGE INCLUDING STATISTICS INCLUDING IDENTITY);
+
+
+query
+SELECT c.relname AS table, a.attname AS column, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS needed, a.attgenerated = 's' AS generated, a.atthasdef AS has_value, col_description(c.oid, a.attnum) AS comment
+FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+WHERE c.relname IN ('ctl_all', 'ctl_defaults', 'ctl_plain', 'ctl_some') AND a.attnum > 0
+ORDER BY 1, a.attnum;
+----
+table	column	type	needed	generated	has_value	comment
+ctl_all	first	integer	f	f	f	NULL
+ctl_all	a	integer	t	f	f	NULL
+ctl_all	b	text	t	f	t	the text
+ctl_all	c	integer	f	t	t	NULL
+ctl_all	d	integer	f	f	f	NULL
+ctl_all	e	integer	f	f	f	NULL
+ctl_all	f	integer	f	f	f	NULL
+ctl_all	g	numeric(10,2)	f	f	f	NULL
+ctl_all	last	integer	f	f	t	NULL
+ctl_defaults	a	integer	t	f	f	NULL
+ctl_defaults	b	text	t	f	t	NULL
+ctl_defaults	c	integer	f	f	f	NULL
+ctl_defaults	d	integer	f	f	f	NULL
+ctl_defaults	e	integer	f	f	f	NULL
+ctl_defaults	f	integer	f	f	f	NULL
+ctl_defaults	g	numeric(10,2)	f	f	f	NULL
+ctl_plain	a	integer	t	f	f	NULL
+ctl_plain	b	text	t	f	f	NULL
+ctl_plain	c	integer	f	f	f	NULL
+ctl_plain	d	integer	f	f	f	NULL
+ctl_plain	e	integer	f	f	f	NULL
+ctl_plain	f	integer	f	f	f	NULL
+ctl_plain	g	numeric(10,2)	f	f	f	NULL
+ctl_some	a	integer	t	f	f	NULL
+ctl_some	b	text	t	f	t	NULL
+ctl_some	c	integer	f	t	t	NULL
+ctl_some	d	integer	f	f	f	NULL
+ctl_some	e	integer	f	f	f	NULL
+ctl_some	f	integer	f	f	f	NULL
+ctl_some	g	numeric(10,2)	f	f	f	NULL
+
+
+query
+SELECT c.relname AS table, conname AS name, contype::TEXT AS type, obj_description(o.oid, 'pg_constraint') AS comment
+FROM pg_constraint o JOIN pg_class c ON c.oid = o.conrelid
+WHERE c.relname IN ('ctl_all', 'ctl_plain', 'ctl_some')
+ORDER BY 1, 3, 2;
+----
+table	name	type	comment
+ctl_all	ctl_d_positive	c	above zero
+ctl_all	ctl_b_there	n	NULL
+ctl_all	ctl_source_a_not_null	n	NULL
+ctl_all	ctl_all_pkey	p	NULL
+ctl_all	ctl_all_e_key	u	NULL
+ctl_plain	ctl_b_there	n	NULL
+ctl_plain	ctl_source_a_not_null	n	NULL
+ctl_some	ctl_b_there	n	NULL
+ctl_some	ctl_source_a_not_null	n	NULL
+
+
+query
+SELECT c.relname AS index, i.indisunique AS unique, i.indisprimary AS primary, obj_description(c.oid, 'pg_class') AS comment
+FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid
+WHERE t.relname IN ('ctl_all', 'ctl_plain', 'ctl_some') ORDER BY 1;
+----
+index	unique	primary	comment
+ctl_all_d_b_idx	t	f	a pair
+ctl_all_e_key	t	f	NULL
+ctl_all_pkey	t	t	NULL
+
+
+query
+SELECT obj_description('ctl_all'::regclass, 'pg_class') IS NULL AS no_comment_of_the_table;
+----
+no_comment_of_the_table
+t
+
+
+statement count 1
+INSERT INTO ctl_all (a, d, e, f) VALUES (1, 2, 3, 99);
+
+
+query
+SELECT * FROM ctl_all;
+----
+first	a	b	c	d	e	f	g	last
+NULL	1	x	2	2	3	99	NULL	7
+
+
+statement error (23505)
+INSERT INTO ctl_all (a, d, e) VALUES (1, 3, 4);
+
+
+statement error (23505)
+INSERT INTO ctl_all (a, d, e) VALUES (2, 2, 4);
+
+
+statement error (23514)
+INSERT INTO ctl_all (a, d, e) VALUES (3, -1, 5);
+
+
+statement error (23502)
+INSERT INTO ctl_plain (a) VALUES (1);
+
+
+# The new table stands alone.
+statement ok
+ALTER TABLE ctl_source ADD COLUMN h INT;
+
+
+query
+SELECT count(*) AS columns FROM pg_attribute WHERE attrelid = 'ctl_plain'::regclass AND attnum > 0;
+----
+columns
+7
+
+
+# A default that takes numbers from a sequence takes them from the same one.
+statement ok
+CREATE TABLE ctl_counted (id SERIAL, note TEXT);
+
+
+statement ok
+CREATE TABLE ctl_counted_too (LIKE ctl_counted INCLUDING DEFAULTS);
+
+
+statement count 2
+INSERT INTO ctl_counted (note) VALUES ('a'), ('b');
+
+
+query
+INSERT INTO ctl_counted_too (note) VALUES ('c') RETURNING id;
+----
+id
+3
+
+
+# Several relations, views too, among columns and constraints
+statement ok
+CREATE VIEW ctl_view AS SELECT a AS key, b AS label FROM ctl_source;
+
+
+statement ok
+CREATE TEMP TABLE ctl_mixed (LIKE ctl_view, CHECK (key < amount), amount INT, LIKE ctl_counted INCLUDING COMMENTS);
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type, attnotnull FROM pg_attribute WHERE attrelid = 'ctl_mixed'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	type	attnotnull
+key	integer	f
+label	text	f
+amount	integer	f
+id	integer	t
+note	text	f
+
+
+statement error (23514)
+INSERT INTO ctl_mixed (key, amount, id) VALUES (2, 1, 1);
+
+
+statement ok
+CREATE TABLE ctl_catalog (LIKE pg_catalog.pg_am);
+
+
+query
+SELECT count(*) AS rows FROM ctl_catalog;
+----
+rows
+0
+
+
+statement ok
+CREATE TABLE IF NOT EXISTS ctl_plain (LIKE ctl_source INCLUDING ALL);
+
+
+statement error
+CREATE TABLE ctl_twice (a INT, LIKE ctl_source);
+----
+db error: ERROR: column "a" specified more than once
+
+
+statement error (42P01)
+CREATE TABLE ctl_never (LIKE ctl_no_such_table);
+
+
+statement error
+CREATE TABLE ctl_never (LIKE ctl_source_pair);
+----
+db error: ERROR: relation "ctl_source_pair" is invalid in LIKE clause
+DETAIL: This operation is not supported for indexes.
+
+
+statement error
+CREATE TABLE ctl_never (LIKE ctl_counted_id_seq);
+----
+db error: ERROR: relation "ctl_counted_id_seq" is invalid in LIKE clause
+DETAIL: This operation is not supported for sequences.
+
+
+statement error (42601)
+CREATE TABLE ctl_never (LIKE ctl_source INCLUDING NOTHING);
+
+
+statement error (42601)
+CREATE TABLE ctl_never (LIKE ctl_source) AS SELECT 1;
+
+
+statement ok
+CREATE ROLE ctl_reader;
+
+
+statement ok
+CREATE SCHEMA ctl_of_reader AUTHORIZATION ctl_reader;
+
+
+statement ok
+SET ROLE ctl_reader;
+
+
+onlyif postgres
+statement error (42501)
+CREATE TABLE ctl_of_reader.copy (LIKE ctl_source);
+
+
+skipif postgres
+statement error (42P01)
+CREATE TABLE ctl_of_reader.copy (LIKE ctl_source);
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT SELECT ON ctl_source TO ctl_reader;
+
+
+statement ok
+SET ROLE ctl_reader;
+
+
+statement ok
+CREATE TABLE ctl_of_reader.copy (LIKE ctl_source INCLUDING ALL);
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT tableowner FROM pg_tables WHERE schemaname = 'ctl_of_reader';
+----
+tableowner
+ctl_reader
+
+
+statement ok
+DROP SCHEMA ctl_of_reader CASCADE;
+
+
+statement ok
+DROP TABLE ctl_all, ctl_catalog, ctl_counted_too, ctl_counted, ctl_defaults, ctl_mixed, ctl_plain, ctl_some;
+
+
+statement ok
+DROP TABLE ctl_source CASCADE;
+
+
+statement ok
+DROP ROLE ctl_reader;

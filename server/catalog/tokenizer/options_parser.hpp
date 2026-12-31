@@ -168,6 +168,9 @@ class OptionsParser {
   // Extracts a typed C++ value from a duckdb::Value.
   template<typename T>
   static std::optional<T> TryExtract(const duckdb::Value& v) {
+    if (!std::is_same_v<T, std::string> && v.IsNull()) {
+      return std::nullopt;
+    }
     try {
       if constexpr (std::is_same_v<T, std::string>) {
         return v.DefaultCastAs(duckdb::LogicalType::VARCHAR)

@@ -427,9 +427,12 @@ OperatorResultType PhysicalNestedLoopJoin::ExecuteInternal(
   }
 
   if (gstate.right_payload_data.Count() == 0) {
-    return JoinEmptyRight(
-      join_type == JoinType::MARK ? state.mark_payload : input, chunk,
-      gstate.has_null);
+    if (EmptyResultIfRHSIsEmpty()) {
+      return OperatorResultType::FINISHED;
+    }
+    JoinEmptyRight(join_type == JoinType::MARK ? state.mark_payload : input,
+                   chunk, gstate.has_null);
+    return OperatorResultType::NEED_MORE_INPUT;
   }
 
   switch (join_type) {

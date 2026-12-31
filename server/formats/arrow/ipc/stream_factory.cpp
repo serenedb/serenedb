@@ -14,7 +14,6 @@
 #include <utility>
 
 #include "iresearch/runtime/runtime.hpp"
-#include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
 #include "server/formats/arrow/ipc/file_stream_reader.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 #include "server/formats/rows/stream.hpp"
@@ -44,19 +43,6 @@ void ArrowIPCStreamFactory::GetSchema(ArrowSchema& schema) {
                     ERR_MSG("IpcStreamReader is no longer valid"));
   }
   ArrowSchemaCopy(*reader->GetBaseSchema(), schema);
-}
-
-BufferIPCStreamFactory::BufferIPCStreamFactory(
-  ClientContext& context, const std::vector<ArrowIPCBuffer>& buffers_p)
-  : ArrowIPCStreamFactory(BufferAllocator::Get(context)), buffers(buffers_p) {}
-
-void BufferIPCStreamFactory::InitReader() {
-  if (reader) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("ArrowArrayStream or IpcStreamReader already initialized"));
-  }
-  reader = std::make_unique<IPCBufferStreamReader>(buffers, allocator);
 }
 
 FileIPCStreamFactory::FileIPCStreamFactory(ClientContext& context,

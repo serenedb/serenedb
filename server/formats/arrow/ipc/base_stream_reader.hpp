@@ -18,7 +18,6 @@
 #include "iresearch/utils/memory/allocator.hpp"
 #include "server/formats/arrow/ipc/codecs.hpp"
 #include "server/formats/arrow/ipc/metadata.hpp"
-#include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 #include "server/formats/arrow/wrapper.hpp"
 
 namespace duckdb::ext_arrow {

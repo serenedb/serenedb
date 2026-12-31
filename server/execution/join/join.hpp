@@ -36,8 +36,8 @@ class PhysicalJoin : public CachingPhysicalOperator {
 
  public:
   bool EmptyResultIfRHSIsEmpty() const;
-  OperatorResultType JoinEmptyRight(DataChunk& left, DataChunk& result,
-                                    bool has_null = false) const;
+  void JoinEmptyRight(DataChunk& left, DataChunk& result,
+                      bool has_null = false) const;
 
   static void ConstructSemiJoinResult(DataChunk& left, DataChunk& result,
                                       bool found_match[]);

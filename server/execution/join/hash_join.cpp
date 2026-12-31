@@ -1804,10 +1804,13 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(
         state.lhs_join_keys, state.lhs_probe_data, chunk, nullptr);
       return OperatorResultType::NEED_MORE_INPUT;
     }
+    if (EmptyResultIfRHSIsEmpty()) {
+      return OperatorResultType::FINISHED;
+    }
     // for empty result, only need output columns (no predicate evaluation)
     state.lhs_output_data.ReferenceColumns(input, lhs_output_columns.col_idxs);
-    return JoinEmptyRight(state.lhs_output_data, chunk,
-                          sink.hash_table->has_null);
+    JoinEmptyRight(state.lhs_output_data, chunk, sink.hash_table->has_null);
+    return OperatorResultType::NEED_MORE_INPUT;
   }
 
   if (sink.external && !state.initialized) {

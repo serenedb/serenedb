@@ -15,7 +15,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/ipc/array_stream.hpp"
 #include "server/formats/arrow/scan.hpp"
-#include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 #include "server/formats/arrow/wrapper.hpp"
 
 namespace duckdb {
@@ -52,15 +51,6 @@ class ArrowIPCStreamFactory : public ArrowScanFactory {
 
   Allocator& allocator;
   std::unique_ptr<IPCStreamReader> reader;
-};
-
-class BufferIPCStreamFactory final : public ArrowIPCStreamFactory {
- public:
-  explicit BufferIPCStreamFactory(ClientContext& context,
-                                  const std::vector<ArrowIPCBuffer>& buffers);
-  void InitReader() override;
-
-  std::vector<ArrowIPCBuffer> buffers;
 };
 
 class FileIPCStreamFactory final : public ArrowIPCStreamFactory {

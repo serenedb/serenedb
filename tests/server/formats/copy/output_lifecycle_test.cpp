@@ -57,8 +57,10 @@
 #include "server/execution/thread_context.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/session/connection.hpp"
+#include "server/session/result/query_result_state.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
+#include "tests/server/check_result.hpp"
 #include "tests/server/engine_context.hpp"
 #include "tests/server/test_functions.hpp"
 
@@ -386,6 +388,7 @@ TEST_F(CopyOutputTest, AStalledPartitionBoundsInputAndWakesBothProducers) {
   absl::Cleanup rollback = [&] { con.Rollback(); };
   auto pending = con.Submit("SELECT 1");
   pending->ThrowIfError();
+  ASSERT_EQ(test::RunUntilObservable(*pending), QueryResultState::READY);
   auto& context = *con.context;
   FlushGate gate;
   auto writer = Writer("stalled_output", false);

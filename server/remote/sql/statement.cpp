@@ -533,8 +533,7 @@ class StatementWriter final {
     }
     switch (constraint.type) {
       case ConstraintType::NotNull:
-        Add("NOT NULL", constraint.columns.empty() ? "" : " ");
-        List(constraint.columns, [&](const auto& name) { Name(name); });
+        Add("NOT NULL");
         break;
       case ConstraintType::Check:
         Add("CHECK (");

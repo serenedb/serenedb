@@ -128,6 +128,7 @@ void IcebergScanPlanner::InitializeView(absl::MutexLock& guard) const {
     delete_manifest_matches.push_back(matches);
     has_matching_deletes |= matches;
   }
+  delete_entry_matches.resize(delete_manifests.size());
   has_matching_delete_manifests.store(has_matching_deletes);
   view_initialized = true;
 }
@@ -179,9 +180,9 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
       auto& data_file = manifest_entry.data_file;
       IcebergPartition partition{manifest_file.partition_spec_id,
                                  data_file.partition_info};
-      if (auto open_path = GetOpenPath(data_file.file_path);
-          open_path != data_file.file_path) {
-        shared_state->data_file_partitions[std::move(open_path)] = partition;
+      if (GetOptions().allow_moved_paths) {
+        shared_state->data_file_partitions[GetOpenPath(data_file.file_path)] =
+          partition;
       }
       shared_state->data_file_partitions[data_file.file_path] =
         std::move(partition);
@@ -420,11 +421,18 @@ std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
                 " is out of bounds for manifest ", delete_file.manifest_idx));
     }
     auto& delete_entry = entries[delete_file.entry_idx];
-    if (IcebergDeletePlanner::DeleteEntryMatchesFilters(
-          delete_context, pruner, delete_file.manifest_idx, delete_entry) &&
-        IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
-          delete_context, pruner, delete_file.manifest_idx, delete_entry,
-          data_manifest_entry)) {
+    auto& entry_matches = delete_entry_matches[delete_file.manifest_idx];
+    if (entry_matches.size() < entries.size()) {
+      entry_matches.resize(entries.size());
+    }
+    auto& matches = entry_matches[delete_file.entry_idx];
+    if (!matches) {
+      matches = IcebergDeletePlanner::DeleteEntryMatchesFilters(
+        delete_context, pruner, delete_file.manifest_idx, delete_entry);
+    }
+    if (*matches && IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
+                      delete_context, pruner, delete_file.manifest_idx,
+                      delete_entry, data_manifest_entry)) {
       auto& applicable = result.emplace_back(delete_entry.data_file);
       applicable.file_path = GetOpenPath(std::move(applicable.file_path));
       applicable.sequence_number =

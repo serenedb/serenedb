@@ -14,6 +14,7 @@
 namespace duckdb {
 
 void TreeRenderer::ToStream(RenderTree& root, BaseTreeRenderer& ss) {
+  root.LeaveOut(parts);
   if (!UsesRawKeyNames()) {
     root.SanitizeKeyNames();
   }

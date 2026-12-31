@@ -1,0 +1,60 @@
+statement ok
+CREATE TABLE calibration (hero TEXT PRIMARY KEY, delta SMALLINT);
+
+statement ok
+INSERT INTO calibration VALUES
+    ('Pudge', -32768), ('Chinchopa', 32767), ('Rubick', 0), ('Riki', NULL);
+
+statement ok
+CREATE INDEX calibration_idx ON calibration USING inverted (delta) INCLUDE (hero);
+
+statement ok
+PREPARE mmr_bracket(BIGINT, BIGINT) AS
+SELECT
+    (SELECT string_agg(hero, ',' ORDER BY hero) FROM calibration_idx
+     WHERE delta::BIGINT BETWEEN $1 AND $2) AS calibrated,
+    (SELECT string_agg(hero, ',' ORDER BY hero) FROM calibration_idx
+     WHERE delta::BIGINT < $1 OR delta::BIGINT > $2) AS outliers,
+    (SELECT count(*) FROM calibration_idx
+     WHERE delta::BIGINT = $1 OR delta::BIGINT = $2) AS on_the_edge,
+    (SELECT count(*) FROM calibration_idx
+     WHERE delta::BIGINT <> $2) AS below_or_above_cap;
+
+query
+EXECUTE mmr_bracket(-32768, 32767);
+----
+calibrated	outliers	on_the_edge	below_or_above_cap
+Chinchopa,Pudge,Rubick	NULL	2	2
+
+query
+EXECUTE mmr_bracket(-32769, 32768);
+----
+calibrated	outliers	on_the_edge	below_or_above_cap
+Chinchopa,Pudge,Rubick	NULL	0	3
+
+query
+EXECUTE mmr_bracket(32768, 90000);
+----
+calibrated	outliers	on_the_edge	below_or_above_cap
+NULL	Chinchopa,Pudge,Rubick	0	3
+
+query
+EXECUTE mmr_bracket(-90000, -32769);
+----
+calibrated	outliers	on_the_edge	below_or_above_cap
+NULL	Chinchopa,Pudge,Rubick	0	3
+
+query
+EXECUTE mmr_bracket(0, NULL);
+----
+calibrated	outliers	on_the_edge	below_or_above_cap
+NULL	Pudge	1	0
+
+query
+EXECUTE mmr_bracket(-10, 10);
+----
+calibrated	outliers	on_the_edge	below_or_above_cap
+Rubick	Chinchopa,Pudge	0	3
+
+statement ok
+DEALLOCATE mmr_bracket;

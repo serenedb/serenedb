@@ -1,0 +1,103 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS dire (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement error
+CREATE VIEW dire.db.hooks AS SELECT 322 AS missed;
+----
+db error: ERROR: cannot create views on server "dire"
+DETAIL: Foreign-data wrapper iceberg_fdw does not support this.
+
+
+statement error
+CREATE SEQUENCE dire.db.pudge;
+----
+db error: ERROR: cannot create objects of this kind on server "dire"
+DETAIL: Foreign-data wrapper iceberg_fdw does not support this.
+
+
+statement error
+CREATE SCHEMA dire.dota AUTHORIZATION postgres;
+----
+db error: ERROR: cannot create a schema for a role on server "dire"
+DETAIL: Foreign-data wrapper iceberg_fdw does not support this.
+
+
+statement error
+ALTER SCHEMA dire.db RENAME TO offlane;
+----
+db error: ERROR: cannot change schemas on server "dire"
+DETAIL: Foreign-data wrapper iceberg_fdw does not support this.
+
+
+statement error
+DROP SCHEMA dire.db CASCADE;
+----
+db error: ERROR: cannot drop a schema with its tables on server "dire"
+DETAIL: Foreign-data wrapper iceberg_fdw does not support this.
+
+
+statement error
+CALL remove_iceberg_schema_properties('dire.db', ['weather']);
+----
+db error: ERROR: cannot change properties of schemas on server "dire"
+DETAIL: Foreign-data wrapper iceberg_fdw does not support this.
+
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE SCHEMA dire.mid WITH (hero = 'Pudge', forecast = 'pord weather');
+
+query
+SELECT key, value FROM iceberg_schema_properties('dire.mid') ORDER BY key;
+----
+key	value
+forecast	pord weather
+hero	Pudge
+
+statement ok
+DROP SCHEMA dire.mid;
+
+statement ok
+COMMIT;
+
+statement ok
+BEGIN;
+
+statement ok
+DROP SCHEMA dire.db;
+
+statement error
+CREATE SCHEMA dire.db;
+----
+db error: ERROR: Cannot create schema deleted within a transaction: dire.db
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT schema_name FROM sdb_schemas() WHERE database_name = 'dire';
+----
+schema_name
+db
+
+statement ok
+DETACH dire;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

@@ -1,0 +1,74 @@
+statement ok
+SET VARIABLE replay_dsn = 'host=127.0.0.1 port=' || inet_server_port() || ' user=' || current_user || ' dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('replay_dsn') AS spectator (TYPE POSTGRES);
+
+statement ok
+CREATE TABLE draft (hero TEXT PRIMARY KEY, hooks INT);
+
+statement ok
+INSERT INTO draft VALUES ('Pudge', 0);
+
+statement ok
+PREPARE cast_hook AS SELECT * FROM postgres_execute('spectator', 'UPDATE draft SET hooks = hooks + 1 RETURNING *');
+
+query
+EXECUTE cast_hook;
+----
+hero	hooks
+Pudge	1
+
+connection coach
+statement ok
+ALTER TABLE draft ADD COLUMN weather TEXT DEFAULT 'pord';
+
+statement error
+EXECUTE cast_hook;
+----
+db error: ERROR: the columns of the statement have changed
+HINT: Run it again.
+
+
+statement ok
+DEALLOCATE cast_hook;
+
+query
+SELECT * FROM draft;
+----
+hero	hooks	weather
+Pudge	1	pord
+
+statement error
+SELECT hero, hooks FROM spectator.public.draft AT (VERSION => 1);
+----
+db error: ERROR: cannot read a table as of an earlier time on server "spectator"
+DETAIL: Foreign-data wrapper postgres_fdw does not support this.
+
+
+statement ok
+BEGIN;
+
+query
+SELECT * FROM postgres_execute('spectator', 'UPDATE draft SET hooks = hooks + 1 RETURNING *');
+----
+hero	hooks	weather
+Pudge	2	pord
+
+query
+SELECT hero, hooks, weather FROM spectator.public.draft ORDER BY hooks DESC LIMIT 1;
+----
+hero	hooks	weather
+Pudge	2	pord
+
+statement ok
+ROLLBACK;
+
+query
+SELECT hero, hooks FROM draft;
+----
+hero	hooks
+Pudge	1
+
+statement ok
+DETACH spectator;

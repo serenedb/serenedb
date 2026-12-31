@@ -299,8 +299,8 @@ void Transaction::Lose(std::string_view name) {
   ThrowConcurrentUpdate(name);
 }
 
-void Transaction::ClaimLayout(const Object& relation,
-                              const search::LayoutChange& change) {
+search::LayoutPtr Transaction::ClaimLayout(const Object& relation,
+                                           const search::LayoutChange& change) {
   const auto oid = relation.header.oid;
   const bool temporary = IsSession(oid);
   auto& transactions = Transactions::Get();
@@ -315,6 +315,7 @@ void Transaction::ClaimLayout(const Object& relation,
   const auto& started =
     (changes.base ? changes.base : SeenVersion(temporary))->Find(oid);
   irs::containers::ReserveMore(_claims, 1);
+  search::LayoutPtr before;
   {
     absl::MutexLock lock{&store.CommitMutex()};
     if (started) {
@@ -330,17 +331,18 @@ void Transaction::ClaimLayout(const Object& relation,
     if (claimed.transaction != 0 && claimed.transaction != _id) {
       ThrowClaimed(relation, claimed.process);
     }
+    before = store.LockedLayout();
     store.ClaimLayout(
       {.transaction = _id, .process = _session.LoggedIn().process},
       relation.header.kind == Kind::Table
-        ? search::WithAdded(store.LockedLayout(), View().VersionOf(oid),
-                            relation, change)
-        : store.LockedLayout());
+        ? search::WithAdded(before, View().VersionOf(oid), relation, change)
+        : before);
     if (claimed.transaction == 0) {
       _claims.push_back(&store);
     }
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_after_layout_claim");
+  return before;
 }
 
 bool Transaction::HasClaim(const search::Store& store) const {

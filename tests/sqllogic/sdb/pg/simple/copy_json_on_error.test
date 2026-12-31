@@ -1,0 +1,36 @@
+# ON_ERROR and REJECT_LIMIT of COPY for a format without PostgreSQL's rules of its own: a value that doesn't convert is NULL
+
+control substitution on
+
+
+statement ok
+CREATE TABLE cjo (a int, b text);
+
+
+statement ok
+COPY (SELECT encode(E'{"a":1,"b":"x"}\n{"a":"no","b":"y"}\n{"a":3,"b":"z"}\n')) TO '${__TEST_DIR__}/cjo.json' (FORMAT blob);
+
+
+statement error
+COPY cjo FROM '${__TEST_DIR__}/cjo.json' (FORMAT json, ON_ERROR stop);
+----
+<slt:ignore>Could not convert string '"no"' to INTEGER<slt:ignore>
+
+
+statement error
+COPY cjo FROM '${__TEST_DIR__}/cjo.json' (FORMAT json, ON_ERROR skip);
+----
+db error: ERROR: invalid value for parameter "on_error": "skip"
+
+
+statement ok
+COPY cjo FROM '${__TEST_DIR__}/cjo.json' (FORMAT json, ON_ERROR ignore);
+
+
+query
+SELECT * FROM cjo ORDER BY b;
+----
+a	b
+1	x
+NULL	y
+3	z

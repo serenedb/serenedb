@@ -11,10 +11,10 @@
 
 #include "server/planner/expression/aggregate.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/generic/common.hpp"
 #include "server/function/serialization.hpp"
@@ -67,11 +67,12 @@ void AggregateNameFormatter::operator()(
   }
 }
 
-hash_t BoundAggregateExpression::NodeHash() const {
-  hash_t result = Expression::NodeHash();
-  result = CombineHash(result, function.Hash());
-  result = CombineHash(result, duckdb::Hash(IsDistinct()));
-  return result;
+void BoundAggregateExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(function, aggr_type, state_export_mode, filter != nullptr);
+  if (order_bys) {
+    BoundOrderByNode::HashModifiers(hasher, order_bys->orders);
+  }
 }
 
 bool BoundAggregateExpression::Equals(const BaseExpression& other_p) const {
@@ -79,33 +80,18 @@ bool BoundAggregateExpression::Equals(const BaseExpression& other_p) const {
     return false;
   }
   auto& other = downCast<BoundAggregateExpression>(other_p);
-  if (other.aggr_type != aggr_type) {
-    return false;
-  }
-  if (other.function != function) {
-    return false;
-  }
-  if (children.size() != other.children.size()) {
-    return false;
-  }
-  if (!Expression::Equals(other.filter, filter)) {
-    return false;
-  }
-  for (idx_t i = 0; i < children.size(); i++) {
-    if (!Expression::Equals(*children[i], *other.children[i])) {
-      return false;
-    }
-  }
-  if (state_export_mode != other.state_export_mode) {
-    return false;
-  }
-  if (!FunctionData::Equals(bind_info.get(), other.BindInfo().get())) {
-    return false;
-  }
-  if (!BoundOrderModifier::Equals(order_bys, other.order_bys)) {
-    return false;
-  }
-  return true;
+  return aggr_type == other.aggr_type &&
+         state_export_mode == other.state_export_mode &&
+         function == other.function &&
+         Expression::ListEquals(children, other.children) &&
+         absl::c_equal(children, other.children,
+                       [](const auto& lhs, const auto& rhs) {
+                         return lhs->GetReturnType().EqualsIncludingCollation(
+                           rhs->GetReturnType());
+                       }) &&
+         Expression::Equals(filter, other.filter) &&
+         FunctionData::Equals(bind_info.get(), other.bind_info.get()) &&
+         BoundOrderModifier::Equals(order_bys, other.order_bys);
 }
 
 bool BoundAggregateExpression::IsNullWithoutRows() const {

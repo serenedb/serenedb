@@ -190,61 +190,52 @@ bool StringStats::CanContainUnicode(const BaseStatistics& stats) {
 }
 
 std::string_view StringStats::Min(const BaseStatistics& stats) {
-  auto& string_data = GetDataUnsafe(stats);
-  if (!StatsIsSet(string_data.min_type)) {
+  if (!HasMin(stats)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("StringStats::Min called but no string stats were found - call "
-              "StringStats::HasMin or StringStats::HasMinMax first"));
+      ERR_MSG("StringStats::Min called but no string stats were found"));
   }
-  return std::string_view(string_data.min.GetData(), string_data.min.GetSize());
+  return GetMinUnsafe(stats);
 }
 
 std::string_view StringStats::Max(const BaseStatistics& stats) {
-  auto& string_data = GetDataUnsafe(stats);
-  if (!StatsIsSet(string_data.max_type)) {
+  if (!HasMax(stats)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("StringStats::Max called but no string stats were found - call "
-              "StringStats::HasMax or StringStats::HasMinMax first"));
+      ERR_MSG("StringStats::Max called but no string stats were found"));
   }
-  return std::string_view(string_data.max.GetData(), string_data.max.GetSize());
+  return GetMaxUnsafe(stats);
 }
 
 std::string_view StringStats::GetMinUnsafe(const BaseStatistics& stats) {
-  auto& string_data = GetDataUnsafe(stats);
+  const auto& string_data = GetDataUnsafe(stats);
   D_ASSERT(StatsIsSet(string_data.min_type));
-  return std::string_view(string_data.min.GetData(), string_data.min.GetSize());
+  return string_data.min.AsView();
 }
 
 std::string_view StringStats::GetMaxUnsafe(const BaseStatistics& stats) {
-  auto& string_data = GetDataUnsafe(stats);
+  const auto& string_data = GetDataUnsafe(stats);
   D_ASSERT(StatsIsSet(string_data.max_type));
-  return std::string_view(string_data.max.GetData(), string_data.max.GetSize());
+  return string_data.max.AsView();
+}
+
+static Value ValidBound(std::string_view bound, StringStatsType type,
+                        bool (*valid)(std::string_view, std::string&)) {
+  if (type == StringStatsType::EXACT_STATS) {
+    return Value(bound);
+  }
+  std::string result;
+  return valid(bound, result) ? Value(std::move(result)) : Value();
 }
 
 Value StringStats::TryGetValidMin(const BaseStatistics& stats) {
-  auto min = Min(stats);
-  if (GetMinType(stats) == StringStatsType::EXACT_STATS) {
-    return Value(min);
-  }
-  std::string result;
-  if (!irs::utf8_utils::ValidLowerBound(min, result)) {
-    return Value();
-  }
-  return Value(std::move(result));
+  return ValidBound(Min(stats), GetMinType(stats),
+                    irs::utf8_utils::ValidLowerBound);
 }
 
 Value StringStats::TryGetValidMax(const BaseStatistics& stats) {
-  auto max = Max(stats);
-  if (GetMaxType(stats) == StringStatsType::EXACT_STATS) {
-    return Value(max);
-  }
-  std::string result;
-  if (!irs::utf8_utils::ValidUpperBound(max, result)) {
-    return Value();
-  }
-  return Value(std::move(result));
+  return ValidBound(Max(stats), GetMaxType(stats),
+                    irs::utf8_utils::ValidUpperBound);
 }
 
 void StringStats::SetMaxStringLength(BaseStatistics& stats, uint32_t length) {
@@ -263,10 +254,6 @@ struct StringStatsField {
   static constexpr uint32_t LENGTH_MASK = 0xFU;
   static constexpr uint32_t MIN_LENGTH_POSITION = 3U;
   static constexpr uint32_t MAX_LENGTH_POSITION = 7U;
-  static constexpr uint32_t MIN_LENGTH_MASK = LENGTH_MASK
-                                              << MIN_LENGTH_POSITION;
-  static constexpr uint32_t MAX_LENGTH_MASK = LENGTH_MASK
-                                              << MAX_LENGTH_POSITION;
   static constexpr uint32_t MIN_STRING_LENGTH_POSITION = 11U;
   static constexpr uint32_t MIN_STRING_LENGTH_BIT_SIZE = 21U;
   static constexpr uint32_t MIN_STRING_LENGTH_MASK =
@@ -281,83 +268,50 @@ struct StringStatsField {
     }
   }
   bool GetHasUnicode() const { return !(data & NO_UNICODE_FLAG); }
-  void SetMinType(StringStatsType min_type) {
-    // we use one bit to encode these 4 values
-    // there are 4 possibilities
-    // min_max missing - bit set to 1 - EMPTY_STATS
-    // min_max missing - bit set to 0 - NO_STATS
-    // min_max present - bit set to 1 - EXACT_STATS
-    // min_max present - bit set to 0 - TRUNCATED_STATS
-    if (min_type == StringStatsType::EXACT_STATS ||
-        min_type == StringStatsType::EMPTY_STATS) {
-      data |= MIN_EXACT_OR_EMPTY_FLAG;
+  // we use one bit to encode these 4 values
+  // there are 4 possibilities
+  // min_max missing - bit set to 1 - EMPTY_STATS
+  // min_max missing - bit set to 0 - NO_STATS
+  // min_max present - bit set to 1 - EXACT_STATS
+  // min_max present - bit set to 0 - TRUNCATED_STATS
+  template<uint32_t FLAG>
+  void SetType(StringStatsType type) {
+    if (type == StringStatsType::EXACT_STATS ||
+        type == StringStatsType::EMPTY_STATS) {
+      data |= FLAG;
     } else {
-      data &= ~MIN_EXACT_OR_EMPTY_FLAG;
+      data &= ~FLAG;
     }
   }
-  StringStatsType GetMinType(bool has_min) const {
-    if (data & MIN_EXACT_OR_EMPTY_FLAG) {
-      return has_min ? StringStatsType::EXACT_STATS
+  template<uint32_t FLAG>
+  StringStatsType GetType(bool present) const {
+    if (data & FLAG) {
+      return present ? StringStatsType::EXACT_STATS
                      : StringStatsType::EMPTY_STATS;
-    } else {
-      return has_min ? StringStatsType::TRUNCATED_STATS
-                     : StringStatsType::NO_STATS;
     }
+    return present ? StringStatsType::TRUNCATED_STATS
+                   : StringStatsType::NO_STATS;
   }
-  void SetMaxType(StringStatsType max_type) {
-    if (max_type == StringStatsType::EXACT_STATS ||
-        max_type == StringStatsType::EMPTY_STATS) {
-      data |= MAX_EXACT_OR_EMPTY_FLAG;
-    } else {
-      data &= ~MAX_EXACT_OR_EMPTY_FLAG;
-    }
-  }
-  StringStatsType GetMaxType(bool has_max) const {
-    if (data & MAX_EXACT_OR_EMPTY_FLAG) {
-      return has_max ? StringStatsType::EXACT_STATS
-                     : StringStatsType::EMPTY_STATS;
-    } else {
-      return has_max ? StringStatsType::TRUNCATED_STATS
-                     : StringStatsType::NO_STATS;
-    }
-  }
-  void SetMinLength(idx_t min_length) {
-    if (min_length > 12) {
+  template<uint32_t POSITION>
+  void SetLength(idx_t length) {
+    if (length > StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("StringStatsField::SetMinLength should be at most 12"));
+        ERR_MSG("StringStatsField::SetLength should be at most 12"));
     }
-    data = (data & ~MIN_LENGTH_MASK) |
-           ((static_cast<uint32_t>(min_length) << MIN_LENGTH_POSITION) &
-            MIN_LENGTH_MASK);
+    data = (data & ~(LENGTH_MASK << POSITION)) |
+           (static_cast<uint32_t>(length) << POSITION);
   }
-  uint32_t GetMinLength() const {
-    auto result = (data >> MIN_LENGTH_POSITION) & LENGTH_MASK;
-    if (result > 12) {
+  template<uint32_t POSITION>
+  uint32_t GetLength() const {
+    const auto length = (data >> POSITION) & LENGTH_MASK;
+    if (length > StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATA_CORRUPTED),
-        ERR_MSG("Invalid string stats - min length cannot be more than 12"));
+        ERR_MSG(
+          "Invalid string stats - min/max length cannot be more than 12"));
     }
-    return result;
-  }
-  void SetMaxLength(idx_t max_length) {
-    if (max_length > 12) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("StringStatsField::SetMaxLength should be at most 12"));
-    }
-    data = (data & ~MAX_LENGTH_MASK) |
-           ((static_cast<uint32_t>(max_length) << MAX_LENGTH_POSITION) &
-            MAX_LENGTH_MASK);
-  }
-  uint32_t GetMaxLength() const {
-    auto result = (data >> MAX_LENGTH_POSITION) & LENGTH_MASK;
-    if (result > 12) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATA_CORRUPTED),
-        ERR_MSG("Invalid string stats - min length cannot be more than 12"));
-    }
-    return result;
+    return length;
   }
 
   uint32_t GetData() const { return data; }
@@ -429,8 +383,8 @@ void StringStats::Serialize(const BaseStatistics& stats,
     auto max_size = string_data.max.GetSize();
     TruncateStatsIfRequired(min_size, min_type);
     TruncateStatsIfRequired(max_size, max_type);
-    field.SetMinLength(min_size);
-    field.SetMaxLength(max_size);
+    field.SetLength<StringStatsField::MIN_LENGTH_POSITION>(min_size);
+    field.SetLength<StringStatsField::MAX_LENGTH_POSITION>(max_size);
 
     memcpy(min_max_data, string_data.min.GetData(), min_size);
     memcpy(min_max_data + StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE,
@@ -438,8 +392,8 @@ void StringStats::Serialize(const BaseStatistics& stats,
 
     serializer.WriteProperty(205, "min_max", min_max_data, min_max_size);
   }
-  field.SetMinType(min_type);
-  field.SetMaxType(max_type);
+  field.SetType<StringStatsField::MIN_EXACT_OR_EMPTY_FLAG>(min_type);
+  field.SetType<StringStatsField::MAX_EXACT_OR_EMPTY_FLAG>(max_type);
   if (string_data.has_min_string_length) {
     field.SetMinStringLength(string_data.min_string_length);
   }
@@ -465,15 +419,18 @@ void StringStats::Deserialize(Deserializer& deserializer,
     205, "min_max", min_max_data, min_max_size);
   auto packed_field = deserializer.ReadProperty<uint32_t>(206, "packed_field");
   StringStatsField field(packed_field);
-  string_data.min_type = field.GetMinType(has_min_max);
-  string_data.max_type = field.GetMaxType(has_min_max);
+  string_data.min_type =
+    field.GetType<StringStatsField::MIN_EXACT_OR_EMPTY_FLAG>(has_min_max);
+  string_data.max_type =
+    field.GetType<StringStatsField::MAX_EXACT_OR_EMPTY_FLAG>(has_min_max);
   if (has_min_max) {
     auto min =
-      string_t(const_char_ptr_cast(min_max_data), field.GetMinLength());
+      string_t(const_char_ptr_cast(min_max_data),
+               field.GetLength<StringStatsField::MIN_LENGTH_POSITION>());
     auto max = string_t(
       const_char_ptr_cast(min_max_data +
                           StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE),
-      field.GetMaxLength());
+      field.GetLength<StringStatsField::MAX_LENGTH_POSITION>());
     string_data.min = AssignString(base, min, true);
     string_data.max = AssignString(base, max, false);
   }

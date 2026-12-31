@@ -50,6 +50,13 @@ SELECT reservoir_quantile(v, [0.1, NULL, 0.9], 4) FROM readings;
 <REGEX>:^(db error: ERROR|Binder Error): RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL\n$
 
 
+skipif duckdb
+statement error
+SELECT reservoir_quantile(v, NULL::DOUBLE[], 4) FROM readings;
+----
+<REGEX>:^db error: ERROR: The "quantile" argument in function "reservoir_quantile" must not be NULL\n(\nLINE 1: .*\n +\^+\n)?$
+
+
 statement error
 SELECT approx_quantile(v, [0.1, NULL, 0.9]) FROM readings;
 ----

@@ -44,26 +44,6 @@ class BinaryReader {
     return value;
   }
 
-  template<typename T>
-  T ReadBE() {
-    static_assert(std::is_trivially_copyable_v<T>,
-                  "Type must be trivially copyable");
-    CheckSize(sizeof(T));
-
-    uint8_t in[sizeof(T)];
-    uint8_t out[sizeof(T)];
-    memcpy(in, ptr, sizeof(T));
-    ptr += sizeof(T);
-
-    for (size_t i = 0; i < sizeof(T); i++) {
-      out[i] = in[sizeof(T) - i - 1];
-    }
-
-    T swapped = 0;
-    memcpy(&swapped, out, sizeof(T));
-    return swapped;
-  }
-
   const char* Reserve(const size_t size) {
     CheckSize(size);
     const char* result = ptr;

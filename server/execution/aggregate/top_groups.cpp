@@ -196,24 +196,16 @@ void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
 }
 
 bool TopGroups::PaysToCount(const KeySample& sample, size_t threads) const {
-  static constexpr double kRowsPerRareKey = 4;
-  static constexpr double kRowsPerAggregate = 0.3;
-  static constexpr double kRowsPerText = 0.5;
-  static constexpr double kRowsPerWinner = 2;
-  static constexpr double kLeastGain = 0.1;
-  static constexpr double kRowsPerThread = 200000;
-  const bool has_texts = absl::c_any_of(_keys.types, [](const auto& type) {
-    return type.InternalType() == duckdb::PhysicalType::VARCHAR;
-  });
-  const double saved = kRowsPerRareKey * sample.rare_keys +
-                       kRowsPerAggregate * static_cast<double>(_aggregates) *
-                         (sample.rows - sample.rows_of_winners) +
-                       kRowsPerText * has_texts * sample.runs;
+  static constexpr double kRowsPerRareKey = 6;
+  static constexpr double kRowsPerWinner = 6;
+  static constexpr double kRowsPerThread = 300000;
+  const double saved =
+    (kRowsPerRareKey + static_cast<double>(_aggregates)) * sample.rare_keys;
   const double read =
     (sample.rows + sample.runs) / 2 + kRowsPerWinner * sample.rows_of_winners;
-  const double gain = sample.rare_keys == 0 ? 0 : (saved - read) / sample.rows;
-  return gain >= kLeastGain && gain * sample.rows_of_table >=
-                                 kRowsPerThread * static_cast<double>(threads);
+  const double gain =
+    (saved - read) / std::max(sample.rows, 1.0) * sample.rows_of_table;
+  return gain >= kRowsPerThread * static_cast<double>(threads);
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,

@@ -286,6 +286,14 @@
         "name": "column_name_alias",
         "type": "std::vector<Identifier>"
       }
+    ],
+    "children": [
+      "config",
+      "input"
+    ],
+    "scoped_children": [
+      "input",
+      "config"
     ]
   },
   {
@@ -507,7 +515,8 @@
       {
         "id": 2,
         "name": "expr",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "accessor_mut": "GetExpression()"
       }
     ],
     "constructor": [

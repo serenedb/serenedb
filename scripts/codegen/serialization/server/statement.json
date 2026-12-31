@@ -43,6 +43,10 @@
         "name": "expressions",
         "type": "std::vector<ParsedExpression*>"
       }
+    ],
+    "children": [
+      "expressions",
+      "condition"
     ]
   },
   {
@@ -77,6 +81,11 @@
         "name": "target",
         "type": "std::vector<ParsedExpression*>"
       }
+    ],
+    "children": [
+      "target",
+      "condition",
+      "set_info"
     ]
   },
   {

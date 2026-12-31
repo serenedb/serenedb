@@ -46,6 +46,8 @@ CLASS_KEYS = {
     "write_only",
     "copied",
     "functions",
+    "children",
+    "scoped_children",
     "text",
     "verify",
 }
@@ -134,6 +136,14 @@ CHILDREN = {
     "std::vector<FunctionArgument>": ("arg", ("arg.GetExpression()",), ("arg.GetExpressionMutable()",)),
     "std::vector<OrderByNode>": ("order", ("*order.expression",), ("order.expression",)),
     "identifier_map_t<std::unique_ptr<ParsedExpression>>": ("item", ("*item.second",), ("item.second",)),
+}
+
+WALKED = ("QueryNode", "TableRef", "ResultModifier")
+
+VISITS = {
+    "ParsedExpression": ("Expression", "Expressions"),
+    "QueryNode": ("Query", "Queries"),
+    "TableRef": ("Relation", "Relations"),
 }
 
 
@@ -314,6 +324,8 @@ class Class:
         self.constructor = entry.get("constructor", [])
         self.switch_code = entry.get("custom_switch_code")
         self.verify = entry.get("verify")
+        self.order = entry.get("children")
+        self.scoped_order = entry.get("scoped_children", self.order)
         self.children = {}
 
         inherited = self.base or Class.ROOT
@@ -464,21 +476,27 @@ class Class:
             f"\treturn absl::HashState::combine({', '.join([state, *hashed])});\n}}\n"
         )
 
-    def append_children(self, is_const):
+    def switch(self, subject, visit, unknown, scope=""):
         code = childless = ""
         for value, child in self.children.items():
-            label = f"case {self.kind.type}::{value}:"
-            appends = child.append_children(is_const) if child.is_group else ""
-            if not child.is_group:
-                appends = "".join(member.children(is_const) for member in child.members)
-                appends = appends and f"auto &cast_expr = downCast<{child.name}>(*this);\n{appends}"
-            if appends:
-                code += f"{label} {{\n{indent(appends)}\tbreak;\n}}\n"
+            label = f"case {scope}{self.kind.type}::{value}:"
+            visits = visit(child)
+            if visits:
+                code += f"{label} {{\n{indent(visits)}\tbreak;\n}}\n"
             else:
                 childless += f"{label}\n"
-        unknown = 'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented expression class"));'
         childless = childless and f"{childless}\tbreak;\n"
-        return f"switch ({self.class_type}) {{\n{code}{childless}default:\n\t{unknown}\n}}\n"
+        return f"switch ({subject}) {{\n{code}{childless}default:\n\t{unknown}\n}}\n"
+
+    def append_children(self, is_const):
+        def appends(child):
+            if child.is_group:
+                return child.append_children(is_const)
+            code = "".join(member.children(is_const) for member in child.members)
+            return code and f"auto &cast_expr = downCast<{child.name}>(*this);\n{code}"
+
+        unknown = 'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented expression class"));'
+        return self.switch(self.class_type, appends, unknown)
 
     def child_views(self):
         return "".join(
@@ -547,22 +565,72 @@ class Root:
 Class.ROOT = Root
 
 
+class Walk:
+    def __init__(self, classes):
+        self.classes = classes
+
+    def visit(self, type, value, is_element=False):
+        owned = re.fullmatch(r"std::unique_ptr<(\w+)>", type)
+        if owned and owned[1] in VISITS:
+            return f"{VISITS[owned[1]][0]}({value});\n"
+        if owned:
+            visits = self.visit_class(owned[1], f"{value}->")
+            return f"if ({value}) {{\n{indent(visits)}}}\n" if visits and not is_element else visits
+        listed = re.fullmatch(r"std::vector<std::unique_ptr<(\w+)>>", type)
+        if listed and listed[1] in VISITS:
+            return f"{VISITS[listed[1]][1]}({value});\n"
+        if listed := re.fullmatch(r"std::vector<(.+)>", type):
+            return self.visit_each(listed[1], value, "{}")
+        if mapped := re.fullmatch(r"(?:std::map<\w+, |identifier_map_t<)(.+)>", type):
+            return self.visit_each(mapped[1], value, "[_, {}]")
+        return self.visit_class(type, f"{value}.")
+
+    def visit_each(self, type, value, declared):
+        item = re.split(r"\W", value)[-1] + "_item"
+        visits = self.visit(type, item, is_element=True)
+        return visits and f"for (auto &{declared.format(item)} : {value}) {{\n{indent(visits)}}}\n"
+
+    def visit_class(self, name, holder):
+        spec = self.classes.get(name)
+        return self.visit_members(spec, holder) if spec and not spec.base and not spec.class_type else ""
+
+    def visit_members(self, spec, holder):
+        visits = {member.name: self.visit(member.cpp_type, holder + member.accessor_mut) for member in spec.members}
+        visits = {name: code for name, code in visits.items() if code}
+
+        def in_order(names):
+            if names is None:
+                return "".join(visits.values())
+            if sorted(names) != sorted(visits):
+                raise ValueError(f"{spec.name}: the children are {sorted(visits)}, not {sorted(names)}")
+            return "".join(visits[name] for name in names)
+
+        code = in_order(spec.order)
+        scoped = in_order(spec.scoped_order)
+        return code if code == scoped else f"if constexpr (kScoped) {{\n{indent(scoped)}}} else {{\n{indent(code)}}}\n"
+
+    def children(self, root):
+        def visit(child):
+            visits = self.visit_members(child, "self.")
+            return visits and f"auto &self = irs::utils::downCast<duckdb::{child.name}>(node);\n{visits}"
+
+        code = root.switch(f"node.{root.class_type}", visit, "Unknown(node);", "duckdb::")
+        return f"\nvoid Children(Seen<duckdb::{root.name}> &node) {{\n{indent(code)}}}\n"
+
+
 def include(file):
     return f"#include {file}\n" if file.startswith("<") else f'#include "{file}"\n'
 
 
-def generate(entries):
+def generate(entries, classes):
     files = list(INCLUDES)
-    classes = {}
+    specs = [classes[entry["class"]] for entry in entries]
     for entry in entries:
         files += [file for file in entry.get("includes", []) if file not in files]
-        if entry["class"] in classes:
-            raise ValueError(f"{entry['class']} is specified twice")
-        classes[entry["class"]] = Class(entry, classes)
     for function, needed in FUNCTIONS.items():
-        if any(function in spec.functions for spec in classes.values()):
+        if any(function in spec.functions for spec in specs):
             files += [file for file in needed if file not in files]
-    ordered = sorted(classes.values(), key=lambda spec: (not spec.class_type, spec.name if not spec.class_type else ""))
+    ordered = sorted(specs, key=lambda spec: (not spec.class_type, spec.name if not spec.class_type else ""))
     return (
         HEADER
         + "".join(map(include, files))
@@ -578,11 +646,21 @@ def main():
 
     args = codegen_args("Generate the serialization code from the serialization JSON files", arguments)
     specs = os.path.join(args.root, SPECS, args.target)
+    files = {}
+    classes = {}
     for file in sorted(os.listdir(specs)):
         with open(os.path.join(specs, file)) as spec:
-            entries = json.load(spec)
-        name = os.path.splitext(file)[0]
-        write_if_changed(os.path.join(args.out, args.target, "serialization", f"{name}.cpp"), generate(entries))
+            files[os.path.splitext(file)[0]] = json.load(spec)
+    for entry in (entry for entries in files.values() for entry in entries):
+        if entry["class"] in classes:
+            raise ValueError(f"{entry['class']} is specified twice")
+        classes[entry["class"]] = Class(entry, classes)
+
+    outputs = {f"{name}.cpp": generate(entries, classes) for name, entries in files.items()}
+    if walked := [classes[name] for name in WALKED if name in classes]:
+        outputs["children.gen.inc"] = HEADER.rstrip("\n") + "\n" + "".join(map(Walk(classes).children, walked))
+    for name, content in outputs.items():
+        write_if_changed(os.path.join(args.out, args.target, "serialization", name), content)
 
 
 if __name__ == "__main__":

@@ -39,13 +39,6 @@ PEGTransformerFactory::TransformGenericCopyOptionList(
   return generic_copy_option;
 }
 
-std::vector<GenericCopyOption>
-PEGTransformerFactory::TransformCopyGenericOptionList(
-  PEGTransformer& transformer,
-  const std::vector<GenericCopyOption>& copy_generic_option) {
-  return copy_generic_option;
-}
-
 static void SetGenericCopyOptionExpression(
   GenericCopyOption& copy_option,
   std::unique_ptr<ParsedExpression> expression) {
@@ -234,13 +227,6 @@ GenericCopyOptionValue PEGTransformerFactory::TransformGenericCopyOptionKeyword(
   result.expression =
     std::make_unique<ColumnRefExpression>(Identifier(col_label));
   return result;
-}
-
-std::vector<OrderByNode>
-PEGTransformerFactory::TransformGenericCopyOptionParenthesizedExpressionList(
-  PEGTransformer& transformer,
-  std::vector<OrderByNode> order_by_expression_list) {
-  return order_by_expression_list;
 }
 
 }  // namespace duckdb

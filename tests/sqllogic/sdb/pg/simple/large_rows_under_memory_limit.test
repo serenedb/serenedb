@@ -1,0 +1,66 @@
+# A chunk of 16 MB is written under a limit that holds it twice, but not three times.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE inserted_texts(i BIGINT, s TEXT);
+
+
+statement ok
+CREATE TABLE updated_lists AS SELECT i, NULL::BIGINT[] AS xs FROM range(2048) t(i);
+
+
+statement ok
+SET memory_limit = '42MB';
+
+
+statement ok
+CREATE TABLE created_lists AS SELECT i, range(i, i + 1024) AS xs FROM range(2048) t(i);
+
+
+statement ok
+INSERT INTO inserted_texts SELECT i, repeat('x', 8192) || i FROM range(2048) t(i);
+
+
+statement ok
+UPDATE updated_lists SET xs = range(i, i + 1024);
+
+
+# Small rows come first and wait in the buffer.
+
+statement ok
+CREATE TABLE growing_lists AS SELECT i, range(i, i + CASE WHEN i < 2048 THEN 1 ELSE 1024 END) AS xs FROM range(4096) t(i);
+
+
+statement ok
+RESET memory_limit;
+
+
+query
+SELECT count(*) AS rows, sum(len(xs)) AS items, count(*) FILTER (WHERE xs = range(i, i + 1024)) AS same FROM created_lists;
+----
+rows	items	same
+2048	2097152	2048
+
+
+query
+SELECT count(*) AS rows, sum(length(s)) AS characters, count(*) FILTER (WHERE s = repeat('x', 8192) || i) AS same FROM inserted_texts;
+----
+rows	characters	same
+2048	16784298	2048
+
+
+query
+SELECT count(*) AS rows, sum(len(xs)) AS items, count(*) FILTER (WHERE xs = range(i, i + 1024)) AS same FROM updated_lists;
+----
+rows	items	same
+2048	2097152	2048
+
+
+query
+SELECT count(*) AS rows, sum(len(xs)) AS items, count(*) FILTER (WHERE xs[1] = i AND i = place - 1) AS in_order FROM (SELECT i, xs, row_number() OVER () AS place FROM growing_lists) AS placed;
+----
+rows	items	in_order
+4096	2099200	4096

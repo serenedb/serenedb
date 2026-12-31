@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -212,6 +213,8 @@ inline duckdb::LogicalType INT2VECTOR() {
 inline duckdb::LogicalType OIDVECTOR() {
   return NamedType<kOidvector>([] { return duckdb::LogicalType::LIST(OID()); });
 }
+
+inline constexpr size_t kNameDataLen = 64;
 
 inline constexpr duckdb::idx_t kInetIpTypeChild = 0;
 inline constexpr duckdb::idx_t kInetAddressChild = 1;

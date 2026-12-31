@@ -22,9 +22,48 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace sdb::search {
+namespace {
+
+void KeepOneMerge(irs::Compaction& candidates) {
+  if (candidates.empty()) {
+    return;
+  }
+  const auto* least = *absl::c_min_element(
+    candidates, [](const irs::SegmentView* a, const irs::SegmentView* b) {
+      return a->LiveDocs() < b->LiveDocs();
+    });
+  const auto fits = [](uint64_t docs, const irs::SegmentView* candidate) {
+    return docs + candidate->LiveDocs() <= irs::doc_limits::kMaxDocs;
+  };
+  const auto fits_another = [&](const irs::SegmentView* candidate) {
+    return candidate != least && fits(least->LiveDocs(), candidate);
+  };
+  if (absl::c_none_of(candidates, fits_another)) {
+    std::erase_if(candidates, [](const irs::SegmentView* candidate) {
+      return !candidate->HasChanges();
+    });
+    candidates.resize(std::min<size_t>(candidates.size(), 1));
+    return;
+  }
+  irs::Compaction kept;
+  kept.reserve(candidates.size());
+  uint64_t docs = 0;
+  for (const auto* candidate : candidates) {
+    if ((candidate == least || fits_another(candidate)) &&
+        fits(docs, candidate)) {
+      docs += candidate->LiveDocs();
+      kept.push_back(candidate);
+    }
+  }
+  candidates = std::move(kept);
+}
+
+}  // namespace
 
 auto CompactionClaims::Claim::operator=(Claim&& other) noexcept -> Claim& {
   if (this != &other) {
@@ -91,19 +130,11 @@ auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
   }
   irs::Compaction candidates;
   policy(candidates, segments, unavailable);
-  uint64_t docs = 0;
-  candidates.erase(absl::c_find_if(candidates,
-                                   [&](const irs::SegmentView* candidate) {
-                                     docs += candidate->LiveDocs();
-                                     return docs > irs::doc_limits::kMaxDocs;
-                                   }),
-                   candidates.end());
+  KeepOneMerge(candidates);
   if (candidates.size() > inputs_max) {
     candidates.resize(inputs_max);
   }
-  if (candidates.empty() ||
-      (candidates.size() == 1 && !candidates.front()->HasDeletes() &&
-       candidates.front()->PatchedDocs() == 0)) {
+  if (candidates.empty()) {
     return {};
   }
   for (const auto* candidate : candidates) {

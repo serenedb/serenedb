@@ -25,11 +25,14 @@
 #include <roaring/containers/containers.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstring>
 #include <new>
 #include <roaring/roaring.hh>
 #include <utility>
 
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -521,6 +524,44 @@ void DocumentMaskBuilder::AddRange(doc_id_t first, doc_id_t last) {
   SDB_ASSERT(first <= last);
   roaring::api::roaring_bitmap_add_range(&_set, static_cast<uint32_t>(first),
                                          static_cast<uint32_t>(last));
+}
+
+void DocumentMaskBuilder::AddWord(uint32_t word, uint64_t docs) {
+  constexpr uint32_t kDocs = BitsRequired<uint64_t>();
+  constexpr uint32_t kWords = DocumentMask::kChunkDocs / kDocs;
+  auto& ra = _set.high_low_container;
+  const auto at =
+    roaring::internal::ra_get_index(&ra, static_cast<uint16_t>(word / kWords));
+  const bool known = at >= 0;
+  if (!known || ra.typecodes[at] != BITSET_CONTAINER_TYPE) {
+    if (docs == ~uint64_t{0}) {
+      AddRange(word * kDocs, (word + 1) * kDocs);
+      return;
+    }
+    if (!known || ra.typecodes[at] != RUN_CONTAINER_TYPE) {
+      std::array<uint32_t, kDocs> values;
+      size_t count = 0;
+      for (; docs != 0; docs &= docs - 1) {
+        values[count++] = word * kDocs + std::countr_zero(docs);
+      }
+      roaring::api::roaring_bitmap_add_many(&_set, count, values.data());
+      return;
+    }
+    auto* runs =
+      static_cast<roaring::internal::run_container_t*>(ra.containers[at]);
+    auto* bits = roaring::internal::bitset_container_from_run(runs);
+    if (!bits) [[unlikely]] {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                      ERR_MSG("Failed to allocate a document mask container"));
+    }
+    roaring::internal::run_container_free(runs);
+    roaring::internal::ra_set_container_at_index(&ra, at, bits,
+                                                 BITSET_CONTAINER_TYPE);
+  }
+  auto& bits = *static_cast<Bitset*>(ra.containers[at]);
+  auto& target = bits.words[word % kWords];
+  bits.cardinality += std::popcount(docs & ~target);
+  target |= docs;
 }
 
 void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {

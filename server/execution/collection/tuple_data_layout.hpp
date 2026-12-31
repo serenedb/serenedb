@@ -11,7 +11,9 @@
 
 #pragma once
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include <memory>
+#include <vector>
+
 #include "iresearch/vector/validity_mask.hpp"
 #include "server/execution/aggregate/object.hpp"
 #include "server/execution/collection/tuple_data_layout_enums.hpp"
@@ -59,10 +61,10 @@ class TupleDataLayout {
   //! Returns a list of the aggregates for this data chunk
   Aggregates& GetAggregates() { return aggregates; }
   const Aggregates& GetAggregates() const { return aggregates; }
-  //! Returns a map from column id to the struct TupleDataLayout
+  //! Returns the TupleDataLayout of a struct column
   const TupleDataLayout& GetStructLayout(idx_t col_idx) const {
-    D_ASSERT(struct_layouts->find(col_idx) != struct_layouts->end());
-    return struct_layouts->find(col_idx)->second;
+    D_ASSERT(col_idx < struct_layouts.size() && struct_layouts[col_idx]);
+    return *struct_layouts[col_idx];
   }
   //! Returns the total width required for each row, including padding
   idx_t GetRowWidth() const { return row_width; }
@@ -118,9 +120,9 @@ class TupleDataLayout {
   //! Whether none of the columns have NULLs
   TupleDataValidityType validity_type{
     TupleDataValidityType::CAN_HAVE_NULL_VALUES};
-  //! Structs are a recursive TupleDataLayout
-  std::unique_ptr<irs::containers::FlatHashMap<idx_t, TupleDataLayout>>
-    struct_layouts;
+  //! Structs are a recursive TupleDataLayout, at the index of their column;
+  //! empty without structs
+  std::vector<std::unique_ptr<TupleDataLayout>> struct_layouts;
   //! The width of the validity header
   idx_t flag_width{0};
   //! The width of the data portion

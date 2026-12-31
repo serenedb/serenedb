@@ -63,11 +63,25 @@ You can also define a uniqueness constraint on multiple columns:
 
 ### Deferred Checking
 
-A primary key or unique constraint is checked by every statement that changes the table. Write `DEFERRED` after `PRIMARY KEY` or `UNIQUE` to check it when the transaction commits instead: in between, the transaction may hold duplicate keys, and the commit fails if any are left. `IMMEDIATE`, the default, can be written out the same way. The PostgreSQL forms `DEFERRABLE`, `INITIALLY DEFERRED` and `SET CONSTRAINTS` are not supported.
+Every statement that changes a table checks its primary key, its unique constraints and its foreign keys. A constraint declared `DEFERRABLE INITIALLY DEFERRED` is checked when the transaction commits instead: in between, the transaction may hold duplicate keys, and the commit fails if any are left.
 
 <SqlLogicTest id="reference/sql/constraints/example_009" />
 
-The `constraint_check_mode` column of [`sdb_constraints()`](../system-catalogs/sdb-functions.md#sdb_constraints) shows which of the two a constraint was declared with, and `DEFAULT` when it names neither:
+With deferred foreign keys the rows of a transaction come in any order, so two tables can reference each other:
+
+<SqlLogicTest id="reference/sql/constraints/deferred_foreign_key" />
+
+| After the constraint | When it is checked |
+| :--- | :--- |
+| `NOT DEFERRABLE`, `INITIALLY IMMEDIATE` or nothing | By each statement |
+| `DEFERRABLE`, also with `INITIALLY IMMEDIATE` | By each statement, unless [`SET CONSTRAINTS`](./statements/transactions.md#deferred-constraints) defers it for a transaction |
+| `INITIALLY DEFERRED`, also with `DEFERRABLE` | By the commit, unless `SET CONSTRAINTS` makes it immediate for a transaction |
+
+A foreign key can't reference a deferrable primary key or unique constraint, and `ON CONFLICT` can't use one. `NOT NULL` and `CHECK` constraints are always checked by each statement.
+
+After `PRIMARY KEY` and `UNIQUE`, `DEFERRED` is short for `DEFERRABLE INITIALLY DEFERRED`, and `IMMEDIATE` says that the constraint is not deferrable.
+
+The `constraint_check_mode` column of [`sdb_constraints()`](../system-catalogs/sdb-functions.md#sdb_constraints) shows how a constraint was declared, and `DEFAULT` when it says nothing about it:
 
 <SqlLogicTest id="reference/sql/constraints/example_010" />
 

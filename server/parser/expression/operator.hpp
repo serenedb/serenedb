@@ -57,6 +57,7 @@ class OperatorExpression : public ParsedExpression {
   std::string ToString() const override;
 
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 

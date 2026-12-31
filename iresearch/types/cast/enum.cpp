@@ -92,29 +92,19 @@ static std::unique_ptr<BoundCastData> BindEnumCast(BindCastInput& input,
 }
 
 struct EnumCastLocalState : public FunctionLocalState {
- public:
+  EnumCastLocalState(CastLocalStateParameters& parameters,
+                     const EnumBoundCastData& data)
+    : to_varchar_local(data.to_varchar_cast.InitChildState(parameters)),
+      from_varchar_local(data.from_varchar_cast.InitChildState(parameters)) {}
+
   std::unique_ptr<FunctionLocalState> to_varchar_local;
   std::unique_ptr<FunctionLocalState> from_varchar_local;
 };
 
 static std::unique_ptr<FunctionLocalState> InitEnumCastLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = downCast<EnumBoundCastData>(*parameters.cast_data);
-  auto result = std::make_unique<EnumCastLocalState>();
-
-  if (cast_data.from_varchar_cast.HasInitLocalState()) {
-    CastLocalStateParameters from_varchar_params(
-      parameters, cast_data.from_varchar_cast.GetCastData());
-    result->from_varchar_local =
-      cast_data.from_varchar_cast.InitLocalState(from_varchar_params);
-  }
-  if (cast_data.to_varchar_cast.HasInitLocalState()) {
-    CastLocalStateParameters to_varchar_params(
-      parameters, cast_data.to_varchar_cast.GetCastData());
-    result->to_varchar_local =
-      cast_data.to_varchar_cast.InitLocalState(to_varchar_params);
-  }
-  return std::move(result);
+  return std::make_unique<EnumCastLocalState>(
+    parameters, downCast<EnumBoundCastData>(*parameters.cast_data));
 }
 
 static bool EnumToAnyCast(Vector& source, Vector& result, idx_t count,

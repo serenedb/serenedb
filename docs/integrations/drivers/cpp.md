@@ -84,5 +84,5 @@ Introduction to Vector Search -- 4200 views
 ## Differences from PostgreSQL
 
 - `pqxx::subtransaction` fails, because it needs `SAVEPOINT` and SereneDB has no `SAVEPOINT`. Keep one transaction per unit of work.
-- `pqxx::stateless_cursor` and other cursor classes fail, because `DECLARE ... CURSOR` is not supported. Page through large results with `LIMIT` and a key, or read them a row at a time with `txn.stream<...>(query)`.
+- `pqxx::stateless_cursor` reads any part of a result with a [`SCROLL` cursor](../../reference/sql/statements/cursors.md). To read a large result once, `txn.stream<...>(query)` needs less memory on the server.
 - `LISTEN` and `NOTIFY` are not supported.

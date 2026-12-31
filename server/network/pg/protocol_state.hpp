@@ -35,6 +35,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/values/serialize.hpp"
 #include "server/network/pg/command_tag.hpp"
+#include "server/network/pg/cursor.hpp"
 #include "server/network/pg/wire_collector.hpp"
 #include "server/parser/sql_statement.hpp"
 #include "server/parser/statement/statement_of.hpp"
@@ -78,6 +79,7 @@ class Statement {
     Unbound,
     Empty,
     Copy,
+    Cursor,
     Prepared,
   };
 
@@ -102,6 +104,10 @@ class Statement {
     _source = std::move(copy);
     _kind = Kind::Copy;
   }
+  void SetCursor(std::unique_ptr<duckdb::SQLStatement> statement) {
+    _source = std::move(statement);
+    _kind = Kind::Cursor;
+  }
   void SetPrepared(std::unique_ptr<duckdb::PreparedStatement> prepared) {
     DropResolution();
     _prepared = std::move(prepared);
@@ -109,6 +115,13 @@ class Statement {
   }
 
   const PlanPtr& Plan() const { return _prepared; }
+
+  void SetDeclares(CursorDeclaration declares) {
+    _declares = std::move(declares);
+  }
+  const CursorDeclaration* Declares() const {
+    return _declares ? &*_declares : nullptr;
+  }
 
   const duckdb::SQLStatement* Unbound() const {
     return _prepared ? &_prepared->GetStatement() : _source.get();
@@ -186,6 +199,7 @@ class Statement {
 
   Kind _kind = Kind::Unbound;
   std::optional<RowShape> _described;
+  std::optional<CursorDeclaration> _declares;
   PlanPtr _prepared;
   PlanPtr _resolved;
   TypesByName _resolved_hints;
@@ -264,6 +278,9 @@ struct Portal {
   PlanPtr plan;
   BindInfo bind_info;
   PortalExecution exec;
+  std::unique_ptr<Cursor> cursor;
+  std::optional<CursorStep> fetched;
+  uint64_t fetched_sent = 0;
   bool bound_after_abort = false;
 };
 
@@ -378,7 +395,13 @@ class ProtocolState {
   NamedStore<StatementPtr> statements;
   NamedStore<Portal> portals;
 
-  void DropTxnPortals() { portals.Clear(); }
+  void DropTxnPortals() {
+    absl::erase_if(portals.Named(), [](const auto& named) {
+      const auto& cursor = named.second.cursor;
+      return !cursor || !cursor->held;
+    });
+    portals.Drop({});
+  }
 
   void Clear() {
     portals.Clear();

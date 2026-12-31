@@ -359,6 +359,11 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
       !(state->pushed_filters &&
         state->pushed_filters->HasMultiColumnFilters())) {
     state->distinct_hint = ss.distinct_hint;
+    if (ss.distinct_hint && ss.distinct_hint->reads_entries) {
+      for (auto& projection : state->cs_projections) {
+        projection.output.SetReadsEntries();
+      }
+    }
   }
 
   if (state->shape == ScanShape::TsDict) {

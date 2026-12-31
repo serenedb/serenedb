@@ -60,7 +60,7 @@ class FullScanner::Distinct {
   static std::unique_ptr<Distinct> TryCreate(
     const irs::SegmentView& segment,
     std::span<const irs::ColumnstoreProjection> projections,
-    std::vector<irs::codecs::CodesPlace>& unread_codes, bool reads_entries,
+    std::vector<irs::codecs::CodesPlace>& unread_codes,
     irs::ColFilterChain& filters, irs::ReadContext& ctx) {
     unread_codes.resize(projections.size());
     std::vector<Returned> returned;
@@ -95,7 +95,6 @@ class FullScanner::Distinct {
     std::unique_ptr<Distinct> distinct{new Distinct{filters, ctx}};
     distinct->_deleted = segment.Deleted();
     distinct->_returned = std::move(returned);
-    distinct->_reads_entries = reads_entries;
     return distinct;
   }
 
@@ -227,7 +226,6 @@ class FullScanner::Distinct {
       auto& state = column.state.emplace(column.reader->InitScan(_ctx));
       state.column = column.output;
       state.distinct = &column.distinct;
-      state.st.reads_entries = _reads_entries;
     }
   }
 
@@ -354,7 +352,6 @@ class FullScanner::Distinct {
   std::vector<Returned*> _changing;
   Returned* _filtered = nullptr;
   duckdb::TableFilterState* _filter = nullptr;
-  bool _reads_entries = false;
   bool _runs = false;
   bool _gives = false;
   bool _has_deleted = false;
@@ -373,7 +370,7 @@ FullScanner::FullScanner(
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
   irs::ColFilterStateCache& states, bool share_payloads, double read_share,
-  std::vector<irs::codecs::CodesPlace>* unread_codes, bool reads_entries)
+  std::vector<irs::codecs::CodesPlace>* unread_codes)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -434,8 +431,8 @@ FullScanner::FullScanner(
 
   _filters.FinishBind();
   if (unread_codes) {
-    _distinct = Distinct::TryCreate(segment, projections, *unread_codes,
-                                    reads_entries, _filters, *_ctx);
+    _distinct =
+      Distinct::TryCreate(segment, projections, *unread_codes, _filters, *_ctx);
   }
 }
 

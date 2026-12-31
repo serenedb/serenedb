@@ -57,8 +57,7 @@ class FullScanner {
               std::span<const MultiColumnCheck> multi,
               duckdb::ClientContext* context, irs::ColFilterStateCache& states,
               bool share_payloads, double read_share = 0,
-              std::vector<irs::codecs::CodesPlace>* unread_codes = nullptr,
-              bool reads_entries = false);
+              std::vector<irs::codecs::CodesPlace>* unread_codes = nullptr);
   ~FullScanner();
 
   FullScanner(const FullScanner&) = delete;

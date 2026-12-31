@@ -48,8 +48,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
       l.filter_states, g.Bind().share_payloads, read_share,
-      g.distinct_hint ? &l.unread_codes : nullptr,
-      g.distinct_hint && g.distinct_hint->reads_entries);
+      g.distinct_hint ? &l.unread_codes : nullptr);
   }
   l.scanner = slot.get();
 }

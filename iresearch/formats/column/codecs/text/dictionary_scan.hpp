@@ -1293,10 +1293,11 @@ struct DictionaryScan final : SegmentScanState {
     list_size = static_cast<uint32_t>(accepted.size());
   }
 
-  DistinctScan ScanDistinct(ColumnScanState& state, uint64_t rows, idx_t most,
+  DistinctScan ScanDistinct(const ColumnSegment& segment,
+                            ColumnScanState& state, uint64_t rows, idx_t most,
                             duckdb::TableFilterState* filter_state,
                             duckdb::Vector& result) {
-    if (rows != dictionary.Strings().entries.header.row_count) {
+    if (rows != segment.count) {
       return {};
     }
     SDB_ASSERT(!listed || *listed < list_size);
@@ -1307,7 +1308,7 @@ struct DictionaryScan final : SegmentScanState {
     const auto given = listed.value_or(0);
     const auto count = std::min<idx_t>(list_size - given, most);
     listed = given + static_cast<uint32_t>(count);
-    WriteEntries(state, given, count, result);
+    WriteEntries(segment.column, given, count, result);
     return {
       .values = count,
       .rows = *listed == list_size ? rows : 0,
@@ -1316,7 +1317,7 @@ struct DictionaryScan final : SegmentScanState {
     };
   }
 
-  void WriteEntries(const ColumnScanState& state, uint32_t first, idx_t count,
+  void WriteEntries(const ScanColumn& column, uint32_t first, idx_t count,
                     duckdb::Vector& result) {
     if (count == 0) {
       return;
@@ -1324,7 +1325,7 @@ struct DictionaryScan final : SegmentScanState {
     if (accepted.empty()) {
       first += first_entry;
       const auto& whole = dictionary.Whole();
-      if (state.reads_entries && whole->sorted) {
+      if (column.ReadsEntries() && whole->sorted) {
         result.Dictionary(whole, duckdb::SelectionVector(first, count), count);
       } else {
         result.Slice(whole->data, first, first + count);

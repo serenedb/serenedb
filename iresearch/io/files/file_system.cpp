@@ -1207,36 +1207,18 @@ bool FileSystem::IsRemoteFile(std::string_view path) {
 
 std::string FileSystem::CanonicalizePath(const std::string& path_p,
                                          optional_ptr<FileOpener> opener) {
-  // TODO: @benfleis - integrate this properly with Path (needs additional work)
   if (IsRemoteFile(path_p) || !Path::FromString(path_p).IsLocal()) {
     // don't canonicalize remote paths
     return path_p;
   }
-  auto path_sep = PathSeparator(path_p);
-  std::vector<std::string_view> elements =
-    absl::StrSplit(path_p, path_sep, absl::SkipEmpty());
-  if (elements.empty()) {
-    elements.push_back(path_p);
-  }
-
-  std::vector<std::string_view> path_stack;
-  for (auto element : elements) {
-    if (element.empty() || element == ".") {
-      // we ignore empty and `.`
-      continue;
-    }
-    if (element == "..") {
-      // .. pops from stack if possible, if already at root its ignored
-      if (!path_stack.empty()) {
-        path_stack.pop_back();
-      }
-    } else {
-      path_stack.push_back(element);
-    }
+  const auto path_sep = PathSeparator(path_p);
+  std::vector<std::string_view> segments;
+  for (const std::string_view segment : absl::StrSplit(path_p, path_sep)) {
+    Path::AppendSegment(segments, segment, true);
   }
   // we lost the leading / in the split/loop so lets put it back
   return absl::StrCat(path_p[0] == '/' ? "/" : "",
-                      absl::StrJoin(path_stack, path_sep));
+                      absl::StrJoin(segments, path_sep));
 }
 
 }  // namespace duckdb

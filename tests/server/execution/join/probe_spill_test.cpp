@@ -113,6 +113,8 @@ TEST(ProbeSpill, EveryChosenRowGoesIntoThePartitionOfItsHash) {
       spill.PrepareNextProbe(current);
       auto& consumer = spill.Consumer();
       duckdb::ColumnDataConsumerScanState state;
+      state.current_chunk_state.properties =
+        duckdb::ColumnDataScanProperties::ALLOW_ZERO_COPY;
       while (consumer.AssignChunk(state)) {
         consumer.ScanChunk(state, part);
         const auto* rows = duckdb::FlatVector::GetData<int64_t>(part.data[0]);

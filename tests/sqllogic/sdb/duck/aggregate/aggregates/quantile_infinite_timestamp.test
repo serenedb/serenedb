@@ -21,7 +21,7 @@ infinity	-infinity
 statement error
 SELECT median(ts) FROM (VALUES ('-infinity'::${type}), ('infinity'::${type})) t(ts);
 ----
-db error: ERROR: cannot interpolate between -infinity and infinity
+db error: ERROR: Cannot interpolate between -infinity and infinity
 
 
 endloop
@@ -83,7 +83,7 @@ statement error
 SELECT median(ts) OVER (ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
 FROM (VALUES (1, 'infinity'::TIMESTAMP), (2, '-infinity'::TIMESTAMP)) t(i, ts);
 ----
-db error: ERROR: cannot interpolate between -infinity and infinity
+db error: ERROR: Cannot interpolate between -infinity and infinity
 
 
 # the middle of the whole finite range, exact to the last digit
@@ -126,35 +126,29 @@ SELECT quantile_cont(ts, -0.25) FROM (VALUES ('2000-01-01'::TIMESTAMP), ('2000-0
 quantile_cont
 2000-01-02 12:00:00
 
-# an infinite timestamp is infinitely far from every other one
+# an infinite timestamp is as far from a finite one as an interval can say
 foreach type TIMESTAMP TIMESTAMPTZ DATE
 
 query
-SELECT mad(a) AS one, mad(b) AS two, mad(c) AS negative, mad(d) AS early
-FROM (VALUES ('1950-01-01'::${type}, '1950-01-01'::${type}, '2000-01-01'::${type}, '-infinity'::${type}),
-             ('1950-01-03'::${type}, 'infinity'::${type}, '-infinity'::${type}, '2000-01-01'::${type}),
-             ('infinity'::${type}, 'infinity'::${type}, '-infinity'::${type}, '2000-01-04'::${type})) t(a, b, c, d);
+SELECT mad(a) AS one, mad(b) AS two, mad(c) AS negative, mad(d) AS early, mad(e) AS both
+FROM (VALUES ('1950-01-01'::${type}, '1950-01-01'::${type}, '2000-01-01'::${type}, '-infinity'::${type}, '-infinity'::${type}),
+             ('1950-01-03'::${type}, 'infinity'::${type}, '-infinity'::${type}, '2000-01-01'::${type}, '1970-01-01'::${type}),
+             ('infinity'::${type}, 'infinity'::${type}, '-infinity'::${type}, '2000-01-04'::${type}, 'infinity'::${type})) t(a, b, c, d, e);
 ----
-one	two	negative	early
-2 days	00:00:00	00:00:00	3 days
+one	two	negative	early	both
+2 days	00:00:00	00:00:00	3 days	106751991 days 04:00:54.775807
 
 statement error
 SELECT mad(ts) FROM (VALUES ('2000-01-01'::${type}), ('infinity'::${type})) t(ts);
 ----
-db error: ERROR: cannot subtract infinite timestamps
-
-
-statement error
-SELECT mad(ts) FROM (VALUES ('-infinity'::${type}), ('1970-01-01'::${type}), ('infinity'::${type})) t(ts);
-----
-db error: ERROR: cannot subtract infinite timestamps
+db error: ERROR: Cannot compute the deviation of finite values from infinity
 
 
 statement error
 SELECT mad(ts) OVER (ORDER BY ts ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
 FROM (VALUES ('2000-01-01'::${type}), ('infinity'::${type})) t(ts);
 ----
-db error: ERROR: cannot subtract infinite timestamps
+db error: ERROR: Cannot compute the deviation of finite values from infinity
 
 
 endloop

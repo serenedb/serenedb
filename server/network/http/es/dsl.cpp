@@ -658,8 +658,12 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value) {
         agg.interval = TruncUnit(String(Value(param), "calendar_interval"));
       } else if (param_key == "size" && agg.kind == Aggregation::Kind::kTerms) {
         agg.size = Int(Value(param), "size");
-        if (agg.size < 0 || agg.size > 10000) {
-          Fail("[size] must be between 0 and 10000");
+        if (agg.size < 1) {
+          Fail(absl::StrCat("[size] must be greater than 0. Found [", agg.size,
+                            "] in [", name, "]"));
+        }
+        if (agg.size > 10000) {
+          Fail("[size] must be at most 10000");
         }
       } else {
         Fail(absl::StrCat("[", key, "] parameter [", param_key,

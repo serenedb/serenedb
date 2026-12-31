@@ -1,0 +1,137 @@
+# An index whose key casts to a type keeps the type from being dropped, as a view or a CHECK does.
+
+statement ok
+CREATE DOMAIN dik_name AS TEXT;
+
+
+statement ok
+CREATE TABLE dik_t (id INT, name TEXT);
+
+
+statement ok
+CREATE UNIQUE INDEX dik_cast ON dik_t ((name::dik_name));
+
+
+statement ok
+INSERT INTO dik_t VALUES (1, 'a');
+
+
+statement error
+DROP DOMAIN dik_name;
+----
+db error: ERROR: cannot drop type dik_name because other objects depend on it
+DETAIL: index dik_cast depends on type dik_name
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+INSERT INTO dik_t VALUES (2, 'a');
+----
+db error: ERROR: duplicate key value violates unique constraint "dik_cast"
+DETAIL: Key (<slt:ignore>)=(a) already exists.
+
+
+statement ok
+DROP DOMAIN dik_name CASCADE;
+
+
+query
+SELECT indexname FROM pg_indexes WHERE tablename = 'dik_t';
+----
+indexname
+
+
+statement ok
+INSERT INTO dik_t VALUES (2, 'a');
+
+
+statement ok
+CREATE TYPE dik_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE INDEX dik_enum ON dik_t ((CASE WHEN id > 1 THEN 'sad'::dik_mood ELSE 'happy'::dik_mood END));
+
+
+statement error
+DROP TYPE dik_mood;
+----
+db error: ERROR: cannot drop type dik_mood because other objects depend on it
+DETAIL: index dik_enum depends on type dik_mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP INDEX dik_enum;
+
+
+statement ok
+DROP TYPE dik_mood;
+
+
+# The key's column or function already depends on the type
+statement ok
+CREATE DOMAIN dik_code AS TEXT;
+
+
+statement ok
+CREATE FUNCTION dik_code_of(x TEXT) RETURNS dik_code IMMUTABLE LANGUAGE sql AS 'SELECT (x || ''!'')::text';
+
+
+statement ok
+CREATE INDEX dik_function ON dik_t ((dik_code_of(name)));
+
+
+statement error
+DROP DOMAIN dik_code;
+----
+db error: ERROR: cannot drop type dik_code because other objects depend on it
+DETAIL: function dik_code_of(text) depends on type dik_code
+index dik_function depends on function dik_code_of(text)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP DOMAIN dik_code CASCADE;
+
+
+statement ok
+CREATE DOMAIN dik_code AS TEXT;
+
+
+statement ok
+ALTER TABLE dik_t ADD COLUMN code dik_code;
+
+
+statement ok
+CREATE INDEX dik_column ON dik_t (code);
+
+
+statement ok
+CREATE INDEX dik_text ON dik_t ((code || 'x'));
+
+
+statement error
+DROP DOMAIN dik_code;
+----
+db error: ERROR: cannot drop type dik_code because other objects depend on it
+DETAIL: column code of table dik_t depends on type dik_code
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP DOMAIN dik_code CASCADE;
+
+
+query
+SELECT indexname FROM pg_indexes WHERE tablename = 'dik_t';
+----
+indexname
+
+
+query
+SELECT * FROM dik_t ORDER BY id;
+----
+id	name
+1	a
+2	a

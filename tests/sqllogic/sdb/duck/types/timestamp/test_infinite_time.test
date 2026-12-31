@@ -220,16 +220,11 @@ FROM specials;
 ----
 {-infinity,"1970-01-01 00:00:00",infinity}	{-infinity,"1970-01-01 00:00:00+00",infinity}	{-infinity,"1970-01-01 00:00:00",infinity}
 
-# infinity - 1970-01-01, which DuckDB 2.0.1 takes for 106751991 days 04:00:54.775807, has no INTERVAL
-foreach arg ts tstz dt
-
-statement error
-SELECT MAD(${arg}) FROM specials;
+query
+SELECT MAD(ts), MAD(tstz), MAD(dt)
+FROM specials;
 ----
-db error: ERROR: cannot subtract infinite timestamps
-
-
-endloop
+106751991 days 04:00:54.775807	106751991 days 04:00:54.775807	106751991 days 04:00:54.775807
 
 # Treated as physical type
 query

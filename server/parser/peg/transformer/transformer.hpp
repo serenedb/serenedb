@@ -54,9 +54,11 @@
 #include "server/parser/qualified_name_set.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/query_node/set_operation.hpp"
+#include "server/parser/statement/cursor.hpp"
 #include "server/parser/statement/discard.hpp"
 #include "server/parser/statement/insert.hpp"
 #include "server/parser/statement/merge_into.hpp"
+#include "server/parser/statement/reindex.hpp"
 #include "server/parser/statement/set.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
@@ -188,7 +190,7 @@ class PEGTransformer {
                                               PreparedParamType type);
   idx_t ParamCount() const { return prepared_statement_parameter_index; }
   void PivotEntryCheck(std::string_view type) const;
-  std::unique_ptr<BaseTableRef> TakeInto(const QueryNode& query);
+  std::unique_ptr<CreateTableInfo> TakeInto(const QueryNode& query);
   void RequireNoInto() const;
   bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
   void RegisterWindowClause(const Identifier& window_name,
@@ -272,7 +274,7 @@ class PEGTransformer {
 
   std::string pivot_on_data;
 
-  std::unique_ptr<BaseTableRef> into;
+  std::unique_ptr<CreateTableInfo> into;
   const QueryNode* into_of = nullptr;
 
   PreparedParamType last_param_type = PreparedParamType::INVALID;
@@ -339,6 +341,7 @@ class PEGTransformerFactory {
   static std::vector<ParsedSortKey> SortKeysOf(std::vector<OrderByNode> orders);
   static FunctionClause Merge(const std::vector<FunctionClause>& clauses);
   static void Merge(SequenceOptions& merged, const SequenceOptions& added);
+  static void Merge(SequenceChange& merged, const SequenceChange& added);
 
   static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression,
                                    GroupingExpressionMap& map,
@@ -353,8 +356,6 @@ class PEGTransformerFactory {
     std::unique_ptr<QueryNode> node, const Identifier& name,
     const std::vector<Identifier>& aliases,
     std::vector<std::unique_ptr<ParsedExpression>> key_targets);
-  static void RemoveOrderQualificationRecursive(
-    std::unique_ptr<ParsedExpression>& root_expr);
   static bool TransformPivotInList(std::unique_ptr<ParsedExpression>& expr,
                                    PivotColumnEntry& entry);
 

@@ -1,0 +1,36 @@
+# A text for a bit string is binary behind b or B, and hexadecimal behind x or X.
+query
+SELECT 'b101'::varbit AS b, 'B101'::varbit AS upper_b, 'x1F'::varbit AS x, 'X1f'::varbit AS upper_x, 'X123'::varbit AS odd, 'b'::varbit AS empty_b, 'X'::varbit AS empty_x, '101'::varbit AS plain;
+----
+b	upper_b	x	upper_x	odd	empty_b	empty_x	plain
+101	101	00011111	00011111	000100100011	(empty)	(empty)	101
+
+
+query
+SELECT t, t::varbit AS bits, bit_length(t::varbit) AS length FROM (VALUES ('B'), ('b0'), ('B0000000011111111'), ('Xff0'), ('x0'), ('1')) AS v(t) ORDER BY t COLLATE "C";
+----
+t	bits	length
+1	1	1
+B	(empty)	0
+B0000000011111111	0000000011111111	16
+Xff0	111111110000	12
+b0	0	1
+x0	0000	4
+
+
+statement error
+SELECT 'B102'::varbit;
+----
+<REGEX>:.*('2'|"2" is not a valid binary digit).*
+
+
+statement error
+SELECT 'X1G'::varbit;
+----
+<REGEX>:.*('G'|"G" is not a valid hexadecimal digit).*
+
+
+statement error
+SELECT 'bb1'::varbit;
+----
+<REGEX>:.*('b'|"b" is not a valid binary digit).*

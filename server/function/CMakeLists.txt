@@ -353,7 +353,6 @@ sdb_unity_sources(
     scalar/string/concat_ws.cpp
     scalar/string/contains.cpp
     scalar/string/fast_reverse.cpp
-    scalar/string/fast_trim.cpp
     scalar/string/format_bytes.cpp
     scalar/string/hex.cpp
     scalar/string/hive_partition_component.cpp
@@ -459,12 +458,14 @@ sdb_unity_sources(
     window/aggregator/count.cpp
     window/aggregator/custom.cpp
     window/aggregator/distinct.cpp
+    window/aggregator/distinct_count.cpp
     window/aggregator/naive.cpp
     window/aggregator/segment_tree.cpp
     window/aggregator/sliding.cpp
     window/aggregator/tree_states.cpp
     window/boundaries_state.cpp
     window/collection.cpp
+    window/equal_rows.cpp
     window/executor.cpp
     window/index_sort.cpp
     window/match_recognize.cpp

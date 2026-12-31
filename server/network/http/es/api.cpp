@@ -70,6 +70,8 @@ constexpr auto kRoutes = std::to_array<Route>({
   {Method::Get, "/:index/_doc/:id", Handler<Endpoint::GetDoc>},
   {Method::Head, "/:index/_doc/:id", Handler<Endpoint::ExistsDoc>},
   {Method::Get, "/:index/_source/:id", Handler<Endpoint::GetSource>},
+  {Method::Get, "/_mget", Handler<Endpoint::Mget>},
+  {Method::Post, "/_mget", Handler<Endpoint::Mget>},
   {Method::Get, "/:index/_mget", Handler<Endpoint::Mget>},
   {Method::Post, "/:index/_mget", Handler<Endpoint::Mget>},
   {Method::Post, "/:index/_refresh", Handler<Endpoint::Refresh>},

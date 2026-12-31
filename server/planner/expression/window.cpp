@@ -23,6 +23,7 @@
 #include "server/parser/expression/window.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/constant.hpp"
+#include "server/planner/expression_binder/base_select.hpp"
 
 namespace duckdb {
 
@@ -41,13 +42,27 @@ static bool IsPeerBoundary(const WindowBoundary boundary) {
          boundary == WindowBoundary::CURRENT_ROW_GROUPS;
 }
 
-bool BoundWindowExpression::FramesArePartitions() const {
-  const auto all_are_peers = orders.empty();
+bool BoundWindowExpression::FramesStartWithPartitions() const {
   return exclude_clause == WindowExcludeMode::NO_OTHER &&
          (start == WindowBoundary::UNBOUNDED_PRECEDING ||
-          (all_are_peers && IsPeerBoundary(start))) &&
+          (orders.empty() && IsPeerBoundary(start)));
+}
+
+bool BoundWindowExpression::FramesArePartitions() const {
+  return FramesStartWithPartitions() &&
          (end == WindowBoundary::UNBOUNDED_FOLLOWING ||
-          (all_are_peers && IsPeerBoundary(end)));
+          (orders.empty() && IsPeerBoundary(end)));
+}
+
+bool BoundWindowExpression::ArgumentsDecide(
+  const std::vector<BoundOrderByNode>& keys) const {
+  FunctionalDependencies arguments;
+  for (const auto& child : children) {
+    arguments.AddValue(*child);
+  }
+  return absl::c_all_of(keys, [&](const BoundOrderByNode& key) {
+    return arguments.IsDependent(*key.expression);
+  });
 }
 
 bool BoundWindowExpression::IsNodeVolatile() const {

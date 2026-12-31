@@ -102,22 +102,32 @@ struct MadAccessor {
   MEDIAN_TYPE median;
 };
 
-template<typename T, typename DEVIATION>
-IRS_FORCE_INLINE T
-ExtractDeviation(const QuantileInterpolator<false, T>& interp,
-                 const DEVIATION* middle, Vector& result) {
+[[noreturn]] IRS_NO_INLINE void ThrowInfiniteMedian() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+    ERR_MSG("Cannot compute the deviation of finite values from infinity"));
+}
+
+template<typename T, typename MEDIAN_TYPE, typename DEVIATION>
+IRS_FORCE_INLINE T ExtractDeviation(
+  const QuantileInterpolator<false, T>& interp, const MEDIAN_TYPE median,
+  const DEVIATION* middle, Vector& result) {
   if constexpr (!std::is_same_v<T, interval_t>) {
     return interp.template Extract<DEVIATION>(middle, result);
   } else {
+    constexpr uint64_t kLongest = std::numeric_limits<int64_t>::max();
     const auto micros =
       interp.lower == interp.upper
         ? middle[0]
         : InterpolateBetween(middle[0], interp.rest, middle[1],
                              InterpolationRounding::NearestTieAwayFromZero);
-    if (micros > uint64_t{std::numeric_limits<int64_t>::max()}) [[unlikely]] {
-      Interval::ThrowInfiniteDifference();
+    if constexpr (std::is_same_v<MEDIAN_TYPE, timestamp_t>) {
+      if (micros > kLongest && !median.IsFinite()) [[unlikely]] {
+        ThrowInfiniteMedian();
+      }
     }
-    return Interval::FromMicro(static_cast<int64_t>(micros));
+    return Interval::FromMicro(
+      static_cast<int64_t>(std::min(micros, kLongest)));
   }
 }
 
@@ -246,21 +256,23 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         middle, finalize_data.result);
     };
     std::array<Deviation, 2> middle;
+    MAD mad;
     if (QuantileLongList<INPUT_TYPE>::IsLong(state.linked_list)) {
       const QuantileLongList<INPUT_TYPE> values(bind_data.context,
                                                 state.linked_list);
       const std::span interps(&interp, 1);
-      const auto med = median(values.Select(interps).data());
-      absl::c_copy(values.Select(interps, MAD{med}), middle.begin());
+      mad.median = median(values.Select(interps).data());
+      absl::c_copy(values.Select(interps, mad), middle.begin());
     } else {
       auto* values = FlattenedQuantileValues<INPUT_TYPE>::Flatten(
                        finalize_data, state.linked_list)
                        .Data();
-      const MAD mad{median(SelectInPlace(values, 0, count, interp))};
+      mad.median = median(SelectInPlace(values, 0, count, interp));
       SelectInPlace(values, 0, count, interp, mad);
       middle = {mad(values[interp.lower]), mad(values[interp.upper])};
     }
-    target = ExtractDeviation(interp, middle.data(), finalize_data.result);
+    target =
+      ExtractDeviation(interp, mad.median, middle.data(), finalize_data.result);
   }
 
   template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
@@ -318,7 +330,8 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 
         D_ASSERT(deviations.size() == n);
         rdata[row] = ExtractDeviation(
-          interp, SelectInPlace(deviations.data(), 0, n, interp), result);
+          interp, mad.median, SelectInPlace(deviations.data(), 0, n, interp),
+          result);
       } else {
         // The median lies between the two halves of the sorted frame values.
         // Absolute deviations decrease as values in the lower half approach the
@@ -342,7 +355,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         SelectUnionNth<Deviation>(left_count, right_count, k,
                                   interp.upper != interp.lower, pair, left,
                                   dest.data(), hint);
-        rdata[row] = ExtractDeviation(interp, dest.data(), result);
+        rdata[row] = ExtractDeviation(interp, mad.median, dest.data(), result);
       }
     };
     frames.ForEach(FlatVector::ValidityMutable(result), find_deviation);

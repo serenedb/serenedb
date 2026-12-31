@@ -122,11 +122,12 @@ class RowNulls {
     if (_in == NullsIn::Nowhere) {
       return nullptr;
     }
-    if (block != _block) {
-      _some = Find(block);
-      _block = block;
+    auto& kept = _kept[block % _kept.size()];
+    if (block != kept.block) {
+      kept.some = Find(block, kept.valid.data());
+      kept.block = block;
     }
-    return _some ? _valid.data() : nullptr;
+    return kept.some ? kept.valid.data() : nullptr;
   }
 
   void ReadValidity(uint64_t first, duckdb::idx_t count, duckdb::Vector& result,
@@ -143,27 +144,34 @@ class RowNulls {
 
   void CopyValidity(const Piece& piece, duckdb::Vector& result,
                     duckdb::idx_t offset) {
-    SDB_ASSERT(_block == piece.block && _some);
+    auto& kept = _kept[piece.block % _kept.size()];
+    SDB_ASSERT(kept.block == piece.block && kept.some);
     duckdb::FlatVector::ValidityMutable(result).SliceInPlace(
-      duckdb::ValidityMask{_valid.data(), encoding::kBlockRows},
+      duckdb::ValidityMask{kept.valid.data(), encoding::kBlockRows},
       offset + piece.done, piece.at, piece.rows);
   }
 
  private:
   static constexpr uint64_t kNone = ~uint64_t{0};
 
-  bool Find(uint64_t block) {
+  struct Kept {
+    uint64_t block = kNone;
+    bool some = false;
+    std::array<uint64_t, encoding::kMaskWords> valid;
+  };
+
+  bool Find(uint64_t block, uint64_t* valid) {
     if (_in == NullsIn::Values) {
-      _values->Nulls(block, _valid.data());
+      _values->Nulls(block, valid);
     } else {
       const auto& place = _rows.At(block);
       if (place.count == 0) {
         return false;
       }
-      _rows->Mask(block, place, _valid.data());
+      _rows->Mask(block, place, valid);
     }
-    for (auto& word : _valid) {
-      word = ~word;
+    for (size_t word = 0; word != encoding::kMaskWords; ++word) {
+      valid[word] = ~valid[word];
     }
     return true;
   }
@@ -171,9 +179,7 @@ class RowNulls {
   NullsIn _in = NullsIn::Nowhere;
   encoding::NullSource* _values = nullptr;
   encoding::RowSetWalk _rows;
-  uint64_t _block = kNone;
-  std::array<uint64_t, encoding::kMaskWords> _valid;
-  bool _some = false;
+  std::array<Kept, 2> _kept;
 };
 
 inline constexpr size_t kMostPieces =

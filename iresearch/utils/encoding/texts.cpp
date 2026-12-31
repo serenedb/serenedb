@@ -96,7 +96,8 @@ void Texts::OpenSizes(PartCursor& in, size_t texts) {
   _sizes.emplace(OpenNumbers<uint32_t>(in, texts));
 }
 
-void Texts::OpenTexts(PartCursor& in, const PoolView& pool) {
+void Texts::OpenTexts(PartCursor& in, const PoolView& pool,
+                      PieceTables* tables) {
   if (_form == TextForm::Raw) {
     _data = in.at;
     in.at += Bytes();
@@ -106,9 +107,10 @@ void Texts::OpenTexts(PartCursor& in, const PoolView& pool) {
     OpenFields(in, pool);
     return;
   }
-  const size_t visible = vread<uint64_t>(in.at);
+  _visible = vread<uint64_t>(in.at);
   _pool = &pool;
-  _kinds = OpenNumbers<uint8_t>(in, visible);
+  _tables = tables;
+  _kinds = OpenNumbers<uint8_t>(in, _visible);
   in.at = _codes.Open(in.at);
   in.at = _starts.Open(in.at, Pages() + 1);
   _data = in.at;
@@ -164,17 +166,30 @@ std::string_view Texts::ReadField(size_t text) {
   return {out, _fields.TextSize()};
 }
 
+size_t Texts::VisiblePieces() const noexcept {
+  return std::max(_visible, _others ? _others->texts.VisiblePieces() : 0);
+}
+
 const PieceTable& Texts::Table() {
-  if (_kinds) {
-    const size_t visible = _kinds->Size();
-    ScratchVector<uint8_t> classes(BlocksOf(visible) * kBlockRows);
-    for (size_t block = 0; block != BlocksOf(visible); ++block) {
+  if (_table) {
+    return *_table;
+  }
+  if (_tables) {
+    _table = _tables->Find();
+  }
+  if (!_table) {
+    ScratchVector<uint8_t> classes(BlocksOf(_visible) * kBlockRows);
+    for (size_t block = 0; block != BlocksOf(_visible); ++block) {
       _kinds->Read(block, classes.data() + block * kBlockRows);
     }
-    _table.Build(*_pool, {classes.data(), visible}, _codes);
-    _kinds.reset();
+    auto table = std::make_shared<PieceTable>();
+    table->Build(*_pool, {classes.data(), _visible}, _codes);
+    _table = std::move(table);
+    if (_tables) {
+      _tables->Keep(_table);
+    }
   }
-  return _table;
+  return *_table;
 }
 
 void Texts::Read(size_t page, char* out, uint32_t* ends) {

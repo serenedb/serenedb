@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 
 #include "iresearch/utils/encoding/code_book.hpp"
@@ -61,6 +62,15 @@ class PieceTable {
   CodeBook _codes;
   size_t _size = 0;
   size_t _stride = 16;
+};
+
+class PieceTables {
+ public:
+  virtual std::shared_ptr<const PieceTable> Find() = 0;
+  virtual void Keep(const std::shared_ptr<const PieceTable>& table) = 0;
+
+ protected:
+  ~PieceTables() = default;
 };
 
 }  // namespace irs::encoding

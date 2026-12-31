@@ -444,6 +444,9 @@ class BinNumbers final : public Numbers<U> {
     alignas(64) uint8_t ids[kBlockRows + 64];
     const auto* in = _data + _offsets[block];
     const size_t bit = ReadIds(in, rows, ids);
+    if (_holds_nulls) {
+      KeepNulls(block, rows, ids);
+    }
     const auto base = static_cast<U>(_bases[block] + _bias);
     alignas(64) W values[kBlockRows];
     _table.Join(in, bit, rows, ids, values);
@@ -487,13 +490,15 @@ class BinNumbers final : public Numbers<U> {
   }
 
   void Nulls(size_t block, uint64_t* mask) final {
-    alignas(64) uint8_t ids[kBlockRows + 64];
-    const size_t rows = RowsOf(block, this->Size());
-    ReadIds(_data + _offsets[block], rows, ids);
-    for (size_t first = 0; first < rows; first += 64) {
-      mask[first / 64] =
-        simd::MoveMask(simd::Load<simd::U8x64>(ids + first) == _null_bin);
+    const auto& kept = _nulls[block % _nulls.size()];
+    if (kept.block != block) {
+      alignas(64) uint8_t ids[kBlockRows + 64];
+      const size_t rows = RowsOf(block, this->Size());
+      ReadIds(_data + _offsets[block], rows, ids);
+      KeepNulls(block, rows, ids);
     }
+    std::copy_n(kept.mask.data(),
+                (RowsOf(block, this->Size()) + 63) / 64, mask);
   }
 
   void Describe(std::string& out) const final {
@@ -502,6 +507,20 @@ class BinNumbers final : public Numbers<U> {
   }
 
  private:
+  struct KeptNulls {
+    size_t block = ~size_t{0};
+    std::array<uint64_t, kMaskWords> mask;
+  };
+
+  void KeepNulls(size_t block, size_t rows, const uint8_t* ids) noexcept {
+    auto& kept = _nulls[block % _nulls.size()];
+    for (size_t first = 0; first < rows; first += 64) {
+      kept.mask[first / 64] =
+        simd::MoveMask(simd::Load<simd::U8x64>(ids + first) == _null_bin);
+    }
+    kept.block = block;
+  }
+
   size_t ReadIds(const byte_type* in, size_t rows, uint8_t* ids) const noexcept {
     if (_coded) {
       return _tree.Unpack(in, 0, rows, ids);
@@ -511,6 +530,7 @@ class BinNumbers final : public Numbers<U> {
   }
 
   BinTable<W> _table;
+  std::array<KeptNulls, 2> _nulls;
   PivotTree _tree;
   PackedLine _bases;
   PackedLine _offsets;

@@ -201,7 +201,8 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
   SDB_ASSERT(block.codec);
   const size_t front_size =
     written.kind == codecs::Kind::Texts ? written.front_size : bytes.size();
-  if (Relates(written.kind) && rows == _related_rows) {
+  if (Relates(written.kind) && rows == _related_rows &&
+      _options.compression != Compression::None) {
     codecs::EncodedPart part{
       .physical = type.InternalType(),
       .kind = written.kind,
@@ -908,11 +909,9 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ColumnSource& source,
   auto& from = source.Context();
   auto& out = WriteCtx().Blocks();
   if (block.shared_size != 0) {
-    auto& pool = source.CopyOfPool(block.shared_offset);
-    if (pool == 0) {
-      pool = CopyBytes(from, block.shared_offset, block.shared_size, out);
-    }
-    copy.shared_offset = pool;
+    copy.shared_offset = source.CopiedPool(block.shared_offset, [&] {
+      return CopyBytes(from, block.shared_offset, block.shared_size, out);
+    });
   }
   if (block.byte_size != 0) {
     copy.file_offset =

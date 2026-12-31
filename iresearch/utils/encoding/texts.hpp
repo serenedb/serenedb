@@ -52,7 +52,10 @@ class Texts {
 
   void OpenSizes(PartCursor& in, size_t texts);
 
-  void OpenTexts(PartCursor& in, const PoolView& pool);
+  void OpenTexts(PartCursor& in, const PoolView& pool,
+                 PieceTables* tables = nullptr);
+
+  size_t VisiblePieces() const noexcept;
 
   size_t Size() const noexcept { return _size; }
 
@@ -98,7 +101,9 @@ class Texts {
   const PoolView* _pool = nullptr;
   NumbersPtr<uint8_t> _kinds;
   CodeBook _codes;
-  PieceTable _table;
+  PieceTables* _tables = nullptr;
+  size_t _visible = 0;
+  std::shared_ptr<const PieceTable> _table;
   PageReader _pages;
   FieldTexts _fields;
   std::unique_ptr<Others> _others;

@@ -141,7 +141,14 @@ class ColumnSource final {
   size_t RowGroup() const noexcept { return _row_group; }
   void ReadAhead();
 
-  uint64_t& CopyOfPool(uint64_t offset) { return _pools[offset]; }
+  template<typename Copy>
+  uint64_t CopiedPool(uint64_t offset, Copy&& copy) {
+    const auto [pool, fresh] = _pools.try_emplace(offset);
+    if (fresh) {
+      pool->second = copy();
+    }
+    return pool->second;
+  }
 
  private:
   const ColumnReader* _column;

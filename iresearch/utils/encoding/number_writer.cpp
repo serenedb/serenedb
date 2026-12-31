@@ -45,6 +45,7 @@ namespace {
 
 inline constexpr unsigned kDeepest = 4;
 inline constexpr size_t kPieces = 8;
+inline constexpr double kTreeNanos = 0.18;
 inline constexpr size_t kPieceRows = kBlockRows / 2;
 
 constexpr uint32_t Bit(NumberKind kind) noexcept {
@@ -830,8 +831,11 @@ struct NumberWriter::State {
     for (size_t bin = 0; bin != bins; ++bin) {
       tree_bits += static_cast<double>(counts[bin]) * depths[bin];
     }
+    const double packed_bits = static_cast<double>(n) * id_bits;
     const bool coded =
-      bins > 2 && tree_bits < 0.98 * static_cast<double>(n) * id_bits;
+      bins > 2 &&
+      tree_bits + static_cast<double>(n) * kTreeNanos / config.bit_price <
+        0.98 * packed_bits;
     size_t thin = 0;
     for (size_t bin = 1; bin < ranges; ++bin) {
       const auto bits_of = [&](size_t at) {

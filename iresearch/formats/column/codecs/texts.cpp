@@ -91,6 +91,23 @@ class KeptDictionary final : public duckdb::ObjectCacheEntry {
   idx_t _bytes;
 };
 
+class KeptTable final : public duckdb::ObjectCacheEntry {
+ public:
+  explicit KeptTable(std::shared_ptr<const encoding::PieceTable> table) noexcept
+    : _table{std::move(table)} {}
+
+  idx_t GetEstimatedCacheMemory() const final {
+    return sizeof(encoding::PieceTable) + _table->MemoryUsage();
+  }
+
+  const std::shared_ptr<const encoding::PieceTable>& Table() const noexcept {
+    return _table;
+  }
+
+ private:
+  std::shared_ptr<const encoding::PieceTable> _table;
+};
+
 std::string KeyOf(const ReadContext::CacheSlot& slot) {
   return absl::StrCat(slot.cache_id, ":", slot.file_offset);
 }
@@ -145,10 +162,13 @@ std::shared_ptr<const OpenedPool> PoolOf(const ColumnSegment& segment) {
   return pool;
 }
 
-class TextPart {
+class TextPart final : private encoding::PieceTables {
  public:
-  TextPart(PinnedPart bytes, uint64_t rows)
-    : _bytes{std::move(bytes)}, _rows{rows}, _rest{_bytes.Cursor()} {
+  explicit TextPart(const ColumnSegment& segment)
+    : _slot{segment.cache_slot},
+      _bytes{segment.PinPart()},
+      _rows{segment.count},
+      _rest{_bytes.Cursor()} {
     auto head = TextHead::From(*_rest.at++);
     if (head.nulls == NullsIn::Elsewhere) {
       _rest = encoding::PartCursor{_rest.source};
@@ -171,8 +191,11 @@ class TextPart {
 
   void OpenTexts(std::shared_ptr<const OpenedPool> pool) {
     _pool = std::move(pool);
-    _texts.OpenTexts(_rest, _pool->view);
+    _texts.OpenTexts(_rest, _pool->view, this);
     _bytes.CheckEnd(_rest);
+    if (_texts.VisiblePieces() > _pool->view.Size()) [[unlikely]] {
+      ThrowCorrupted("column", "its pool of pieces is incomplete");
+    }
   }
 
   bool Dictionary() const noexcept { return _dictionary; }
@@ -207,6 +230,22 @@ class TextPart {
   }
 
  private:
+  std::shared_ptr<const encoding::PieceTable> Find() final {
+    const auto kept = duckdb::GlobalObjectCache::Get().Get<KeptTable>(
+      _slot.cache, KeyOf(_slot));
+    return kept ? kept->Table() : nullptr;
+  }
+
+  void Keep(const std::shared_ptr<const encoding::PieceTable>& table) final {
+    auto& cache = duckdb::GlobalObjectCache::Get();
+    auto kept = std::make_shared<KeptTable>(table);
+    if (cache.CanAdmit(_slot.cache, kept->GetEstimatedCacheMemory(),
+                       /*scan=*/true)) {
+      cache.Put(_slot.cache, KeyOf(_slot), std::move(kept));
+    }
+  }
+
+  ReadContext::CacheSlot _slot;
   PinnedPart _bytes;
   std::shared_ptr<const OpenedPool> _pool;
   uint64_t _rows;
@@ -351,7 +390,7 @@ class Entries {
   const Value* Values() const noexcept { return _values; }
 
   void NeedEntry(size_t entry) {
-    if (entry != kNullEntry) {
+    if (_left != 0 && entry != kNullEntry) {
       Need((entry - kFirstEntry) / kPageTexts);
     }
   }
@@ -536,7 +575,7 @@ class TextScan final : public SegmentScanState {
   using Value = OutputValue<O>;
 
   explicit TextScan(const ColumnSegment& segment)
-    : _part{segment.PinPart(), segment.count},
+    : _part{segment},
       _entries{_part, segment},
       _decoder{segment.column.Args()} {
     if constexpr (!kMeasured<O>) {
@@ -566,6 +605,7 @@ class TextScan final : public SegmentScanState {
         ServesWhole(expected)) {
       const auto& codes = Codes(first, count);
       _codes->SliceInPlace(sel, sel_count);
+      _window = {};
       result.Dictionary(_entries.Whole(), codes, sel_count);
       return;
     }
@@ -617,23 +657,62 @@ class TextScan final : public SegmentScanState {
              const duckdb::SelectionVector& result_sel, idx_t offset) {
     auto* const out = duckdb::FlatVector::GetDataMutable<Value>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
-    for (idx_t i = 0; i < count; ++i) {
-      const uint64_t row = rows[i];
-      const auto to = offset + result_sel.get_index(i);
-      const auto* valid = _part.Nulls().Valid(row / kBlockRows);
-      if (valid &&
-          (valid[row % kBlockRows / 64] >> row % 64 & 1) == 0) {
-        validity.SetInvalid(to);
-        continue;
+    const bool dictionary = _part.Dictionary();
+    const bool pages = dictionary && FetchesPages(count);
+    if (pages) {
+      _entries.Allocate();
+    }
+    const auto text_of = [&](uint64_t row, const uint32_t* codes) {
+      return !dictionary ? _part.TextOf(row)
+             : codes     ? size_t{codes[row % kBlockRows]}
+                         : size_t{_part.Codes()->At(row)};
+    };
+    const size_t alone = dictionary ? _part.Codes()->AloneRows() : count;
+    for (idx_t i = 0; i < count;) {
+      const uint64_t block = rows[i] / kBlockRows;
+      auto end = i + 1;
+      while (end < count && rows[end] / kBlockRows == block) {
+        ++end;
       }
-      out[to] = One(_part.Dictionary() ? _part.Codes()->At(row) - kFirstEntry
-                                       : _part.TextOf(row),
-                    result);
+      const auto* const valid = _part.Nulls().Valid(block);
+      const auto* const codes =
+        end - i > alone ? _part.Codes().Block(block) : nullptr;
+      for (; i != end; ++i) {
+        const uint64_t row = rows[i];
+        const auto at = row % kBlockRows;
+        const auto to = offset + result_sel.get_index(i);
+        if (valid && (valid[at / 64] >> at % 64 & 1) == 0) {
+          validity.SetInvalid(to);
+          continue;
+        }
+        const auto text = text_of(row, codes);
+        if (pages) {
+          _entries.NeedEntry(text);
+          out[to] = _entries.Values()[text];
+        } else {
+          out[to] = One(dictionary ? text - kFirstEntry : text, result);
+        }
+      }
+    }
+    if (pages) {
+      _entries.Refer(result);
     }
   }
 
  private:
+  bool FetchesPages(idx_t count) const noexcept {
+    constexpr size_t kSmallDictionary = 4 * kPageTexts;
+    constexpr size_t kPerEntry = 16;
+    return _entries.Ready() || _part.Entries() <= kSmallDictionary ||
+           (count * kPerEntry >= _part.Entries() && _entries.Fits());
+  }
+
   Value One(size_t text, duckdb::Vector& result) {
+    if constexpr (kMeasured<O>) {
+      const auto size =
+        _part.Texts().Sizes(text / kPageTexts)[text % kPageTexts];
+      return O == ColumnOutput::ByteLength ? int64_t{size} : int64_t{size != 0};
+    }
     const auto view = _part.Texts().ReadOne(text);
     if constexpr (O == ColumnOutput::Values) {
       return duckdb::StringVector::AddStringOrBlob(result, view);
@@ -650,22 +729,56 @@ class TextScan final : public SegmentScanState {
            (_entries.Fits() && expected >= _part.Entries());
   }
 
-  const duckdb::SelectionVector& Codes(uint64_t first, idx_t count) {
-    if (!_codes || _codes->Capacity() < count) {
-      _codes.emplace(std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
+  struct Window {
+    uint64_t first = ~uint64_t{0};
+    idx_t count = 0;
+    unsigned pieces = 0;
+    bool nulls = false;
+  };
+
+  static unsigned BitOf(const Piece& piece) noexcept {
+    return 1U << (piece.done + kBlockRows - 1) / kBlockRows;
+  }
+
+  bool Decoded(uint64_t first, idx_t count, const Piece& piece) const noexcept {
+    return _window.first == first && _window.count == count &&
+           (_window.pieces & BitOf(piece)) != 0;
+  }
+
+  uint32_t* Decode(uint64_t first, idx_t count, const Piece& piece) {
+    if (_window.first != first || _window.count != count) {
+      _window = {.first = first, .count = count};
+      if (!_codes || _codes->Capacity() < count) {
+        _codes.emplace(std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
+      }
     }
-    auto* const codes = _codes->data();
-    _part.Codes().Copy(first, count, codes);
-    if (_part.Nulls().Any()) {
+    auto* const to = _codes->data() + piece.done;
+    if ((_window.pieces & BitOf(piece)) == 0) {
+      _window.pieces |= BitOf(piece);
+      if (piece.rows == kBlockRows) {
+        _part.Codes()->Read(piece.block, to);
+      } else {
+        std::copy_n(_part.Codes().Block(piece.block) + piece.at, piece.rows,
+                    to);
+      }
+    }
+    return to;
+  }
+
+  const duckdb::SelectionVector& Codes(uint64_t first, idx_t count) {
+    ForEachPiece(first, count,
+                 [&](const Piece& piece) { Decode(first, count, piece); });
+    if (_part.Nulls().Any() && !std::exchange(_window.nulls, true)) {
       ForEachPiece(first, count, [&](const Piece& piece) {
         const auto* const valid = _part.Nulls().Valid(piece.block);
         if (!valid) {
           return;
         }
+        auto* const codes = _codes->data() + piece.done;
         for (idx_t i = 0; i < piece.rows; ++i) {
           const auto at = piece.at + i;
-          auto& code = codes[piece.done + i];
-          code = (valid[at / 64] >> at % 64 & 1) != 0 ? code : kNullEntry;
+          codes[i] =
+            (valid[at / 64] >> at % 64 & 1) != 0 ? codes[i] : kNullEntry;
         }
       });
     }
@@ -678,7 +791,9 @@ class TextScan final : public SegmentScanState {
     auto& codes = _part.Codes();
     ForEachPiece(first, count, [&](const Piece& piece) {
       const uint32_t* from = room.data();
-      if (piece.rows == encoding::RowsOf(piece.block, _part.Rows())) {
+      if (Decoded(first, count, piece)) {
+        from = _codes->data() + piece.done;
+      } else if (piece.rows == encoding::RowsOf(piece.block, _part.Rows())) {
         codes->Read(piece.block, room.data());
       } else {
         from = codes.Block(piece.block) + piece.at;
@@ -952,7 +1067,9 @@ class TextScan final : public SegmentScanState {
       }
       std::array<uint64_t, encoding::kMaskWords + 1> mask{};
       if (!codes->Filter(piece.block, by_code, mask.data())) {
-        _kept.Mask(codes.Block(piece.block),
+        const bool whole = piece.rows == kBlockRows;
+        _kept.Mask(whole ? Decode(first, count, piece)
+                         : codes.Block(piece.block),
                    encoding::RowsOf(piece.block, _part.Rows()), mask.data());
       }
       if (const auto* const valid = _part.Nulls().Valid(piece.block)) {
@@ -969,6 +1086,7 @@ class TextScan final : public SegmentScanState {
   Entries<O> _entries;
   PageDecoder<O> _decoder;
   std::optional<duckdb::SelectionVector> _codes;
+  Window _window;
   typename PageDecoder<O>::Page _page;
   std::vector<std::pair<uint64_t, idx_t>> _texts;
   encoding::KeptEntries _kept;
@@ -1033,7 +1151,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 void Describe(const ColumnSegment& segment, std::string& out) {
-  TextPart part{segment.PinPart(), segment.count};
+  TextPart part{segment};
   part.OpenTexts(PoolOf(segment));
   part.Describe(out);
 }

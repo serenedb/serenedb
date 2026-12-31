@@ -334,7 +334,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   if (block < s->advised_end || first.byte_size == 0) {
     return;
   }
-  const auto first_bytes = AheadBytes(block, *s);
+  const auto first_bytes = AheadBytes(block, *s, *file);
   if (first_bytes <= kTrustedRunBytes &&
       file->Warm(first.file_offset, first_bytes) == first_bytes) {
     auto end = block + 1;
@@ -343,7 +343,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     for (auto budget = kTrustedRunBytes - first_bytes; end < _segments.size();
          ++end) {
       const auto& next = _segments[end];
-      const auto bytes = AheadBytes(end, *s);
+      const auto bytes = AheadBytes(end, *s, *file);
       if (bytes > budget || file->Warm(next.file_offset, bytes) != bytes) {
         break;
       }
@@ -388,7 +388,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   auto shared = std::numeric_limits<uint64_t>::max();
   auto b = block;
   do {
-    const auto bytes = AheadBytes(b, *s);
+    const auto bytes = AheadBytes(b, *s, *file);
     const bool reads_shared = ReadsShared(b, *s);
     const auto& m = _segments[b++];
     if (reads_shared && m.shared_offset != shared) {
@@ -423,10 +423,13 @@ bool ColumnReader::ReadsFront(size_t block, const ScanState& s) const noexcept {
          (!s.projected || Functions(block, *s.projected).reads_front);
 }
 
-uint64_t ColumnReader::AheadBytes(size_t block,
-                                  const ScanState& s) const noexcept {
+uint64_t ColumnReader::AheadBytes(size_t block, const ScanState& s,
+                                  const duckdb::InputFile& file) const {
   const auto& m = _segments[block];
-  return ReadsFront(block, s) ? m.front_size : m.byte_size;
+  const auto bytes = ReadsFront(block, s) ? m.front_size : m.byte_size;
+  return bytes == 0 ? 0
+                    : std::min(bytes + ReadContext::kReadSlack,
+                               file.GetSize() - m.file_offset);
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(

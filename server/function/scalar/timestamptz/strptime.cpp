@@ -24,14 +24,13 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/values/text.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
-#include "server/function/scalar/timestamptz/bucket.hpp"
+#include "server/function/scalar/date/strftime_writer.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
-#include "server/function/scalar/timestamptz/scalar_fast.hpp"
 #include "server/function/scalar/timestamptz/zone_casts.hpp"
 #include "server/planner/expression/function.hpp"
 
@@ -612,170 +611,7 @@ bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
     });
 }
 
-struct ICUStrftime : public ICUDateFunc {
-  static void ParseFormatSpecifier(const string_t& format_str,
-                                   StrfTimeFormat& format) {
-    const auto format_specifier = format_str.GetString();
-    const auto error =
-      StrTimeFormat::ParseFormatSpecifier(format_specifier, format);
-    if (!error.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-                      ERR_MSG("Failed to parse format specifier ",
-                              format_specifier, ": ", error));
-    }
-  }
-
-  static string_t Operation(Calendar* calendar, timestamp_tz_t input,
-                            const char* tz_name, StrfTimeFormat& format,
-                            Vector& result) {
-    // Get the parts in the given time zone
-    uint64_t micros = SetTime(calendar, input);
-
-    int32_t data[8];
-    data[0] = ExtractField(
-      calendar, CAL_EXTENDED_YEAR);  // strftime doesn't understand eras.
-    data[1] = ExtractField(calendar, CAL_MONTH) + 1;
-    data[2] = ExtractField(calendar, CAL_DATE);
-    data[3] = ExtractField(calendar, CAL_HOUR_OF_DAY);
-    data[4] = ExtractField(calendar, CAL_MINUTE);
-    data[5] = ExtractField(calendar, CAL_SECOND);
-    data[6] = UnsafeNumericCast<int32_t>(
-      ExtractField(calendar, CAL_MILLISECOND) * Interval::MICROS_PER_MSEC +
-      micros);
-
-    data[7] = ExtractField(calendar, CAL_ZONE_OFFSET) +
-              ExtractField(calendar, CAL_DST_OFFSET);
-    data[7] /= Interval::MSECS_PER_SEC;
-
-    const auto date = Date::FromDate(data[0], data[1], data[2]);
-
-    const auto len = format.GetLength(date, data, tz_name);
-    string_t target = StringVector::EmptyString(result, len);
-    format.FormatString(date, data, tz_name, target.GetDataWriteable());
-    target.Finalize();
-
-    return target;
-  }
-
-  static string_t Operation(Calendar* calendar, timestamp_tz_ns_t input,
-                            const char* tz_name, StrfTimeFormat& format,
-                            Vector& result) {
-    // Get the parts in the given time zone
-    uint64_t nanos = SetTimeNS(calendar, input);
-
-    int32_t data[8];
-    data[0] = ExtractField(
-      calendar, CAL_EXTENDED_YEAR);  // strftime doesn't understand eras.
-    data[1] = ExtractField(calendar, CAL_MONTH) + 1;
-    data[2] = ExtractField(calendar, CAL_DATE);
-    data[3] = ExtractField(calendar, CAL_HOUR_OF_DAY);
-    data[4] = ExtractField(calendar, CAL_MINUTE);
-    data[5] = ExtractField(calendar, CAL_SECOND);
-    data[6] = UnsafeNumericCast<int32_t>(
-      ExtractField(calendar, CAL_MILLISECOND) * Interval::NANOS_PER_MSEC +
-      nanos);
-
-    data[7] = ExtractField(calendar, CAL_ZONE_OFFSET) +
-              ExtractField(calendar, CAL_DST_OFFSET);
-    data[7] /= Interval::MSECS_PER_SEC;
-
-    const auto date = Date::FromDate(data[0], data[1], data[2]);
-
-    const auto len = format.GetLength(date, data, tz_name);
-    string_t target = StringVector::EmptyString(result, len);
-    format.FormatStringNS(date, data, tz_name, target.GetDataWriteable());
-    target.Finalize();
-
-    return target;
-  }
-
-  template<typename T, bool FORMAT_FIRST>
-  static void ICUStrftimeFunction(DataChunk& args, ExpressionState& state,
-                                  Vector& result) {
-    D_ASSERT(args.ColumnCount() == 2);
-    const auto& src_arg = args.data[FORMAT_FIRST];
-    const auto& fmt_arg = args.data[!FORMAT_FIRST];
-
-    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-    auto& info = downCast<BindData>(*func_expr.BindInfo());
-    CalendarPtr calendar(info.calendar->Copy());
-    const auto offset = TimeZone::FixedOffset(info.tz_setting);
-    const auto zone = offset ? absl::StrCat("GMT", Time::UTCOffsetText(*offset))
-                             : info.tz_setting;
-    const auto tz_name = zone.c_str();
-
-    if (fmt_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-      // Common case of constant part.
-      if (ConstantVector::IsNull(fmt_arg)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("ICUStrfTime called with constant NULL format"));
-      }
-      StrfTimeFormat format;
-      ParseFormatSpecifier(*ConstantVector::GetData<string_t>(fmt_arg), format);
-
-      auto row = [&](T input) {
-        return Operation(calendar.get(), input, tz_name, format, result);
-      };
-      if (ICUScalarFast::TryStrftime<T>(info, src_arg, args.size(), format,
-                                        tz_name, result, row)) {
-        return;
-      }
-      UnaryExecutor::Execute<T, string_t>(src_arg, result, [&](T input) {
-        if (input.IsFinite()) {
-          return row(input);
-        } else {
-          return StringVector::AddString(result, Date::ToInfinity(input));
-        }
-      });
-    } else {
-      auto row = [&](T input, string_t format_specifier) {
-        StrfTimeFormat format;
-        ParseFormatSpecifier(format_specifier, format);
-        return Operation(calendar.get(), input, tz_name, format, result);
-      };
-      if (ICUScalarFast::TryStrftimeDynamic<T>(
-            info, src_arg, fmt_arg, args.size(), tz_name, result, row)) {
-        return;
-      }
-      BinaryExecutor::Execute<T, string_t, string_t>(
-        src_arg, fmt_arg, result, [&](T input, string_t format_specifier) {
-          if (input.IsFinite()) {
-            return row(input, format_specifier);
-          } else {
-            return StringVector::AddString(result, Date::ToInfinity(input));
-          }
-        });
-    }
-  }
-
-  template<typename T>
-  static void AddOrders(ScalarFunctionSet& set, const LogicalType& type) {
-    ScalarFunction value_first({}, LogicalType::VARCHAR,
-                               ICUStrftimeFunction<T, false>, Bind);
-    value_first.GetSignature()
-      .AddParameter("data", type)
-      .AddParameter("format", LogicalType::VARCHAR);
-    value_first.SetBucketRewriteCallback(ICUStrfTimeBucketRewrite);
-    set.AddFunction(std::move(value_first));
-    ScalarFunction format_first({}, LogicalType::VARCHAR,
-                                ICUStrftimeFunction<T, true>, Bind);
-    format_first.GetSignature()
-      .AddParameter("format", LogicalType::VARCHAR)
-      .AddParameter("data", type);
-    set.AddFunction(std::move(format_first));
-  }
-
-  static void AddBinaryTimestampFunction(const Identifier& name,
-                                         BuiltinFunctions& loader) {
-    ScalarFunctionSet set{name};
-    AddOrders<timestamp_tz_t>(set, LogicalType::TIMESTAMP_TZ);
-    AddOrders<timestamp_tz_ns_t>(set, LogicalType::TIMESTAMP_TZ_NS);
-    // throws for unsupported format specifiers
-    set.SetFallible();
-    loader.AddFunction(set);
-  }
-
+struct ICUToVarchar : public ICUDateFunc {
   template<typename T>
   static string_t CastOperation(const TimestampTzZone* zone, T input,
                                 Vector& result) {
@@ -834,11 +670,11 @@ void RegisterICUStrptimeFunctions(BuiltinFunctions& loader) {
   ICUStrptime::AddBinaryTimestampFunction("strptime", loader);
   ICUStrptime::AddBinaryTimestampFunction("try_strptime", loader);
 
-  ICUStrftime::AddBinaryTimestampFunction("strftime", loader);
+  loader.AddFunction(ZonedStrftimeFunctions());
 
   // Add string casts
   ICUStrptime::AddCasts(loader);
-  ICUStrftime::AddCasts(loader);
+  ICUToVarchar::AddCasts(loader);
 }
 
 }  // namespace duckdb

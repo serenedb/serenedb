@@ -24,14 +24,13 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/serializer/deserializer.hpp"
-#include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -43,20 +42,14 @@
 #include "server/formats/copy/options.hpp"
 #include "server/formats/values/text.hpp"
 #include "server/function/binder.hpp"
-#include "server/function/scalar/date/strftime_format.hpp"
 #include "server/function/scalar/json/functions.hpp"
 #include "server/function/scalar/json/geojson.hpp"
 #include "server/planner/expression/cast.hpp"
-#include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
-
-static constexpr const char* JSON_COPY_TO_JSON_INTERNAL_NAME =
-  "__internal_json_copy_to_json";
 
 struct JSONCreateFunctionData : public FunctionData {
  public:
@@ -74,13 +67,33 @@ enum class JSONGeometryFormat : uint8_t {
   GEOJSON,
 };
 
+struct JSONCopyToJSONFunctionData : public TableFunctionData {
+ public:
+  JSONCopyToJSONFunctionData(ClientContext& context,
+                             std::string_view date_format,
+                             std::string_view timestamp_format) {
+    for (const auto type :
+         {LogicalTypeId::DATE, LogicalTypeId::TIMESTAMP_SEC,
+          LogicalTypeId::TIMESTAMP_MS, LogicalTypeId::TIMESTAMP,
+          LogicalTypeId::TIMESTAMP_NS, LogicalTypeId::TIMESTAMP_TZ,
+          LogicalTypeId::TIMESTAMP_TZ_NS}) {
+      std::unique_ptr<Expression> value =
+        std::make_unique<BoundReferenceExpression>(type, 0);
+      if (auto formatter =
+            BindCopyTimeFormat(context, value, date_format, timestamp_format)) {
+        time_formatters.emplace(type, std::move(formatter));
+      }
+    }
+  }
+
+  irs::containers::FlatHashMap<LogicalTypeId, std::unique_ptr<Expression>>
+    time_formatters;
+};
+
 struct JSONCopyFormatOptions {
   JSONGeometryFormat geometry_format = JSONGeometryFormat::WKT;
-  optional_ptr<StrfTimeFormat> date_format;
-  optional_ptr<StrfTimeFormat> timestamp_format;
   optional_ptr<ClientContext> context;
-  optional_ptr<const Expression> timestamptz_format_expression;
-  optional_ptr<const Expression> timestamptz_ns_format_expression;
+  optional_ptr<const JSONCopyToJSONFunctionData> formats;
 };
 
 static JSONGeometryFormat ParseGeometryFormat(std::string_view value) {
@@ -106,62 +119,15 @@ static JSONGeometryFormat ClientGeometryFormat(ClientContext& context) {
   return ParseGeometryFormat(Settings::Get<JsonGeometryFormatSetting>(context));
 }
 
-static JSONCopyFormatOptions ClientFormatOptions(ClientContext& context) {
-  JSONCopyFormatOptions result;
-  result.context = context;
-  result.geometry_format = ClientGeometryFormat(context);
-  return result;
+static JSONCopyFormatOptions ClientFormatOptions(
+  ClientContext& context,
+  optional_ptr<const JSONCopyToJSONFunctionData> formats = nullptr) {
+  return {
+    .geometry_format = ClientGeometryFormat(context),
+    .context = context,
+    .formats = formats,
+  };
 }
-
-struct JSONCopyToJSONFunctionData : public TableFunctionData {
- public:
-  JSONCopyToJSONFunctionData(
-    bool has_date_format_p, std::string date_format_string_p,
-    StrfTimeFormat date_format_p, bool has_timestamp_format_p,
-    std::string timestamp_format_string_p, StrfTimeFormat timestamp_format_p,
-    std::unique_ptr<Expression> timestamptz_format_expression_p,
-    std::unique_ptr<Expression> timestamptz_ns_format_expression_p)
-    : has_date_format(has_date_format_p),
-      has_timestamp_format(has_timestamp_format_p),
-      date_format_string(std::move(date_format_string_p)),
-      date_format(std::move(date_format_p)),
-      timestamp_format_string(std::move(timestamp_format_string_p)),
-      timestamp_format(std::move(timestamp_format_p)),
-      timestamptz_format_expression(std::move(timestamptz_format_expression_p)),
-      timestamptz_ns_format_expression(
-        std::move(timestamptz_ns_format_expression_p)) {}
-
-  JSONCopyFormatOptions GetFormatOptions(ClientContext& context) const {
-    auto result = ClientFormatOptions(context);
-    result.date_format = has_date_format
-                           ? optional_ptr<StrfTimeFormat>(
-                               const_cast<StrfTimeFormat*>(&date_format))
-                           : nullptr;
-    result.timestamp_format =
-      has_timestamp_format ? optional_ptr<StrfTimeFormat>(
-                               const_cast<StrfTimeFormat*>(&timestamp_format))
-                           : nullptr;
-    result.timestamptz_format_expression =
-      timestamptz_format_expression
-        ? optional_ptr<const Expression>(timestamptz_format_expression.get())
-        : nullptr;
-    result.timestamptz_ns_format_expression =
-      timestamptz_ns_format_expression
-        ? optional_ptr<const Expression>(timestamptz_ns_format_expression.get())
-        : nullptr;
-    return result;
-  }
-
- public:
-  bool has_date_format;
-  bool has_timestamp_format;
-  std::string date_format_string;
-  StrfTimeFormat date_format;
-  std::string timestamp_format_string;
-  StrfTimeFormat timestamp_format;
-  std::unique_ptr<Expression> timestamptz_format_expression;
-  std::unique_ptr<Expression> timestamptz_ns_format_expression;
-};
 
 //! Bind data for the GeoJSON Feature writer: which payload child is the
 //! geometry, which are properties, plus the regular date/timestamp formatting
@@ -384,125 +350,6 @@ static std::unique_ptr<FunctionData> RowToJSONBind(
                     ERR_MSG("row_to_json() argument type must be STRUCT"));
   }
   return JSONCreateBindParams(input, false);
-}
-
-static bool BindJSONCopyFormat(ClientContext& context, Expression& argument,
-                               const std::string& name,
-                               std::string& format_string,
-                               StrfTimeFormat& format) {
-  if (argument.HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
-  if (!argument.IsFoldable()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
-      ERR_MSG("json_copy_to_json ", name, " format must be a constant"),
-      CURSOR_POS(argument));
-  }
-  auto value = ExpressionExecutor::EvaluateScalar(context, argument);
-  if (value.IsNull()) {
-    return false;
-  }
-  if (value.type().id() != LogicalTypeId::VARCHAR) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG("json_copy_to_json ", name, " format must be VARCHAR or NULL"));
-  }
-  format_string = StringValue::Get(value);
-  auto error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
-  if (!error.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-      ERR_MSG("Failed to parse format specifier ", format_string, ": ", error),
-      CURSOR_POS(argument));
-  }
-  return true;
-}
-
-static void ParseJSONCopyFormatString(const std::string& format_string,
-                                      const std::string& name,
-                                      StrfTimeFormat& format) {
-  auto error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
-  if (!error.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-                    ERR_MSG("Failed to parse ", name, " format specifier ",
-                            format_string, ": ", error));
-  }
-}
-
-static std::unique_ptr<Expression> BindJSONCopyTimestampTZFormatter(
-  ClientContext& context, const std::string& format_string,
-  const LogicalType& type) {
-  std::unique_ptr<Expression> expr =
-    std::make_unique<BoundReferenceExpression>(type, 0);
-  return BindCopyTimeFormat(context, expr, std::string_view(), format_string);
-}
-
-static std::unique_ptr<JSONCopyToJSONFunctionData>
-CreateJSONCopyToJSONFunctionData(ClientContext& context, bool has_date_format,
-                                 std::string date_format_string,
-                                 bool has_timestamp_format,
-                                 std::string timestamp_format_string) {
-  StrfTimeFormat date_format;
-  StrfTimeFormat timestamp_format;
-  if (has_date_format) {
-    ParseJSONCopyFormatString(date_format_string, "date", date_format);
-  }
-  if (has_timestamp_format) {
-    ParseJSONCopyFormatString(timestamp_format_string, "timestamp",
-                              timestamp_format);
-  }
-
-  std::unique_ptr<Expression> timestamptz_format_expression;
-  std::unique_ptr<Expression> timestamptz_ns_format_expression;
-  if (has_timestamp_format) {
-    timestamptz_format_expression = BindJSONCopyTimestampTZFormatter(
-      context, timestamp_format_string, LogicalType::TIMESTAMP_TZ);
-    timestamptz_ns_format_expression = BindJSONCopyTimestampTZFormatter(
-      context, timestamp_format_string, LogicalType::TIMESTAMP_TZ_NS);
-  }
-
-  return std::make_unique<JSONCopyToJSONFunctionData>(
-    has_date_format, std::move(date_format_string), std::move(date_format),
-    has_timestamp_format, std::move(timestamp_format_string),
-    std::move(timestamp_format), std::move(timestamptz_format_expression),
-    std::move(timestamptz_ns_format_expression));
-}
-
-static std::unique_ptr<JSONCopyToJSONFunctionData>
-CreateJSONCopyToJSONFunctionData(ClientContext& context,
-                                 Expression& date_argument,
-                                 Expression& timestamp_argument) {
-  StrfTimeFormat date_format;
-  StrfTimeFormat timestamp_format;
-  std::string date_format_string;
-  std::string timestamp_format_string;
-  auto has_date_format = BindJSONCopyFormat(context, date_argument, "date",
-                                            date_format_string, date_format);
-  auto has_timestamp_format =
-    BindJSONCopyFormat(context, timestamp_argument, "timestamp",
-                       timestamp_format_string, timestamp_format);
-  return CreateJSONCopyToJSONFunctionData(
-    context, has_date_format, std::move(date_format_string),
-    has_timestamp_format, std::move(timestamp_format_string));
-}
-
-static std::unique_ptr<JSONCopyToJSONFunctionData> CreateJSONCopyFormats(
-  ClientContext& context, const std::string& date_format,
-  const std::string& timestamp_format) {
-  const auto constant = [](const std::string& format) {
-    return std::make_unique<BoundConstantExpression>(
-      format.empty() ? Value(LogicalType::VARCHAR) : Value(format));
-  };
-  return CreateJSONCopyToJSONFunctionData(context, *constant(date_format),
-                                          *constant(timestamp_format));
-}
-
-static std::unique_ptr<FunctionData> JSONCopyToJSONBind(
-  BindScalarFunctionInput&) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG(JSON_COPY_TO_JSON_INTERNAL_NAME, " is for internal use only"));
 }
 
 static constexpr auto JSON_CREATE_FLAGS = JSONCommon::WRITE_FLAG;
@@ -750,91 +597,50 @@ static JSONTexts EncodeCastStrings(JSONEncodeContext& ctx, Vector& value_v,
   return EncodeValueTexts(ctx, string_vector, count, text_arena);
 }
 
-template<typename FILL>
-static JSONTexts EncodeFormatted(JSONEncodeContext& ctx, idx_t count,
-                                 ArenaAllocator& text_arena,
-                                 FILL&& fill_strings) {
-  Vector string_vector(LogicalType::VARCHAR, count);
-  fill_strings(string_vector);
-  return EncodeValueTexts(ctx, string_vector, count, text_arena);
+static optional_ptr<const Expression> TimeFormatterOf(
+  const JSONEncodeContext& ctx, const LogicalType& type) {
+  if (!ctx.options.formats) {
+    return nullptr;
+  }
+  const auto& formatters = ctx.options.formats->time_formatters;
+  const auto formatter = formatters.find(type.id());
+  return formatter == formatters.end() ? nullptr : formatter->second.get();
 }
 
-static JSONTexts EncodeDates(JSONEncodeContext& ctx, Vector& value_v,
+static JSONTexts EncodeTimes(JSONEncodeContext& ctx, Vector& value_v,
                              idx_t count, ArenaAllocator& text_arena) {
-  const auto& options = ctx.options;
-  if (!options.date_format) {
+  const auto formatter = TimeFormatterOf(ctx, value_v.GetType());
+  if (!formatter) {
     return EncodeValueTexts(ctx, value_v, count, text_arena);
   }
-  return EncodeFormatted(ctx, count, text_arena, [&](Vector& string_vector) {
-    options.date_format.get_mutable()->ConvertDateVector(value_v,
-                                                         string_vector);
-  });
-}
-
-static JSONTexts EncodeTimestamps(JSONEncodeContext& ctx, Vector& value_v,
-                                  idx_t count, ArenaAllocator& text_arena) {
-  const auto& options = ctx.options;
-  if (options.timestamp_format &&
-      value_v.GetType().id() != LogicalTypeId::TIMESTAMP) {
-    Vector timestamp_vector(LogicalType::TIMESTAMP, count);
-    VectorOperations::DefaultCast(value_v, timestamp_vector, count);
-    return EncodeTimestamps(ctx, timestamp_vector, count, text_arena);
+  ExpressionExecutor executor(*ctx.options.context.get_mutable(), *formatter);
+  const auto format = [&](idx_t begin, idx_t end, Vector& texts) {
+    DataChunk values;
+    values.InitializeEmpty({value_v.GetType()});
+    values.data[0].Slice(value_v, begin, end);
+    values.CheckCardinality(end - begin);
+    executor.ExecuteExpression(values, texts);
+  };
+  Vector texts(LogicalType::VARCHAR, count);
+  if (count <= STANDARD_VECTOR_SIZE) {
+    format(0, count, texts);
+    return EncodeValueTexts(ctx, texts, count, text_arena);
   }
-  if (!options.timestamp_format) {
-    return EncodeValueTexts(ctx, value_v, count, text_arena);
+  for (idx_t begin = 0; begin < count; begin += STANDARD_VECTOR_SIZE) {
+    const auto end = std::min<idx_t>(begin + STANDARD_VECTOR_SIZE, count);
+    Vector part(LogicalType::VARCHAR);
+    format(begin, end, part);
+    VectorOperations::Copy(part, texts, end - begin, 0, begin);
   }
-  return EncodeFormatted(ctx, count, text_arena, [&](Vector& string_vector) {
-    options.timestamp_format.get_mutable()->ConvertTimestampVector(
-      value_v, string_vector);
-  });
-}
-
-static JSONTexts EncodeTimestampsNS(JSONEncodeContext& ctx, Vector& value_v,
-                                    idx_t count, ArenaAllocator& text_arena) {
-  const auto& options = ctx.options;
-  if (!options.timestamp_format) {
-    return EncodeValueTexts(ctx, value_v, count, text_arena);
-  }
-  return EncodeFormatted(ctx, count, text_arena, [&](Vector& string_vector) {
-    options.timestamp_format.get_mutable()->ConvertTimestampNSVector(
-      value_v, string_vector);
-  });
-}
-
-static JSONTexts EncodeTimestampsTZ(JSONEncodeContext& ctx, Vector& value_v,
-                                    idx_t count, ArenaAllocator& text_arena) {
-  const auto& options = ctx.options;
-  if (!options.timestamp_format) {
-    return EncodeValueTexts(ctx, value_v, count, text_arena);
-  }
-  return EncodeFormatted(ctx, count, text_arena, [&](Vector& string_vector) {
-    auto format_expression =
-      value_v.GetType().id() == LogicalTypeId::TIMESTAMP_TZ_NS
-        ? options.timestamptz_ns_format_expression
-        : options.timestamptz_format_expression;
-    if (!options.context || !format_expression) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("Missing bound TIMESTAMPTZ formatter for JSON COPY"));
-    }
-    DataChunk input;
-    input.InitializeEmpty({value_v.GetType()});
-    input.data[0].Reference(value_v);
-    input.CheckCardinality(count);
-    ExpressionExecutor executor(*options.context.get_mutable(),
-                                *format_expression);
-    executor.ExecuteExpression(input, string_vector);
-  });
+  return EncodeValueTexts(ctx, texts, count, text_arena);
 }
 
 static bool EncodesAsValueText(const JSONEncodeContext& ctx,
                                const LogicalType& type) {
-  if (type.IsTimestamp()) {
-    return !ctx.options.timestamp_format;
+  if (type.id() == LogicalTypeId::DATE || type.IsTimestamp()) {
+    return !TimeFormatterOf(ctx, type);
   }
   switch (type.id()) {
-    case LogicalTypeId::DATE:
-      return !ctx.options.date_format;
     case LogicalTypeId::VARCHAR:
       return !type.IsJSONType();
     default:
@@ -1094,16 +900,13 @@ static JSONTexts EncodeMapKeys(JSONEncodeContext& ctx, Vector& value_v,
                                idx_t count) {
   switch (value_v.GetType().id()) {
     case LogicalTypeId::DATE:
-      return EncodeDates(ctx, value_v, count, ctx.arena);
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_MS:
     case LogicalTypeId::TIMESTAMP_SEC:
-      return EncodeTimestamps(ctx, value_v, count, ctx.arena);
     case LogicalTypeId::TIMESTAMP_NS:
-      return EncodeTimestampsNS(ctx, value_v, count, ctx.arena);
     case LogicalTypeId::TIMESTAMP_TZ:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return EncodeTimestampsTZ(ctx, value_v, count, ctx.arena);
+      return EncodeTimes(ctx, value_v, count, ctx.arena);
     default:
       return EncodeCastStrings(ctx, value_v, count, ctx.arena);
   }
@@ -1213,16 +1016,13 @@ static JSONTexts EncodeValues(JSONEncodeContext& ctx, Vector& value_v,
     case LogicalTypeId::ARRAY:
       return EncodeArrays(ctx, value_v, count, text_arena);
     case LogicalTypeId::DATE:
-      return EncodeDates(ctx, value_v, count, text_arena);
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_MS:
     case LogicalTypeId::TIMESTAMP_SEC:
-      return EncodeTimestamps(ctx, value_v, count, text_arena);
     case LogicalTypeId::TIMESTAMP_NS:
-      return EncodeTimestampsNS(ctx, value_v, count, text_arena);
     case LogicalTypeId::TIMESTAMP_TZ:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return EncodeTimestampsTZ(ctx, value_v, count, text_arena);
+      return EncodeTimes(ctx, value_v, count, text_arena);
     case LogicalTypeId::BIT:
     case LogicalTypeId::BLOB:
     case LogicalTypeId::ENUM:
@@ -1415,16 +1215,6 @@ static void ToJSONFunction(DataChunk& args, ExpressionState& state,
   ToJSONFunctionInternal(args.data[0], args.size(), result, lstate, options);
 }
 
-static void JSONCopyToJSONFunction(DataChunk& args, ExpressionState& state,
-                                   Vector& result) {
-  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-  auto& info = downCast<JSONCopyToJSONFunctionData>(*func_expr.BindInfo());
-  auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
-  auto options = info.GetFormatOptions(state.GetContext());
-
-  ToJSONFunctionInternal(args.data[0], args.size(), result, lstate, options);
-}
-
 //===--------------------------------------------------------------------===//
 // COPY ... TO ... (FORMAT GEOJSON)
 //===--------------------------------------------------------------------===//
@@ -1482,7 +1272,7 @@ void JSONFunctions::WriteGeoJSONCopyRows(ClientContext& context,
   }
   lstate.arena.Reset();
   auto& info = downCast<JSONCopyToGeoJSONFunctionData>(geojson);
-  auto options = info.formats->GetFormatOptions(context);
+  auto options = ClientFormatOptions(context, *info.formats);
   options.geometry_format = JSONGeometryFormat::GEOJSON;
   JSONEncodeContext ctx(lstate, options);
 
@@ -1655,50 +1445,9 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
   }
 
   return std::make_unique<JSONCopyToGeoJSONFunctionData>(
-    CreateJSONCopyFormats(context, date_format, timestamp_format),
+    std::make_unique<JSONCopyToJSONFunctionData>(context, date_format,
+                                                 timestamp_format),
     geometry_index, id_index, std::move(property_indices), write_bbox);
-}
-
-static void JSONCopyToJSONSerialize(Serializer& serializer,
-                                    optional_ptr<FunctionData> bind_data,
-                                    const BoundScalarFunction&) {
-  if (!bind_data) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG(JSON_COPY_TO_JSON_INTERNAL_NAME,
-                            " is missing bind data during serialization"));
-  }
-  auto& data = downCast<JSONCopyToJSONFunctionData>(*bind_data);
-  serializer.WriteProperty(100, "has_date_format", data.has_date_format);
-  serializer.WriteProperty(101, "date_format", data.date_format_string);
-  serializer.WriteProperty(102, "has_timestamp_format",
-                           data.has_timestamp_format);
-  serializer.WriteProperty(103, "timestamp_format",
-                           data.timestamp_format_string);
-}
-
-static std::unique_ptr<FunctionData> JSONCopyToJSONDeserialize(
-  Deserializer& deserializer, BoundScalarFunction& function) {
-  auto has_date_format =
-    deserializer.ReadProperty<bool>(100, "has_date_format");
-  auto date_format_string =
-    deserializer.ReadProperty<std::string>(101, "date_format");
-  auto has_timestamp_format =
-    deserializer.ReadProperty<bool>(102, "has_timestamp_format");
-  auto timestamp_format_string =
-    deserializer.ReadProperty<std::string>(103, "timestamp_format");
-
-  auto& arguments = function.GetArguments();
-  if (arguments.size() != 3) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG(JSON_COPY_TO_JSON_INTERNAL_NAME,
-              " must have exactly three arguments during deserialization"));
-  }
-
-  auto& context = deserializer.Get<ClientContext&>();
-  return CreateJSONCopyToJSONFunctionData(
-    context, has_date_format, std::move(date_format_string),
-    has_timestamp_format, std::move(timestamp_format_string));
 }
 
 LogicalType JSONFunctions::GetJSONCopyPayloadType(const LogicalType& type) {
@@ -1708,7 +1457,8 @@ LogicalType JSONFunctions::GetJSONCopyPayloadType(const LogicalType& type) {
 std::unique_ptr<FunctionData> JSONFunctions::BindJSONCopyFormats(
   ClientContext& context, const std::string& date_format,
   const std::string& timestamp_format) {
-  return CreateJSONCopyFormats(context, date_format, timestamp_format);
+  return std::make_unique<JSONCopyToJSONFunctionData>(context, date_format,
+                                                      timestamp_format);
 }
 
 void JSONFunctions::WriteJSONCopyRows(ClientContext& context,
@@ -1722,7 +1472,7 @@ void JSONFunctions::WriteJSONCopyRows(ClientContext& context,
   }
   lstate.arena.Reset();
   const auto options =
-    downCast<JSONCopyToJSONFunctionData>(formats).GetFormatOptions(context);
+    ClientFormatOptions(context, downCast<JSONCopyToJSONFunctionData>(formats));
   JSONEncodeContext ctx(lstate, options);
   std::vector<JSONMember> members;
   EncodeStructMembers(ctx, payload, count, members);
@@ -1770,22 +1520,6 @@ ScalarFunctionSet JSONFunctions::GetToJSONFunction() {
   fun.GetSignature().AddArgs("args", LogicalType::ANY);
   fun.SetFallible();
   return ScalarFunctionSet(fun);
-}
-
-ScalarFunction JSONFunctions::GetJSONCopyToJSONFunction() {
-  ScalarFunction fun(
-    JSON_COPY_TO_JSON_INTERNAL_NAME,
-    {LogicalType::ANY, LogicalType::VARCHAR, LogicalType::VARCHAR},
-    LogicalType::JSON(), JSONCopyToJSONFunction, JSONCopyToJSONBind, nullptr,
-    JSONFunctionLocalState::Init);
-  fun.GetSignature().GetParameter(0).SetName("value");
-  fun.GetSignature().GetParameter(1).SetName("date_format");
-  fun.GetSignature().GetParameter(2).SetName("timestamp_format");
-  fun.SetFallible();
-  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  fun.SetSerializeCallback(JSONCopyToJSONSerialize);
-  fun.SetDeserializeCallback(JSONCopyToJSONDeserialize);
-  return fun;
 }
 
 ScalarFunctionSet JSONFunctions::GetArrayToJSONFunction() {

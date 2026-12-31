@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar_function.hpp"
 
@@ -112,10 +113,8 @@ struct StrTimeFormat {
 
   //! The full format specifier, for error messages
   std::string format_specifier;
-
- protected:
   //! The format specifiers
-  std::vector<StrTimeSpecifier> specifiers;
+  irs::containers::SmallVector<StrTimeSpecifier, 16> specifiers;
   //! The literals that appear in between the format specifiers
   //! The following must hold: literals.size() = specifiers.size() + 1
   //! Format is literals[0], specifiers[0], literals[1], ..., specifiers[n - 1],
@@ -123,66 +122,18 @@ struct StrTimeFormat {
   std::vector<std::string> literals;
   //! The constant size that appears in the format string
   idx_t constant_size = 0;
+
+ protected:
   //! The max numeric width of the specifier (if it is parsed as a number), or
   //! -1 if it is not a number
   std::vector<int> numeric_width;
 
- protected:
-  void AddLiteral(std::string literal);
-  virtual void AddFormatSpecifier(std::string preceding_literal,
-                                  StrTimeSpecifier specifier);
+  virtual void AddFormatSpecifier(StrTimeSpecifier specifier);
   virtual void Finish() {}
-};
 
-struct StrfTimeFormat
-  : public StrTimeFormat {  // NOLINT: work-around bug in clang-tidy
-  idx_t GetLength(date_t date, dtime_t time, int32_t utc_offset,
-                  const char* tz_name);
-  idx_t GetLength(date_t date, int32_t data[8], const char* tz_name) const;
-
-  void FormatStringNS(date_t date, int32_t data[8], const char* tz_name,
-                      char* target) const;
-  void FormatString(date_t date, int32_t data[8], const char* tz_name,
-                    char* target);
-  void FormatString(date_t date, dtime_t time, char* target);
-
-  static std::string Format(timestamp_t timestamp, const std::string& format);
-
-  void ConvertDateVector(const Vector& input, Vector& result);
-  void ConvertTimestampVector(const Vector& input, Vector& result);
-  void ConvertTimestampNSVector(const Vector& input, Vector& result);
-
- protected:
-  //! The variable-length specifiers. To determine total string size, these need
-  //! to be checked.
-  std::vector<StrTimeSpecifier> var_length_specifiers;
-  //! Whether or not the current specifier is a special "date" specifier (i.e.
-  //! one that requires a date_t object to generate)
-  std::vector<bool> is_date_specifier;
-
- protected:
-  void AddFormatSpecifier(std::string preceding_literal,
-                          StrTimeSpecifier specifier) override;
-  static idx_t GetSpecifierLength(StrTimeSpecifier specifier, date_t date,
-                                  int32_t data[8], const char* tz_name);
-
-  string_t ConvertTimestampValue(const timestamp_t& input,
-                                 StringHeap& heap) const;
-  string_t ConvertTimestampValue(const timestamp_ns_t& input,
-                                 StringHeap& heap) const;
-
-  char* WriteString(char* target, const string_t& str) const;
-  char* Write2(char* target, uint8_t value) const;
-  char* WritePadded2(char* target, uint32_t value) const;
-  char* WritePadded3(char* target, uint32_t value) const;
-  char* WritePadded(char* target, uint32_t value, size_t padding) const;
-  char* WriteYear(char* target, int32_t year) const;
-  bool IsDateSpecifier(StrTimeSpecifier specifier);
-  char* WriteDateSpecifier(StrTimeSpecifier specifier, date_t date,
-                           char* target) const;
-  char* WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t data[],
-                               const char* tz_name, size_t tz_len,
-                               char* target) const;
+ private:
+  static std::string AppendFormat(std::string_view format_string,
+                                  StrTimeFormat& format);
 };
 
 struct StrpTimeFormat
@@ -239,8 +190,7 @@ struct StrpTimeFormat
  protected:
   static std::string FormatStrpTimeError(std::string_view input,
                                          optional_idx position);
-  void AddFormatSpecifier(std::string preceding_literal,
-                          StrTimeSpecifier specifier) override;
+  void AddFormatSpecifier(StrTimeSpecifier specifier) override;
   int NumericSpecifierWidth(StrTimeSpecifier specifier);
   int32_t TryParseCollection(const char* data, idx_t& pos, idx_t size,
                              const string_t collection[],

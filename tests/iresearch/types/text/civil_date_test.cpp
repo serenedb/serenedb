@@ -87,8 +87,6 @@ struct CountedDay {
   int32_t day = 1;
   int32_t day_of_year = 1;
   int32_t weekday = 4;
-  int32_t mondays = 0;
-  int32_t sundays = 0;
 
   bool IsLeapYear() const {
     return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
@@ -112,11 +110,7 @@ struct CountedDay {
       month = 1;
       ++year;
       day_of_year = 1;
-      mondays = 0;
-      sundays = 0;
     }
-    mondays += weekday == 1;
-    sundays += weekday == 7;
   }
 };
 
@@ -147,8 +141,6 @@ TEST(CivilDateTest, EveryDayOfACycleIsCounted) {
       ASSERT_EQ(Date::MonthDays(year, expected.month), expected.MonthDays());
       ASSERT_EQ(Date::ExtractDayOfTheYear(date), expected.day_of_year);
       ASSERT_EQ(Date::ExtractISODayOfTheWeek(date), expected.weekday);
-      ASSERT_EQ(Date::ExtractWeekNumberRegular(date, true), expected.mondays);
-      ASSERT_EQ(Date::ExtractWeekNumberRegular(date, false), expected.sundays);
       if (i >= 7) {
         const auto& thursday = days[i + 4 - expected.weekday];
         int32_t iso_year;

@@ -24,9 +24,9 @@
 
 #include <cstring>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "iresearch/utils/string/csv_quoting.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/formats/rows/writer.hpp"
@@ -707,13 +707,11 @@ class PsqlCsvRenderer : public PsqlRenderer {
       separator == '\\' || separator == '.' || field == "\\." ||
       specials.In(field) ||
       (!unambiguous && field == std::string_view(null_value, null_size));
-    if (!quote) {
+    if (quote) {
+      duckdb::AppendQuoted(&buffer, field, '"');
+    } else {
       buffer.append(field);
-      return;
     }
-    const idx_t at = buffer.size();
-    buffer.resize(at + field.size() + duckdb::CsvEscapes(field, '"', '"') + 2);
-    duckdb::CsvWriteQuoted(&buffer[at], field, '"', '"');
   }
 
   bool expanded;

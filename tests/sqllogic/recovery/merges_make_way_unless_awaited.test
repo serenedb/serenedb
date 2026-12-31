@@ -1,0 +1,226 @@
+# Whoever waits for a merge doesn't wait for the queries it makes way for, and a
+# dropped table's merge ends at once.
+
+control substitution on
+
+
+statement ok
+SET GLOBAL threads = 1;
+
+
+statement ok
+CREATE TABLE mmw_vacuum (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2);
+
+
+statement ok
+INSERT INTO mmw_vacuum SELECT i, 'w' || (i % 13) FROM range(0, 5000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_vacuum;
+
+
+statement ok
+INSERT INTO mmw_vacuum SELECT i, 'w' || (i % 13) FROM range(5000, 10000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_vacuum;
+
+
+statement ok
+SET sdb_faults = 'queries_read_from_disk';
+
+
+statement ok
+SET sdb_faults = 'irs::MergeRun::Rests';
+
+
+statement ok
+ALTER TABLE mmw_vacuum SET (compaction_interval = 10);
+
+
+query ok retry 40 backoff 250ms
+SELECT value FROM sdb_metrics WHERE metric = 'compaction_active';
+----
+value
+1
+
+
+statement ok
+VACUUM (COMPACT_TABLE) mmw_vacuum;
+
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mmw_vacuum;
+----
+segments
+1
+
+
+statement ok
+CREATE TABLE mmw_index (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2);
+
+
+statement ok
+INSERT INTO mmw_index SELECT i, 'w' || (i % 13) FROM range(0, 5000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_index;
+
+
+statement ok
+INSERT INTO mmw_index SELECT i, 'w' || (i % 13) FROM range(5000, 10000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_index;
+
+
+statement ok
+ALTER TABLE mmw_index SET (compaction_interval = 10);
+
+
+query ok retry 40 backoff 250ms
+SELECT value FROM sdb_metrics WHERE metric = 'compaction_active';
+----
+value
+1
+
+
+statement ok
+CREATE INDEX mmw_index_idx ON mmw_index USING inverted (body);
+
+
+query
+SELECT count(*) AS n FROM mmw_index WHERE body @@ 'w3';
+----
+n
+769
+
+
+statement ok
+ALTER TABLE mmw_vacuum SET (compaction_interval = 0);
+
+
+statement ok
+ALTER TABLE mmw_index SET (compaction_interval = 0);
+
+
+query ok retry 40 backoff 250ms
+SELECT value FROM sdb_metrics WHERE metric = 'compaction_active';
+----
+value
+0
+
+
+statement ok
+CREATE TABLE mmw_dropped (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2);
+
+
+statement ok
+INSERT INTO mmw_dropped SELECT i, 'w' || (i % 13) FROM range(0, 5000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_dropped;
+
+
+statement ok
+INSERT INTO mmw_dropped SELECT i, 'w' || (i % 13) FROM range(5000, 10000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_dropped;
+
+
+statement ok
+ALTER TABLE mmw_dropped SET (compaction_interval = 10);
+
+
+query ok retry 40 backoff 250ms
+SELECT value FROM sdb_metrics WHERE metric = 'compaction_active';
+----
+value
+1
+
+
+statement ok
+DROP TABLE mmw_dropped;
+
+
+query ok retry 40 backoff 250ms
+SELECT value FROM sdb_metrics WHERE metric = 'compaction_active';
+----
+value
+0
+
+
+statement ok
+CREATE TABLE mmw_stopped (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2);
+
+
+statement ok
+INSERT INTO mmw_stopped SELECT i, 'w' || (i % 13) FROM range(0, 5000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_stopped;
+
+
+statement ok
+INSERT INTO mmw_stopped SELECT i, 'w' || (i % 13) FROM range(5000, 10000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mmw_stopped;
+
+
+statement ok
+ALTER TABLE mmw_stopped SET (compaction_interval = 10);
+
+
+query ok retry 40 backoff 250ms
+SELECT value FROM sdb_metrics WHERE metric = 'compaction_active';
+----
+value
+1
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n FROM mmw_stopped;
+----
+n
+10000
+
+
+query ok retry 40 backoff 250ms
+SELECT count(DISTINCT rowid >> 32) AS segments FROM mmw_stopped;
+----
+segments
+1
+
+
+statement ok
+DROP TABLE mmw_vacuum;
+
+
+statement ok
+DROP TABLE mmw_index;
+
+
+statement ok
+DROP TABLE mmw_stopped;

@@ -10,6 +10,9 @@ control substitution on
 statement ok
 CREATE DATABASE geom_no_merge WITH (ROW_GROUP_SIZE = 4096);
 
+statement ok
+SET compaction_interval = 0;
+
 onlyif duckdb
 statement ok
 SET max_vacuum_tasks = 0;

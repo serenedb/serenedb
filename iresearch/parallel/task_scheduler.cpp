@@ -826,6 +826,26 @@ std::shared_ptr<SchedulerAccount> TaskScheduler::CurrentAccount() {
   return worker && worker->in_task ? worker->account : nullptr;
 }
 
+bool TaskScheduler::YieldsDisk() noexcept {
+  const auto* worker = current_worker;
+  if (!worker || !worker->in_task || !worker->account) {
+    return false;
+  }
+  const auto scheduler_class = worker->account->scheduler_class;
+  return scheduler_class == SchedulerClass::MERGE ||
+         scheduler_class == SchedulerClass::BACKGROUND;
+}
+
+bool TaskScheduler::OthersWait() noexcept {
+  const auto* worker = current_worker;
+  if (!worker || !worker->account) {
+    return false;
+  }
+  const auto mine =
+    worker->account->queued_tasks.load(std::memory_order_relaxed);
+  return std::cmp_greater(worker->scheduler.queue.GetTasksInQueue(), mine);
+}
+
 bool TaskScheduler::ShouldYield() {
   auto worker = current_worker;
   if (!worker) {

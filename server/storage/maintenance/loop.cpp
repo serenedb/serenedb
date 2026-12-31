@@ -35,6 +35,7 @@
 #include <exception>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/promise.hpp>
@@ -45,6 +46,8 @@
 #include <yaclib/util/result.hpp>
 
 #include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/index/merge/admission.hpp"
+#include "iresearch/io/files/disk_turns.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -60,7 +63,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-constexpr Clock::duration kPoll = std::chrono::milliseconds{100};
+constexpr Clock::duration kPoll = duckdb::DiskTurns::kTurn;
 // Upper bound for the empty-compaction backoff: don't hammer compaction while
 // the index is idle, but resume promptly once work appears.
 constexpr Clock::duration kMaxCompactionBackoff = std::chrono::seconds{30};
@@ -488,6 +491,7 @@ yaclib::Future<> MaintenanceLoop() {
   auto& runtime = irs::AsyncRuntime::Get();
   auto& targets = GetTargets();
   Tick settled_commit = 0;
+  auto turn_begin = Clock::now();
   try {
     while (!ShouldStop()) {
       auto [woken, wake] = yaclib::MakeContract<>();
@@ -498,6 +502,10 @@ yaclib::Future<> MaintenanceLoop() {
       auto next = Clock::time_point::max();
       if (HasMaintenanceWork(targets)) {
         co_await yaclib::On(runtime.Background());
+        if (const auto now = Clock::now(); now >= turn_begin + kPoll) {
+          duckdb::DiskTurns::Next(now - std::exchange(turn_begin, now));
+          irs::MergeAdmission::WakeParked();
+        }
         next = RunMaintenanceTurn(targets, settled_commit);
       } else {
         metrics::Set(metrics::Gauge::CompactionPending, 0);

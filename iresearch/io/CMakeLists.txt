@@ -54,6 +54,7 @@ sdb_unity_sources(
     files/memory_mapped_file.cpp
     files/open_file_info.cpp
     files/opener_file_system.cpp
+    files/disk_turns.cpp
     files/page_residency.cpp
     files/path.cpp
     files/pipe_file_system.cpp

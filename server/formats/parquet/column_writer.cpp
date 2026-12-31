@@ -15,18 +15,17 @@
 #include <bit>
 #include <limits>
 #include <span>
-#include <type_traits>
 #include <utility>
 
 #include "iresearch/types/datetime.hpp"
-#include "iresearch/types/double_na_equal.hpp"
-#include "iresearch/types/hash.hpp"
+#include "iresearch/types/float_bits.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -177,13 +176,15 @@ void ColumnWriter::CompressPage(MemoryStream& temp_writer,
                            compressed_buf.get(), bound);
     compressed_data = compressed_buf.get();
   } else {
-    throw InternalException("Unsupported codec for Parquet Writer");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported codec for Parquet Writer"));
   }
 
   if (compressed_size > idx_t(std::numeric_limits<int32_t>::max())) {
-    throw InternalException(
-      "Parquet writer: %d compressed page size out of range for type integer",
-      temp_writer.GetPosition());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Parquet writer: ", temp_writer.GetPosition(),
+              " compressed page size out of range for type integer"));
   }
 }
 
@@ -233,10 +234,11 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
       } else {
         //! Produce a null define
         if (!can_have_nulls) {
-          throw IOException(
-            "Parquet writer: a REQUIRED column (a map key, or a field "
-            "FIELD_IDS marks as not "
-            "nullable) is not allowed to contain NULL values");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+            ERR_MSG("Parquet writer: a REQUIRED column (a map key, or a field "
+                    "FIELD_IDS marks as not nullable) is not allowed to "
+                    "contain NULL values"));
         }
         null_count++;
         levels[i] = null_value;
@@ -265,10 +267,11 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
     state.null_count += null_count;
   }
   if (!can_have_nulls && state.null_count != 0) {
-    throw IOException(
-      "Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS "
-      "marks as not nullable) "
-      "is not allowed to contain NULL values");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+      ERR_MSG(
+        "Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS "
+        "marks as not nullable) is not allowed to contain NULL values"));
   }
 }
 
@@ -362,8 +365,10 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   if (StructType::IsStruct(type.id()) || type.id() == LogicalTypeId::UNION) {
     if (StructType::IsStruct(type.id()) &&
         StructType::GetChildTypes(type).empty()) {
-      throw InvalidInputException(
-        "Empty STRUCT columns are not supported in the Parquet format");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "Empty STRUCT columns are not supported in the Parquet format"));
     }
     auto struct_column = ParquetColumnSchema::FromLogicalType(
       name, type, max_define, max_repeat, 0, null_type, allow_geometry);
@@ -536,11 +541,11 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::FLOAT:
       return std::make_unique<
-        StandardColumnWriter<float_na_equal, float, FloatingPointOperator>>(
+        StandardColumnWriter<FloatBits<float>, float, FloatingPointOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::DOUBLE:
       return std::make_unique<
-        StandardColumnWriter<double_na_equal, double, FloatingPointOperator>>(
+        StandardColumnWriter<FloatBits<double>, double, FloatingPointOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::DECIMAL:
       switch (type.InternalType()) {
@@ -586,56 +591,10 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
       return std::make_unique<StandardColumnWriter<int32_t, int32_t>>(
         writer, std::move(schema), path_in_schema);
     default:
-      throw InternalException("Unsupported type \"%s\" in Parquet writer",
-                              type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type \"", type.ToString(),
+                              "\" in Parquet writer"));
   }
-}
-
-template<>
-struct NumericLimits<float_na_equal> {
-  static constexpr float Minimum() { return NumericLimits<float>::Minimum(); }
-  static constexpr float Maximum() { return NumericLimits<float>::Maximum(); }
-  static constexpr bool IsSigned() { return std::is_signed_v<float>; }
-  static constexpr bool IsIntegral() { return std::is_integral_v<float>; }
-};
-
-template<>
-struct NumericLimits<double_na_equal> {
-  static constexpr double Minimum() { return NumericLimits<double>::Minimum(); }
-  static constexpr double Maximum() { return NumericLimits<double>::Maximum(); }
-  static constexpr bool IsSigned() { return std::is_signed_v<double>; }
-  static constexpr bool IsIntegral() { return std::is_integral_v<double>; }
-};
-
-template<>
-hash_t Hash(interval_exact_t val) {
-  const auto months_and_days =
-    static_cast<uint64_t>(static_cast<uint32_t>(val.months)) << 32 |
-    static_cast<uint32_t>(val.days);
-  return CombineHash(Hash<uint64_t>(months_and_days),
-                     Hash<int64_t>(val.micros));
-}
-
-template<>
-hash_t Hash(ParquetIntervalTargetType val) {
-  return Hash(const_char_ptr_cast(val.bytes),
-              ParquetIntervalTargetType::PARQUET_INTERVAL_SIZE);
-}
-
-template<>
-hash_t Hash(ParquetUUIDTargetType val) {
-  return Hash(const_char_ptr_cast(val.bytes),
-              ParquetUUIDTargetType::PARQUET_UUID_SIZE);
-}
-
-template<>
-hash_t Hash(float_na_equal val) {
-  return Hash(std::bit_cast<uint32_t>(val.val));
-}
-
-template<>
-hash_t Hash(double_na_equal val) {
-  return Hash(std::bit_cast<uint64_t>(val.val));
 }
 
 }  // namespace duckdb

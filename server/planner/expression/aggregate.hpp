@@ -59,24 +59,20 @@ class BoundAggregateExpression : public Expression {
   }
 
   bool IsAggregate() const override { return true; }
-  bool IsFoldable() const override { return false; }
-  using Expression::IsVolatile;
+  bool IsNodeVolatile() const override {
+    return function.GetStability() == FunctionStability::VOLATILE;
+  }
   bool PropagatesNullValues() const override;
   bool IsNullWithoutRows() const;
 
   std::string ToString() const override;
 
   bool Equals(const BaseExpression& other) const override;
+  void HashNode(absl::Hasher& hasher) const override;
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
-
- protected:
-  bool IsNodeVolatile() const override {
-    return function.GetStability() == FunctionStability::VOLATILE;
-  }
-  hash_t NodeHash() const override;
 
  private:
   //! The bound function expression

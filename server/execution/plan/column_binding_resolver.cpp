@@ -11,6 +11,9 @@
 
 #include "server/execution/plan/column_binding_resolver.hpp"
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/function.hpp"
@@ -19,6 +22,7 @@
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/extension_operator.hpp"
+#include "server/planner/operator/merge_into.hpp"
 
 namespace duckdb {
 
@@ -97,7 +101,8 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       auto& any_join = downCast<LogicalAnyJoin>(op);
       if (any_join.join_type == JoinType::RIGHT_SEMI ||
           any_join.join_type == JoinType::RIGHT_ANTI) {
-        throw InternalException("RIGHT SEMI/ANTI any join not supported yet");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("RIGHT SEMI/ANTI any join not supported yet"));
       }
       VisitOperator(*op.children[0]);
       auto left_bindings = bindings;
@@ -140,6 +145,41 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       external_binding_updates--;
       binding_positions_valid = false;
       types.clear();
+      return;
+    }
+    case LogicalOperatorType::LOGICAL_MERGE_INTO: {
+      VisitOperatorChildren(op);
+      const auto row_bindings = bindings;
+      const auto row_types = types;
+      const auto resolve =
+        [&](std::vector<std::unique_ptr<Expression>>& values) {
+          for (auto& value : values) {
+            VisitExpression(&value);
+          }
+        };
+      for (auto& [_, actions] : downCast<LogicalMergeInto>(op).actions) {
+        for (auto& action : actions) {
+          if (action->condition) {
+            VisitExpression(&action->condition);
+          }
+          if (action->shared.empty()) {
+            resolve(action->expressions);
+            continue;
+          }
+          resolve(action->shared);
+          std::vector<LogicalType> shared_types;
+          shared_types.reserve(action->shared.size());
+          for (const auto& value : action->shared) {
+            shared_types.push_back(value->GetReturnType());
+          }
+          SetBindings(LogicalOperator::GenerateColumnBindings(
+                        action->shared_index, action->shared.size()),
+                      std::move(shared_types));
+          resolve(action->expressions);
+          SetBindings(row_bindings, row_types);
+        }
+      }
+      SetBindings(op.GetColumnBindings(), op.types);
       return;
     }
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE: {
@@ -217,19 +257,23 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
     if (!types.empty()) {
       // LCOV_EXCL_START
       if (bindings.size() != types.size()) {
-        throw InternalException(
-          "Failed to bind column reference %s [%d.%d]: inequal num "
-          "bindings/types (%llu != %llu)",
-          expr.GetAlias(), expr.Binding().table_index.index,
-          expr.Binding().column_index, bindings.size(), types.size());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Failed to bind column reference ",
+                                SQLQuotedIdentifier::ToString(expr.GetAlias()),
+                                " [", expr.Binding().table_index.index, ".",
+                                expr.Binding().column_index.GetIndex(),
+                                "]: inequal num bindings/types (",
+                                bindings.size(), " != ", types.size(), ")"));
       }
       if (expr.GetReturnType() != types[i]) {
-        throw InternalException(
-          "Failed to bind column reference %s [%d.%d]: inequal types (%s != "
-          "%s)",
-          expr.GetAlias(), expr.Binding().table_index.index,
-          expr.Binding().column_index, expr.GetReturnType().ToString(),
-          types[i].ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Failed to bind column reference ",
+                  SQLQuotedIdentifier::ToString(expr.GetAlias()), " [",
+                  expr.Binding().table_index.index, ".",
+                  expr.Binding().column_index.GetIndex(), "]: inequal types (",
+                  expr.GetReturnType().ToString(), " != ", types[i].ToString(),
+                  ")"));
       }
       // LCOV_EXCL_STOP
     }
@@ -243,11 +287,13 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
   // LCOV_EXCL_START
   // could not bind the column reference, this should never happen and indicates
   // a bug in the code generate an error message
-  throw InternalException(
-    "Failed to bind column reference %s [%d.%d] (bindings: %s)",
-    expr.GetAlias(), expr.Binding().table_index.index,
-    expr.Binding().column_index,
-    LogicalOperator::ColumnBindingsToString(bindings));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Failed to bind column reference ",
+            SQLQuotedIdentifier::ToString(expr.GetAlias()), " [",
+            expr.Binding().table_index.index, ".",
+            expr.Binding().column_index.GetIndex(), "] (bindings: ",
+            LogicalOperator::ColumnBindingsToString(bindings), ")"));
   // LCOV_EXCL_STOP
 }
 

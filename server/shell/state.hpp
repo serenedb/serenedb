@@ -39,15 +39,12 @@ namespace duckdb_shell {
 using duckdb::QueryResult;
 using duckdb::StringUtil;
 class ShellRenderer;
-using duckdb::ErrorData;
 using duckdb::KeywordHelper;
 using duckdb::optional_idx;
 using duckdb::optional_ptr;
 using duckdb::SQLIdentifier;
 using duckdb::SQLString;
 struct ShellState;
-using duckdb::InternalException;
-using duckdb::InvalidInputException;
 struct Prompt;
 struct ShellProgressBar;
 struct PagerState;
@@ -510,7 +507,8 @@ struct ShellState {
   void RenderTableMetadata(std::span<ShellTableInfo> result);
 
   void PrintDatabaseError(const std::string& zErr);
-  void PrintDatabaseError(ErrorData error, std::string_view query = {});
+  void PrintDatabaseError(const irs::pg::SqlErrorData& error,
+                          std::string_view query = {});
   int RunInitialCommand(const char* sql, bool bail);
 
   SuccessState ExecuteSQL(const std::string& zSql);

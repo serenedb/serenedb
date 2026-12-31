@@ -14,7 +14,8 @@
 #include <bit>
 #include <type_traits>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
@@ -76,7 +77,9 @@ struct EncodingUtil {
     const auto size =
       TryDecodeUnsignedLEB128(source, MaxLEB128Size<T>(), result);
     if (size == 0) {
-      throw IOException("Failed to decode LEB128 integer: data may be corrupt");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATA_CORRUPTED),
+        ERR_MSG("Failed to decode LEB128 integer: data may be corrupt"));
     }
     return size;
   }
@@ -140,8 +143,9 @@ struct EncodingUtil {
     do {
       byte = source[offset++];
       if (shift >= max_shift) {
-        throw IOException(
-          "Failed to decode LEB128 integer: data may be corrupt");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATA_CORRUPTED),
+          ERR_MSG("Failed to decode LEB128 integer: data may be corrupt"));
       }
       result |= static_cast<unsigned_type>(byte & 0x7F) << shift;
       shift += 7;

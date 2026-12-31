@@ -43,9 +43,6 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(
     case LogicalOperatorType::LOGICAL_EXCEPT:
       join_type = JoinType::ANTI;
       break;
-    case LogicalOperatorType::LOGICAL_INTERSECT:
-      join_type = JoinType::SEMI;
-      break;
     default:
       break;
   }

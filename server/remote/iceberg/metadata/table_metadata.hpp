@@ -18,6 +18,8 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/metadata/column_definition.hpp"
 #include "server/remote/iceberg/metadata/field_mapping.hpp"
 #include "server/remote/iceberg/metadata/partition_spec.hpp"
@@ -56,8 +58,10 @@ struct IcebergTableMetadataSchemas {
     : schemas(std::move(schemas_p)) {
     for (auto& [_, schema] : schemas) {
       if (!schema) {
-        throw InternalException(
-          "Can't create IcebergTableMetadataSchemas from NULL schema(s)");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Can't create IcebergTableMetadataSchemas from NULL schema(s)"));
       }
     }
   }
@@ -103,11 +107,10 @@ struct IcebergTableMetadata {
   const IcebergTableSchema& GetLatestSchema() const {
     return GetSchemaFromId(current_schema_id);
   }
-  const IcebergPartitionSpec& GetLatestPartitionSpec() const;
-  const irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec>&
-  GetPartitionSpecs() const {
-    return partition_specs;
+  const IcebergPartitionSpec& GetLatestPartitionSpec() const {
+    return GetPartitionSpecById(default_spec_id);
   }
+  const IcebergPartitionSpec& GetPartitionSpecById(int32_t spec_id) const;
 
   bool HasSortOrder() const { return default_sort_order_id.IsValid(); }
   const IcebergSortOrder& GetLatestSortOrder() const;

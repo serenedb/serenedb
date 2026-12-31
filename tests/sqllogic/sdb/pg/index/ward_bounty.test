@@ -1,0 +1,64 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY bounty_words AS split_text() WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE bounties (id INT PRIMARY KEY, message TEXT NOT NULL);
+
+statement count 8192
+INSERT INTO bounties
+SELECT i, CASE i % 8
+  WHEN 0 THEN 'pudge hook ward rot mid'
+  WHEN 1 THEN 'pudge hook rot mid'
+  WHEN 2 THEN 'pudge ward rot mid'
+  WHEN 3 THEN 'pudge hook ward bot'
+  WHEN 4 THEN 'pudge hook mid'
+  WHEN 5 THEN 'chinchopa ward rot mid'
+  WHEN 6 THEN 'rubick hook ward rot mid'
+  ELSE 'pord weather'
+END
+FROM range(8192) t(i);
+
+statement ok
+CREATE INDEX bounty_idx ON bounties USING inverted (id, message bounty_words);
+
+query
+SELECT id % 8 AS squad, count(*) AS wins, min(BM25(bounty_idx.tableoid)) AS bounty
+FROM bounty_idx
+WHERE message @@ 'mid'::tsquery::score('constant(8)')
+  AND (message @@ to_tsquery('*:*')::score('constant(2)')
+    OR message @@ 'chinchopa'::tsquery::score('constant(1)')
+    OR message @@ 'ward'::tsquery::score('constant(4)')
+    OR message @@ 'pudge'::tsquery::score('constant(16)'))::min_match(3)
+GROUP BY 1 ORDER BY 1;
+----
+squad	wins	bounty
+0	1024	30
+2	1024	30
+5	1024	15
+
+query
+SELECT id % 8 AS squad, count(*) AS wins, max(BM25(bounty_idx.tableoid)) AS bounty
+FROM bounty_idx
+WHERE message @@ 'mid'::tsquery::score('constant(8)')
+  AND (message @@ to_tsquery('*:*')::score('constant(6)')
+    OR message @@ 'chinchopa'::tsquery::score('constant(1)')
+    OR message @@ 'ward'::tsquery::score('constant(4)')
+    OR message @@ 'pudge'::tsquery::score('constant(16)'))::min_match(3)::merge('max')
+GROUP BY 1 ORDER BY 1;
+----
+squad	wins	bounty
+0	1024	24
+2	1024	24
+5	1024	14
+
+query
+SELECT id % 8 AS squad, count(*) AS assists
+FROM bounty_idx
+WHERE message @@ ts_compound(
+  [ts_phrase('pudge'), ts_phrase('hook'), ts_phrase('mid')], NULL,
+  [ts_phrase('ward'), ts_phrase('rot')], 1)
+GROUP BY 1 ORDER BY 1;
+----
+squad	assists
+0	1024
+1	1024

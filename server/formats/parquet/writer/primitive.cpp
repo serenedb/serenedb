@@ -24,7 +24,8 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/primitive_dictionary.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -251,11 +252,11 @@ void PrimitiveColumnWriter::WriteLevels(Allocator& allocator,
   // size
   MemoryStream intermediate_stream(allocator);
 
+  rle_encoder.BeginWrite();
   if (null_count.IsValid() && null_count.GetIndex() == 0) {
     // Fast path: no nulls
-    rle_encoder.BeginWrite(levels[0], count);
+    rle_encoder.WriteMany(intermediate_stream, levels[0], count);
   } else {
-    rle_encoder.BeginWrite();
     for (idx_t i = offset; i < offset + count; i++) {
       rle_encoder.WriteValue(intermediate_stream, levels[i]);
     }
@@ -310,9 +311,10 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState& state) {
 
   // now that we have finished writing the data we know the uncompressed size
   if (temp_writer.GetPosition() > idx_t(std::numeric_limits<int32_t>::max())) {
-    throw InternalException(
-      "Parquet writer: %d uncompressed page size out of range for type integer",
-      temp_writer.GetPosition());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Parquet writer: ", temp_writer.GetPosition(),
+              " uncompressed page size out of range for type integer"));
   }
   hdr.uncompressed_page_size =
     UnsafeNumericCast<int32_t>(temp_writer.GetPosition());
@@ -335,8 +337,9 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState& state) {
 idx_t PrimitiveColumnWriter::GetRowSize(
   const Vector& vector, const idx_t index,
   const PrimitiveColumnWriterState& state) const {
-  throw InternalException(
-    "GetRowSize unsupported for struct/list column writers");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("GetRowSize unsupported for struct/list column writers"));
 }
 
 void PrimitiveColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
@@ -348,7 +351,8 @@ void PrimitiveColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
   while (remaining > 0) {
     auto& write_info = state.write_info[state.current_page - 1];
     if (!write_info.temp_writer) {
-      throw InternalException("Writes are not correctly aligned!?");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Writes are not correctly aligned!?"));
     }
     auto& temp_writer = *write_info.temp_writer;
     idx_t write_count = std::min<idx_t>(
@@ -599,11 +603,13 @@ void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
 
 void PrimitiveColumnWriter::FlushDictionary(PrimitiveColumnWriterState& state,
                                             ColumnWriterStatistics* stats) {
-  throw InternalException("This page does not have a dictionary");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("This page does not have a dictionary"));
 }
 
 idx_t PrimitiveColumnWriter::DictionarySize(PrimitiveColumnWriterState& state) {
-  throw InternalException("This page does not have a dictionary");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("This page does not have a dictionary"));
 }
 
 void PrimitiveColumnWriter::WriteDictionary(

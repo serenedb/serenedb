@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
@@ -60,8 +62,13 @@ class LogicalSetOperation : public LogicalOperator {
   std::vector<TableIndex> GetTableIndex() const override;
   std::string GetName() const override;
 
+  bool AgreesOnEqualRows(ClientContext& context, const Expression& condition);
+
  protected:
   void ResolveTypes() override { types = children[0]->types; }
 };
+
+bool AgreesOnEqualValues(ClientContext& context, const Expression& expr,
+                         std::span<const LogicalType> columns);
 
 }  // namespace duckdb

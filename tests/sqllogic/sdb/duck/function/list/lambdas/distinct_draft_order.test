@@ -1,0 +1,13 @@
+query
+SELECT array_to_string(list_transform(['Pudge', 'Chinchopa'],
+           lambda hero: hero || '=' || string_agg(DISTINCT rune, '+' ORDER BY rune)), ' | ') AS draft
+FROM (VALUES ('haste'), ('arcane'), ('haste')) AS river(rune);
+----
+draft
+Pudge=arcane+haste | Chinchopa=arcane+haste
+
+statement error
+SELECT list_transform(['Pudge', 'Chinchopa', 'Pudge'],
+           lambda hero, slot: string_agg(DISTINCT hero, '+' ORDER BY hero, slot));
+----
+db error: ERROR: In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list

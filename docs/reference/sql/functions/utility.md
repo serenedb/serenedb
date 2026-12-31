@@ -201,7 +201,7 @@ Returns the value of the environment variable `var`. It exists only in the comma
 
 #### `hash(value)`
 
-Returns a `UBIGINT` hash of `value`. A later SereneDB version can return a different hash for the same value.
+Returns a `UBIGINT` hash of `value`, or of several values together: `hash(a, b)`. A value has the same hash in every session and on every server, x86-64 or ARM, of one SereneDB version; a later version can return a different hash for it. Equal numbers of different types can have different hashes, so cast them to one type before comparing their hashes. The hash is not a cryptographic one.
 
 <SqlLogicTest id="reference/sql/functions/utility/hash" />
 
@@ -371,7 +371,9 @@ Returns the value that the map `cases` holds for the key `value`: `switch(2, MAP
 
 #### `to_regtype(type_name)`
 
-Returns the type with the given name as a `regtype`, or `NULL` if there is none: `to_regtype('int4')` returns `integer`.
+Returns the type with the given name as a `regtype`, or `NULL` if there is none. For example, `to_regtype('int4')` returns `integer`.
+
+A type on a foreign server has no local OID. For such a type, `to_regtype` returns `NULL` and a cast to `regtype` reports that the type is on a server and has no OID.
 
 #### `txid_current()`
 

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
 
@@ -22,11 +24,8 @@ class RleBpEncoder {
     : bit_width(bit_width_p), byte_width((bit_width + 7) / 8) {}
 
  public:
-  void BeginWrite() { BeginWrite(0, 0); }
-
-  void BeginWrite(uint32_t value, idx_t count) {
-    rle_value = value;
-    rle_count = count;
+  void BeginWrite() {
+    rle_count = 0;
     bp_block_count = 0;
   }
 
@@ -71,6 +70,27 @@ class RleBpEncoder {
     }
     bp_block[bp_block_count++] = value;
     rle_count = 0;
+  }
+
+  void WriteMany(WriteStream& writer, uint32_t value, idx_t count) {
+    if (rle_count != 0) {
+      // If an RLE run is going on, write a single value to either finish it or
+      // convert to BP
+      WriteValue(writer, value);
+      count--;
+    }
+
+    if (bp_block_count != 0) {
+      // If a BP run is going on, finish it
+      while (bp_block_count != 0 && count > 0) {
+        WriteValue(writer, value);
+        count--;
+      }
+    }
+
+    // Set remaining as current RLE run
+    rle_value = value;
+    rle_count += count;
   }
 
   void FinishWrite(WriteStream& writer) { WriteRun(writer); }
@@ -122,7 +142,8 @@ class RleBpEncoder {
         writer.Write<uint32_t>(rle_value);
         break;
       default:
-        throw InternalException("unsupported byte width for RLE encoding");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("unsupported byte width for RLE encoding"));
     }
     rle_count = 0;
   }

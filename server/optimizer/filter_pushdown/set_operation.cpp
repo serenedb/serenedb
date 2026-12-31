@@ -11,14 +11,12 @@
 
 #include "server/planner/operator/set_operation.hpp"
 
-#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
-#include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/empty_result.hpp"
 #include "server/planner/operator/projection.hpp"
@@ -44,29 +42,6 @@ static void ReplaceSetOpBindings(std::vector<ColumnBinding>& bindings,
     });
 }
 
-static bool ComparesArguments(const Expression& expr) {
-  switch (expr.GetExpressionType()) {
-    case ExpressionType::COMPARE_BETWEEN:
-    case ExpressionType::COMPARE_IN:
-    case ExpressionType::OPERATOR_IS_NULL:
-    case ExpressionType::OPERATOR_IS_NOT_NULL:
-      return true;
-    default:
-      return BoundComparisonExpression::IsComparison(expr);
-  }
-}
-
-bool FilterPushdown::AgreesOnEqualValues(const Expression& expr) {
-  const bool compares = ComparesArguments(expr);
-  return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
-    if (child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-      return compares ||
-             !TypeVisitor::EqualValuesCanDiffer(child.GetReturnType());
-    }
-    return AgreesOnEqualValues(child);
-  });
-}
-
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_UNION ||
@@ -90,7 +65,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
 
     FilterPushdown child_pushdown(optimizer, options);
     for (auto& original_filter : filters) {
-      if (only_compared && !AgreesOnEqualValues(*original_filter->filter)) {
+      if (only_compared && !setop.AgreesOnEqualRows(optimizer.context,
+                                                    *original_filter->filter)) {
         continue;
       }
       // first create a copy of the filter
@@ -144,7 +120,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
         // intersect: if any child is empty, return empty result itself
         return std::make_unique<LogicalEmptyResult>(std::move(op));
       default:
-        throw InternalException("Unsupported set operation");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported set operation"));
     }
   } else if (right_empty && setop.setop_all) {
     // right child is empty result
@@ -161,7 +138,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
         // intersect: if any child is empty, return empty result itself
         return std::make_unique<LogicalEmptyResult>(std::move(op));
       default:
-        throw InternalException("Unsupported set operation");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported set operation"));
     }
   }
   return op;

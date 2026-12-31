@@ -1,0 +1,37 @@
+statement ok
+CREATE TABLE last_hits AS
+SELECT * FROM (VALUES (1, 'Pudge', '10'), (2, 'Chinchopa', 'pord weather'), (3, 'Pudge', '4')) t(tick, hero, damage);
+
+query
+SELECT tick, hero, sum((damage::INTEGER).try()) OVER replay AS recent_damage
+FROM last_hits WINDOW replay AS (ORDER BY tick ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+ORDER BY tick;
+----
+tick	hero	recent_damage
+1	Pudge	10
+2	Chinchopa	10
+3	Pudge	4
+
+statement error
+SELECT sum((damage::INTEGER).try(0)) OVER () FROM last_hits;
+----
+db error: ERROR: Wrong number of arguments provided to TRY expression
+
+
+statement error
+SELECT (hero).unpack(damage) FROM last_hits;
+----
+db error: ERROR: Wrong number of arguments to the UNPACK operator
+
+
+statement error
+SELECT sum(try(damage::INTEGER)) OVER (replay)
+FROM last_hits WINDOW replay AS (ORDER BY tick ROWS BETWEEN 1 PRECEDING AND CURRENT ROW);
+----
+db error: ERROR: cannot copy window "replay" because it has a frame clause
+
+
+statement error
+last_hits, count(*);
+----
+db error: ERROR: Mix of table names and expressions is not supported. Use SELECT to explicitly specify what you want to query.

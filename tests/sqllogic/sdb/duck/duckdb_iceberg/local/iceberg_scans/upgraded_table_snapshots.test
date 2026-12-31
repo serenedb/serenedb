@@ -42,6 +42,19 @@ sequence_number	snapshot_id
 0	381223374871251311
 0	5191822260710938731
 
+# a planned scan passes the snapshots on
+statement ok
+CREATE OR REPLACE TABLE planned AS
+SELECT DISTINCT metadata::JSON AS metadata FROM iceberg_scan_plan('${__TEST_DIR__}/upgraded', allow_moved_paths => true, version => '${version}');
+
+query
+SELECT metadata->'snapshot-log' = getvariable('version_1')::JSON->'snapshot-log' AS same_log,
+       (SELECT string_agg(s.value->>'snapshot-id', ' ' ORDER BY (s.value->>'timestamp-ms')::BIGINT) FROM json_each(metadata, '$.snapshots') s) AS snapshots
+FROM planned;
+----
+same_log	snapshots
+t	3549704636346557910 381223374871251311 5191822260710938731
+
 statement ok
 SET VARIABLE tasks = (
   SELECT list(task)

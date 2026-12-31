@@ -26,8 +26,6 @@
 #include <string_view>
 #include <tuple>
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/remote/iceberg/function/functions.hpp"
 #include "server/remote/iceberg/function/listing.hpp"
@@ -73,7 +71,9 @@ class ListedFields {
       if (_field == summaries.size()) {
         continue;
       }
-      const auto& field = SpecOf(manifest).fields[_field];
+      const auto& spec =
+        _scan.metadata.GetPartitionSpecById(manifest.partition_spec_id);
+      const auto& field = spec.fields[_field];
       const auto& source = IcebergTableSchema::GetFromColumnIndex(
         _scan.schema.columns, _scan.schema.GetSourceIdMap().at(field.source_id),
         0);
@@ -93,20 +93,6 @@ class ListedFields {
   }
 
  private:
-  const IcebergPartitionSpec& SpecOf(
-    const IcebergManifestFile& manifest) const {
-    const auto& specs = _scan.metadata.partition_specs;
-    const auto it = specs.find(manifest.partition_spec_id);
-    if (it == specs.end()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATA_CORRUPTED),
-        ERR_MSG("Manifest ", manifest.manifest_path,
-                " references 'partition_spec_id' ", manifest.partition_spec_id,
-                " which doesn't exist"));
-    }
-    return it->second;
-  }
-
   const IcebergScanInfo& _scan;
   std::span<const IcebergManifestListEntry> _manifests;
   size_t _manifest = 0;

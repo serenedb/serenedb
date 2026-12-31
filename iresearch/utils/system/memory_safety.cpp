@@ -11,13 +11,15 @@
 
 #include "iresearch/utils/system/memory_safety.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
 void ThrowOptionalPointerNotSet() {
-  throw InternalException(
-    "Attempting to dereference an optional pointer that is not set");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Attempting to dereference an optional pointer that is not set"));
 }
 
 }  // namespace duckdb

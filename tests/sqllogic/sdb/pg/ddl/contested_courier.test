@@ -1,0 +1,50 @@
+statement ok
+CREATE TABLE couriers(hero TEXT PRIMARY KEY, tips INT);
+
+statement count 1
+INSERT INTO couriers VALUES ('Pudge', 322);
+
+statement error
+SELECT (WITH bid AS (INSERT INTO couriers VALUES ('Riki', 1) RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (INSERT INTO couriers AS mid VALUES ('Riki', 1) RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (INSERT INTO couriers(hero, tips) VALUES ('Riki', 1) RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (INSERT INTO couriers DEFAULT VALUES RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (INSERT INTO couriers VALUES ('Riki', 2) RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (INSERT INTO couriers VALUES ('Riki', 1) ON CONFLICT DO NOTHING RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (INSERT INTO couriers VALUES ('Riki', 1) ON CONFLICT (hero) DO UPDATE SET tips = 2 RETURNING tips) SELECT tips FROM bid)
+ORDER BY 1;
+----
+db error: ERROR: WITH clause containing a data-modifying statement must be at the top level
+
+
+statement error
+SELECT (WITH bid AS (MERGE INTO couriers USING couriers rival ON false
+                     WHEN NOT MATCHED THEN INSERT VALUES ('Riki', 1) RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (MERGE INTO couriers AS mid USING couriers rival ON false
+                     WHEN NOT MATCHED THEN INSERT VALUES ('Riki', 1) RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (MERGE INTO couriers USING couriers support ON false
+                     WHEN NOT MATCHED THEN INSERT VALUES ('Riki', 1) RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (MERGE INTO couriers USING couriers rival ON true
+                     WHEN NOT MATCHED THEN INSERT VALUES ('Riki', 1) RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (MERGE INTO couriers USING couriers rival ON false
+                     WHEN NOT MATCHED THEN INSERT VALUES ('Riki', 2) RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (MERGE INTO couriers USING couriers rival ON false
+                     WHEN MATCHED THEN DELETE RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (MERGE INTO couriers USING couriers rival ON false
+                     WHEN MATCHED THEN UPDATE SET tips = 1 WHEN NOT MATCHED THEN DO NOTHING RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (MERGE INTO couriers USING couriers rival ON false
+                     WHEN MATCHED AND rival.tips = 0 THEN DELETE WHEN MATCHED THEN DO NOTHING RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (MERGE INTO couriers USING couriers rival USING (hero)
+                     WHEN MATCHED THEN DELETE RETURNING tips) SELECT tips FROM bid),
+       (WITH bid AS (MERGE INTO couriers USING couriers rival USING (tips)
+                     WHEN MATCHED THEN DELETE RETURNING tips) SELECT tips FROM bid)
+ORDER BY 1;
+----
+db error: ERROR: WITH clause containing a data-modifying statement must be at the top level
+
+
+query
+SELECT hero, tips FROM couriers ORDER BY hero;
+----
+hero	tips
+Pudge	322

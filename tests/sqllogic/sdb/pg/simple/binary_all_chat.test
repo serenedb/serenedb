@@ -1,0 +1,89 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Pudge' AS hero, 'GG' AS message)
+TO '${__TEST_DIR__}/all_chat.bin' (FORMAT binary);
+
+query
+SELECT hero, message FROM read_binary('${__TEST_DIR__}/all_chat.bin', columns := {hero: 'text', message: 'text'});
+----
+hero	message
+Pudge	GG
+
+foreach kind boolean date time time_ns timetz timestamp interval uuid bit inet integer[] int4multirange
+
+statement error
+SELECT message FROM read_binary('${__TEST_DIR__}/all_chat.bin', columns := {hero: 'text', message: '${kind}'});
+----
+db error: ERROR: incorrect binary data format
+
+
+endloop
+
+statement ok
+COPY (SELECT unhex('00010000000000000142') || encode('GG') AS mmr)
+TO '${__TEST_DIR__}/padded_score.bin' (FORMAT binary);
+
+foreach kind decimal(18,0) decimal(38,0) hugeint uhugeint ubigint bignum
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/padded_score.bin', columns := {mmr: '${kind}'});
+----
+db error: ERROR: incorrect binary data format
+
+
+endloop
+
+statement ok
+COPY (SELECT unhex('0001ffff400000021d4c') AS mmr)
+TO '${__TEST_DIR__}/lost_mid.bin' (FORMAT binary);
+
+query
+SELECT mmr FROM read_binary('${__TEST_DIR__}/lost_mid.bin', columns := {mmr: 'decimal(4,2)'});
+----
+mmr
+-0.75
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/lost_mid.bin', columns := {mmr: 'ubigint'});
+----
+db error: ERROR: Failed to cast decimal value -0.75 to type UINT64
+
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/lost_mid.bin', columns := {mmr: 'uhugeint'});
+----
+db error: ERROR: Failed to cast decimal value -0.75 to type UINT128
+
+
+statement ok
+COPY (SELECT unhex('00000000d0000000') AS mmr)
+TO '${__TEST_DIR__}/smurf.bin' (FORMAT binary);
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/smurf.bin', columns := {mmr: 'bignum'});
+----
+db error: ERROR: Failed to cast decimal value Infinity to type BIGNUM
+
+
+statement ok
+COPY (SELECT 2147472690::int AS patch_day, -1::bigint AS respawn, -1::int AS wards, 9::int AS reports)
+TO '${__TEST_DIR__}/pord_weather.bin' (FORMAT binary);
+
+foreach field patch_day respawn wards reports
+
+statement error
+SELECT ${field} FROM read_binary('${__TEST_DIR__}/pord_weather.bin',
+    columns := {patch_day: 'date', respawn: 'time_ns', wards: 'bit', reports: 'bit'});
+----
+db error: ERROR: incorrect binary data format
+
+
+endloop
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/pord_weather.bin',
+    columns := {patch_day: 'int', respawn: 'bigint', wards: 'int', reports: 'int'});
+----
+patch_day	respawn	wards	reports
+2147472690	-1	-1	9

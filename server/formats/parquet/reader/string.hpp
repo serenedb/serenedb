@@ -18,7 +18,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -78,8 +79,10 @@ class StringColumnReader : public ColumnReader {
  protected:
   void Plain(ByteBuffer& plain_data, uint8_t* defines, idx_t num_values,
              idx_t result_offset, Vector& result) override {
-    throw NotImplementedException(
-      "StringColumnReader can only read plain data from a shared buffer");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "StringColumnReader can only read plain data from a shared buffer"));
   }
   void Plain(std::shared_ptr<ResizeableBuffer>& plain_data, uint8_t* defines,
              idx_t num_values, idx_t result_offset, Vector& result) override;

@@ -25,7 +25,8 @@
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -56,7 +57,11 @@ JoinHashTable::BuildState::BuildState(JoinHashTable& ht)
       bool(ht.GetDictSurvivingColumn(i));
   }
   dictionary_indices.Initialize(allocator, types, initialize_indices);
-  hashes.Initialize(allocator, {LogicalType::HASH, LogicalType::HASH});
+  // of the row, and with several keys of each of them for its Bloom filter
+  const idx_t hash_columns =
+    ht.HasSingleEqualityKey() ? 1 : ht.equality_types.size() + 1;
+  hashes.Initialize(allocator,
+                    std::vector<LogicalType>(hash_columns, LogicalType::HASH));
 }
 
 using ValidityBytes = JoinHashTable::ValidityBytes;
@@ -887,33 +892,54 @@ void JoinHashTable::GetRowPointers(DataChunk& keys,
   });
 }
 
-static void HashKey(Vector& key, const SelectionVector& sel, idx_t count,
-                    Vector& hashes) {
-  if (count == key.size()) {
+static void HashKeys(std::span<const Vector> keys, idx_t size,
+                     const SelectionVector& sel, idx_t count, Vector& hashes) {
+  if (count == size) {
     // no null values are filtered: use regular hash functions
-    VectorOperations::Hash(key, hashes, count);
+    VectorOperations::Hash(keys, hashes, count);
   } else {
     // null values were filtered: use selection vector
-    VectorOperations::Hash(key, hashes, sel, count);
-  }
-}
-
-void JoinHashTable::CombineKeyHashes(DataChunk& keys,
-                                     const SelectionVector& sel, idx_t count,
-                                     Vector& hashes) const {
-  for (idx_t i = 1; i < equality_types.size(); i++) {
-    if (count == keys.size()) {
-      VectorOperations::CombineHash(hashes, keys.data[i], count);
-    } else {
-      VectorOperations::CombineHash(hashes, keys.data[i], sel, count);
-    }
+    VectorOperations::Hash(keys, hashes, sel, count);
   }
 }
 
 void JoinHashTable::Hash(DataChunk& keys, const SelectionVector& sel,
                          idx_t count, Vector& hashes) const {
-  HashKey(keys.data[0], sel, count, hashes);
-  CombineKeyHashes(keys, sel, count, hashes);
+  HashKeys(std::span(keys.data).first(equality_types.size()), keys.size(), sel,
+           count, hashes);
+}
+
+void JoinHashTable::HashForFilters(DataChunk& keys, const SelectionVector& sel,
+                                   idx_t count, DataChunk& hashes) const {
+  auto& row_hashes = hashes.data[0];
+  const auto insert = [&](idx_t key_idx, const Vector& key_hashes) {
+    D_ASSERT(!bloom_filters[key_idx]->IsSealed());
+    bloom_filters[key_idx]->InsertHashes(key_hashes, sel, count);
+  };
+  if (HasSingleEqualityKey()) {
+    Hash(keys, sel, count, row_hashes);
+    if (bloom_filters[0]) {
+      insert(0, row_hashes);
+    }
+    return;
+  }
+  // a long value adds its own hash to that of the row, so the row takes the one
+  // that the filter needs
+  std::vector<Vector> row_keys;
+  row_keys.reserve(equality_types.size());
+  for (idx_t i = 0; i < equality_types.size(); i++) {
+    const auto& key = keys.data[i];
+    if (i >= bloom_filters.size() || !bloom_filters[i]) {
+      row_keys.push_back(Vector::Ref(key));
+      continue;
+    }
+    auto& key_hashes = hashes.data[i + 1];
+    HashKeys({&key, 1}, keys.size(), sel, count, key_hashes);
+    insert(i, key_hashes);
+    row_keys.push_back(Vector::Ref(
+      VectorOperations::AddsItsHashToRow(key.GetType()) ? key_hashes : key));
+  }
+  HashKeys(row_keys, keys.size(), sel, count, row_hashes);
 }
 
 static idx_t FilterNullValues(UnifiedVectorFormat& vdata,
@@ -1087,11 +1113,11 @@ void JoinHashTable::EncodeDictSurvivingColumn(const DictSurvivingColumn& column,
     // Slot was narrowed against one specific upstream dictionary; a different
     // one would scatter foreign indices.
     if (DictionaryVector::DictionaryId(incoming) != column.upstream_id) {
-      throw InternalException(
-        "dict-surviving join: narrowed column %llu received a chunk with an "
-        "unexpected "
-        "dictionary; build pipeline is not single-source",
-        static_cast<uint64_t>(build_col_idx));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("dict-surviving join: narrowed column ", build_col_idx,
+                " received a chunk with an unexpected dictionary; build "
+                "pipeline is not single-source"));
     }
     // Indices are < upstream size by construction, and the publisher sized the
     // width to upstream size + 1
@@ -1111,11 +1137,11 @@ void JoinHashTable::EncodeDictSurvivingColumn(const DictSurvivingColumn& column,
   // There is no fallback for values that are not in the pinned dictionary.
   // Throw, not D_ASSERT: storing the native bytes into a narrowed slot would
   // corrupt the row store.
-  throw InternalException(
-    "dict-surviving join: narrowed column %llu received a non-dictionary chunk "
-    "with "
-    "values; build pipeline is not single-source",
-    static_cast<uint64_t>(build_col_idx));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("dict-surviving join: narrowed column ", build_col_idx,
+            " received a non-dictionary chunk with values; build pipeline is "
+            "not single-source"));
 }
 
 static bool MarkJoinNullRows(const Vector& input, idx_t count,
@@ -1232,20 +1258,11 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState& append_state,
 
   // hash the keys and obtain an entry in the list
   // note that we only hash the keys used in the equality comparison
-  HashKey(keys.data[0], *current_sel, added_count, hash_values);
-  for (idx_t key_idx = 0; key_idx < bloom_filters.size(); key_idx++) {
-    auto& filter = bloom_filters[key_idx];
-    if (!filter) {
-      continue;
-    }
-    D_ASSERT(!filter->IsSealed());
-    auto& key_hashes = state.hashes.data[key_idx == 0 ? 0 : 1];
-    if (key_idx != 0) {
-      HashKey(keys.data[key_idx], *current_sel, added_count, key_hashes);
-    }
-    filter->InsertHashes(key_hashes, *current_sel, added_count);
+  if (bloom_filters.empty()) {
+    Hash(keys, *current_sel, added_count, hash_values);
+  } else {
+    HashForFilters(keys, *current_sel, added_count, state.hashes);
   }
-  CombineKeyHashes(keys, *current_sel, added_count, hash_values);
 
   // Re-reference and ToUnifiedFormat the hash column after computing it
   source_chunk.data[col_offset].Reference(hash_values);
@@ -1875,8 +1892,9 @@ void JoinHashTable::AllocateHashMap(bool use_radix_layout) {
 
   constexpr uint64_t MAX_HASHTABLE_CAPACITY = (1ULL << 48) - 1;
   if (capacity >= MAX_HASHTABLE_CAPACITY) {
-    throw InternalException(
-      "Hashtable capacity exceeds 48-bit limit (2^48 - 1)");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Hashtable capacity exceeds 48-bit limit (2^48 - 1)"));
   }
 
   // filters accumulated during Sink stay in place
@@ -2228,11 +2246,12 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
       }
     }
   } else if (dict_size > dict_state.capacity) {
-    throw InternalException(
-      "JoinHashTable - using cached dictionary data but dictionary has changed "
-      "(dictionary "
-      "id %s - dict size %d, current capacity %d)",
-      dict_state.dictionary_id, dict_size, dict_state.capacity);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("JoinHashTable - using cached dictionary data but dictionary has "
+              "changed (dictionary id ",
+              dict_state.dictionary_id, " - dict size ", dict_size,
+              ", current capacity ", dict_state.capacity, ")"));
   }
 
   // collect each dict slot once - skip the walk entirely once every slot is
@@ -2462,7 +2481,8 @@ void ScanStructure::Next(DataChunk& keys, DataChunk& probe_data,
       NextSingleJoin(keys, probe_data, result);
       break;
     default:
-      throw InternalException("Unhandled join type in JoinHashTable");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unhandled join type in JoinHashTable"));
   }
 
   if (PointersExhausted()) {
@@ -3328,11 +3348,11 @@ void ScanStructure::NextSingleJoin(DataChunk& keys, DataChunk& probe_data,
       idx_t match_count =
         ResolvePredicates(keys, probe_data, chain_match_sel_vector, nullptr);
       if (match_count > 0) {
-        throw InvalidInputException(
-          {{"error_subtype", "CARDINALITY_VIOLATION"}},
-          "More than one row returned by a subquery used as an expression - "
-          "scalar subqueries can only "
-          "return a single row.");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+          ERR_MSG("More than one row returned by a subquery used as an "
+                  "expression - scalar subqueries can only return a single "
+                  "row."));
       }
       AdvancePointers();
     }

@@ -27,7 +27,8 @@
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
@@ -52,7 +53,6 @@
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression_binder/row.hpp"
 #include "server/planner/stored_definition.hpp"
-#include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace irs::analysis {
@@ -403,18 +403,19 @@ const duckdb::Expression& BoundSqlExpression::Get(std::string_view owner) {
   if (!_expr) {
     duckdb::MemoryStream stream{
       reinterpret_cast<duckdb::data_ptr_t>(_bytes.data()), _bytes.size()};
-    const duckdb::Connection session{sdb::SessionIdentity{}};
-    auto& context = *session.context;
+    auto session =
+      std::make_unique<sdb::ConnectionContext>(sdb::SessionIdentity{});
     duckdb::BinaryDeserializer deserializer{stream};
-    deserializer.Set<duckdb::ClientContext&>(context);
+    deserializer.Set<duckdb::ClientContext&>(*session);
     std::unique_ptr<duckdb::Expression> expression;
-    context.RunFunctionInTransaction([&] {
+    session->RunFunctionInTransaction([&] {
       try {
         expression = deserializer.Deserialize<duckdb::Expression>();
       } catch (const std::exception& e) {
         irs::pg::ThrowWithContext(owner, e);
       }
     });
+    _session = std::move(session);
     _expr = std::move(expression);
   }
   return *_expr;

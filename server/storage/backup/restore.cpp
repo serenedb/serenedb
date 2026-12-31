@@ -30,7 +30,6 @@
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -59,7 +58,7 @@ auto Fatally(const catalog::ServerDirectory& layout, Prepare&& prepare) {
     return prepare();
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "cannot prepare server directory '", layout.directory,
-              "': ", duckdb::ErrorData{e}.RawMessage());
+              "': ", e.what());
   }
 }
 

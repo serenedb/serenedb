@@ -25,6 +25,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/sql_statement.hpp"
 #include "server/parser/statement/execute.hpp"
@@ -39,9 +40,20 @@ PreparedStatement::PreparedStatement(
   D_ASSERT(_plan->unbound_statement);
 }
 
+PreparedStatement::PreparedStatement(irs::pg::SqlErrorData error,
+                                     std::string_view failed_query)
+  : _error{std::move(error)},
+    _failed_query{_error.cursorpos > 0 ? failed_query : ""} {}
+
 PreparedStatement::~PreparedStatement() {
   if (const auto context = _context.lock()) {
     context->RemovePreparedStatement(_name);
+  }
+}
+
+void PreparedStatement::ThrowIfError() const {
+  if (HasError()) {
+    irs::ThrowSqlError(_error);
   }
 }
 
@@ -53,7 +65,7 @@ bool PreparedStatement::IsCurrent() const {
 void PreparedStatement::ThrowExcess(std::vector<std::string_view> names) {
   absl::c_sort(names);
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
     ERR_MSG("Parameter argument/count mismatch, identifiers of the excess "
             "parameters: ",
             absl::StrJoin(names, ", ")));
@@ -64,7 +76,7 @@ void PreparedStatement::ThrowMissing(std::vector<Missing> parameters) {
     return lhs.position < rhs.position;
   });
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
     ERR_MSG("Values were not provided for the following parameters: ",
             absl::StrJoin(parameters, ", ",
                           [](std::string* out, const Missing& parameter) {
@@ -106,7 +118,7 @@ std::shared_ptr<const PreparedStatementData> PreparedStatement::Describe(
   const std::vector<Value>& values) const {
   return _plan->properties.bound_all_parameters
            ? _plan
-           : RequireContext()->BindStatement(ExecuteWith(values));
+           : RequireContext()->DescribeExecution(ExecuteWith(values), _plan);
 }
 
 std::unique_ptr<QueryResult> PreparedStatement::Execute(
@@ -115,7 +127,7 @@ std::unique_ptr<QueryResult> PreparedStatement::Execute(
     return RequireContext()->RunInternalStatement(ExecuteWith(values),
                                                   parameters);
   } catch (const std::exception& ex) {
-    return std::make_unique<QueryResult>(ErrorData{ex});
+    return std::make_unique<QueryResult>(irs::pg::ToSqlError(ex));
   }
 }
 
@@ -125,7 +137,7 @@ std::unique_ptr<QueryResult> PreparedStatement::Submit(
     return RequireContext()->SubmitInternalStatement(ExecuteWith(values),
                                                      parameters);
   } catch (const std::exception& ex) {
-    return std::make_unique<QueryResult>(ErrorData{ex});
+    return std::make_unique<QueryResult>(irs::pg::ToSqlError(ex));
   }
 }
 

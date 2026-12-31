@@ -12,7 +12,6 @@
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"

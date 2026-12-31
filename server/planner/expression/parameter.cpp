@@ -15,7 +15,6 @@
 
 #include <string>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/iterator.hpp"
 
@@ -44,11 +43,9 @@ bool BoundParameterExpression::Equals(const BaseExpression& other_p) const {
   return identifier == other.identifier;
 }
 
-hash_t BoundParameterExpression::NodeHash() const {
-  hash_t result = Expression::NodeHash();
-  result =
-    CombineHash(duckdb::Hash(identifier.c_str(), identifier.size()), result);
-  return result;
+void BoundParameterExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(identifier);
 }
 
 std::unique_ptr<Expression> BoundParameterExpression::Copy() const {

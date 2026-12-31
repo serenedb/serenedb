@@ -1,0 +1,54 @@
+control substitution on
+
+foreach flag skip_null skip_empty skip_default format
+
+statement error
+SELECT json_serialize_plan('SELECT 0 AS hooks', ${flag} := 'false');
+----
+db error: ERROR: json_serialize_plan: '<slt:ignore>' argument must be a boolean
+
+
+statement error
+SELECT json_serialize_sql('SELECT 9001 AS reports', ${flag} := 'true');
+----
+db error: ERROR: json_serialize_sql: '<slt:ignore>' argument must be a boolean
+
+
+endloop
+
+statement error
+SELECT json_serialize_plan('SELECT 322 AS gold', optimize := 'false');
+----
+db error: ERROR: json_serialize_plan: 'optimize' argument must be a boolean
+
+
+query
+SELECT json_deserialize_sql(json_serialize_sql('SELECT 0 AS hooks; SELECT 9001 AS reports', format := true)) AS replay,
+       json_array_length(json_serialize_plan('SELECT 0 AS hooks; SELECT 9001 AS reports', optimize := false), '$.plans') AS plans;
+----
+replay	plans
+SELECT 0 AS hooks; SELECT 9001 AS reports	2
+
+statement error
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT 0 AS hooks; SELECT 9001 AS reports'));
+----
+db error: ERROR: json_execute_serialized_sql expects exactly one statement
+
+
+statement error
+PRAGMA json_execute_serialized_sql(json_serialize_sql('SELECT 0 AS hooks; SELECT 9001 AS reports'));
+----
+db error: ERROR: json_execute_serialized_sql pragma expects exactly one statement
+
+
+query
+SELECT json_serialize_sql('SELECT 0 AS hooks; DROP TABLE reports') ->> 'error_message' AS reason;
+----
+reason
+Only SELECT statements can be serialized to json!
+
+query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT ''Pudge'' AS hero, 0 AS hooks, 9001 AS reports'));
+----
+hero	hooks	reports
+Pudge	0	9001

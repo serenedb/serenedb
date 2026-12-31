@@ -1,0 +1,57 @@
+control substitution on
+
+
+statement ok
+COPY (SELECT i AS cast_id, {'hit': i % 2 = 1, 'camp': i, 'delay': (i / 2.0)::DOUBLE} AS hook
+      FROM range(10) t(i) ORDER BY i)
+TO '${__TEST_DIR__}/chinchopa.ndjson' (FORMAT json);
+
+
+query
+SELECT cast_id, hook.camp AS camp, hook.delay AS delay
+FROM read_json('${__TEST_DIR__}/chinchopa.ndjson', maximum_depth = -1, sample_size = -1)
+WHERE hook.camp IN (1, 3, 5, 7)
+  AND hook.delay IN (0.5, 2.5, 3.5, 4.5)
+  AND hook.hit IN (TRUE, NULL)
+ORDER BY cast_id;
+----
+cast_id	camp	delay
+1	1	0.5
+5	5	2.5
+7	7	3.5
+
+
+query error
+SELECT * FROM read_json('${__TEST_DIR__}/chinchopa.ndjson', records = 'pudge');
+----
+db error: ERROR: read_json requires "records" to be one of ['auto', 'true', 'false'].
+
+
+query error
+SELECT * FROM read_json('${__TEST_DIR__}/chinchopa.ndjson', records = false, columns = {cast_id: 'BIGINT', hook: 'JSON'});
+----
+db error: ERROR: read_json requires a single column to be specified through the "columns" parameter when "records" is set to 'false'.
+
+
+query error
+SELECT * FROM read_json('${__TEST_DIR__}/chinchopa.ndjson', sample_size = 0);
+----
+db error: ERROR: read_json "sample_size" parameter must be positive, or -1 to sample all input files entirely, up to "maximum_sample_files" files.
+
+
+query error
+SELECT * FROM read_json('${__TEST_DIR__}/chinchopa.ndjson', ignore_errors = NULL);
+----
+db error: ERROR: Cannot use NULL as argument to key "ignore_errors"
+
+
+query error
+SELECT * FROM read_json('${__TEST_DIR__}/chinchopa.ndjson', date_format = '%Q');
+----
+db error: ERROR: read_json could not parse "dateformat": 'Unrecognized format for strftime/strptime: %Q'.
+
+
+query error
+SELECT * FROM read_json('${__TEST_DIR__}/chinchopa.ndjson', format = 'PORD_WEATHER');
+----
+db error: ERROR: format must be one of [<slt:ignore>], not 'pord_weather'

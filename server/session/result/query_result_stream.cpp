@@ -11,6 +11,9 @@
 
 #include "server/session/result/query_result_stream.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/result/buffered_data.hpp"
 #include "server/session/result/unit.hpp"
@@ -21,36 +24,37 @@ ResultStreamBase::ResultStreamBase(std::unique_ptr<QueryResult> result,
                                    const char* expected_format)
   : handle(std::move(result)) {
   if (!handle) {
-    throw InvalidInputException(
-      "Attempting to open a stream on a query result that does not exist");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to open a stream on a query result that does not exist"));
   }
-  if (handle->HasError()) {
-    throw InvalidInputException(
-      "Attempting to open a stream on an unsuccessful query result\nError: %s",
-      handle->GetError());
-  }
+  handle->ThrowIfError(
+    "Attempting to open a stream on an unsuccessful query result\nError: ");
   if (handle->GetStatementProperties().result_eagerness ==
       ResultEagerness::FORCED) {
-    throw InvalidInputException(
-      "Attempting to open a stream on a %s statement, which completes before "
-      "its result is returned",
-      StatementTypeToString(handle->GetStatementType()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Attempting to open a stream on a ",
+              StatementTypeToString(handle->GetStatementType()),
+              " statement, which completes before its result is returned"));
   }
   if (!handle->HasBufferedData()) {
-    throw InvalidInputException(
-      "Attempting to open a stream on a query result that has no streaming "
-      "buffer");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Attempting to open a stream on a query result "
+                            "that has no streaming buffer"));
   }
   if (handle->GetBufferedData().Decide(ResultLifetime::DRAINING) !=
       ResultLifetime::DRAINING) {
-    throw InvalidInputException(
-      "Attempting to open a stream on a query result that is being retained");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                    ERR_MSG("Attempting to open a stream on a query result "
+                            "that is being retained"));
   }
   if (std::string_view{handle->Format().Name()} != expected_format) {
-    throw InvalidInputException(
-      "Attempting to open a \"%s\" stream on a query result in the \"%s\" "
-      "format",
-      expected_format, handle->Format().Name());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Attempting to open a \"", expected_format,
+                            "\" stream on a query result in the \"",
+                            handle->Format().Name(), "\" format"));
   }
 }
 
@@ -71,7 +75,7 @@ std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(
     }
     return unit;
   } catch (const std::exception& ex) {
-    handle->HandleFetchFailure(lock, ErrorData(ex));
+    handle->HandleFetchFailure(lock, irs::pg::ToSqlError(ex));
   }
   return nullptr;
 }

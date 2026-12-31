@@ -22,7 +22,10 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/general_cast.hpp"
 
@@ -46,7 +49,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
     HandleVectorCastError::NeedsMessage(data)
       ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input)
       : std::string(),
-    mask, idx, data);
+    mask, idx, data, kCastErrcode<INPUT_TYPE, RESULT_TYPE>);
 }
 
 template<typename RESULT_TYPE, typename INPUT_TYPE>
@@ -56,7 +59,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
     HandleVectorCastError::NeedsMessage(data)
       ? CastExceptionText<INPUT_TYPE>(input, data.result.GetType())
       : std::string(),
-    mask, idx, data);
+    mask, idx, data, kCastErrcode<INPUT_TYPE, RESULT_TYPE>);
 }
 
 template<typename OP>
@@ -141,7 +144,8 @@ struct VectorDecimalCastOperator {
           input, result_value, data.vector_cast_data.parameters, data.width,
           data.scale)) {
       return HandleVectorCastError::Operation<RESULT_TYPE>(
-        "Failed to cast decimal value", mask, idx, data.vector_cast_data);
+        "Failed to cast decimal value", mask, idx, data.vector_cast_data,
+        ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     }
     return result_value;
   }
@@ -179,8 +183,9 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
                                                                   RESULT_TYPE>(
       input, mask, idx, data);
   }
-  return HandleVectorCastError::Operation<RESULT_TYPE>(std::string(), mask, idx,
-                                                       data.vector_cast_data);
+  return HandleVectorCastError::Operation<RESULT_TYPE>(
+    std::string(), mask, idx, data.vector_cast_data,
+    ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 }
 
 struct IntegerToDecimalOperator {
@@ -470,10 +475,17 @@ struct VectorStringToArray {
     idx_t count, CastParameters& parameters, const SelectionVector* sel);
 };
 
+struct StructFieldNames {
+  optional_idx FindInAnyCase(const string_t& key);
+
+  string_map_t<idx_t> exact;
+  case_insensitive_map_t<idx_t> in_any_case;
+};
+
 struct VectorStringToStruct {
   static bool SplitStruct(
     const string_t& input, std::span<Vector> varchar_vectors, idx_t& row_idx,
-    string_map_t<idx_t>& child_names, Vector& key_strings,
+    StructFieldNames& child_names, Vector& key_strings,
     std::span<const std::reference_wrapper<ValidityMask>> child_masks);
   static bool StringToNestedTypeCastLoop(
     const Vector& source, const string_t* source_data,

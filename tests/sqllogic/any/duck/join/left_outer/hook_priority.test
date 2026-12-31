@@ -29,3 +29,29 @@ ORDER BY h.hero;
 ----
 hero
 Riki
+
+query
+SELECT hero FROM hooks
+INTERSECT
+SELECT marked FROM targets WHERE FALSE;
+----
+hero
+
+query
+SELECT marked FROM targets WHERE FALSE
+INTERSECT ALL
+SELECT hero FROM hooks;
+----
+marked
+
+query
+SELECT hero FROM hooks
+EXCEPT
+SELECT marked FROM targets WHERE FALSE
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+Riki
+Rubick

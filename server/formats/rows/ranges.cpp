@@ -30,8 +30,10 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/bits/csv_simd.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/function/table_function.hpp"
@@ -50,11 +52,11 @@ constexpr idx_t INTAKE_OWNERS = 2;
 constexpr idx_t CUT_SEARCH_BYTES = 1 << 16;
 constexpr idx_t LINE_WALK_BYTES = 1 << 12;
 
-[[noreturn]] void ThrowRowTooLong(idx_t at, const std::string& path) {
-  throw InvalidInputException(
-    "The row at byte %llu of \"%s\" is longer than %llu bytes, the longest row "
-    "that can be read",
-    at, path, ROW_LIMIT);
+[[noreturn]] void ThrowRowTooLong(idx_t at, std::string_view path) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+    ERR_MSG("The row at byte ", at, " of \"", path, "\" is longer than ",
+            ROW_LIMIT, " bytes, the longest row that can be read"));
 }
 
 class RowCarry final : public RowBuffer {
@@ -124,7 +126,7 @@ bool Contains(std::string_view bytes, char byte) {
 
 bool QuoteParity(const RowDialect& dialect) {
   return dialect.quoting == RowQuoting::ANYWHERE &&
-         dialect.escape == dialect.quote;
+         dialect.escape == dialect.quote && dialect.comment == '\0';
 }
 
 idx_t FirstNewline(const RowDialect& dialect, const char* bytes, idx_t base,
@@ -1840,7 +1842,7 @@ bool RowRangeReader::QuoteParityTerm(const RowBytes& bytes, idx_t from,
     const auto block = LoadBlock(bytes.data + (low - bytes.offset), available);
     const uint64_t valid = BlockMask(available);
     const uint64_t quotes = block.Equal(dialect.quote) & valid;
-    const uint64_t parity = CsvPrefixXor(quotes);
+    const uint64_t parity = irs::simd::PrefixXor(quotes);
     const bool odd = (parity >> 63) & 1;
     const uint64_t outside = ~(CsvSpread(uint64_t(inside != odd)) ^ parity);
     const uint64_t before_limit = limit > low ? BlockMask(limit - low) : 0;
@@ -2347,8 +2349,9 @@ bool RowRangeReader::Recover() {
     return FromChain();
   }
   if (extract) {
-    throw InternalException("The row lexer refused a verified range of \"%s\"",
-                            ranges.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("The row lexer refused a verified range of \"",
+                            ranges.path, "\""));
   }
   force_extract = true;
   StartPass(true);

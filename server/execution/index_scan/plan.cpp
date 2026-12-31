@@ -238,12 +238,17 @@ uint64_t BytesOf(const duckdb::Expression& expr) {
   return bytes;
 }
 
+uint64_t HashOf(const duckdb::Expression& expr) {
+  SDB_IF_FAILURE("filter_memory_one_hash") { return 0; }
+  return expr.Hash();
+}
+
 class LastingExpression final : public irs::LastingFilter {
  public:
   explicit LastingExpression(const duckdb::Expression& expr)
-    : LastingFilter{expr.Hash()}, _expr{&expr} {}
-  explicit LastingExpression(std::unique_ptr<duckdb::Expression> expr)
-    : LastingFilter{expr->Hash()}, _expr{expr.get()}, _owned{std::move(expr)} {}
+    : LastingFilter{HashOf(expr)}, _expr{&expr} {}
+  LastingExpression(std::unique_ptr<duckdb::Expression> expr, uint64_t hash)
+    : LastingFilter{hash}, _expr{expr.get()}, _owned{std::move(expr)} {}
 
   bool Equals(const irs::LastingFilter& other) const final {
     return _expr->Equals(*irs::utils::downCast<LastingExpression>(other)._expr);
@@ -251,7 +256,7 @@ class LastingExpression final : public irs::LastingFilter {
 
   std::shared_ptr<const irs::LastingFilter> Share() const final {
     return _shared.Get(
-      [&] { return std::make_shared<LastingExpression>(_expr->Copy()); });
+      [&] { return std::make_shared<LastingExpression>(_expr->Copy(), hash); });
   }
 
   uint64_t Bytes() const final { return BytesOf(*_expr); }

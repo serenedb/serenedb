@@ -225,3 +225,31 @@ n
 connection fms_older
 statement ok
 COMMIT;
+
+# Filters are compared as expressions: two of them stay two when they have the same hash.
+
+statement ok
+CREATE TABLE fms_alike (id BIGINT, line TEXT) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO fms_alike SELECT i, CASE i WHEN 5000 THEN 'red' WHEN 15000 THEN 'blue' ELSE 'grey' END || i FROM range(20000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fms_alike;
+
+statement ok
+SET sdb_faults = 'filter_memory_one_hash';
+
+foreach run 1 2 3
+
+query
+SELECT (SELECT max(id) FROM fms_alike WHERE line LIKE '%red%') AS red, (SELECT max(id) FROM fms_alike WHERE line LIKE '%blue%') AS blue,
+  (SELECT max(line) FROM fms_alike WHERE id = 7) AS seven, (SELECT max(line) FROM fms_alike WHERE id = 19000) AS last;
+----
+red	blue	seven	last
+5000	15000	grey7	grey19000
+
+endloop
+
+statement ok
+RESET sdb_faults;

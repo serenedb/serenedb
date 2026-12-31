@@ -36,14 +36,14 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
-#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
 
 namespace sdb::connector {
 
 struct MultiColumnCheck {
-  const duckdb::ExpressionFilter* filter;
+  const duckdb::MultiColumnChecker* checker = nullptr;
   std::vector<const irs::ColumnReader*> readers;
   std::vector<duckdb::BaseStatistics> stats;
 };
@@ -97,7 +97,7 @@ class FullScanner {
   uint64_t MultiDeadUntil(uint64_t row);
 
   struct MultiFilter {
-    const duckdb::ExpressionFilter* filter;
+    const duckdb::MultiColumnChecker* checker;
     std::vector<const irs::ColumnReader*> readers;
     std::vector<irs::BlockWindow> windows;
     std::vector<size_t> loaded;

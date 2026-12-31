@@ -21,11 +21,13 @@
 #include "server/planner/filter/compile_zonemap.hpp"
 
 #include <optional>
+#include <span>
 
 #include "iresearch/formats/column/filter/conjunction_verdict.hpp"
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar_function.hpp"
@@ -104,19 +106,21 @@ class PruneCallbackZonemapChecker final : public ZonemapChecker {
 //! Everything else: delegate the subtree to the expression walk.
 class FallbackZonemapChecker final : public ZonemapChecker {
  public:
-  FallbackZonemapChecker(const Expression& expr_p, bool use_context_p)
-    : expr(expr_p), use_context(use_context_p) {}
+  FallbackZonemapChecker(const Expression& expr_p, idx_t column_count_p,
+                         bool use_context_p)
+    : expr(expr_p), column_count(column_count_p), use_context(use_context_p) {}
 
   FilterPropagateResult Check(const BaseStatistics& stats,
                               optional_ptr<ClientContext> context) const final {
     return ExpressionFilter::CheckExpressionStatistics(
-      use_context ? context : nullptr, expr, stats);
+      use_context ? context : nullptr, expr, std::span(&stats, column_count));
   }
 
   bool IsFullyCompiled() const final { return false; }
 
  private:
   const Expression& expr;
+  idx_t column_count;
   bool use_context;
 };
 
@@ -138,17 +142,18 @@ struct CompileResult {
   std::optional<FilterPropagateResult> verdict;
 };
 
-CompileResult CompileChecker(const Expression& expr, bool use_context);
+CompileResult CompileChecker(const Expression& expr, idx_t column_count,
+                             bool use_context);
 
 bool IsColumnRef(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_REF &&
          downCast<BoundReferenceExpression>(expr).Index() == 0;
 }
 
-bool MayDeriveStats(const Expression& expr) {
+bool MayDeriveStats(const Expression& expr, idx_t column_count) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF:
-      return IsColumnRef(expr);
+      return downCast<BoundReferenceExpression>(expr).Index() < column_count;
     case ExpressionClass::BOUND_CONSTANT:
     case ExpressionClass::BOUND_FUNCTION:
     case ExpressionClass::BOUND_CASE:
@@ -161,19 +166,22 @@ bool MayDeriveStats(const Expression& expr) {
   }
 }
 
-CompileResult CompileRemappedInput(const Expression& input) {
-  if (MayDeriveStats(input)) {
+CompileResult CompileRemappedInput(const Expression& input,
+                                   idx_t column_count) {
+  if (MayDeriveStats(input, column_count)) {
     return {};
   }
   return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-CompileResult CompileComparison(const BoundFunctionExpression& func) {
+CompileResult CompileComparison(const BoundFunctionExpression& func,
+                                idx_t column_count) {
   const auto [input, right, comparison] =
     BoundComparisonExpression::ConstantOnTheRight(func);
   const auto* constant = BoundConstantExpression::TryGet(right);
   if (!constant) {
-    if (MayDeriveStats(input) && MayDeriveStats(right)) {
+    if (MayDeriveStats(input, column_count) &&
+        MayDeriveStats(right, column_count)) {
       return {};
     }
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
@@ -184,7 +192,7 @@ CompileResult CompileComparison(const BoundFunctionExpression& func) {
       return ZonemapChecker::CompileLength(
         length->function.output, length->comparison, length->constant);
     }
-    return CompileRemappedInput(input);
+    return CompileRemappedInput(input, column_count);
   }
   auto& value = *constant;
   if (value.IsNull()) {
@@ -201,7 +209,8 @@ CompileResult CompileComparison(const BoundFunctionExpression& func) {
   return ZonemapChecker::CompileComparison(comparison, value);
 }
 
-CompileResult CompileBetween(const BoundFunctionExpression& between) {
+CompileResult CompileBetween(const BoundFunctionExpression& between,
+                             idx_t column_count) {
   const auto* lower_value = BoundConstantExpression::TryGetNotNull(
     BoundBetweenExpression::LowerBound(between));
   const auto* upper_value = BoundConstantExpression::TryGetNotNull(
@@ -211,7 +220,7 @@ CompileResult CompileBetween(const BoundFunctionExpression& between) {
   }
   auto& input = BoundBetweenExpression::Input(between);
   if (!IsColumnRef(input)) {
-    return CompileRemappedInput(input);
+    return CompileRemappedInput(input, column_count);
   }
   auto& input_type = input.GetReturnType();
   if (input_type.id() == LogicalTypeId::VARIANT ||
@@ -226,13 +235,13 @@ CompileResult CompileBetween(const BoundFunctionExpression& between) {
                                         upper_comparison, *upper_value);
 }
 
-CompileResult CompileIn(const BoundOperatorExpression& op) {
+CompileResult CompileIn(const BoundOperatorExpression& op, idx_t column_count) {
   if (op.GetChildren().size() <= 1) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   auto& input = *op.GetChildren()[0];
   if (!IsColumnRef(input)) {
-    return CompileRemappedInput(input);
+    return CompileRemappedInput(input, column_count);
   }
   auto& input_type = input.GetReturnType();
   std::vector<const Value*> values;
@@ -252,7 +261,8 @@ CompileResult CompileIn(const BoundOperatorExpression& op) {
   return ZonemapChecker::CompileIn(input_type, values);
 }
 
-CompileResult CompileNot(const BoundOperatorExpression& op, bool use_context) {
+CompileResult CompileNot(const BoundOperatorExpression& op, idx_t column_count,
+                         bool use_context) {
   if (op.GetChildren().size() != 1) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
@@ -269,7 +279,7 @@ CompileResult CompileNot(const BoundOperatorExpression& op, bool use_context) {
     }
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto compiled = CompileChecker(child, use_context);
+  auto compiled = CompileChecker(child, column_count, use_context);
   if (compiled.verdict) {
     return NotVerdict(*compiled.verdict);
   }
@@ -280,7 +290,7 @@ CompileResult CompileNot(const BoundOperatorExpression& op, bool use_context) {
 }
 
 CompileResult CompileOperator(const BoundOperatorExpression& op,
-                              bool use_context) {
+                              idx_t column_count, bool use_context) {
   switch (op.GetExpressionType()) {
     case ExpressionType::OPERATOR_IS_NULL:
     case ExpressionType::OPERATOR_IS_NOT_NULL: {
@@ -289,34 +299,35 @@ CompileResult CompileOperator(const BoundOperatorExpression& op,
       }
       auto& child = *op.GetChildren()[0];
       if (!IsColumnRef(child)) {
-        return CompileRemappedInput(child);
+        return CompileRemappedInput(child, column_count);
       }
       return ZonemapChecker::CompileNullCheck(op.GetExpressionType() ==
                                               ExpressionType::OPERATOR_IS_NULL);
     }
     case ExpressionType::COMPARE_IN:
-      return CompileIn(op);
+      return CompileIn(op, column_count);
     case ExpressionType::OPERATOR_NOT:
-      return CompileNot(op, use_context);
+      return CompileNot(op, column_count, use_context);
     default:
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
 }
 
-CompileResult CompileOptionalFilter(
-  const BoundFunctionExpression& func,
-  optional_ptr<const Expression> child_filter) {
+CompileResult CompileOptionalFilter(const BoundFunctionExpression& func,
+                                    optional_ptr<const Expression> child_filter,
+                                    idx_t column_count) {
   if (!child_filter || func.GetChildren().empty()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   auto& column = *func.GetChildren()[0];
   if (!IsColumnRef(column)) {
-    return CompileRemappedInput(column);
+    return CompileRemappedInput(column, column_count);
   }
-  return CompileChecker(*child_filter, false);
+  return CompileChecker(*child_filter, 1, false);
 }
 
-CompileResult CompilePruneCallback(const BoundFunctionExpression& func) {
+CompileResult CompilePruneCallback(const BoundFunctionExpression& func,
+                                   idx_t column_count) {
   auto callback = func.Function().GetFilterPruneCallback();
   auto bind_info = func.BindInfo().get();
   if (callback == OptionalFilterScalarFun::FilterPrune) {
@@ -325,7 +336,8 @@ CompileResult CompilePruneCallback(const BoundFunctionExpression& func) {
     }
     return CompileOptionalFilter(
       func,
-      downCast<OptionalFilterFunctionData>(*bind_info).child_filter_expr.get());
+      downCast<OptionalFilterFunctionData>(*bind_info).child_filter_expr.get(),
+      column_count);
   }
   if (callback == DynamicFilterScalarFun::FilterPrune) {
     if (!bind_info) {
@@ -337,7 +349,7 @@ CompileResult CompilePruneCallback(const BoundFunctionExpression& func) {
     }
     auto& column = *func.GetChildren()[0];
     if (!IsColumnRef(column)) {
-      return CompileRemappedInput(column);
+      return CompileRemappedInput(column, column_count);
     }
     return ZonemapChecker::CompileDynamic(data.filter_data,
                                           column.GetReturnType());
@@ -353,7 +365,7 @@ CompileResult CompilePruneCallback(const BoundFunctionExpression& func) {
       column_children.push_back(child_idx);
     } else if (const auto* value = BoundConstantExpression::TryGet(child)) {
       child_stats = BaseStatistics::FromConstant(*value).ToUnique();
-    } else if (MayDeriveStats(child)) {
+    } else if (MayDeriveStats(child, column_count)) {
       return {};
     }
     constant_stats.push_back(std::move(child_stats));
@@ -363,15 +375,15 @@ CompileResult CompilePruneCallback(const BoundFunctionExpression& func) {
 }
 
 CompileResult CompileFunction(const BoundFunctionExpression& func,
-                              bool use_context) {
+                              idx_t column_count, bool use_context) {
   if (ExpressionBarrier::IsBarrier(func)) {
-    return CompileChecker(*func.GetChildren()[0], use_context);
+    return CompileChecker(*func.GetChildren()[0], column_count, use_context);
   }
   if (func.GetExpressionType() == ExpressionType::COMPARE_BETWEEN) {
-    return CompileBetween(func);
+    return CompileBetween(func, column_count);
   }
   if (BoundComparisonExpression::IsComparison(func.GetExpressionType())) {
-    return CompileComparison(func);
+    return CompileComparison(func, column_count);
   }
   if (!func.Function().HasFilterPruneCallback()) {
     if (func.GetReturnType().id() != LogicalTypeId::BOOLEAN) {
@@ -379,12 +391,12 @@ CompileResult CompileFunction(const BoundFunctionExpression& func,
     }
     return {};
   }
-  return CompilePruneCallback(func);
+  return CompilePruneCallback(func, column_count);
 }
 
 template<bool IS_AND>
 bool CollectConjunctionChildren(
-  const BoundConjunctionExpression& conj, bool use_context,
+  const BoundConjunctionExpression& conj, idx_t column_count, bool use_context,
   std::vector<std::unique_ptr<ZonemapChecker>>& children,
   FilterPropagateResult& folded,
   std::optional<FilterPropagateResult>& stop_verdict) {
@@ -394,13 +406,13 @@ bool CollectConjunctionChildren(
     }
     if (child->GetExpressionType() == conj.GetExpressionType()) {
       if (!CollectConjunctionChildren<IS_AND>(
-            downCast<BoundConjunctionExpression>(*child), use_context, children,
-            folded, stop_verdict)) {
+            downCast<BoundConjunctionExpression>(*child), column_count,
+            use_context, children, folded, stop_verdict)) {
         return false;
       }
       continue;
     }
-    auto compiled = CompileChecker(*child, use_context);
+    auto compiled = CompileChecker(*child, column_count, use_context);
     if (compiled.verdict) {
       auto verdict = *compiled.verdict;
       if (verdict == ConjunctionIdentity<IS_AND>()) {
@@ -421,8 +433,8 @@ bool CollectConjunctionChildren(
       continue;
     }
     if (!compiled.checker) {
-      compiled.checker =
-        std::make_unique<FallbackZonemapChecker>(*child, use_context);
+      compiled.checker = std::make_unique<FallbackZonemapChecker>(
+        *child, column_count, use_context);
     }
     children.push_back(std::move(compiled.checker));
   }
@@ -431,13 +443,13 @@ bool CollectConjunctionChildren(
 
 template<bool IS_AND>
 CompileResult CompileConjunction(const BoundConjunctionExpression& conj,
-                                 bool use_context) {
+                                 idx_t column_count, bool use_context) {
   std::vector<std::unique_ptr<ZonemapChecker>> children;
   children.reserve(conj.GetChildren().size());
   auto folded = ConjunctionIdentity<IS_AND>();
   std::optional<FilterPropagateResult> stop_verdict;
-  if (!CollectConjunctionChildren<IS_AND>(conj, use_context, children, folded,
-                                          stop_verdict)) {
+  if (!CollectConjunctionChildren<IS_AND>(conj, column_count, use_context,
+                                          children, folded, stop_verdict)) {
     return FilterPropagateResult::FILTER_ALWAYS_TRUE;
   }
   if (children.empty()) {
@@ -458,25 +470,26 @@ CompileResult CompileConjunction(const BoundConjunctionExpression& conj,
   }
 }
 
-CompileResult CompileChecker(const Expression& expr, bool use_context) {
+CompileResult CompileChecker(const Expression& expr, idx_t column_count,
+                             bool use_context) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_CONJUNCTION: {
       auto& conj = downCast<BoundConjunctionExpression>(expr);
       switch (conj.GetExpressionType()) {
         case ExpressionType::CONJUNCTION_AND:
-          return CompileConjunction<true>(conj, use_context);
+          return CompileConjunction<true>(conj, column_count, use_context);
         case ExpressionType::CONJUNCTION_OR:
-          return CompileConjunction<false>(conj, use_context);
+          return CompileConjunction<false>(conj, column_count, use_context);
         default:
           return FilterPropagateResult::NO_PRUNING_POSSIBLE;
       }
     }
     case ExpressionClass::BOUND_OPERATOR:
       return CompileOperator(downCast<BoundOperatorExpression>(expr),
-                             use_context);
+                             column_count, use_context);
     case ExpressionClass::BOUND_FUNCTION:
       return CompileFunction(downCast<BoundFunctionExpression>(expr),
-                             use_context);
+                             column_count, use_context);
     case ExpressionClass::BOUND_REF:
       if (IsColumnRef(expr) &&
           expr.GetReturnType().id() == LogicalTypeId::BOOLEAN) {
@@ -488,17 +501,32 @@ CompileResult CompileChecker(const Expression& expr, bool use_context) {
   }
 }
 
-}  // namespace
-
-std::unique_ptr<ZonemapChecker> CompileZonemapChecker(const Expression& expr) {
-  auto compiled = CompileChecker(expr, true);
+std::unique_ptr<ZonemapChecker> CompileOverColumns(const Expression& expr,
+                                                   idx_t column_count) {
+  auto compiled = CompileChecker(expr, column_count, true);
   if (compiled.checker) {
     return std::move(compiled.checker);
   }
   if (compiled.verdict) {
     return ZonemapChecker::CompileVerdict(*compiled.verdict);
   }
-  return std::make_unique<FallbackZonemapChecker>(expr, true);
+  return std::make_unique<FallbackZonemapChecker>(expr, column_count, true);
+}
+
+}  // namespace
+
+std::unique_ptr<ZonemapChecker> CompileZonemapChecker(const Expression& expr) {
+  return CompileOverColumns(expr, 1);
+}
+
+MultiColumnChecker::MultiColumnChecker(const ExpressionFilter& filter)
+  : _checker{CompileOverColumns(*filter.expr, filter.column_indexes.size())},
+    _column_count{filter.column_indexes.size()} {}
+
+FilterPropagateResult MultiColumnChecker::Check(
+  std::span<const BaseStatistics> columns, ClientContext& context) const {
+  SDB_ASSERT(columns.size() == _column_count);
+  return _checker->Check(columns.front(), context);
 }
 
 }  // namespace duckdb

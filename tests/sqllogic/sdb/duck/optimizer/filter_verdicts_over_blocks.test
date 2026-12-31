@@ -136,6 +136,19 @@ same
 
 endloop
 
+# two columns: comparisons of both, alternatives over either, and forms that are only checked row by row
+foreach filter i<d i>=d i=d i<>d i<(st).a i=(st).a i<>(st).a i+1>(st).a abs(i)<=d s=(st).b s<(st).b s>=(st).b id<i id>i length(s)=i (i=5)OR(d<0) (i=5)OR(d='nan') (i<0)OR((st).a>5) (i=5)AND(d=5) (i>5)OR(i<d) (i<d)AND(d<'nan') (s='5')OR(i=0)OR(d>5) (d=5)OR(s='') NOT((i=5)OR(d=5)) NOT(i<d) (i)IS/**/DISTINCT/**/FROM((st).a) (i)ISNULL/**/OR(d=5) (i)IN(5,(st).a) coalesce(i,(st).a)=5 greatest(i,d)=5
+
+query
+SELECT CASE WHEN pruned.answer = checked.answer THEN 'same' ELSE pruned.answer::VARCHAR || ' instead of ' || checked.answer::VARCHAR END AS answer
+FROM (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE ${filter}) pruned,
+     (SELECT [count(*), coalesce(${total}(id), -1)] AS answer FROM ${source} WHERE CASE WHEN random() >= 0 THEN (${filter}) END) checked;
+----
+answer
+same
+
+endloop
+
 # some text functions have a faster version for blocks of ASCII only
 foreach filter (s)LIKE'a%' (s)NOT/**/LIKE'a%' (s)LIKE'%5' (s)ILIKE'é%' starts_with(s,'a') NOT(starts_with(s,'5')) contains(s,'text') length(s)=1 length(s)<>1 length(s)>2 length(s)=0 octet_length(s)=3 octet_length(s)=length(s) octet_length(s)>length(s) lower(s)='5' lower(s)='é1' upper(s)='LOWER' upper(s)='É1' s||'x'='5x' left(s,1)='5' substring(s,1,1)='É' substring(s,2,1)='1' right(s,1)='5' reverse(s)='01' strpos(s,'5')=1 TRY_CAST(s/**/AS/**/INTEGER)=5 TRY_CAST(s/**/AS/**/INTEGER)<10 TRY_CAST(s/**/AS/**/INTEGER)>=9 (TRY_CAST(s/**/AS/**/INTEGER))ISNULL coalesce(s,'')='' (nullif(s,'5'))ISNULL (lower(s))IN('5',NULL) (length(s))NOT/**/IN(1,NULL) (upper(s))ISNULL
 

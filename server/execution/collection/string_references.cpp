@@ -148,6 +148,7 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
     return false;
   }
   current_block = first;
+  knows_hashes = absl::c_any_of(chunk.data, DictionaryVector::KeptHashes);
   block.scanned_rows = first->row_count;
   block.added_rows = first->row_count;
   may_refer = limits->AllRowsFit(*pipeline, seen.added_rows == 0 ? block : seen,
@@ -238,6 +239,7 @@ void StringReferences::Clear() {
 void StringReferences::Disable(TupleDataChunkState& chunk_state) {
   chunk_state.string_references = nullptr;
   limits = nullptr;
+  knows_hashes = false;
   Clear();
 }
 

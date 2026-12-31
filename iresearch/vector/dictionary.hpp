@@ -12,6 +12,8 @@
 #pragma once
 
 #include <atomic>
+#include <memory>
+#include <mutex>
 #include <string>
 
 #include "iresearch/io/cache/object_cache.hpp"
@@ -24,39 +26,38 @@ namespace duckdb {
 
 class TextHashes final {
  public:
-  explicit TextHashes(idx_t size);
-  explicit TextHashes(const Vector& texts);
+  TextHashes(const idx_t text_count, const idx_t vector_count)
+    : text_count(text_count), vector_count(vector_count) {}
 
-  const Vector& GetAll(const Vector& texts);
-  const Vector& Get(const Vector& texts, const SelectionVector& entries,
-                    const SelectionVector* rows, idx_t count);
+  Vector& Get(const Vector& texts, bool all);
+  bool AreComplete() const { return complete.load(std::memory_order_acquire); }
+  bool AreKept() const { return kept.load(std::memory_order_relaxed); }
+  void Keep() { kept.store(true, std::memory_order_relaxed); }
+
+  const idx_t text_count;
+  const idx_t vector_count;
 
  private:
-  Vector hashes;
+  std::atomic<bool> kept{false};
   std::atomic<bool> complete{false};
+  std::once_flag made;
+  std::unique_ptr<Vector> hashes;
 };
 
 class CachedTexts : public ObjectCacheEntry {
  public:
-  idx_t VectorCount() const {
-    return (row_count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
-  }
-  std::shared_ptr<TextHashes> GetHashes() const {
-    return has_hashes.load(std::memory_order_acquire) ? hashes : nullptr;
-  }
-  void KeepHashes(std::shared_ptr<TextHashes> made);
+  void KeepHashes();
 
   GlobalObjectCache::Handle cache;
   object_cache::Key key;
+  std::shared_ptr<TextHashes> hashes;
   idx_t size_with_hashes = 0;
   idx_t row_count = 0;
   idx_t mean_length = 0;
   std::atomic<idx_t> holders{0};
 
  private:
-  std::shared_ptr<TextHashes> hashes;
   std::atomic<bool> keeps_hashes{false};
-  std::atomic<bool> has_hashes{false};
 };
 
 //! The DictionaryEntry holds a child Vector for dictionary-encoded vectors
@@ -76,8 +77,9 @@ class DictionaryEntry {
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
-  mutable std::shared_ptr<TextHashes> cached_hashes;
+  mutable std::unique_ptr<Vector> cached_hashes;
   std::weak_ptr<CachedTexts> cached_texts;
+  std::shared_ptr<TextHashes> text_hashes;
 };
 
 //! The DictionaryBuffer holds a selection vector and a reference to a
@@ -221,10 +223,23 @@ struct DictionaryVector {
     return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
            downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
-  static const Vector& GetCachedHashes(const Vector& input,
-                                       const SelectionVector* rows,
-                                       idx_t count);
-  static bool HasCachedHashes(const Vector& input);
+  static const Vector& GetCachedHashes(const Vector& input);
+  static optional_ptr<TextHashes> GetTextHashes(const Vector& input) {
+    if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+      return nullptr;
+    }
+    return downCast<DictionaryBuffer>(input.Buffer())
+      .GetEntry()
+      .text_hashes.get();
+  }
+  static optional_ptr<TextHashes> KeptHashes(const Vector& input) {
+    const auto hashes = GetTextHashes(input);
+    return hashes && hashes->AreKept() ? hashes : nullptr;
+  }
+  static bool MissesHashes(const Vector& input) {
+    const auto hashes = GetTextHashes(input);
+    return hashes && !hashes->AreKept();
+  }
   static void KeepHashes(const Vector& input);
 };
 

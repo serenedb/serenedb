@@ -211,6 +211,7 @@ void Vector::Reinterpret(const Vector& other) {
     new_entry->id = old_dict.GetEntry().id;
     new_entry->global_dictionary = old_dict.GetEntry().global_dictionary;
     new_entry->cached_texts = old_dict.GetEntry().cached_texts;
+    new_entry->text_hashes = old_dict.GetEntry().text_hashes;
     buffer = std::make_shared<DictionaryBuffer>(
       old_dict.GetSelVector(), old_dict.Capacity(), std::move(new_entry));
   }

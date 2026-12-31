@@ -26,6 +26,7 @@
 #include <barrier>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -34,6 +35,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -337,23 +339,32 @@ TEST(vector_test, threads_hash_the_same_texts_at_once) {
   duckdb::Vector expected{LogicalType::HASH};
   duckdb::VectorOperations::Hash(texts, expected, kTexts);
   for (int round = 0; round < 50; ++round) {
-    duckdb::TextHashes hashes{kTexts};
+    const auto hashes = std::make_shared<duckdb::TextHashes>(kTexts, 1);
+    hashes->Keep();
     std::barrier start{kThreads};
     std::vector<std::jthread> threads;
     for (duckdb::idx_t thread = 0; thread < kThreads; ++thread) {
       threads.emplace_back([&, thread] {
-        duckdb::SelectionVector entries{kTexts};
-        for (duckdb::idx_t i = 0; i < kTexts; ++i) {
+        constexpr duckdb::idx_t kRows = kTexts / 2;
+        duckdb::SelectionVector entries{kRows};
+        for (duckdb::idx_t i = 0; i < kRows; ++i) {
           entries.set_index(i, (i * 5 + thread) % kTexts);
         }
+        duckdb::Vector rows{texts, entries, kRows};
+        auto& dictionary =
+          duckdb::downCast<duckdb::DictionaryBuffer>(rows.BufferMutable())
+            .GetEntry();
+        dictionary.text_hashes = hashes;
+        if (thread % 2 == 0) {
+          dictionary.id = "texts";
+        }
+        duckdb::Vector actual{LogicalType::HASH};
         start.arrive_and_wait();
-        const auto& known = thread % 2 == 0
-                              ? hashes.GetAll(texts)
-                              : hashes.Get(texts, entries, nullptr, kTexts / 2);
-        for (duckdb::idx_t i = 0; i < kTexts / 2; ++i) {
-          const auto entry = entries.get_index(i);
-          EXPECT_EQ(FlatVector::GetData<hash_t>(known)[entry],
-                    FlatVector::GetData<hash_t>(expected)[entry]);
+        duckdb::VectorOperations::Hash(rows, actual, kRows);
+        for (duckdb::idx_t i = 0; i < kRows; ++i) {
+          EXPECT_EQ(
+            FlatVector::GetData<hash_t>(actual)[i],
+            FlatVector::GetData<hash_t>(expected)[entries.get_index(i)]);
         }
       });
     }

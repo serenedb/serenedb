@@ -524,65 +524,88 @@ void CombineHashTypeSwitch(Vector& hashes, const Vector& input,
 
 }  // namespace
 
-TextHashes::TextHashes(const idx_t size) : hashes(LogicalType::HASH, size) {
-  FlatVector::SetSize(hashes, count_t(size));
-  std::fill_n(FlatVector::GetDataMutable<hash_t>(hashes), size, 0);
+static hash_t HashOnce(hash_t& known, const string_t& text,
+                       const bool is_null) {
+  const std::atomic_ref kept(known);
+  auto hash = kept.load(std::memory_order_relaxed);
+  if (hash == 0) {
+    hash = HashOp::Operation(text, is_null);
+    kept.store(hash, std::memory_order_relaxed);
+  }
+  return hash;
 }
 
-TextHashes::TextHashes(const Vector& texts)
-  : hashes(LogicalType::HASH, texts.size()), complete(true) {
-  VectorOperations::Hash(texts, hashes);
-}
-
-static void HashIfUnknown(hash_t& known, const string_t& text,
-                          const bool is_null) {
-  if (const std::atomic_ref hash(known);
-      hash.load(std::memory_order_relaxed) == 0) {
-    hash.store(HashOp::Operation(text, is_null), std::memory_order_relaxed);
-  }
-}
-
-const Vector& TextHashes::GetAll(const Vector& texts) {
-  if (complete.load(std::memory_order_acquire)) {
-    return hashes;
-  }
-  const auto known = FlatVector::GetDataMutable<hash_t>(hashes);
-  const auto strings = FlatVector::GetData<string_t>(texts);
-  const auto& validity = FlatVector::Validity(texts);
-  for (idx_t entry = 0; entry < hashes.size(); entry++) {
-    HashIfUnknown(known[entry], strings[entry], !validity.RowIsValid(entry));
-  }
-  complete.store(true, std::memory_order_release);
-  return hashes;
-}
-
-const Vector& TextHashes::Get(const Vector& texts,
-                              const SelectionVector& entries,
-                              const SelectionVector* rows, const idx_t count) {
-  if (complete.load(std::memory_order_acquire)) {
-    return hashes;
-  }
-  const auto known = FlatVector::GetDataMutable<hash_t>(hashes);
-  const auto strings = FlatVector::GetData<string_t>(texts);
-  const auto& validity = FlatVector::Validity(texts);
-  const auto entry_of = [&](const idx_t i) {
-    return entries.get_index(rows ? rows->get_index(i) : i);
-  };
-  bool knows_all = true;
-  for (idx_t i = 0; i < count; i++) {
-    const auto entry = entry_of(i);
-    if (std::atomic_ref(known[entry]).load(std::memory_order_relaxed) == 0) {
-      irs::PrefetchTwoLines(strings[entry].GetData());
-      knows_all = false;
+Vector& TextHashes::Get(const Vector& texts, const bool all) {
+  std::call_once(made, [&] {
+    hashes = std::make_unique<Vector>(LogicalType::HASH, text_count);
+    if (all) {
+      VectorOperations::Hash(texts, *hashes);
+      complete.store(true, std::memory_order_release);
+    } else {
+      FlatVector::SetSize(*hashes, count_t(text_count));
+      std::fill_n(FlatVector::GetDataMutable<hash_t>(*hashes), text_count, 0);
     }
+  });
+  if (all && !AreComplete()) {
+    const auto known = FlatVector::GetDataMutable<hash_t>(*hashes);
+    const auto strings = FlatVector::GetData<string_t>(texts);
+    const auto& validity = FlatVector::Validity(texts);
+    for (idx_t entry = 0; entry < text_count; entry++) {
+      HashOnce(known[entry], strings[entry], !validity.RowIsValid(entry));
+    }
+    complete.store(true, std::memory_order_release);
   }
-  if (!knows_all) {
+  return *hashes;
+}
+
+template<bool HAS_RSEL, bool COMBINES>
+static bool HashKeptTexts(const Vector& input, Vector& result,
+                          const SelectionVector* rsel, const idx_t count) {
+  auto kept = DictionaryVector::KeptHashes(input);
+  if (!kept) {
+    return false;
+  }
+  const auto& texts = DictionaryVector::Child(input);
+  const auto& entries = DictionaryVector::SelVector(input);
+  const auto is_slice = DictionaryVector::DictionaryId(input).empty();
+  const auto asks_for_few = 4 * count * kept->vector_count < kept->text_count;
+  auto& hashes =
+    kept->Get(texts, !entries.IsSet() || (!is_slice && !asks_for_few));
+  if (kept->AreComplete()) {
+    const Vector input_hashes(hashes, entries, count);
+    if constexpr (COMBINES) {
+      TemplatedLoopCombineHash<HAS_RSEL, hash_t, true>(input_hashes, result,
+                                                       rsel, count);
+    } else {
+      TemplatedLoopHash<HAS_RSEL, hash_t, true>(input_hashes, result, rsel,
+                                                count);
+    }
+    return true;
+  }
+  const auto known = FlatVector::GetDataMutable<hash_t>(hashes);
+  const auto strings = FlatVector::GetData<string_t>(texts);
+  const auto& validity = FlatVector::Validity(texts);
+  const auto has_null = validity.CanHaveNull();
+  if (!is_slice) {
     for (idx_t i = 0; i < count; i++) {
-      const auto entry = entry_of(i);
-      HashIfUnknown(known[entry], strings[entry], !validity.RowIsValid(entry));
+      const auto entry =
+        entries.get_index_unsafe(HAS_RSEL ? rsel->get_index_unsafe(i) : i);
+      if (std::atomic_ref(known[entry]).load(std::memory_order_relaxed) == 0) {
+        irs::PrefetchTwoLines(strings[entry].GetData());
+      }
     }
   }
-  return hashes;
+  const auto row_hashes =
+    GetRowHashes<HAS_RSEL, !COMBINES>(result, rsel, count);
+  for (idx_t i = 0; i < count; i++) {
+    const auto row = HAS_RSEL ? rsel->get_index_unsafe(i) : i;
+    const auto entry = entries.get_index_unsafe(row);
+    const auto hash = HashOnce(known[entry], strings[entry],
+                               has_null && !validity.RowIsValidUnsafe(entry));
+    row_hashes[row] =
+      COMBINES ? CombineHashScalar(row_hashes[row], hash) : hash;
+  }
+  return true;
 }
 
 void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
@@ -590,11 +613,13 @@ void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
     FlatVector::SetSize(result, count_t(0));
     return;
   }
+  if (HashKeptTexts<false, false>(input, result, nullptr, count)) {
+    return;
+  }
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(
-      DictionaryVector::GetCachedHashes(input, nullptr, count),
-      DictionaryVector::SelVector(input), count);
+    Vector input_hashes(DictionaryVector::GetCachedHashes(input),
+                        DictionaryVector::SelVector(input), count);
     TemplatedLoopHash<false, hash_t, true>(input_hashes, result, nullptr,
                                            count);
   } else {
@@ -604,9 +629,12 @@ void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
 
 void VectorOperations::Hash(const Vector& input, Vector& result,
                             const SelectionVector& sel, idx_t count) {
+  if (HashKeptTexts<true, false>(input, result, &sel, count)) {
+    return;
+  }
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(DictionaryVector::GetCachedHashes(input, &sel, count),
+    Vector input_hashes(DictionaryVector::GetCachedHashes(input),
                         DictionaryVector::SelVector(input), count);
     TemplatedLoopHash<true, hash_t, true>(input_hashes, result, &sel, count);
   } else {
@@ -616,11 +644,13 @@ void VectorOperations::Hash(const Vector& input, Vector& result,
 
 void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    idx_t count) {
+  if (HashKeptTexts<false, true>(input, hashes, nullptr, count)) {
+    return;
+  }
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(
-      DictionaryVector::GetCachedHashes(input, nullptr, count),
-      DictionaryVector::SelVector(input), count);
+    Vector input_hashes(DictionaryVector::GetCachedHashes(input),
+                        DictionaryVector::SelVector(input), count);
     TemplatedLoopCombineHash<false, hash_t, true>(input_hashes, hashes, nullptr,
                                                   count);
   } else {
@@ -630,9 +660,12 @@ void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
 
 void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    const SelectionVector& rsel, idx_t count) {
+  if (HashKeptTexts<true, true>(input, hashes, &rsel, count)) {
+    return;
+  }
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(DictionaryVector::GetCachedHashes(input, &rsel, count),
+    Vector input_hashes(DictionaryVector::GetCachedHashes(input),
                         DictionaryVector::SelVector(input), count);
     TemplatedLoopCombineHash<true, hash_t, true>(input_hashes, hashes, &rsel,
                                                  count);

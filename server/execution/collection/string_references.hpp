@@ -81,6 +81,7 @@ class StringReferences {
   void Clear();
   void Disable(TupleDataChunkState& chunk_state);
 
+  bool KnowsHashes() const { return knows_hashes; }
   bool Empty() const { return dictionaries.empty(); }
   idx_t HeldSize() const { return held_size; }
   idx_t ReferredSize() const { return referred_size; }
@@ -101,6 +102,7 @@ class StringReferences {
   TextsSample seen;
   std::weak_ptr<CachedTexts> current_block;
   bool may_refer = false;
+  bool knows_hashes = false;
 };
 
 }  // namespace duckdb

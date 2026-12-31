@@ -156,7 +156,7 @@ template<typename V>
 IRS_FORCE_INLINE MaskBits<kLanes<V>> MoveMask(const V& lanes) noexcept {
   constexpr size_t kN = kLanes<V>;
   static_assert(std::has_single_bit(kN) && kN >= 2 && kN <= 64);
-#if !defined(__x86_64__)
+#if defined(__aarch64__)
   if constexpr (sizeof(V) == kN && kN >= 32) {
     constexpr U8x16 kWeights{1, 2, 4, 8, 16, 32, 64, 128,
                              1, 2, 4, 8, 16, 32, 64, 128};

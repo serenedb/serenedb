@@ -167,10 +167,10 @@ def test_duckbox_hidden_columns(shell):
     result = test.run()
     result.check_stdout([
         "┌──────────────────────────────┬──────────┬──────────┬───┬──────────┬──────────┐",
-        "│           column_1           │ column_2 │ column_3 │ … │ column_7 │ column_8 │",
-        "│           varchar            │ varchar  │  int32   │ … │  int32   │ varchar  │",
+        "│           column_1           │ column_2 │ column_3 │ \u2026 │ column_7 │ column_8 │",
+        "│           varchar            │ varchar  │  int32   │ \u2026 │  int32   │ varchar  │",
         "├──────────────────────────────┼──────────┼──────────┼───┼──────────┼──────────┤",
-        "│ abcdeabcdeabcdeabcdeabcdeab… │ value 2  │     3000 │ … │     7000 │ value 8  │",
+        "│ abcdeabcdeabcdeabcdeabcdeab\u2026 │ value 2  │     3000 │ \u2026 │     7000 │ value 8  │",
         "└──────────────────────────────┴──────────┴──────────┴───┴──────────┴──────────┘",
         "  1 rows          use .last to show entire result          8 columns (5 shown)",
     ])

@@ -30,6 +30,7 @@
 #include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/formats/copy/async_file_writer.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/function/copy_function.hpp"
 
 namespace duckdb {
@@ -125,9 +126,6 @@ class CopyFileWriter {
 class CopyFileGlobalState : public GlobalFunctionData {
  public:
   virtual CopyFileWriter& File() = 0;
-  virtual void SetWrittenStatistics(CopyFunctionFileStatistics& statistics) {
-    File().SetWrittenStatistics(statistics);
-  }
 };
 
 void SetCopyFileCallbacks(CopyFunction& function);

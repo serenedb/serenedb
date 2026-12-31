@@ -500,8 +500,7 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
   return VariantDecimalProperties(std::max<uint32_t>(width, scale), scale);
 }
 
-ParquetObjectIterator ParquetVariantNode::GetObjectChildren(
-  VariantIterationOrder order) const {
+ParquetObjectIterator ParquetVariantNode::GetObjectChildren() const {
   D_ASSERT(kind == Kind::BINARY);
   return ParquetObjectIterator(*state, binary, binary_end);
 }
@@ -514,19 +513,8 @@ ParquetArrayIterator ParquetVariantNode::GetArrayChildren() const {
 //===--------------------------------------------------------------------===//
 // ParquetObjectIterator
 //===--------------------------------------------------------------------===//
-ParquetObjectIterator::ParquetObjectIterator(
-  const ParquetVariantIterator& state, const_data_ptr_t data,
-  const_data_ptr_t end) {
-  const auto& metadata = state.GetMetadata();
-  const VariantChildren children(data, end);
-  ordered_entries.reserve(children.Count());
-  for (idx_t i = 0; i < children.Count(); i++) {
-    ordered_entries.push_back({
-      string_t(metadata.Key(children.KeyId(i))),
-      ParquetVariantNode::MakeBinary(state, children.Child(i), end),
-    });
-  }
-  SortVariantEntries(ordered_entries);
+string_t ParquetObjectIterator::Key(idx_t position) const {
+  return string_t(state.get().GetMetadata().Key(children.KeyId(position)));
 }
 
 void ParquetVariantIterator::EmitBinary(const_data_ptr_t data,

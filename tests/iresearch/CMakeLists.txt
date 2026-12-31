@@ -34,6 +34,7 @@ add_library(
     iresearch-tests
     OBJECT
     analysis/analyzer_test.cpp
+    analysis/delim/finders_test.cpp
     analysis/dict/stem_cache_test.cpp
     analysis/dict/string_table_test.cpp
     analysis/fast_text/model_test.cpp
@@ -238,7 +239,9 @@ add_library(
     search/top/score_prune_test.cpp
     types/bignum_encoding_test.cpp
     types/bignum_test.cpp
+    types/bignum_text_test.cpp
     types/blob_test.cpp
+    types/cast/bignum_cast_test.cpp
     types/cast/registered_cast_test.cpp
     types/cast/variant_test.cpp
     types/comparison_axis_test.cpp
@@ -268,6 +271,7 @@ add_library(
     utils/automaton/regexp_ngram_test.cpp
     utils/automaton/regexp_pattern_test.cpp
     utils/automaton/wildcard_pattern_test.cpp
+    utils/bits/byte_set_test.cpp
     utils/bits/bytes_io_test.cpp
     utils/bits/digits_test.cpp
     utils/bits/encoding_test.cpp
@@ -301,6 +305,7 @@ add_library(
     utils/hash/scatter_test.cpp
     utils/icu/collator_test.cpp
     utils/icu/normalize_test.cpp
+    utils/icu/segment/block_masks_test.cpp
     utils/icu/segment/case_test.cpp
     utils/icu/segment/sentences_test.cpp
     utils/icu/segment/words_test.cpp

@@ -182,6 +182,9 @@ bool SplitStructText(const string_t& input, idx_t row,
         return false;
       } else {
         child_idx = next_child++;
+        if (value.empty()) {
+          return true;
+        }
       }
       auto& child = children[child_idx];
       if (child.Set(row, value)) {

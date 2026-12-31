@@ -154,8 +154,8 @@ void RowWriter::WriteRegular(const WritePlan& plan, Column<int64_t>& walls,
   char* const text = inlined ? inlined_text.data()
                              : reinterpret_cast<char*>(_heap.Allocate(bytes));
   std::array<uint32_t, kMaxRows> sizes;
-  const char* const end = WriteRows(digits, wide, _words, rows, plan.segments,
-                                    text, sizes.data());
+  const char* const end =
+    WriteRows(digits, wide, _words, rows, plan.segments, text, sizes.data());
   if (!inlined) {
     _heap.ShrinkHead(static_cast<size_t>(text + bytes - end));
   }

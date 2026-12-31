@@ -170,6 +170,7 @@ struct ScalarExecutor {
                              ValidityMask& result_validity, ADAPTER& adapter) {
     static_assert(BATCH_SIZE % ValidityMask::BITS_PER_VALUE == 0);
     static constexpr idx_t MAX_REFUSALS = 2;
+    static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
     std::array<INPUT_TYPE, BATCH_SIZE> gathered;
     idx_t refusals = 0;
     for (idx_t begin = 0; begin < count; begin += BATCH_SIZE) {
@@ -181,24 +182,26 @@ struct ScalarExecutor {
         has_null |=
           !ValidityMask::AllValid(result_validity.GetValidityEntry(entry_idx));
       }
-      auto values = input_data + begin;
-      if (has_null || sel.IsSet()) {
-        if (!GatherBatch(input_data, sel, result_validity, begin, end,
-                         gathered.data())) {
+      if (refusals < MAX_REFUSALS &&
+          (!has_null || result_validity.CountValid(begin, end) > FEW_VALUES)) {
+        auto values = input_data + begin;
+        if (has_null || sel.IsSet()) {
+          if (!GatherBatch(input_data, sel, result_validity, begin, end,
+                           gathered.data())) {
+            continue;
+          }
+          values = gathered.data();
+        }
+        if (adapter.Batch(values, end - begin, result_data + begin)) {
+          refusals = 0;
           continue;
         }
-        values = gathered.data();
+        refusals++;
       }
-      if (refusals < MAX_REFUSALS &&
-          adapter.Batch(values, end - begin, result_data + begin)) {
-        refusals = 0;
-        continue;
-      }
-      refusals++;
       result_validity.ForEachValidRow(
         begin, end, [&](idx_t row) IRS_FORCE_INLINE {
-          result_data[row] =
-            adapter.Operation(result_validity, row, values[row - begin]);
+          result_data[row] = adapter.Operation(result_validity, row,
+                                               input_data[sel.get_index(row)]);
         });
     }
   }

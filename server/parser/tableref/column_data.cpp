@@ -49,8 +49,8 @@ optionally_owned_ptr<ColumnDataCollection> CopyCollection(
 }
 
 std::unique_ptr<TableRef> ColumnDataRef::Copy() const {
-  auto result = std::make_unique<ColumnDataRef>(CopyCollection(collection),
-                                                expected_names);
+  auto result =
+    std::make_unique<ColumnDataRef>(CopyCollection(collection), expected_names);
   result->CopyBase(*this);
   return result;
 }

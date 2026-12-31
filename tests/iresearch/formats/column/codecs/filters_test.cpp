@@ -385,17 +385,28 @@ TEST_F(ColumnFiltersTest, KeysNoRowHoldsFindTheirNeighbours) {
         {Value{item(127) + "~"}, Value{item(128)}, Value{item(0)},
          Value{item(999)}, Value{"a"}, Value{"z"}, Value{""},
          Value{item(500).substr(0, 9)}});
-  check({"texts that repeat a beginning", LogicalType::VARCHAR, Periodic,
-         [](uint64_t g) {
+  const auto blob = [](std::string_view text) {
+    return Value::BLOB_RAW(std::string{text});
+  };
+  const std::string letters(40, 'a');
+  const auto some = std::string_view{letters};
+  const std::string zeros(3, '\0');
+  check({"texts that repeat a beginning", LogicalType::BLOB, Periodic,
+         [&](uint64_t g) {
            const auto k = g * 7919 % 600;
-           std::string text(k % 40, 'a');
-           text.append(k % 3, '\0');
+           auto text = absl::StrCat(some.substr(0, k % 40),
+                                    std::string_view{zeros}.substr(0, k % 3));
            if (k % 5 == 0) {
              absl::StrAppend(&text, "tail-", k % 7);
            }
-           return Value::BLOB_RAW(text).DefaultCastAs(LogicalType::BLOB);
+           return blob(text);
          }},
-        {});
+        {blob(""), blob("a"), blob(some.substr(0, 8)), blob(some.substr(0, 9)),
+         blob(some.substr(0, 13)), blob(some),
+         blob(absl::StrCat(some.substr(0, 16), zeros.substr(0, 1))),
+         blob(absl::StrCat(some.substr(0, 8), zeros.substr(0, 2))),
+         blob(zeros), blob("aaaaaaaatail-3"), blob("aaaaaaaatail-9"),
+         blob("b")});
   check({"numbers with gaps", LogicalType::INTEGER, Periodic,
          [](uint64_t g) {
            return Value::INTEGER(static_cast<int32_t>(Mix(g) % 500 * 100));

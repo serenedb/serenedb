@@ -466,6 +466,9 @@ inline void CheckEveryRead(const ColumnUnderTest& c) {
   ASSERT_NO_FATAL_FAILURE(CheckScans(c));
   ASSERT_NO_FATAL_FAILURE(CheckGathers(c));
   ASSERT_NO_FATAL_FAILURE(CheckSelections(c));
+  if (c.Type().IsNested()) {
+    return;
+  }
   ASSERT_NO_FATAL_FAILURE(CheckPoints(c));
   ASSERT_NO_FATAL_FAILURE(CheckFilterForms(c));
 }

@@ -27,11 +27,8 @@
 #include <functional>
 #include <iterator>
 #include <magic_enum/magic_enum.hpp>
-#include <memory>
 #include <random>
-#include <span>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -41,7 +38,6 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/segment/patches.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
@@ -49,7 +45,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "tests/iresearch/formats/column/codecs/column_cases.hpp"
 #include "tests/iresearch/formats/column/codecs/column_checks.hpp"
-#include "tests/iresearch/formats/column/reader_test_utils.hpp"
+#include "tests/iresearch/formats/column/codecs/column_tables.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -63,44 +59,8 @@ using irs::codecs::Kind;
 constexpr uint32_t kGroup = 10240;
 constexpr uint64_t kAllRows = 2 * kGroup + 3000;
 
-struct Column {
-  std::string name;
-  LogicalType type;
-  std::vector<Value> rows;
-  Compression compression = Compression::Compact;
-};
-
-using Table = std::vector<Column>;
-
-irs::field_id IdOf(size_t column) { return column + 1; }
-
-std::vector<Value> RowsOf(uint64_t rows, auto&& value_at) {
-  std::vector<Value> values;
-  values.reserve(rows);
-  for (uint64_t row = 0; row != rows; ++row) {
-    values.push_back(value_at(row));
-  }
-  return values;
-}
-
 Value Number(uint64_t value) {
   return Value::BIGINT(static_cast<int64_t>(value));
-}
-
-void WriteTable(const tests::IndexDir& dir, std::string_view name,
-                const Table& table, uint32_t group = kGroup) {
-  irs::ColWriter w{dir.Tracker(name)};
-  std::vector<irs::ColumnWriter*> writers;
-  for (size_t i = 0; i != table.size(); ++i) {
-    writers.push_back(&w.OpenColumn(
-      IdOf(i), table[i].type,
-      {.row_group_size = group, .compression = table[i].compression}));
-  }
-  for (size_t i = 0; i != table.size(); ++i) {
-    AppendRows(*writers[i], table[i].type, table[i].rows);
-  }
-  w.Commit(0);
-  dir.Seal(name, *w.TakeReader());
 }
 
 size_t Dependent(const irs::ColumnReader& column) {
@@ -122,40 +82,6 @@ size_t DependentOf(const irs::SegmentReader& reader, const Table& table) {
     }
   }
   return dependent;
-}
-
-void CheckReads(const ColumnUnderTest& c) {
-  ASSERT_EQ(c.Rows(), c.column.RowCount());
-  ASSERT_NO_FATAL_FAILURE(CheckWholeScan(c));
-  if (c.Type().IsNested()) {
-    return;
-  }
-  irs::ColumnReader::PointReader points{c.reader, c.column};
-  duckdb::Vector out{c.Type(), 1};
-  for (uint64_t row = 0; row < c.Rows(); row += 311) {
-    duckdb::FlatVector::ValidityMutable(out).Reset();
-    ASSERT_EQ(!c.rows[row].IsNull(), points.FetchRow(row, out, 0))
-      << "row " << row;
-    if (!c.rows[row].IsNull()) {
-      ASSERT_NO_FATAL_FAILURE(ExpectRow(c, out, 0, row));
-    }
-  }
-}
-
-void CheckTable(const irs::SegmentReader& reader, const Table& table,
-                bool every_read = false) {
-  irs::ReadContext context{reader};
-  for (size_t i = 0; i != table.size(); ++i) {
-    SCOPED_TRACE(table[i].name);
-    const auto* const column = reader.Column(IdOf(i));
-    ASSERT_NE(nullptr, column);
-    const ColumnUnderTest c{reader, context, *column, table[i].rows, kGroup};
-    if (every_read) {
-      ASSERT_NO_FATAL_FAILURE(CheckEveryRead(c));
-    } else {
-      ASSERT_NO_FATAL_FAILURE(CheckReads(c));
-    }
-  }
 }
 
 struct Source {
@@ -497,7 +423,7 @@ TEST_F(RelatedColumnsTest, ExceptionsInBlocksNoEstimateSawLoseNothing) {
                ? row + 1000000
                : user(row);
     };
-    const Table table{
+    Table table{
       {"user", LogicalType::BIGINT,
        RowsOf(kLarge, [&](uint64_t row) { return Number(Mix(user(row)) >> 1); })},
       {"a number", LogicalType::BIGINT,
@@ -509,8 +435,11 @@ TEST_F(RelatedColumnsTest, ExceptionsInBlocksNoEstimateSawLoseNothing) {
                 return Value{absl::StrCat("city ", Mix(key(row) + 3) % 50000)};
               })},
     };
+    for (auto& column : table) {
+      column.group = kLarge;
+    }
     tests::IndexDir dir{TestEnv::MemoryRoot()};
-    WriteTable(dir, kSeg, table, kLarge);
+    WriteTable(dir, kSeg, table);
     irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
     ASSERT_NO_FATAL_FAILURE(CheckTable(reader, table));
   }
@@ -636,37 +565,6 @@ TEST_F(RelatedColumnsTest, CopiedRowGroupsKeepReadingTheirSource) {
   }
 }
 
-irs::WrittenSegment OpenSegment(const tests::IndexDir& dir,
-                                std::string_view name, uint64_t id,
-                                uint32_t docs,
-                                const std::vector<irs::doc_id_t>& deleted) {
-  auto written =
-    tests::MakeSegment(id, docs, docs, 0, tests::MakeCsReader(dir, name));
-  if (!deleted.empty()) {
-    irs::DocumentMaskBuilder mask;
-    mask.AddSorted(deleted);
-    written.deleted =
-      std::make_shared<const irs::DocumentMask>(std::move(mask).Finish());
-  }
-  return written;
-}
-
-void CheckMerge(const tests::IndexDir& dir, const Table& expected,
-                std::span<const irs::SegmentView* const> segments) {
-  const auto merged = tests::column::MergeColumns(
-    dir, segments,
-    [&](irs::field_id id) {
-      return irs::ColumnOptions{.compression = expected[id - 1].compression};
-    },
-    kGroup);
-  if (expected.front().rows.empty()) {
-    ASSERT_FALSE(merged.segment);
-    return;
-  }
-  ASSERT_TRUE(merged.segment);
-  ASSERT_NO_FATAL_FAILURE(CheckTable(merged.segment->Reader(), expected));
-}
-
 TEST_F(RelatedColumnsTest, MergesKeepTheLiveRowsOfEveryColumn) {
   struct Deletes {
     std::string name;
@@ -695,33 +593,7 @@ TEST_F(RelatedColumnsTest, MergesKeepTheLiveRowsOfEveryColumn) {
     for (const auto& [name, is_deleted] : deletes) {
       SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(compression),
                                 ", deleted: ", name));
-      tests::IndexDir dir{TestEnv::MemoryRoot()};
-      WriteTable(dir, "a", first);
-      WriteTable(dir, "b", second);
-      Table expected;
-      for (size_t i = 0; i != first.size(); ++i) {
-        expected.push_back({first[i].name, first[i].type, {}, compression});
-      }
-      std::vector<irs::WrittenSegment> written;
-      for (const auto* const table : {&first, &second}) {
-        const auto rows = table->front().rows.size();
-        std::vector<irs::doc_id_t> deleted;
-        for (uint64_t row = 0; row != rows; ++row) {
-          if (is_deleted(row)) {
-            deleted.push_back(row);
-            continue;
-          }
-          for (size_t i = 0; i != expected.size(); ++i) {
-            expected[i].rows.push_back((*table)[i].rows[row]);
-          }
-        }
-        written.push_back(OpenSegment(dir, table == &first ? "a" : "b",
-                                      written.size() + 1000, rows, deleted));
-      }
-      const auto a = written[0].View();
-      const auto b = written[1].View();
-      const irs::SegmentView* const segments[] = {&a, &b};
-      ASSERT_NO_FATAL_FAILURE(CheckMerge(dir, expected, segments));
+      ASSERT_NO_FATAL_FAILURE(CheckMergedRows({first, second}, is_deleted));
     }
   }
 }
@@ -877,7 +749,8 @@ Table RandomTable(uint64_t seed) {
                                follows ? absl::StrCat(from) : ""),
                   shape.type,
                   {},
-                  kCompressions[gen() % 3]};
+                  kCompressions[gen() % 3],
+                  static_cast<uint32_t>(rows + seed % 3)};
     for (uint64_t row = 0; row != rows; ++row) {
       key[row] = follows ? keys[from][row] : Mix(row / run + salt) % distinct;
       if (gen() % 1000 < exceptions) {
@@ -898,7 +771,7 @@ TEST_F(RelatedColumnsTest, RandomTablesReadBack) {
     SCOPED_TRACE(absl::StrCat("seed ", seed));
     const auto table = RandomTable(seed);
     tests::IndexDir dir{TestEnv::MemoryRoot()};
-    WriteTable(dir, kSeg, table, table.front().rows.size() + seed % 3);
+    WriteTable(dir, kSeg, table);
     irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
     ASSERT_NO_FATAL_FAILURE(CheckTable(reader, table));
   }

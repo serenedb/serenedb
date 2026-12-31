@@ -52,7 +52,7 @@ class FullScanner::Distinct {
     const irs::SegmentView& segment,
     std::span<const irs::ColumnstoreProjection> projections,
     std::vector<irs::codecs::CodesPlace>& unread_codes,
-    irs::ColFilterChain& filters, irs::ReadContext& ctx, MaskPause pause) {
+    irs::ColFilterChain& filters, irs::ReadContext& ctx, WindowPause pause) {
     unread_codes.resize(projections.size());
     std::vector<Returned> returned;
     returned.reserve(projections.size());
@@ -91,7 +91,7 @@ class FullScanner::Distinct {
   }
 
   uint64_t ResumesAt() const noexcept { return _resume_at; }
-  MaskPause Pause() const noexcept { return _pause; }
+  WindowPause Pause() const noexcept { return _pause; }
 
   std::optional<irs::codecs::DistinctScan> Scan(
     uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
@@ -101,33 +101,29 @@ class FullScanner::Distinct {
       LocateReturned(row);
     }
     end = std::min(end, _blocks_end);
-    const bool goes_on = _join && row < _join->live_end;
-    const bool lists = !goes_on && GivesList();
-    const bool by_mask = _by_mask && row >= _pause.end;
-    if (!lists && !by_mask) {
-      WaitUntil(end);
-      return std::nullopt;
-    }
-    if (!_returned.empty() && !_returned.front().state) {
-      OpenReturned();
-    }
-    if (goes_on) {
-      end = std::min(end, _join->live_end);
-    } else if (!StopAtUpdatedRow(row, end)) {
-      return std::nullopt;
-    }
+    const bool has_windows = _has_runs && _active == 0;
+    const bool in_windows = has_windows && row >= _pause.end;
+    const bool lists = GivesList();
     std::optional<irs::codecs::DistinctScan> scanned;
+    if (lists || in_windows) {
+      if (!_returned.empty() && !_returned.front().state) {
+        OpenReturned();
+      }
+      if (!StopAtUpdatedRow(row, end)) {
+        return std::nullopt;
+      }
+    }
     if (lists) {
       scanned = ScanValues(row, end, most, output, read_ahead);
     }
-    if (!scanned && by_mask) {
+    if (!scanned && in_windows) {
       scanned = ScanWindows(row, end, most, output, read_ahead);
       if (row + scanned->rows < _pause.end) {
-        WaitUntil(_blocks_end);
+        _resume_at = std::min(_blocks_end, _pause.end);
       }
     }
     if (!scanned) {
-      WaitUntil(end);
+      _resume_at = has_windows ? std::min(end, _pause.end) : end;
       return std::nullopt;
     }
     for (auto& column : _returned) {
@@ -142,9 +138,6 @@ class FullScanner::Distinct {
   }
 
  private:
-  static constexpr auto kBits = irs::BitsRequired<uint64_t>();
-  static constexpr size_t kDeadWords = 16;
-
   struct Returned {
     const irs::ColumnReader* reader;
     const irs::ColumnPatch* patch;
@@ -157,18 +150,6 @@ class FullScanner::Distinct {
     uint64_t one_run_end = 0;
   };
 
-  struct Join {
-    irs::RunWindow window;
-    irs::RunWork work;
-    irs::WindowBits live;
-    uint64_t live_begin = 0;
-    uint64_t live_end = 0;
-    Returned* filtered = nullptr;
-    const irs::ColFilterChain::Col* filter = nullptr;
-    uint64_t filtered_end = 0;
-    uint64_t stretch_end = 0;
-  };
-
   Distinct(irs::ColFilterChain& filters, irs::ReadContext& ctx)
     : _filters{filters}, _ctx{ctx} {}
 
@@ -178,22 +159,13 @@ class FullScanner::Distinct {
 
   void LocateFilters(uint64_t& end) {
     _active = 0;
-    _can_throw = false;
-    _filtered = nullptr;
     for (const auto& filter : _filters.Cols()) {
       if (!filter.nested) {
         end = std::min<uint64_t>(end, filter.checked.end);
       }
-      if (filter.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-        continue;
-      }
-      ++_active;
-      _can_throw |= filter.column_state->can_throw;
-      for (auto& column : _returned) {
-        if (absl::c_linear_search(filter.output_slots, column.slot)) {
-          _filtered = &column;
-          _filter = &filter;
-        }
+      if (filter.verdict != duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
+        ++_active;
+        _filter = &filter;
       }
     }
   }
@@ -202,7 +174,7 @@ class FullScanner::Distinct {
     _blocks_begin = 0;
     _blocks_end = std::numeric_limits<uint64_t>::max();
     _changing.clear();
-    _by_mask = true;
+    bool has_runs = true;
     for (auto& column : _returned) {
       const auto window = column.reader->Locate(row, column.window);
       column.window = window;
@@ -211,20 +183,19 @@ class FullScanner::Distinct {
       column.constant = column.reader->HoldsOneValue(window.block);
       if (!column.constant) {
         _changing.push_back(&column);
-        _by_mask &= column.reader->SelectsByMask(window.block, column.output);
+        has_runs &= column.reader->RepeatsRuns(window.block, column.output);
       }
     }
     _has_deleted = DeletedIn(_blocks_begin, _blocks_end) != 0;
+    _has_runs = has_runs && !_has_deleted;
   }
 
-  bool FiltersValues() const {
-    if (!_filtered || _filtered->constant) {
-      return false;
-    }
-    const auto& block =
-      _filtered->reader->DataBlocks()[_filtered->window.block];
-    return !_can_throw || (_active == 1 && !_has_deleted && !_filtered->patch &&
-                           !block.statistics.CanHaveNull());
+  bool FiltersValues(const Returned& column) const {
+    const auto& block = column.reader->DataBlocks()[column.window.block];
+    return _active == 1 &&
+           absl::c_linear_search(_filter->output_slots, column.slot) &&
+           (!_filter->column_state->can_throw ||
+            (!column.patch && !block.statistics.CanHaveNull()));
   }
 
   bool GivesList() const {
@@ -234,8 +205,7 @@ class FullScanner::Distinct {
     const auto& column = *_changing.front();
     return _changing.size() == 1 && !_has_deleted &&
            column.reader->ListsValues(column.window.block, column.output) &&
-           (_active == 0 ||
-            (_active == 1 && _filtered == &column && FiltersValues()));
+           (_active == 0 || FiltersValues(column));
   }
 
   void OpenReturned() {
@@ -285,39 +255,38 @@ class FullScanner::Distinct {
                                         duckdb::idx_t most,
                                         duckdb::DataChunk& output,
                                         absl::FunctionRef<void()> read_ahead) {
-    if (!_join) {
-      _join = std::make_unique<Join>();
-    }
-    auto& window = _join->window;
     irs::codecs::DistinctScan scanned;
     for (auto at = row;
          at < end && at >= _pause.end && scanned.values < most;) {
-      if (at != window.Row()) {
-        if (const auto next = OpenWindow(at, end, most); next != at) {
-          at = next;
-          JudgeWork(at);
-          scanned.rows = at - row;
-          continue;
-        }
-      }
-      if (!window.IsGiven()) {
-        if (!window.Take(STANDARD_VECTOR_SIZE - scanned.values)) {
-          break;
-        }
-        read_ahead();
+      if (at != _window.Row()) {
+        _window.Open(at, end, _runs_pay ? 8 * most : STANDARD_VECTOR_SIZE);
         for (auto* column : _changing) {
-          const auto run_end = column->reader->SelectMask(
-            *column->state, window, output.data[column->slot], scanned.values);
-          column->one_run_end =
-            scanned.values == 0 || column->one_run_end == run_end ? run_end : 0;
+          column->reader->MarkChanges(*column->state, _window);
         }
-        scanned.values += window.Count();
-        if (!window.IsGiven()) {
-          break;
-        }
+        _window.Close();
       }
-      at = window.Next();
-      JudgeWork(at);
+      if (!_window.Take(STANDARD_VECTOR_SIZE - scanned.values)) {
+        break;
+      }
+      read_ahead();
+      for (auto* column : _changing) {
+        const auto run_end = column->reader->RepeatRuns(
+          *column->state, _window, output.data[column->slot], scanned.values);
+        column->one_run_end =
+          scanned.values == 0 || column->one_run_end == run_end ? run_end : 0;
+      }
+      scanned.values += _window.Count();
+      if (!_window.IsGiven()) {
+        break;
+      }
+      at = _window.Next();
+      _runs_pay = _window.RunsPay();
+      if (_runs_pay) {
+        _pause.length = 0;
+      } else {
+        _pause.end = at + _pause.length;
+        _pause.length = 2 * _pause.length + _window.Rows();
+      }
       scanned.rows = at - row;
     }
     for (const auto* column : _changing) {
@@ -329,135 +298,26 @@ class FullScanner::Distinct {
     return scanned;
   }
 
-  void WaitUntil(uint64_t row) {
-    _resume_at = _by_mask ? std::min(row, _pause.end) : row;
-  }
-
-  void JudgeWork(uint64_t row) {
-    auto& work = _join->work;
-    if (row < _join->live_end || work.rows == 0) {
-      return;
-    }
-    const bool paid = std::exchange(_runs_pay, work.Pays());
-    if (!_runs_pay) {
-      _pause.end = row + _pause.length;
-      _pause.length = 2 * _pause.length + work.rows;
-    } else if (work.live == work.rows) {
-      _pause.length = 0;
-    } else if (paid) {
-      _pause.length /= 2;
-    }
-    work = {};
-  }
-
-  uint64_t OpenWindow(uint64_t row, uint64_t end, duckdb::idx_t most) {
-    auto& window = _join->window;
-    const auto rows = _runs_pay ? 8 * most : STANDARD_VECTOR_SIZE;
-    uint64_t* live = nullptr;
-    if (_has_deleted || _active != 0) {
-      if (row >= _join->live_end) {
-        FindLiveRows(row, end, rows);
-      }
-      live = _join->live.data() + (row - _join->live_begin) / kBits;
-    }
-    window.Open(row, end, rows);
-    if (live) {
-      window.CutAt(_join->live_end);
-      auto dead_until = row;
-      if (_join->filter && row >= _join->filtered_end) {
-        auto& column = *_join->filtered;
-        const auto masked = column.reader->FilterMask(
-          *column.state, row, row % kBits,
-          static_cast<uint32_t>(window.End() - window.Begin()), live,
-          *_join->filter->column_state);
-        SDB_ASSERT(masked.known_until > row);
-        _join->filtered_end = masked.known_until;
-        dead_until = std::min(end, masked.same_until);
-      }
-      if (_join->filter) {
-        window.CutAt(_join->filtered_end);
-      }
-      if (row >= _join->stretch_end) {
-        const auto first =
-          window.Begin() + irs::NextSetBit(live, row % kBits, window.Words());
-        if (first >= window.End()) {
-          return std::max(window.End(), dead_until);
-        }
-        if (first - row >= kBits) {
-          return first;
-        }
-        size_t words = 1;
-        for (size_t word = 1;
-             word < window.Words() && word < words + kDeadWords; ++word) {
-          if (live[word] != 0) {
-            words = word + 1;
-          }
-        }
-        window.CutAt(window.Begin() + words * kBits -
-                     std::countl_zero(live[words - 1]));
-        _join->stretch_end = window.End();
-      }
-      window.CutAt(_join->stretch_end);
-    }
-    for (auto* column : _changing) {
-      column->reader->MarkChanges(*column->state, window);
-    }
-    window.Keep(live, _join->work);
-    return row;
-  }
-
-  void FindLiveRows(uint64_t row, uint64_t end, uint64_t rows) {
-    auto& live = _join->live;
-    const auto begin = row - row % kBits;
-    const bool follows =
-      row == _join->window.Next() && begin >= _join->live_end;
-    end = std::min(end, begin + std::clamp<uint64_t>(rows, STANDARD_VECTOR_SIZE,
-                                                     irs::kWindowRows));
-    _join->live_begin = begin;
-    _join->live_end = end;
-    _join->work = {.rows = end - row};
-    if (_has_deleted) {
-      live.fill(0);
-      _deleted->Words(begin / kBits, live);
-      absl::c_transform(live, live.begin(), std::bit_not{});
-    } else {
-      live.fill(~uint64_t{0});
-    }
-    if (!follows) {
-      live[0] &= irs::HeadMask(row - begin);
-    }
-    const auto words = irs::math::DivCeil64(end - begin, kBits);
-    live[words - 1] &= irs::TailMask(end - begin);
-    _join->filtered = _filtered;
-    _join->filter = FiltersValues() ? _filter : nullptr;
-    if (_active > size_t{_join->filter != nullptr}) {
-      _filters.FilterMask(begin, live.data(), live.data(), words,
-                          _join->filter);
-    }
-  }
-
   irs::ColFilterChain& _filters;
   irs::ReadContext& _ctx;
   const irs::DocumentMask* _deleted = nullptr;
   std::vector<Returned> _returned;
   std::vector<Returned*> _changing;
-  Returned* _filtered = nullptr;
   const irs::ColFilterChain::Col* _filter = nullptr;
   size_t _active = 0;
-  bool _can_throw = false;
-  bool _by_mask = false;
+  bool _has_runs = false;
   bool _has_deleted = false;
   uint64_t _blocks_begin = 0;
   uint64_t _blocks_end = 0;
-  std::unique_ptr<Join> _join;
+  irs::RunWindow _window;
   uint64_t _resume_at = 0;
-  MaskPause _pause;
+  WindowPause _pause;
   bool _runs_pay = false;
 };
 
 FullScanner::~FullScanner() = default;
 
-MaskPause FullScanner::PauseFrom(uint64_t row) const noexcept {
+WindowPause FullScanner::PauseFrom(uint64_t row) const noexcept {
   if (!_distinct) {
     return {};
   }
@@ -472,7 +332,7 @@ FullScanner::FullScanner(
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
   irs::ColFilterStateCache& states, bool share_payloads, double read_share,
-  std::vector<irs::codecs::CodesPlace>* unread_codes, MaskPause pause)
+  std::vector<irs::codecs::CodesPlace>* unread_codes, WindowPause pause)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);

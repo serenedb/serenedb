@@ -37,7 +37,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   }
   const auto read_share = l.scanner ? l.scanner->ReadShare() : 0;
   const auto pause =
-    l.scanner ? l.scanner->PauseFrom(l.doc_cursor) : MaskPause{};
+    l.scanner ? l.scanner->PauseFrom(l.doc_cursor) : WindowPause{};
   if (l.scanner && l.scanner_seg != l.unit.seg && !g.Ordered()) {
     l.full_scanners[l.scanner_seg].reset();
   }
@@ -90,7 +90,7 @@ std::optional<duckdb::idx_t> ScanDistinct(ScanGlobalState& g,
                                           duckdb::DataChunk& output) {
   constexpr duckdb::idx_t kGrowth = 4;
   const auto most = l.next_chunk;
-  const auto largest = l.handed_rows < g.distinct_hint->limit
+  const auto largest = l.handed_rows < g.short_chunks_until
                          ? g.largest_chunk
                          : STANDARD_VECTOR_SIZE;
   l.next_chunk = std::min<duckdb::idx_t>(kGrowth * most, largest);

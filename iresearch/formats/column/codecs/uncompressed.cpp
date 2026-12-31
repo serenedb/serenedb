@@ -697,7 +697,7 @@ constexpr DecompressionFunction kStringLengths{
   .select = LengthSelect<O>,
   .fetch_rows = LengthFetchRows<O>,
   .codes_range = OffsetsEnd,
-  .ends_with_codes = true,
+  .reads_texts = false,
 };
 
 constexpr DecompressionFunction kStringDecompression{

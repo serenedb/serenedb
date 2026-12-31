@@ -143,17 +143,17 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=656, rows=491) Projections: 42
           PERFECT_HASH_GROUP_BY (est=656, rows=491) Groups: #0
-            TABLE_SCAN (est=48452, rows=492) Table: rep_gone_runs; Projections: r
+            TABLE_SCAN (est=48452, rows=32233) Table: rep_gone_runs; Projections: r
               Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=48413, rows=1702) Projections: 42
           HASH_GROUP_BY (est=48413, rows=1702) Groups: #0, #1; Unread Groups: #0, #1
-            TABLE_SCAN (est=48452, rows=1703) Table: rep_gone_runs; Projections: r, s
+            TABLE_SCAN (est=48452, rows=32643) Table: rep_gone_runs; Projections: r, s
               Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=9688, rows=279) Projections: 42
           HASH_GROUP_BY (est=9688, rows=279) Groups: #0, #1; Unread Groups: #0, #1
-            TABLE_SCAN (est=9690, rows=279) Table: rep_gone_runs; Projections: r, s
+            TABLE_SCAN (est=9690, rows=7805) Table: rep_gone_runs; Projections: r, s
               Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Column {Field: r; Check: (r >= 9) AND (r <= 93)}

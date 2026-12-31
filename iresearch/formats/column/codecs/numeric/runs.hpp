@@ -490,15 +490,25 @@ class RunsReader final : public FrameReader<T> {
     return runs;
   }
 
-  uint32_t SelectMask(uint32_t run, const uint64_t* ended,
-                      const PickedRows& picked, T* out) const noexcept {
-    const auto* values = _values.data() + run;
-    const auto runs = picked.listed.empty()
-                        ? SelectRuns(ended, picked.mask, values, out)
-                        : SelectRows(ended, picked.mask.size(), values, 0,
-                                     picked.listed, 0, out);
-    this->Rescale(out, picked.count);
-    return runs;
+  uint64_t MarkChanges(uint64_t row, uint32_t rows,
+                       uint64_t* changes) noexcept {
+    const auto pos = static_cast<uint32_t>(row - this->_begin);
+    _hint = RunOf(pos);
+    const auto next = MarkRunEnds(
+      _ends, _hint, pos,
+      static_cast<uint32_t>(std::min<uint64_t>(rows, this->_end - row)),
+      changes);
+    return next == _ends.size() ? this->_end : this->_begin + _ends[next];
+  }
+
+  uint64_t RepeatRuns(const uint64_t* changes, uint32_t count,
+                      T* out) noexcept {
+    const auto run = _hint;
+    numeric::ExpandRuns(changes, _values.data() + run, count, out);
+    this->Rescale(out, count);
+    const auto ended = static_cast<uint32_t>(CountBitRange(changes, 0, count));
+    _hint = std::min(run + ended, RunCount() - 1);
+    return ended == 0 ? this->_begin + _ends[run] : 0;
   }
 
   bool ShortRuns() const noexcept { return _short_runs; }

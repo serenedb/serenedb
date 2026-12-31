@@ -224,15 +224,6 @@ class PatchedColumnReader final : public ColumnReader {
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& scratch) const final;
-  codecs::MaskedRows FilterMask(ScanState& s, uint64_t row, uint32_t first_bit,
-                                uint32_t bits, uint64_t* mask,
-                                duckdb::TableFilterState& filter_state,
-                                bool may_decline) const final {
-    return _patch->Overlaps(row, row + bits - first_bit)
-             ? codecs::MaskedRows{}
-             : _patch_base->FilterMask(s, row, first_bit, bits, mask,
-                                       filter_state, may_decline);
-  }
   bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset) const final;
   bool ValidPoint(PointReader& reader, uint64_t row,

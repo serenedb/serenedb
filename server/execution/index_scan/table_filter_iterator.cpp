@@ -34,7 +34,6 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/formats/column/gather.hpp"
-#include "iresearch/formats/column/run_window.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/bitset/window.hpp"
@@ -344,6 +343,8 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
 }
 
 void ColFilterChain::FinishBind() {
+  // Filter-only columns (not projected) decode into a cache-owned scratch just
+  // to evaluate the predicate.
   for (auto& c : _cols) {
     if (c.split && c.output_slots.empty()) {
       c.column = c.split->input;
@@ -352,6 +353,11 @@ void ColFilterChain::FinishBind() {
     c.column_filter = derived ? c.split->filter.get() : c.filter;
     c.column_state =
       derived ? &_states->State(*_context, *c.column_filter) : c.state;
+    if (c.output_slots.empty()) {
+      c.scratch = &_states->Scratch(
+        *c.column_filter,
+        c.column.Type(c.extract ? *c.extract_type : c.reader->Type()));
+    }
     if (c.nested && (!c.output_slots.empty() || c.state->can_throw)) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }
@@ -366,38 +372,12 @@ void ColFilterChain::FinishBind() {
     const auto& c = _cols.front();
     auto* executor = c.state->executor;
     if (executor->FiltersMasks() && !c.nested && !c.list_like &&
-        !c.row_gather && !c.extract && !c.column.Derived() &&
-        c.null_check == NullCheckKind::None) {
+        !c.row_gather && !c.extract && c.output_slots.empty() &&
+        !c.column.Derived() && c.null_check == NullCheckKind::None) {
       _dense = executor;
     }
   }
   _point_reads = ClassifyPointReads();
-}
-
-IRS_FORCE_INLINE void ColFilterChain::JudgeBlock(Col& c, uint64_t row,
-                                                 bool again) {
-  const bool stale = row >= c.checked.end || row < c.checked.begin;
-  if (stale) {
-    c.checked = c.reader->Locate(row, c.checked);
-    c.by_mask = c.reader->FiltersByMask(c.checked.block, c.scan.column);
-  }
-  if (stale || again) {
-    const auto& stats = c.reader->DataBlocks()[c.checked.block].statistics;
-    c.verdict = c.expr->CheckStatistics(stats, *c.state);
-  }
-}
-
-IRS_FORCE_INLINE duckdb::Vector& ColFilterChain::TargetOf(
-  Col& c, duckdb::DataChunk* output) {
-  if (c.Fills(output)) {
-    return output->data[c.output_slots.front()];
-  }
-  if (!c.scratch) {
-    c.scratch = &_states->Scratch(
-      *c.column_filter,
-      c.column.Type(c.extract ? *c.extract_type : c.reader->Type()));
-  }
-  return c.scratch->Reset();
 }
 
 void ColFilterChain::OrderFilters() {
@@ -439,8 +419,8 @@ duckdb::idx_t ColFilterChain::ApplyAgain(Col& f, duckdb::idx_t span,
                                          duckdb::SelectionVector& sel,
                                          duckdb::idx_t survivors,
                                          duckdb::DataChunk* output) {
-  auto& values =
-    f.Fills(output) ? output->data[f.output_slots.front()] : f.scratch->vector;
+  auto& values = f.output_slots.empty() ? f.scratch->vector
+                                        : output->data[f.output_slots.front()];
   f.state->speculative = false;
   if (!f.nested) {
     return codecs::FilterRows(sel, values, *f.state, span, survivors);
@@ -489,7 +469,11 @@ duckdb::idx_t ColFilterChain::DenseMask(
       std::min<uint64_t>(STANDARD_VECTOR_SIZE, end - row));
     auto* chunk = mask + (row - first) / 64;
     const auto chunk_words = (n + 63) / 64;
-    JudgeBlock(f, row);
+    if (row >= f.checked.end || row < f.checked.begin) {
+      f.checked = f.reader->Locate(row, f.checked);
+      const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
+      f.verdict = f.expr->CheckStatistics(stats, *f.state);
+    }
     const auto z = row + n <= f.checked.end
                      ? f.verdict
                      : duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
@@ -502,7 +486,7 @@ duckdb::idx_t ColFilterChain::DenseMask(
       chunk[chunk_words - 1] &= TailMask(n);
       kept = CountBits(chunk, chunk_words);
     } else {
-      auto& values = TargetOf(f, nullptr);
+      auto& values = f.scratch->Reset();
       f.reader->Scan(f.scan, values, n);
       values.Flatten();
       _dense->FilterMask(values, n, chunk);
@@ -525,16 +509,15 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
                                     duckdb::idx_t survivors,
                                     duckdb::DataChunk* output) {
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
-  if (f.narrowed) {
-    return survivors;
-  }
   f.deferred = false;
   // The cached verdict is trusted even for dynamic filters: DeadUntil
   // re-evaluates them per window on every scan path, and a dynamic bound
   // only tightens -- every dynamic filter is advisory (prune-only), so a
   // one-window-stale verdict merely under-prunes, never drops a live row.
-  if (!f.nested) {
-    JudgeBlock(f, anchor);
+  if (!f.nested && (anchor >= f.checked.end || anchor < f.checked.begin)) {
+    f.checked = f.reader->Locate(anchor, f.checked);
+    const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
+    f.verdict = f.expr->CheckStatistics(stats, *f.state);
   }
   // A window crossing the block boundary cannot use the block's verdict.
   const auto z = anchor + span <= f.checked.end
@@ -547,7 +530,7 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
     // Nothing to evaluate this window; a projected filter column instead
     // materializes the final survivors in FinishOutputs (dense gather, no
     // predicate).
-    f.deferred = f.Fills(output);
+    f.deferred = !f.output_slots.empty();
     return survivors;
   }
   if (f.nested) {
@@ -565,14 +548,16 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
       }
       gather_span = sel.get_index(survivors - 1) + 1;
     }
-    const bool keeps_rows = f.Fills(output) || f.state->speculative;
+    const bool projected = !f.output_slots.empty();
+    const bool keeps_rows = projected || f.state->speculative;
     if (keeps_rows) {
       std::memcpy(f.gathered.data(), sel.data(),
                   survivors * sizeof(duckdb::sel_t));
       f.gathered_count = survivors;
     }
     const auto& rows = keeps_rows ? f.gathered : sel;
-    auto& values = TargetOf(f, output);
+    auto& values =
+      projected ? output->data[f.output_slots.front()] : f.scratch->Reset();
     if (f.list_like) {
       duckdb::ListVector::SetListSize(values, 0);
     }
@@ -593,12 +578,12 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
   // The validity-only null-check evaluation produces no values, so it is
   // for filter-only columns; a projected null-check column decodes into its
   // output slot like any other filter column (it must materialize anyway).
-  const bool filter_only = !f.Fills(output);
+  const bool filter_only = f.output_slots.empty();
   const auto null_check = filter_only ? f.null_check : irs::NullCheckKind::None;
-  f.scan.st.filter_only = filter_only;
+  auto& target =
+    filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
   return f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
-                                *f.column_state, null_check,
-                                TargetOf(f, output));
+                                *f.column_state, null_check, target);
 }
 
 duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
@@ -885,21 +870,16 @@ duckdb::idx_t ColFilterChain::WalkMask(
     uint64_t last = off;
     bool more = true;
     for (;;) {
-      if (const auto rows = static_cast<uint32_t>(std::popcount(word));
-          rows > kSparseWordBits) {
+      if (word == ~uint64_t{0}) {
         const uint64_t first = (w - 1) * 64;
         if (first + 64 <= limit && first + 64 - off <= STANDARD_VECTOR_SIZE) {
           auto* const sel = _sel.data() + run;
           const auto rel = static_cast<uint32_t>(first - off);
-          if (word == ~uint64_t{0}) {
-            for (uint32_t i = 0; i < 64; ++i) {
-              sel[i] = rel + i;
-            }
-          } else {
-            MaterializeBits(rel, word, sel);
+          for (uint32_t i = 0; i < 64; ++i) {
+            sel[i] = rel + i;
           }
-          run += rows;
-          last = first + 63 - std::countl_zero(word);
+          run += 64;
+          last = first + 63;
           word = 0;
           if (!load()) {
             more = false;
@@ -947,84 +927,18 @@ duckdb::idx_t ColFilterChain::CountMask(irs::doc_id_t base, uint64_t* mask,
   return WalkMask<false>(base, mask, words, {});
 }
 
-bool ColFilterChain::FilterRuns(Col& f, uint64_t base, uint64_t* mask,
-                                duckdb::idx_t words) {
-  while (words != 0 && mask[words - 1] == 0) {
-    --words;
-  }
-  if (words == 0) {
-    return true;
-  }
-  const auto first = NextSetBit(mask, 0, static_cast<uint32_t>(words));
-  const auto last = words * 64 - std::countl_zero(mask[words - 1]);
-  if (last - first > kWindowRows || base + last > f.reader->RowCount() ||
-      base + last > f.reader->RowGroupEnd(base + first)) {
-    return false;
-  }
-  for (uint64_t at = first; at < last;) {
-    const auto masked = f.reader->FilterMask(
-      f.scan, base + at, at % 64, static_cast<uint32_t>(at % 64 + last - at),
-      mask + at / 64, *f.column_state, at == first);
-    if (masked.known_until == 0) {
-      return false;
-    }
-    at = masked.known_until - base;
-  }
-  return true;
-}
-
 duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
-                                         uint64_t* out, duckdb::idx_t words,
-                                         const Col* applied) {
+                                         uint64_t* out, duckdb::idx_t words) {
   if (Empty()) {
     // Only the computed-score filter is bound, and it has already cleared its
     // own bits; what is left is the answer.
     SDB_ASSERT(in == out);
     return CountBits(in, words);
   }
-  constexpr duckdb::idx_t kVectorWords =
-    STANDARD_VECTOR_SIZE / BitsRequired<uint64_t>();
-  bool narrows = applied;
-  for (auto& f : _cols) {
-    if (!f.nested && static_cast<uint64_t>(base) < f.reader->RowCount()) {
-      JudgeBlock(f, base);
-    }
-    narrows |= f.by_mask;
+  if (_dense && AllWordsSet(in, words)) {
+    return DenseMask<true>(base, in, words, out);
   }
-  auto left = _cols.size() + _rows.size();
-  if (narrows) {
-    if (in != out) {
-      std::copy_n(in, words, out);
-      in = out;
-    }
-    for (auto& f : _cols) {
-      f.narrowed = &f == applied ||
-                   (f.by_mask && (left == 1 || !f.column_state->can_throw) &&
-                    FilterRuns(f, base, out, words));
-      left -= f.narrowed;
-    }
-  }
-  const auto is_dense = [&](duckdb::idx_t w) {
-    return _dense && AllWordsSet(in + w, std::min(kVectorWords, words - w));
-  };
-  duckdb::idx_t total = left == 0 ? CountBits(out, words) : 0;
-  for (duckdb::idx_t w = left == 0 ? words : 0; w < words;) {
-    const auto first = w;
-    const bool dense = is_dense(w);
-    do {
-      w += kVectorWords;
-    } while (w < words && is_dense(w) == dense);
-    const auto row = base + static_cast<doc_id_t>(first * 64);
-    const auto some = std::min(w, words) - first;
-    total += dense ? DenseMask<true>(row, in + first, some, out + first)
-                   : WalkMask<true>(row, in + first, some, out + first);
-  }
-  if (narrows) {
-    for (auto& f : _cols) {
-      f.narrowed = false;
-    }
-  }
-  return total;
+  return WalkMask<true>(base, in, words, out);
 }
 
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
@@ -1051,7 +965,14 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
     if (f.nested || row >= f.reader->RowCount()) {
       continue;
     }
-    JudgeBlock(f, row, f.is_dynamic);
+    const bool stale = row >= f.checked.end || row < f.checked.begin;
+    if (f.is_dynamic || stale) {
+      if (stale) {
+        f.checked = f.reader->Locate(row, f.checked);
+      }
+      const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
+      f.verdict = f.expr->CheckStatistics(stats, *f.state);
+    }
     if (ZoneDead(f.verdict)) {
       dead_end = std::max<uint64_t>(dead_end, f.checked.end);
     }

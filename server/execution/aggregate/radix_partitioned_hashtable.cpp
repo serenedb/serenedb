@@ -983,6 +983,7 @@ void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
   grown_capacity = 0;
   new_part_before_growth = 0;
   adapted = gstate.config.GrowsTables();
+  ht->KeepLookups(adapted);
   if (!adapted) {
     // Not using grow strategy, so we enable the HLL to potentially adapt later
     ht->EnableHLL(true);

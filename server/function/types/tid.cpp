@@ -32,6 +32,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/function/types/cast.hpp"
 
 namespace irs::pg {
@@ -68,11 +69,6 @@ bool TidToText(duckdb::Vector& source, duckdb::Vector& result,
 
 std::optional<irs::pg::SqlErrorData> TryParseTid(std::string_view text,
                                                  int64_t& tid) {
-  const auto error = [&] {
-    return SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("invalid input syntax for type tid: \"", text, "\""));
-  };
   std::array<size_t, 2> coords{};
   size_t found = 0;
   for (size_t i = 0;
@@ -82,7 +78,7 @@ std::optional<irs::pg::SqlErrorData> TryParseTid(std::string_view text,
     }
   }
   if (found != coords.size()) {
-    return error();
+    return InvalidSyntax("tid", text);
   }
   int64_t block = 0;
   const auto block_text = text.substr(coords[0]);
@@ -91,14 +87,14 @@ std::optional<irs::pg::SqlErrorData> TryParseTid(std::string_view text,
       block_text[*block_end] != ',' ||
       block < std::numeric_limits<int32_t>::min() ||
       block > std::numeric_limits<uint32_t>::max()) {
-    return error();
+    return InvalidSyntax("tid", text);
   }
   uint16_t offset = 0;
   const auto offset_text = text.substr(coords[1]);
   const auto offset_end = NumberEnd(offset_text, offset);
   if (!offset_end || *offset_end == offset_text.size() ||
       offset_text[*offset_end] != ')') {
-    return error();
+    return InvalidSyntax("tid", text);
   }
   tid = (static_cast<int64_t>(static_cast<uint32_t>(block)) << kOffsetBits) |
         static_cast<int64_t>(offset);

@@ -5252,7 +5252,7 @@ TEST(ColNumericKernelsTest, ExpandsRunsFromAnyRowOverAnyCount) {
   check.template operator()<uint64_t>();
 }
 
-TEST(ColNumericKernelsTest, MarksEndsInWindowsThatBeginBeforeTheirFrame) {
+TEST(ColNumericKernelsTest, MarksTheEndsOfRunsFromAnyRow) {
   constexpr uint32_t kRows = 5 * STANDARD_VECTOR_SIZE;
   for (const uint64_t longest : {1, 6, 40, 700}) {
     std::vector<uint32_t> ends;
@@ -5261,16 +5261,20 @@ TEST(ColNumericKernelsTest, MarksEndsInWindowsThatBeginBeforeTheirFrame) {
       const auto length = 1 + Mix(ends.size() * 31 + longest) % longest;
       ends.push_back(std::min<uint32_t>(last + length, kRows));
     }
-    for (const uint32_t before : {0U, 1U, 13U, 63U}) {
-      for (const uint32_t rows : {64U, 100U, 2048U, 2111U, 8192U}) {
+    for (const uint32_t begin : {0U, 1U, 13U, 63U, 2048U}) {
+      for (const uint32_t rows : {1U, 64U, 100U, 2048U, 2111U, 8192U}) {
         SCOPED_TRACE(testing::Message()
-                     << longest << " " << before << " " << rows);
+                     << longest << " " << begin << " " << rows);
+        size_t run = 0;
+        while (ends[run] <= begin) {
+          ++run;
+        }
         std::vector<uint64_t> ended(kRows / 64 + 1, ~uint64_t{0});
         const auto next = irs::codecs::numeric::MarkRunEnds(
-          std::span<const uint32_t>{ends}, 0, 0U - before, rows, ended.data());
-        size_t run = 0;
+          std::span<const uint32_t>{ends}, static_cast<uint32_t>(run), begin,
+          rows, ended.data());
         for (uint32_t row = 0; row != rows; ++row) {
-          const bool ends_here = ends[run] + before == row + 1;
+          const bool ends_here = ends[run] == begin + row + 1;
           ASSERT_EQ(ended[row / 64] >> row % 64 & 1, ends_here) << row;
           run += ends_here;
         }
@@ -5511,58 +5515,6 @@ TEST(ColNumericKernelsTest, UnshufflesAndWidensInOnePass) {
       }
     }
   };
-  check.template operator()<uint16_t>();
-  check.template operator()<uint32_t>();
-  check.template operator()<uint64_t>();
-}
-
-TEST(ColNumericKernelsTest, SelectsTheValueOfEveryChosenRow) {
-  constexpr size_t kWords = STANDARD_VECTOR_SIZE / 64;
-  const auto check = []<typename U>() {
-    for (const uint64_t longest : {1, 2, 9, 40, 700}) {
-      for (const uint64_t skipped_from : {0, 3, 17, 32}) {
-        for (const uint64_t one_in : {1, 2, 7, 60}) {
-          SCOPED_TRACE(testing::Message() << sizeof(U) << " " << longest << " "
-                                          << skipped_from << " " << one_in);
-          std::array<uint64_t, kWords> ended{};
-          std::array<uint64_t, kWords> chosen{};
-          std::vector<U> values{static_cast<U>(Mix(longest))};
-          std::vector<duckdb::sel_t> rows;
-          std::vector<U> expected;
-          for (duckdb::sel_t row = 0; row != kWords * 64; ++row) {
-            const bool ends = Mix(row * 131 + longest) % longest == 0;
-            const bool is_chosen = row / 64 < skipped_from
-                                     ? ends || Mix(row + one_in) % 9 == 0
-                                     : Mix(row * 31 + one_in) % one_in == 0;
-            ended[row / 64] |= uint64_t{ends} << row % 64;
-            chosen[row / 64] |= uint64_t{is_chosen} << row % 64;
-            if (is_chosen) {
-              rows.push_back(row);
-              expected.push_back(values.back());
-            }
-            if (ends) {
-              values.push_back(static_cast<U>(Mix(values.size() * 977)));
-            }
-          }
-          values.resize(values.size() + irs::codecs::numeric::kRunPad);
-          for (const bool listed : {false, true}) {
-            std::vector<U> out(expected.size() + 1, U{0x5a});
-            const auto runs =
-              listed
-                ? irs::codecs::numeric::SelectRows(
-                    ended.data(), kWords, values.data(), 0, rows, 0, out.data())
-                : irs::codecs::numeric::SelectRuns(ended.data(), chosen,
-                                                   values.data(), out.data());
-            EXPECT_EQ(runs, irs::CountBits(ended.data(), kWords));
-            EXPECT_EQ(out.back(), U{0x5a});
-            out.pop_back();
-            EXPECT_EQ(out, expected);
-          }
-        }
-      }
-    }
-  };
-  check.template operator()<uint8_t>();
   check.template operator()<uint16_t>();
   check.template operator()<uint32_t>();
   check.template operator()<uint64_t>();

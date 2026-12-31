@@ -162,17 +162,17 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=662, rows=496) Projections: 42
           PERFECT_HASH_GROUP_BY (est=662, rows=496) Groups: #0
-            TABLE_SCAN (est=65435, rows=22962) Table: rep_new_runs; Projections: r
+            TABLE_SCAN (est=65435, rows=35026) Table: rep_new_runs; Projections: r
               Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=65383, rows=2133) Projections: 42
           HASH_GROUP_BY (est=65383, rows=2133) Groups: #0, #1; Unread Groups: #0, #1
-            TABLE_SCAN (est=65435, rows=24036) Table: rep_new_runs; Projections: r, s
+            TABLE_SCAN (est=65435, rows=35795) Table: rep_new_runs; Projections: r, s
               Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=8671, rows=15) Projections: 42
           PERFECT_HASH_GROUP_BY (est=8671, rows=15) Groups: #0, #1
-            TABLE_SCAN (est=13087, rows=703) Table: rep_new_runs; Projections: n, z
+            TABLE_SCAN (est=13087, rows=3300) Table: rep_new_runs; Projections: n, z
               Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Column {Field: n; Check: (n >= 9) AND (n <= 23)}

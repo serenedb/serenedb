@@ -188,12 +188,13 @@ bool KnownTypesDecide(std::span<const FunctionSignature* const> signatures,
 
 optional_idx InferAndChoose(
   std::span<const FunctionSignature* const> signatures,
-  std::span<const ArgumentType> arguments) {
+  std::span<const ArgumentType> arguments, Inference inference) {
   const auto positional = PositionalCount(arguments);
   const auto shared = SharedType(arguments.first(positional));
   ArgumentTypes assumed{arguments.begin(), arguments.end()};
   if (shared.IsValid() &&
-      KnownTypesDecide(signatures, arguments.first(positional))) {
+      (inference == Inference::Operator ||
+       KnownTypesDecide(signatures, arguments.first(positional)))) {
     for (auto& argument : assumed) {
       if (argument.name.empty() && argument.type->IsUnknown()) {
         argument.type = &shared;
@@ -429,9 +430,10 @@ idx_t OverloadCost(const FunctionSignature& signature,
 
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                           std::span<const ArgumentType> arguments,
-                          bool infer_parameters) {
-  const auto chosen =
-    infer_parameters ? InferAndChoose(cheapest, arguments) : optional_idx{};
+                          Inference inference) {
+  const auto chosen = inference == Inference::None
+                        ? optional_idx{}
+                        : InferAndChoose(cheapest, arguments, inference);
   if (!chosen.IsValid()) {
     throw irs::ParameterNotResolved{};
   }

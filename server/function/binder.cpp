@@ -123,15 +123,19 @@ bool HasAnUnknownValue(const Expression& argument) {
          argument.GetExpressionClass() != ExpressionClass::BOUND_PARAMETER;
 }
 
+Inference InferenceOf(bool is_operator) {
+  return is_operator ? Inference::Operator : Inference::Function;
+}
+
 template<typename T>
 optional_idx ChooseForCall(
   ClientContext& context, const FunctionSet<T>& functions,
   const std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>&
     arguments,
-  std::unique_ptr<irs::pg::SqlErrorData>& error) {
+  std::unique_ptr<irs::pg::SqlErrorData>& error,
+  Inference inference = Inference::Function) {
   ArgumentTypes types;
   types.reserve(arguments.size());
-  bool infer_parameters = true;
   for (const auto& [name, argument] : arguments) {
     if (name.empty() && !types.empty() && !types.back().name.empty()) {
       THROW_SQL_ERROR(
@@ -141,10 +145,12 @@ optional_idx ChooseForCall(
         CURSOR_POS(argument->GetQueryLocation()));
     }
     types.push_back(ArgumentTypeOf(name, *argument));
-    infer_parameters &= !HasAnUnknownValue(*argument);
+    if (HasAnUnknownValue(*argument)) {
+      inference = Inference::None;
+    }
   }
   return ChooseOverload(context, functions.name, functions, types, error,
-                        infer_parameters);
+                        inference);
 }
 
 bool TakesAliasesAsNames(const ScalarFunctionSet& functions) {
@@ -1361,10 +1367,11 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   for (const auto& child : children) {
     types.push_back(ArgumentTypeOf({}, *child));
   }
-  const bool infer_parameters = absl::c_none_of(
+  const bool has_unknown_value = absl::c_any_of(
     children, [](const auto& child) { return HasAnUnknownValue(*child); });
-  const auto chosen = ChooseOverload(_context, functions.name, functions, types,
-                                     error, infer_parameters);
+  const auto chosen = ChooseOverload(
+    _context, functions.name, functions, types, error,
+    has_unknown_value ? Inference::None : InferenceOf(is_operator));
   if (!chosen.IsValid()) {
     return nullptr;
   }
@@ -1390,7 +1397,8 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
       }
     }
   }
-  const auto chosen = ChooseForCall(_context, functions, arguments, error);
+  const auto chosen = ChooseForCall(_context, functions, arguments, error,
+                                    InferenceOf(is_operator));
   if (!chosen.IsValid()) {
     return nullptr;
   }

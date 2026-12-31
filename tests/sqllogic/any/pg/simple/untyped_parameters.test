@@ -64,6 +64,10 @@ statement ok
 PREPARE up_numbers AS SELECT abs($1), floor($2), ceil($3), round($4);
 
 
+statement ok
+PREPARE up_power AS SELECT $1 ^ 2::float8, 2::float8 ^ $2;
+
+
 query
 SELECT name, array_to_string(parameter_types, ', ') AS parameters, array_to_string(result_types, ', ') AS results FROM pg_prepared_statements WHERE name LIKE 'up\_%' ORDER BY name;
 ----
@@ -75,6 +79,7 @@ up_late	double precision	text
 up_new	integer, text, text[]	integer, text, text[]
 up_numbers	double precision, double precision, double precision, double precision	double precision, double precision, double precision, double precision
 up_other_rows	bigint, integer	text
+up_power	double precision, double precision	double precision, double precision
 up_prepend	text[]	text[]
 up_rows	integer, text, integer, text	text
 up_score	integer[], integer	integer[]

@@ -713,7 +713,8 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
   std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen =
     arguments.in_out
-      ? binder.BindFunction(name, functions, arguments.input_types, error, true)
+      ? binder.BindFunction(name, functions, arguments.input_types, error,
+                            Inference::Function)
       : binder.BindFunction(name, functions, arguments.positional,
                             arguments.named, parameters, named_parameters,
                             error);

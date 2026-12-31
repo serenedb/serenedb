@@ -70,9 +70,9 @@ class FunctionBinder {
                             const FunctionSet<T>& functions,
                             std::span<const LogicalType> arguments,
                             std::unique_ptr<irs::pg::SqlErrorData>& error,
-                            bool infer_parameters = false) const {
+                            Inference inference = Inference::None) const {
     return ChooseOverload(_context, name, functions, ArgumentTypesOf(arguments),
-                          error, infer_parameters);
+                          error, inference);
   }
 
   template<typename T>

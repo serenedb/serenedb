@@ -1008,14 +1008,17 @@ static bool TryGetMaxLogicalTypeInternal(
   LogicalTypeResolver& logical_type_resolver, const LogicalType& left,
   const LogicalType& right, LogicalType& result);
 
-class ForceLogicalTypeResolver : public LogicalTypeResolver {
+static LogicalType ForceMaxLogicalTypeInternal(
+  LogicalTypeResolver& logical_type_resolver, const LogicalType& left,
+  const LogicalType& right);
+
+class ForceLogicalTypeResolver final : public LogicalTypeResolver {
  public:
   using LogicalTypeResolver::LogicalTypeResolver;
 
   bool Operation(const LogicalType& left, const LogicalType& right,
-                 LogicalType& result) override {
-    result = context ? LogicalType::ForceMaxLogicalType(*context, left, right)
-                     : LogicalType::DefaultForceMaxLogicalType(left, right);
+                 LogicalType& result) final {
+    result = ForceMaxLogicalTypeInternal(*this, left, right);
     return true;
   }
 };
@@ -1133,8 +1136,8 @@ static bool TryGetMaxLogicalTypeInternal(
 bool LogicalType::TryGetMaxLogicalType(ClientContext& context,
                                        const LogicalType& left,
                                        const LogicalType& right,
-                                       LogicalType& result) {
-  TryGetLogicalTypeResolver logical_type_resolver(&context);
+                                       LogicalType& result, bool is_equality) {
+  TryGetLogicalTypeResolver logical_type_resolver(&context, is_equality);
   return TryGetMaxLogicalTypeInternal(logical_type_resolver, left, right,
                                       result);
 }
@@ -1249,10 +1252,9 @@ static idx_t GetLogicalTypeScore(const LogicalType& type) {
 }
 
 static LogicalType ForceMaxLogicalTypeInternal(
-  optional_ptr<ClientContext> context, const LogicalType& left,
+  LogicalTypeResolver& logical_type_resolver, const LogicalType& left,
   const LogicalType& right) {
   LogicalType result;
-  ForceLogicalTypeResolver logical_type_resolver(context);
   if (TryGetMaxLogicalTypeInternal(logical_type_resolver, left, right,
                                    result)) {
     return result;
@@ -1268,13 +1270,16 @@ static LogicalType ForceMaxLogicalTypeInternal(
 
 LogicalType LogicalType::ForceMaxLogicalType(ClientContext& context,
                                              const LogicalType& left,
-                                             const LogicalType& right) {
-  return ForceMaxLogicalTypeInternal(&context, left, right);
+                                             const LogicalType& right,
+                                             bool is_equality) {
+  ForceLogicalTypeResolver logical_type_resolver(&context, is_equality);
+  return ForceMaxLogicalTypeInternal(logical_type_resolver, left, right);
 }
 
 LogicalType LogicalType::DefaultForceMaxLogicalType(const LogicalType& left,
                                                     const LogicalType& right) {
-  return ForceMaxLogicalTypeInternal(nullptr, left, right);
+  ForceLogicalTypeResolver logical_type_resolver(nullptr);
+  return ForceMaxLogicalTypeInternal(logical_type_resolver, left, right);
 }
 
 LogicalType LogicalType::MaxLogicalType(ClientContext& context,

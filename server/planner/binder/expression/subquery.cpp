@@ -222,6 +222,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
 
   auto result = std::make_unique<BoundSubqueryExpression>(return_type);
   if (expr.GetSubqueryType() == SubqueryType::ANY) {
+    const bool is_equality = TestsEquality(expr.GetComparisonType());
     // ANY comparison
     // cast child and subquery child to equivalent types
     // Special case: if we have a single struct child and multiple subquery
@@ -234,7 +235,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
       auto subquery_type = LogicalType::TUPLE(node.types);
       LogicalType compare_type;
       if (!LogicalType::TryGetMaxLogicalType(context, child_type, subquery_type,
-                                             compare_type)) {
+                                             compare_type, is_equality)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
           ERR_MSG("Cannot compare values of type ", child_type.ToString(),
@@ -260,8 +261,8 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
         auto child_type = ExpressionBinder::GetExpressionReturnType(*child);
         auto& subquery_type = node.types[child_idx];
         LogicalType compare_type;
-        if (!LogicalType::TryGetMaxLogicalType(context, child_type,
-                                               subquery_type, compare_type)) {
+        if (!LogicalType::TryGetMaxLogicalType(
+              context, child_type, subquery_type, compare_type, is_equality)) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
             ERR_MSG("Cannot compare values of type ", child_type.ToString(),

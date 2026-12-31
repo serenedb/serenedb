@@ -21,8 +21,9 @@ class ClientContext;
 
 class LogicalTypeResolver {
  public:
-  explicit LogicalTypeResolver(optional_ptr<ClientContext> context_p)
-    : context(context_p) {}
+  explicit LogicalTypeResolver(optional_ptr<ClientContext> context_p,
+                               bool is_equality = false)
+    : context(context_p), is_equality(is_equality) {}
   virtual ~LogicalTypeResolver() = default;
 
   virtual bool Operation(const LogicalType& left, const LogicalType& right,
@@ -30,6 +31,7 @@ class LogicalTypeResolver {
 
  public:
   optional_ptr<ClientContext> context;
+  const bool is_equality;
 };
 
 using combine_types_rule_function_t = bool (*)(LogicalTypeResolver& resolver,

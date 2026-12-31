@@ -1,0 +1,115 @@
+# A BIGNUM key is looked up in its index by every kind of whole number, and neighbours
+# that are the same DOUBLE are told apart.
+
+statement ok
+CREATE TABLE bkl_accounts (balance BIGNUM PRIMARY KEY, id INTEGER);
+
+
+statement ok
+INSERT INTO bkl_accounts SELECT '1000000000000000000000000'::BIGNUM + i, i FROM range(10) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM bkl_accounts WHERE balance = 1000000000000000000000003;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: bkl_accounts; Projections: id
+  Index Filter:
+    Term {Field: balance(key); Value: 1000000000000000000000003}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM bkl_accounts WHERE balance = 1000000000000000000000003::DECIMAL(25, 0);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: bkl_accounts; Projections: id
+  Index Filter:
+    Term {Field: balance(key); Value: 1000000000000000000000003}
+
+
+query
+SELECT id FROM bkl_accounts WHERE balance = 1000000000000000000000003::DECIMAL(25, 0);
+----
+id
+3
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM bkl_accounts WHERE balance IN (1000000000000000000000003::DECIMAL(25, 0), 1000000000000000000000005::DECIMAL(38, 0));
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Table: bkl_accounts; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: balance(key); Values: 1000000000000000000000003, 1000000000000000000000005}
+
+
+query
+SELECT id FROM bkl_accounts WHERE balance IN (1000000000000000000000003::DECIMAL(25, 0), 1000000000000000000000005::DECIMAL(38, 0), 7) ORDER BY id;
+----
+id
+3
+5
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM bkl_accounts WHERE balance > 1000000000000000000000007::DECIMAL(25, 0);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Table: bkl_accounts; Projections: id; Column Filter: (balance > 1000000000000000000000007)
+
+
+query
+SELECT id FROM bkl_accounts WHERE balance > 1000000000000000000000007::DECIMAL(25, 0) ORDER BY id;
+----
+id
+8
+9
+
+
+statement ok
+PREPARE bkl_by_balance(NUMERIC(25, 0)) AS SELECT id FROM bkl_accounts WHERE balance = $1;
+
+
+query
+EXECUTE bkl_by_balance(1000000000000000000000004);
+----
+id
+4
+
+
+statement ok
+DEALLOCATE bkl_by_balance;
+
+
+query
+SELECT id FROM bkl_accounts JOIN (VALUES (1000000000000000000000001::DECIMAL(25, 0)), (1000000000000000000000002)) wanted(amount) ON balance = amount ORDER BY id;
+----
+id
+1
+2
+
+
+# A type with fractional digits, such as a bare NUMERIC, finds the key too.
+query
+EXPLAIN (FORMAT compact) SELECT id FROM bkl_accounts WHERE balance = 1000000000000000000000006::NUMERIC;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: bkl_accounts; Projections: id
+  Index Filter:
+    Term {Field: balance(key); Value: 1000000000000000000000006}
+
+
+query
+SELECT id FROM bkl_accounts WHERE balance = 1000000000000000000000006::NUMERIC;
+----
+id
+6
+
+
+query
+SELECT id FROM bkl_accounts WHERE balance = ANY (ARRAY[1000000000000000000000006, 1000000000000000000000009]::NUMERIC[]) ORDER BY id;
+----
+id
+6
+9

@@ -1009,56 +1009,44 @@ void ParquetWriter::FlushNestedColumnStats(idx_t schema_idx, idx_t null_count,
 void ParquetWriter::FlushColumnStats(
   idx_t schema_idx, const duckdb_parquet::ColumnChunk& column,
   optional_ptr<ColumnWriterStatistics> writer_stats) {
-  if (stats_unifiers.empty()) {
+  if (stats_unifiers.empty() || !writer_stats) {
     return;
   }
 
   // push the stats of this column into the unifier
   auto& stats_unifier = stats_unifiers[schema_idx];
   auto& statistics = stats_unifier.statistics;
-  bool has_nan = false;
-  if (writer_stats && writer_stats->CanHaveNaN()) {
-    has_nan = writer_stats->HasNaN();
+  if (writer_stats->CanHaveNaN()) {
     // this is called once per row group: accumulate, so NaNs in earlier row
     // groups are not lost
     statistics.nan_count =
       statistics.nan_count.value_or(0) + writer_stats->GetNaNCount();
   }
-  if (column.meta_data.__isset.statistics) {
-    const auto& chunk_stats = column.meta_data.statistics;
-    if (has_nan && writer_stats->HasStats()) {
-      // if we have NaN values we have not written the min/max to the Parquet
-      // file BUT we can return them as part of RETURN STATS by fetching them
-      // from the stats directly
-      stats_unifier.UnifyMinMax(writer_stats->GetMin(), writer_stats->GetMax());
-      statistics.min_is_exact =
-        statistics.min_is_exact && writer_stats->MinIsExact();
-      statistics.max_is_exact =
-        statistics.max_is_exact && writer_stats->MaxIsExact();
-    } else if (chunk_stats.__isset.min_value && chunk_stats.__isset.max_value) {
-      stats_unifier.UnifyMinMax(chunk_stats.min_value, chunk_stats.max_value);
-      statistics.min_is_exact = statistics.min_is_exact &&
-                                chunk_stats.__isset.is_min_value_exact &&
-                                chunk_stats.is_min_value_exact;
-      statistics.max_is_exact = statistics.max_is_exact &&
-                                chunk_stats.__isset.is_max_value_exact &&
-                                chunk_stats.is_max_value_exact;
-    } else {
-      stats_unifier.all_min_max_set = false;
-    }
-    D_ASSERT(chunk_stats.__isset.null_count);
-    statistics.null_count += chunk_stats.null_count;
-    if (writer_stats && writer_stats->HasGeoStats()) {
-      const auto& geo_stats = *writer_stats->GetGeoStats();
-      if (statistics.geo_stats) {
-        statistics.geo_stats->Merge(geo_stats);
-      } else {
-        statistics.geo_stats = geo_stats;
-      }
-    }
-    *statistics.column_size_bytes += column.meta_data.total_compressed_size;
-    statistics.num_values += column.meta_data.num_values;
+  if (writer_stats->HasStats()) {
+    // if we have NaN values we have not written the min/max to the Parquet
+    // file BUT we can return them as part of RETURN STATS by fetching them
+    // from the stats directly
+    stats_unifier.UnifyMinMax(writer_stats->GetMinValue(),
+                              writer_stats->GetMaxValue());
+    statistics.min_is_exact =
+      statistics.min_is_exact && writer_stats->MinIsExact();
+    statistics.max_is_exact =
+      statistics.max_is_exact && writer_stats->MaxIsExact();
+  } else {
+    stats_unifier.all_min_max_set = false;
   }
+  if (writer_stats->HasGeoStats()) {
+    const auto& geo_stats = *writer_stats->GetGeoStats();
+    if (statistics.geo_stats) {
+      statistics.geo_stats->Merge(geo_stats);
+    } else {
+      statistics.geo_stats = geo_stats;
+    }
+  }
+  D_ASSERT(column.meta_data.statistics.__isset.null_count);
+  statistics.null_count += column.meta_data.statistics.null_count;
+  *statistics.column_size_bytes += column.meta_data.total_compressed_size;
+  statistics.num_values += column.meta_data.num_values;
 }
 
 void ParquetWriter::GatherWrittenStatistics(

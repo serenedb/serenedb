@@ -29,12 +29,10 @@ class ColumnWriterStatistics {
   virtual ~ColumnWriterStatistics() = default;
 
   virtual bool HasStats() { return false; }
-  virtual std::string GetMin() { return GetMinValue(); }
-  virtual std::string GetMax() { return GetMaxValue(); }
   virtual std::string GetMinValue() { return {}; }
   virtual std::string GetMaxValue() { return {}; }
+  virtual bool HasDeprecatedMinMax() { return true; }
   virtual bool CanHaveNaN() { return false; }
-  virtual bool HasNaN() { return false; }
   virtual idx_t GetNaNCount() { return 0; }
   virtual bool MinIsExact() { return true; }
   virtual bool MaxIsExact() { return true; }
@@ -80,12 +78,7 @@ class MinMaxStatistics : public ColumnWriterStatistics {
 template<typename SRC, typename T>
 class NumericStatisticsState : public MinMaxStatistics<T> {
  public:
-  std::string GetMin() override {
-    return NumericLimits<SRC>::IsSigned() ? this->GetMinValue() : std::string();
-  }
-  std::string GetMax() override {
-    return NumericLimits<SRC>::IsSigned() ? this->GetMaxValue() : std::string();
-  }
+  bool HasDeprecatedMinMax() override { return NumericLimits<SRC>::IsSigned(); }
 };
 
 template<typename SRC, typename T>
@@ -95,7 +88,6 @@ class FloatingPointStatisticsState : public NumericStatisticsState<SRC, T> {
 
  public:
   bool CanHaveNaN() override { return true; }
-  bool HasNaN() override { return nan_count != 0; }
   idx_t GetNaNCount() override { return nan_count; }
 };
 

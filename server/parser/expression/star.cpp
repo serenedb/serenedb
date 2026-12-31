@@ -17,7 +17,6 @@
 
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -87,6 +86,11 @@ void StarExpression::SetNamesInLists(std::span<const SpelledColumn> listed) {
     move(replace_list, written.column, found.column, "REPLACE");
     move(rename_list, written, found, "RENAME");
   }
+}
+
+bool StarExpression::IsIn(const ParsedExpression& a) {
+  return a.GetExpressionClass() == ExpressionClass::STAR ||
+         absl::c_any_of(a.Children(), IsIn);
 }
 
 bool StarExpression::IsStar(const ParsedExpression& a) {

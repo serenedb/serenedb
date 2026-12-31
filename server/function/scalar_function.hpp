@@ -217,8 +217,10 @@ struct ScalarFunctionCallbacks {
   execution_rewrite_t execution_rewrite = nullptr;
 };
 
+#ifdef SDB_DEV
 [[noreturn]] IRS_NO_INLINE void ThrowNonFallibleFunctionError(
-  const Identifier& name, const std::exception& ex);
+  const Identifier& name, const irs::DataException& error);
+#endif
 
 class BaseScalarFunction : public WithProperties<FunctionProperties>,
                            public WithFunctionInfo<ScalarFunctionInfo> {
@@ -387,14 +389,16 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
   BaseScalarFunction() = default;
 
   auto Guarded(this const auto& self, auto&& run) {
-    if (self.properties.errors != FunctionErrors::CANNOT_ERROR) {
-      return run();
+#ifdef SDB_DEV
+    if (self.properties.errors == FunctionErrors::CANNOT_ERROR) {
+      try {
+        return run();
+      } catch (const irs::DataException& error) {
+        ThrowNonFallibleFunctionError(self.GetName(), error);
+      }
     }
-    try {
-      return run();
-    } catch (const std::exception& ex) {
-      ThrowNonFallibleFunctionError(self.GetName(), ex);
-    }
+#endif
+    return run();
   }
 
   ScalarFunctionCallbacks callbacks;
@@ -532,6 +536,12 @@ class BoundScalarFunction : public BaseScalarFunction,
   explicit BoundScalarFunction(std::shared_ptr<const ScalarFunction> function);
 
   bool operator==(const BoundScalarFunction& other) const;
+  template<typename H>
+  friend H AbslHashValue(H state, const BoundScalarFunction& function) {
+    return H::combine(std::move(state),
+                      static_cast<const BoundSimpleFunction&>(function),
+                      function.GetName());
+  }
 
   const std::shared_ptr<const ScalarFunction>& GetDefinition() const noexcept {
     return _definition;

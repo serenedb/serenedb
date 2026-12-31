@@ -12,6 +12,8 @@
 #include "server/planner/expression/comparison.hpp"
 
 #include "iresearch/types/expression_type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/comparison/functions.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/planner/expression/function.hpp"
@@ -68,7 +70,8 @@ static ScalarFunction GetComparisonFunction(ExpressionType type) {
     case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
       return IsNotDistinctFromFun::GetFunction();
     default:
-      throw InternalException("Unknown comparison type!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown comparison type!"));
   }
 }
 

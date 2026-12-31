@@ -31,7 +31,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/parser/sql_statement.hpp"
 #include "server/parser/statement_type.hpp"
 #include "server/planner/bound_parameter_data.hpp"
@@ -48,20 +48,19 @@ class PreparedStatement final {
   PreparedStatement(const std::shared_ptr<sdb::ConnectionContext>& context,
                     std::string name,
                     std::shared_ptr<PreparedStatementData> plan);
-  explicit PreparedStatement(ErrorData error) : _error{std::move(error)} {}
+  explicit PreparedStatement(irs::pg::SqlErrorData error,
+                             std::string_view failed_query = {});
   ~PreparedStatement();
 
   PreparedStatement(const PreparedStatement&) = delete;
   PreparedStatement& operator=(const PreparedStatement&) = delete;
 
   bool HasError() const { return !_plan; }
-  std::string_view GetError() const { return _error.Message(); }
-  ErrorData& GetErrorObject() { return _error; }
-  void ThrowIfError() const {
-    if (HasError()) {
-      _error.Throw();
-    }
+  void ThrowIfError() const;
+  std::string GetError() const {
+    return irs::pg::FullMessage(_error, _failed_query);
   }
+  const irs::pg::SqlErrorData& GetErrorObject() const { return _error; }
 
   bool IsCurrent() const;
   const PreparedStatementData* Plan() const { return _plan.get(); }
@@ -141,7 +140,8 @@ class PreparedStatement final {
   std::weak_ptr<sdb::ConnectionContext> _context;
   std::string _name;
   std::shared_ptr<PreparedStatementData> _plan;
-  ErrorData _error;
+  irs::pg::SqlErrorData _error;
+  std::string _failed_query;
 };
 
 }  // namespace duckdb

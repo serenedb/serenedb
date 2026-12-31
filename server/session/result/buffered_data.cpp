@@ -11,7 +11,9 @@
 
 #include "server/session/result/buffered_data.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/session/connection_context.hpp"
@@ -68,8 +70,9 @@ ResultLifetime BufferedData::Decide(ResultLifetime decision) {
 
 void BufferedData::DecideDraining() {
   if (Decide(ResultLifetime::DRAINING) != ResultLifetime::DRAINING) {
-    throw InvalidInputException(
-      "Cannot fetch from a stream result that is being materialized");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("Cannot fetch from a stream result that is being materialized"));
   }
 }
 
@@ -125,7 +128,8 @@ QueryResultState BufferedData::Participate(sdb::ConnectionLock& context_lock,
   const bool interrupted =
     cc->interrupt_state.load() == ClientInterruptState::INTERRUPTED;
   if (interrupted && !Executor::Get(*cc).HasError()) {
-    throw InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kCanceledByUser));
   }
   if (!interrupted && ReplenishSatisfied()) {
     return QueryResultState::READY;

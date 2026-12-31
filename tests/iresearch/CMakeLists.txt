@@ -153,6 +153,7 @@ add_library(
     io/cache/versioned_cache_spill_test.cpp
     io/files/async_write_queue_test.cpp
     io/files/file_io_test.cpp
+    io/files/file_range_test.cpp
     io/files/file_system_test.cpp
     io/files/gzip_file_system_test.cpp
     io/files/local_path_test.cpp
@@ -207,6 +208,7 @@ add_library(
     search/merge_consistency_test.cpp
     search/parser/lucene_parser_test.cpp
     search/plan/profile_test.cpp
+    search/probe/leaves_test.cpp
     search/queries/docs_mask_plan_test.cpp
     search/queries/vector_similarity_test.cpp
     search/scorers/block_scoring_test.cpp
@@ -278,19 +280,24 @@ add_library(
     utils/compression/fsst_test.cpp
     utils/containers/bit_tree_test.cpp
     utils/containers/bitset_test.cpp
+    utils/containers/entries_by_key_test.cpp
+    utils/containers/find_or_make_test.cpp
     utils/containers/insertion_order_preserving_map_test.cpp
     utils/containers/lru_admission_test.cpp
     utils/containers/lru_cache_test.cpp
+    utils/containers/primitive_dictionary_test.cpp
     utils/containers/ranked_multiset_test.cpp
+    utils/containers/row_keys_test.cpp
     utils/containers/wavelet_matrix_test.cpp
     utils/debug/assert_test.cpp
     utils/distance/string_distance_test.cpp
     utils/distance/vector_kernels_test.cpp
     utils/error/errcodes_test.cpp
-    utils/error/exception_format_value_test.cpp
     utils/geo/s2_headers_test.cpp
     utils/geo/wkb_test.cpp
     utils/hash/crypto_test.cpp
+    utils/hash/probe_test.cpp
+    utils/hash/scatter_test.cpp
     utils/icu/collator_test.cpp
     utils/icu/normalize_test.cpp
     utils/icu/segment/case_test.cpp
@@ -325,6 +332,7 @@ add_library(
     utils/sort/ordered_bytes_test.cpp
     utils/sort/ordering_test.cpp
     utils/sort/pairwise_merge_test.cpp
+    utils/standard_library_test.cpp
     utils/string/byte_escaper_test.cpp
     utils/string/parse_number_test.cpp
     utils/string/string_test.cpp
@@ -345,6 +353,7 @@ add_library(
     utils/write_helpers.cpp
     vector/executor/scalar_test.cpp
     vector/immutable_strings_test.cpp
+    vector/operations/hash_test.cpp
     vector/validity_mask_test.cpp
     vector/vector_test.cpp
 )

@@ -46,7 +46,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/builder.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/catalog/definition.hpp"
@@ -181,7 +181,7 @@ std::string ProviderError(std::string_view body) {
                  response.status, ": ", ProviderError(response.body));
   if (const auto code = FatalErrorCode(response.status, response.body);
       code != 0) {
-    THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message));
+    THROW_SQL_ERROR(ERR_REMOTE(), ERR_CODE(code), ERR_MSG(message));
   }
   ThrowRowError(std::move(message));
 }
@@ -240,7 +240,7 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
   const auto values = catalog::ValuesOf(&context, *secret);
   auto get = [&](std::string_view key, std::string_view fallback) {
     duckdb::Value v;
-    if (values->TryGetValue(duckdb::Identifier{key}, v) && !v.IsNull()) {
+    if (values->TryGetValue(key, v) && !v.IsNull()) {
       if (auto value = v.ToString(); !value.empty()) {
         return value;
       }
@@ -886,9 +886,8 @@ void Replies::ForEach(absl::FunctionRef<void(size_t)> fn) const {
   for (size_t k = 0; k != _responses.size(); ++k) {
     try {
       fn(k);
-    } catch (const irs::SqlException& e) {
-      if (ThrowOnError() ||
-          e.error().errcode != ERRCODE_EXTERNAL_ROUTINE_EXCEPTION) {
+    } catch (const irs::ExternalRoutineException&) {
+      if (ThrowOnError()) {
         throw;
       }
     }

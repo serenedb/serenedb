@@ -12,6 +12,8 @@
 // This file contains the implementation of the boolean
 // operations AND OR !
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -41,10 +43,10 @@ void CombineAnswers(const Vector& left, const Vector& right, Vector& result,
   const bool right_is_constant =
     right.GetVectorType() == VectorType::CONSTANT_VECTOR;
   if (!left_is_constant && !right_is_constant && left.size() != right.size()) {
-    throw InternalException(
-      "Mismatch in input vector sizes for AND or OR - left has %d rows but "
-      "right has %d",
-      left.size(), right.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Mismatch in input vector sizes for AND or OR - left has ",
+              left.size(), " rows but right has ", right.size()));
   }
   const bool is_constant = left_is_constant && right_is_constant;
   const auto count = left_is_constant ? right.size() : left.size();

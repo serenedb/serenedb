@@ -34,8 +34,8 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -69,14 +69,7 @@ static uint32_t PrefixedIntegerDigitBits(std::string_view text) {
   }
 }
 
-static bool IsIntegerText(std::string_view text) {
-  absl::ConsumePrefix(&text, "-");
-  if (text.empty()) {
-    return false;
-  }
-  if (PrefixedIntegerDigitBits(text) != 0) {
-    return Tokenizer::PrefixedIntegerLength(text) == text.size();
-  }
+static bool IsDigits(std::string_view text) {
   char last = '_';
   for (const char c : text) {
     if (c == '_' ? last == '_' : !absl::ascii_isdigit(c)) {
@@ -85,6 +78,17 @@ static bool IsIntegerText(std::string_view text) {
     last = c;
   }
   return last != '_';
+}
+
+static bool IsIntegerText(std::string_view text) {
+  absl::ConsumePrefix(&text, "-");
+  if (text.empty()) {
+    return false;
+  }
+  if (PrefixedIntegerDigitBits(text) != 0) {
+    return Tokenizer::PrefixedIntegerLength(text) == text.size();
+  }
+  return IsDigits(text);
 }
 
 static inline const char* ReadPrefixedInteger(const char* pos, const char* end,
@@ -180,10 +184,10 @@ static std::string PrefixedIntegerToBignum(const char* begin, const char* end,
                                            bool negative) {
   const idx_t size = (bit_count + 7) / 8;
   if (size > Bignum::MAX_DATA_SIZE) {
-    throw OutOfRangeException(
-      "Integer literal is out of range: a BIGNUM can hold max %d data bytes, "
-      "the literal has %d",
-      Bignum::MAX_DATA_SIZE, size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Integer literal is out of range: a BIGNUM can hold max ",
+              Bignum::MAX_DATA_SIZE, " data bytes, the literal has ", size));
   }
   std::string result(Bignum::BIGNUM_HEADER_SIZE + size, '\0');
   Bignum::SetHeader(result.data(), size, negative);
@@ -315,12 +319,26 @@ static bool IsDigitOrSeparator(char c) {
 }
 
 static bool IsNumericText(std::string_view text) {
-  return absl::c_any_of(text, absl::ascii_isdigit) &&
-         absl::c_any_of(text, IsNumericMark) &&
-         absl::c_all_of(text, [](char c) {
-           return IsDigitOrSeparator(c) || IsNumericMark(c) || c == '-' ||
-                  c == '+';
-         });
+  absl::ConsumePrefix(&text, "-");
+  const auto number = text.substr(0, text.find_first_of("eE"));
+  const auto whole = number.substr(0, number.find('.'));
+  auto fraction = number.substr(whole.size());
+  auto exponent = text.substr(number.size());
+  if (fraction.empty() && exponent.empty()) {
+    return false;
+  }
+  absl::ConsumePrefix(&fraction, ".");
+  if (!exponent.empty()) {
+    exponent.remove_prefix(1);
+    if (!absl::ConsumePrefix(&exponent, "-")) {
+      absl::ConsumePrefix(&exponent, "+");
+    }
+    if (!IsDigits(exponent)) {
+      return false;
+    }
+  }
+  return (whole.empty() ? !fraction.empty() : IsDigits(whole)) &&
+         (fraction.empty() || IsDigits(fraction));
 }
 
 Literal Literal::SpelledNumber(std::string_view text, idx_t pos,
@@ -368,13 +386,16 @@ Literal Literal::SpelledNumber(std::string_view text, idx_t pos,
 
 Literal Literal::Hex(std::string text) {
   if (text.size() % 2 != 0) {
-    throw ParserException(
-      "Hex string literal must have an even number of hex digits");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Hex string literal must have an even number of hex digits"));
   }
   for (auto c : text) {
     if (!absl::IsHexDigit(c)) {
-      throw ParserException(
-        "Hex string literal contains a non-hexadecimal character '%c'", c);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("Hex string literal contains a non-hexadecimal character '",
+                std::string_view(&c, 1), "'"));
     }
   }
   return Literal(LiteralKind::HEX, std::move(text));
@@ -383,8 +404,10 @@ Literal Literal::Hex(std::string text) {
 Literal Literal::Bit(std::string text) {
   for (auto c : text) {
     if (c != '0' && c != '1') {
-      throw ParserException(
-        "Bit string literal contains a non-binary character '%c'", c);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("Bit string literal contains a non-binary character '",
+                std::string_view(&c, 1), "'"));
     }
   }
   return Literal(LiteralKind::BIT, std::move(text));
@@ -418,8 +441,9 @@ Literal Literal::Negate() const {
 static uintptr_t ParsePointer(std::string_view text) {
   uintptr_t address;
   if (!text.starts_with("0x") || !absl::SimpleHexAtoi(text, &address)) {
-    throw ConversionException("Could not convert string '%s' to a pointer",
-                              text);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Could not convert string '", text, "' to a pointer"));
   }
   return address;
 }
@@ -498,7 +522,8 @@ Value Literal::ToValue() const {
     case LiteralKind::POINTER:
       return Value::POINTER(ParsePointer(text));
     default:
-      throw InternalException("Cannot convert an invalid literal to a value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Cannot convert an invalid literal to a value"));
   }
 }
 
@@ -524,17 +549,9 @@ std::string Literal::ToString() const {
     case LiteralKind::POINTER:
       return text;
     default:
-      throw InternalException("Cannot render an invalid literal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Cannot render an invalid literal"));
   }
-}
-
-hash_t Literal::Hash() const {
-  auto hash = duckdb::Hash<uint8_t>(static_cast<uint8_t>(kind));
-  if (holds_magnitude) {
-    return CombineHash(
-      hash, duckdb::Hash<uint64_t>(negative ? 0 - magnitude : magnitude));
-  }
-  return CombineHash(hash, duckdb::Hash(text.c_str(), text.size()));
 }
 
 bool Literal::operator==(const Literal& other) const {
@@ -577,8 +594,9 @@ Literal Literal::Deserialize(Deserializer& deserializer) {
   switch (result.kind) {
     case LiteralKind::INTEGER:
       if (!IsIntegerText(result.text)) {
-        throw ConversionException("Could not convert string '%s' to Bignum",
-                                  result.text);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("Could not convert string '", result.text, "' to Bignum"));
       }
       return Number(result.text);
     case LiteralKind::HEX:

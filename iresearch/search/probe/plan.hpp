@@ -84,16 +84,26 @@ Node::ptr MakeSparseLeaves(std::span<const Term> terms,
   return detail::BuildProbeLeaves<Node::ptr>(
     terms, filters, field, segment, interrogations, detail::ProbeOrder::Densest,
     scoring, ClauseFor(segment, ctx, scoring),
-    [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
+    [&]<typename Leaf, bool Notes = false>(size_t size,
+                                           auto&& init) -> Node::ptr {
+      const auto make = [&]<typename Any> -> Node::ptr {
+        return MakeSparse<utils::Empty, Any, utils::Empty>(
+          detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
+          std::forward_as_tuple(size, std::forward<decltype(init)>(init),
+                                args...),
+          std::forward_as_tuple());
+      };
+      if constexpr (Notes &&
+                    std::is_same_v<Leaves<Leaf, 0, false>, OrLeaves<Erased>>) {
+        if (size > kFewLeaves) {
+          return make.template
+          operator()<OrLeaves<Erased, 0, detail::kScores<Scoring>, true>>();
+        }
+      }
       return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
         size, [&]<size_t N> -> Node::ptr {
-          return MakeSparse<utils::Empty,
-                            Leaves<Leaf, N, detail::kScores<Scoring>>,
-                            utils::Empty>(
-            detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
-            std::forward_as_tuple(size, std::forward<decltype(init)>(init),
-                                  args...),
-            std::forward_as_tuple());
+          return make
+            .template operator()<Leaves<Leaf, N, detail::kScores<Scoring>>>();
         });
     },
     std::move(folded));

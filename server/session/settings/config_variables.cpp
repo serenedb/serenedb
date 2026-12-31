@@ -67,6 +67,7 @@
 #include "server/catalog/static_strings.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/trigger_type.hpp"
+#include "server/catalog/types/logical.hpp"
 #include "server/function/types/bytea.hpp"
 #include "server/function/types/xml.hpp"
 #include "server/network/auth/hba.hpp"
@@ -378,7 +379,7 @@ uint64_t ParseMaxWalSize(const std::string& text) {
   uint64_t bytes = 0;
   try {
     bytes = duckdb::RuntimeConfig::ParseMemoryLimit(text);
-  } catch (const duckdb::Exception&) {
+  } catch (const irs::SqlError&) {
   }
   if (bytes == 0) {
     duckdb::Settings::ThrowInvalidValue(kMaxWalSizeSetting, text);
@@ -1942,7 +1943,7 @@ constexpr NamedVariable kSettings[] = {
       LogicalTypeId::INTEGER,
       "Shows the maximum identifier length. SereneDB keeps longer "
       "identifiers in full.",
-      [] { return duckdb::Value::INTEGER(63); },
+      [] { return duckdb::Value::INTEGER(irs::pg::kNameDataLen - 1); },
     },
   },
   {

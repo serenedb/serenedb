@@ -28,7 +28,6 @@
 #include <vector>
 
 #include "iresearch/types/name/identifier.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -75,6 +74,8 @@ std::unique_ptr<ColumnRefExpression> QualifierOf(
 void TakeQualifier(FunctionExpression& call,
                    std::unique_ptr<ParsedExpression> qualifier);
 void SpellCall(FunctionExpression& call, const FoundFunctions& found);
+ColumnError ColumnNotFound(const Identifier& name,
+                           std::vector<Identifier> similar);
 
 class ColumnQualifier final {
  public:
@@ -89,7 +90,7 @@ class ColumnQualifier final {
       _having_binder{having_binder} {}
 
   std::unique_ptr<ParsedExpression> QualifyColumnName(
-    ColumnRefExpression& column, ErrorData& error);
+    ColumnRefExpression& column, ColumnError& error);
   std::unique_ptr<ParsedExpression> LambdaParameter(
     const ColumnRefExpression& column);
   void QualifyColumnNames(std::unique_ptr<ParsedExpression>& expression,
@@ -114,7 +115,7 @@ class ColumnQualifier final {
   std::unique_ptr<ParsedExpression> FieldsOf(
     std::unique_ptr<ParsedExpression> base, const ColumnRefExpression& column,
     uint32_t used_parts);
-  Resolved Resolve(const ColumnRefExpression& column, ErrorData& error);
+  Resolved Resolve(const ColumnRefExpression& column, ColumnError& error);
   bool SpellLambdaParameter(
     ColumnRefExpression& column,
     const std::vector<identifier_set_t>& lambda_params) const;
@@ -122,7 +123,7 @@ class ColumnQualifier final {
                                   bool needs_field);
   Resolved ResolveUnqualified(const ColumnRefExpression& column);
   Resolved ResolveQualified(const ColumnRefExpression& column,
-                            ErrorData& error);
+                            ColumnError& error);
   Resolved ResolveMerged(const ColumnRefExpression& column,
                          const Identifier& name);
   Resolved ResolveInTables(const ColumnRefExpression& column,

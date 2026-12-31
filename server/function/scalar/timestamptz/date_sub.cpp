@@ -12,6 +12,8 @@
 #include "server/function/scalar/timestamptz/date_sub.hpp"
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -37,8 +39,17 @@ int64_t ICUDateFunc::Subtract(Calendar* calendar, DatePartSpecifier part,
                               timestamp_tz_t start_date,
                               timestamp_tz_t end_date) {
   const auto count = [&](CalendarField field, int64_t size = 1) {
-    SetTime(calendar, start_date);
-    return SubtractField(calendar, field, end_date) / size;
+    const auto start_micros =
+      static_cast<int64_t>(SetTime(calendar, start_date));
+    const auto end_micros =
+      DateTrunc::FloorMod(end_date.value, Interval::MICROS_PER_MSEC);
+    auto end = end_date;
+    if (start_date <= end_date && end_micros < start_micros) {
+      end.value -= Interval::MICROS_PER_MSEC;
+    } else if (start_date > end_date && end_micros > start_micros) {
+      end.value += Interval::MICROS_PER_MSEC;
+    }
+    return SubtractField(calendar, field, end) / size;
   };
   switch (part) {
     case DatePartSpecifier::MILLENNIUM:
@@ -63,7 +74,8 @@ int64_t ICUDateFunc::Subtract(Calendar* calendar, DatePartSpecifier part,
     case DatePartSpecifier::ERA:
       return count(CAL_ERA);
     default:
-      throw InternalException("Unsupported ICU subtraction part");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported ICU subtraction part"));
   }
 }
 

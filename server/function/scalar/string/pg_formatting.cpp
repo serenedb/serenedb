@@ -63,6 +63,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
+#include "server/catalog/types/logical.hpp"
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/binder.hpp"
@@ -4216,7 +4217,7 @@ struct DateUnitToken {
 };
 
 constexpr size_t kUnitTokenLength = 10;
-constexpr size_t kUnitNameMaxBytes = 63;
+constexpr size_t kUnitNameMaxBytes = irs::pg::kNameDataLen - 1;
 
 constexpr DateUnitToken kDeltaUnits[] = {
   {"c", DateUnit::kCentury},
@@ -4322,11 +4323,7 @@ DateUnit DecodeDateUnit(std::string_view text) {
 std::string UnitName(std::string_view text) {
   auto name = absl::AsciiStrToLower(text);
   if (name.size() > kUnitNameMaxBytes) {
-    auto size = kUnitNameMaxBytes;
-    while (size > 0 && irs::utf8_utils::IsContinuation(name[size])) {
-      --size;
-    }
-    name.resize(size);
+    name.resize(irs::utf8_utils::CharacterStart(name, kUnitNameMaxBytes));
   }
   return name;
 }
@@ -4712,7 +4709,7 @@ std::unique_ptr<duckdb::FunctionData> BindExtract(
       try {
         kExtract(probe, text, DecodeDateUnit(text), T{});
         safe = true;
-      } catch (const irs::SqlException&) {
+      } catch (const irs::SqlError&) {
       }
     }
   }

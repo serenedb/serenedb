@@ -26,18 +26,21 @@
 #include "iresearch/io/files/buffered_file_writer.hpp"
 #include "iresearch/io/files/memory_file_system.hpp"
 #include "iresearch/runtime/files.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "tests/iresearch/io/cache/external_file_cache_test_utils.hpp"
 
 namespace duckdb::cache_test {
 namespace {
 
-class RemoteFileCacheTest : public TestBase {
+class RemoteFileCacheTest : public FileCacheTest {
  protected:
   void TearDown() override {
     auto& cache = irs::Runtime::Get().FileCache();
     cache.SetEnabled(true);
     cache.ForgetDirectory("remote://" + test_dir().string());
-    TestBase::TearDown();
+    FileCacheTest::TearDown();
   }
 };
 
@@ -65,7 +68,8 @@ class RemoteTestFileSystem : public LocalFileSystem {
   bool TryRemoveFile(const std::string& filename,
                      optional_ptr<FileOpener> opener = nullptr) override {
     if (filename == failing_removal) {
-      throw IOException("cannot remove \"%s\"", filename);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("cannot remove \"", filename, "\""));
     }
     return LocalFileSystem::TryRemoveFile(Local(filename), opener);
   }
@@ -199,13 +203,14 @@ TEST_F(RemoteFileCacheTest, RemoteChangesInvalidateCachedFiles) {
   PublishVersion(cache, before_failure_path, BLOCK);
   EXPECT_THROW(
     fs.RemoveFiles(std::array{before_failure_path, remote.failing_removal}),
-    Exception);
+    irs::IoError);
   EXPECT_FALSE((cache.TryGetFile(before_failure_path, info)));
   remote.failing_removal.clear();
 
   EXPECT_FALSE((fs.OpenBlockFile(file.path)));
   const std::string memory =
     std::string(MemoryFileSystem::PREFIX) + "database_fs.bin";
+  absl::Cleanup remove = [&] { fs.TryRemoveFile(memory); };
   auto writer = fs.OpenFileWriter(memory);
   writer->Window().data[0] = 1;
   writer->Commit(1, 0);
@@ -470,9 +475,8 @@ TEST_F(RemoteFileCacheTest, ReadFailureAllowsRetry) {
   try {
     cache.Pin(*cached, 1);
     ADD_FAILURE() << "Expected injected read failure";
-  } catch (const IOException& error) {
-    EXPECT_TRUE(
-      std::string_view(error.what()).contains("injected read failure"));
+  } catch (const irs::IoError& error) {
+    EXPECT_TRUE(error.Message().contains("injected read failure"));
   }
   auto pin = cache.Pin(*cached, 1);
   ASSERT_TRUE((HoldsExpectedBytes(pin, 1)));
@@ -496,9 +500,8 @@ TEST_F(RemoteFileCacheTest, FailedPieceReleasesUnscheduledBlocks) {
   try {
     cache.PinRange(*cached, 0, 2 * PIECE_SIZE);
     ADD_FAILURE() << "Expected injected read failure";
-  } catch (const IOException& error) {
-    EXPECT_TRUE(
-      std::string_view(error.what()).contains("injected read failure"));
+  } catch (const irs::IoError& error) {
+    EXPECT_TRUE(error.Message().contains("injected read failure"));
   }
   ASSERT_EQ(fs.TakeReads(),
             (std::vector<std::pair<idx_t, idx_t>>{{0, PIECE_SIZE}}));

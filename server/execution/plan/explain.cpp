@@ -13,6 +13,7 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/row_appender.hpp"
 #include "server/execution/command/execute.hpp"
 #include "server/execution/explain/explain_analyze.hpp"
 #include "server/execution/explain/output_type.hpp"
@@ -73,32 +74,25 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalExplain& op) {
     }
   }
 
-  auto& allocator = Allocator::Get(context);
   auto collection = std::make_unique<ColumnDataCollection>(
     context, op.types, ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
 
-  DataChunk chunk;
-  chunk.Initialize(allocator, op.types);
+  RowAppender rows{*collection};
   if (op.output_shape == ExplainFormatShape::SERVER) {
-    bool split_lines = renderer && renderer->RendersLines();
+    const bool split_lines = renderer && renderer->RendersLines();
     for (idx_t i = 0; i < values.size(); i++) {
       if (split_lines && values.size() > 1) {
-        AppendExplainLines(keys[i], chunk, *collection);
+        AppendExplainLines(keys[i], rows);
       }
-      AppendExplainOutput(values[i], split_lines, chunk, *collection);
+      AppendExplainOutput(values[i], split_lines, rows);
     }
   } else {
     for (idx_t i = 0; i < keys.size(); i++) {
-      chunk.data[0].SetValue(chunk.size(), Value(keys[i]));
-      chunk.data[1].SetValue(chunk.size(), Value(values[i]));
-      chunk.SetCardinalityUnsafe(chunk.size() + 1);
-      if (chunk.size() == STANDARD_VECTOR_SIZE) {
-        collection->Append(chunk);
-        chunk.Reset();
-      }
+      rows.Append(Value{std::move(keys[i])});
+      rows.Append(Value{std::move(values[i])});
     }
   }
-  collection->Append(chunk);
+  rows.Finish();
 
   // Output the result via a chunk scan.
   return Make<PhysicalColumnDataScan>(

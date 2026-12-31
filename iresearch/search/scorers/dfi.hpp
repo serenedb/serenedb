@@ -35,9 +35,7 @@ enum class DFIMeasure : uint8_t {
   ChiSquared,
 };
 
-using DFIStats = ShareStats;
-
-class DFI final : public irs::ScorerBase<DFI, DFIStats> {
+class DFI final : public ShareScorer<DFI> {
  public:
   static constexpr std::string_view type_name() noexcept { return "dfi"; }
 
@@ -57,36 +55,24 @@ class DFI final : public irs::ScorerBase<DFI, DFIStats> {
 
   static std::unique_ptr<DFI> Make(const Options& opts) {
     if (opts.measure > DFIMeasure::ChiSquared) {
-      THROW_SQL_ERROR(ERR_MSG("dfi: invalid measure"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("dfi: invalid measure"));
     }
     return std::make_unique<DFI>(opts.measure);
   }
 
   explicit DFI(DFIMeasure measure = MEASURE()) noexcept : _measure{measure} {}
 
-  void collect(byte_type* stats_buf, const irs::FieldCollector* field,
-               const irs::TermCollector* term, StatsArena& arena) const final;
-
-  IndexFeatures GetIndexFeatures() const noexcept final {
-    return IndexFeatures::Freq | IndexFeatures::Norm;
-  }
-
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
-
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const final;
-
-  bool HasScoreBounds() const noexcept final { return true; }
-
-  bool Compatible(const ScorerOptions& persisted) const noexcept final;
+  ScoreBoundType BoundType() const noexcept final { return BoundTypeOf({}); }
 
   ScoreFunction PrepareScorer(const ScoreContext& ctx) const final;
 
   void Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
                explain::Node& out) const final;
 
-  bool equals(const Scorer& other) const noexcept final;
-
   std::string ToString() const final;
+
+  Options GetOptions() const noexcept { return {.measure = _measure}; }
 
   DFIMeasure measure() const noexcept { return _measure; }
 

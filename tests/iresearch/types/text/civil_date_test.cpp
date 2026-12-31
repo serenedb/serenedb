@@ -32,6 +32,7 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/icu/datetime/grego.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -293,7 +294,7 @@ TEST(CivilDateTest, TimesOfDay) {
               ReferenceTime(micros, 1000000, 6));
   }
   EXPECT_THROW(TimeToStringCast::Write(duckdb::dtime_t{-1}, text),
-               duckdb::OutOfRangeException);
+               irs::DatetimeFieldOverflow);
 }
 
 TEST(CivilDateTest, OffsetsFromUtc) {

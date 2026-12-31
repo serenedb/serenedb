@@ -22,7 +22,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <atomic>
-#include <cerrno>
 #include <functional>
 #include <string>
 #include <utility>
@@ -34,10 +33,11 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/io/files/simulated_object_store.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_param.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -68,18 +68,13 @@ std::string Get(const std::string& path, duckdb::idx_t offset,
   return bytes;
 }
 
-duckdb::ErrorData Error(const std::function<void()>& call) {
+irs::pg::SqlErrorData Error(const std::function<void()>& call) {
   try {
     call();
   } catch (const std::exception& e) {
-    return duckdb::ErrorData{e};
+    return irs::pg::ToSqlError(e);
   }
   return {};
-}
-
-std::string Errno(const duckdb::ErrorData& error) {
-  const auto it = error.ExtraInfo().find("errno");
-  return it == error.ExtraInfo().end() ? std::string{} : it->second;
 }
 
 TEST(SimulatedObjectStoreTest, objects_appear_when_their_writer_closes) {
@@ -121,7 +116,7 @@ TEST(SimulatedObjectStoreTest, writes_are_sequential_and_unclosed_ones_vanish) {
     writer->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
     EXPECT_THROW(
       writer->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 10),
-      duckdb::NotImplementedException);
+      irs::FeatureNotSupported);
   }
   EXPECT_FALSE(Vfs().FileExists(path));
 }
@@ -131,14 +126,13 @@ TEST(SimulatedObjectStoreTest, missing_objects_report_enoent) {
   const auto path = Root() + "/missing";
   const auto error =
     Error([&] { Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ); });
-  ASSERT_TRUE(error.HasError());
-  EXPECT_EQ(std::to_string(ENOENT), Errno(error));
+  EXPECT_EQ(ERRCODE_UNDEFINED_FILE, error.errcode);
   EXPECT_EQ(
     nullptr,
     Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ |
                            duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS));
-  EXPECT_EQ(std::to_string(ENOENT),
-            Errno(Error([&] { Vfs().MoveFile(path, path + ".moved"); })));
+  EXPECT_EQ(ERRCODE_UNDEFINED_FILE,
+            Error([&] { Vfs().MoveFile(path, path + ".moved"); }).errcode);
 }
 
 TEST(SimulatedObjectStoreTest, reads_fail_once_the_object_is_gone_or_replaced) {
@@ -151,13 +145,12 @@ TEST(SimulatedObjectStoreTest, reads_fail_once_the_object_is_gone_or_replaced) {
   EXPECT_EQ('f', byte);
 
   Put(path, "second");
-  EXPECT_THROW(reader->Read(duckdb::QueryContext{}, &byte, 1, 0),
-               duckdb::IOException);
+  EXPECT_THROW(reader->Read(duckdb::QueryContext{}, &byte, 1, 0), irs::IoError);
 
   auto replaced = Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
   Vfs().RemoveFile(path);
   EXPECT_THROW(replaced->Read(duckdb::QueryContext{}, &byte, 1, 0),
-               duckdb::IOException);
+               irs::UndefinedFile);
 }
 
 TEST(SimulatedObjectStoreTest, prefixes_list_move_and_remove) {
@@ -228,7 +221,7 @@ TEST(SimulatedObjectStoreTest, index_files_on_the_store) {
   EXPECT_EQ(std::vector<std::string>{"renamed"}, files.Files());
   ASSERT_TRUE(files.Remove("renamed"));
   ASSERT_THROW(files.Open("renamed", duckdb::MappedFileAccess::NORMAL),
-               duckdb::IOException);
+               irs::UndefinedFile);
 }
 
 TEST(SimulatedObjectStoreTest, files_this_process_wrote_open_without_requests) {
@@ -269,14 +262,12 @@ TEST(SimulatedObjectStoreTest,
   EXPECT_EQ(0, store.Requests().head);
   store.Publish(files.Fs().JoinPath(files.Root(), "written"),
                 std::string(400000, '\0'));
-  irs::Runtime::Get().FileCache().SetEnabled(false);
-  irs::Runtime::Get().FileCache().SetEnabled(true);
+  tests::DropCachedBlocks(irs::Runtime::Get().FileCache());
 
   duckdb::InputFileReader in{*in_file};
   const auto error = Error([&] { in.Read<uint32_t>(); });
-  EXPECT_NE(std::string::npos,
-            error.RawMessage().find("changed after it was opened"))
-    << error.RawMessage();
+  EXPECT_NE(std::string::npos, error.errmsg.find("changed after it was opened"))
+    << error.errmsg;
 }
 
 TEST(SimulatedObjectStoreTest, parallel_for_rethrows_what_a_body_threw) {
@@ -299,7 +290,7 @@ TEST(SimulatedObjectStoreTest, injected_failures) {
     GTEST_SKIP() << "built without fault injection";
   }
   absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };
-  EXPECT_THROW(Vfs().RemoveFile(root + "/object"), duckdb::IOException);
+  EXPECT_THROW(Vfs().RemoveFile(root + "/object"), irs::IoError);
   TestEnv::ClearFaultPoints();
 
   EXPECT_EQ("bytes", Get(root + "/object", 0, 5));

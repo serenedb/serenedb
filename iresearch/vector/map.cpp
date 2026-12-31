@@ -11,6 +11,8 @@
 
 #include "iresearch/vector/map.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -56,30 +58,15 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
   while (valid < length && key_validity.IsValid(offset + valid)) {
     valid++;
   }
-  const auto unless_duplicate =
-    valid == length ? MapInvalidReason::VALID : MapInvalidReason::NULL_KEY;
-  if (valid < 2) {
-    return unless_duplicate;
-  }
-  const auto& texts = KeyTexts();
-  if (valid <= SMALL_MAP) {
-    for (idx_t i = 1; i < valid; i++) {
-      const string_t key = texts[offset + i].GetValue();
-      for (idx_t j = 0; j < i; j++) {
-        if (texts[offset + j].GetValue() == key) {
-          return MapInvalidReason::DUPLICATE_KEY;
-        }
-      }
-    }
-    return unless_duplicate;
-  }
-  seen.clear();
-  for (idx_t i = 0; i < valid; i++) {
-    if (!seen.insert(texts[offset + i].GetValue()).second) {
+  if (valid > 1) {
+    const auto& texts = KeyTexts();
+    if (!row_keys.AreDifferent(valid, [&](idx_t i) -> const string_t& {
+          return texts[offset + i].GetValue();
+        })) {
       return MapInvalidReason::DUPLICATE_KEY;
     }
   }
-  return unless_duplicate;
+  return valid == length ? MapInvalidReason::VALID : MapInvalidReason::NULL_KEY;
 }
 
 MapInvalidReason MapVector::CheckMapValidity(const Vector& map, idx_t count,
@@ -108,20 +95,24 @@ void MapVector::EvalMapInvalidReason(MapInvalidReason reason) {
     case MapInvalidReason::VALID:
       return;
     case MapInvalidReason::DUPLICATE_KEY:
-      throw InvalidInputException("Map keys must be unique.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Map keys must be unique."));
     case MapInvalidReason::NULL_KEY:
-      throw InvalidInputException("Map keys can not be NULL.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("Map keys can not be NULL."));
     case MapInvalidReason::NOT_ALIGNED:
-      throw InvalidInputException(
-        "The map key list does not align with the map value list.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("The map key list does not align with the map value list."));
     case MapInvalidReason::INVALID_PARAMS:
-      throw InvalidInputException(
-        "Invalid map argument(s). Valid map arguments are a list of key-value "
-        "pairs (MAP "
-        "{'key1': 'val1', ...}), two lists (MAP ([1, 2], [10, 11])), or no "
-        "arguments.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid map argument(s). Valid map arguments are a list of "
+                "key-value pairs (MAP {'key1': 'val1', ...}), two lists (MAP "
+                "([1, 2], [10, 11])), or no arguments."));
     default:
-      throw InternalException("MapInvalidReason not implemented");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("MapInvalidReason not implemented"));
   }
 }
 

@@ -14,6 +14,8 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -22,8 +24,8 @@ namespace duckdb {
 namespace {
 
 [[noreturn]] IRS_NO_INLINE void ThrowNoComparison(ExpressionType type) {
-  throw InternalException("%s is not a comparison",
-                          magic_enum::enum_name(type));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG(magic_enum::enum_name(type), " is not a comparison"));
 }
 
 template<typename OP>

@@ -20,12 +20,16 @@
 
 #include "server/function/scalar/comparison/row_comparison.hpp"
 
+#include <absl/base/optimization.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
 #include <bit>
 
+#include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -315,7 +319,8 @@ std::string RowComparisonToString(FunctionToStringInput& input) {
 
 std::unique_ptr<FunctionData> RowComparisonBind(
   BindScalarFunctionInput& input) {
-  throw BinderException("%s is for internal use only", RowCompareFun::Name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(RowCompareFun::Name, " is for internal use only"));
 }
 
 void RowComparisonSerialize(Serializer& serializer,

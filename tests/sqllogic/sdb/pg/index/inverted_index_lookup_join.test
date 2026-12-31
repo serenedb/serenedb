@@ -94,97 +94,89 @@ count	count
 5	5
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-statement ok
 SET threads = 1;
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    LOOKUP_JOIN (est=5, rows=5, time=0.000000s) Key: rowid
-      TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: #0 ASC
-        TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, rowid
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-            Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
-          Index Filter Execute: Total: 0µs; Rows: 1,000
-            hits::Posting {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 1,000}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    LOOKUP_JOIN (est=5, rows=5) Key: rowid
+      TOP_N (est=5, rows=5) Top: 5; Order By: #0 ASC
+        TABLE_SCAN (est=600, rows=1000) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, rowid
+          Index Filter Prepare: Segments: 1 of 1
+            Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000}
+          Index Filter Execute: Rows: 1,000
+            hits::Posting {Plans: 1; Calls: 2; Rows: 1,000}
           Column Filter:
             Score {Field: score; Check: optional: Dynamic Filter (score < ?)}
-      TABLE_SCAN (est=5, rows=5, time=0.000000s) Index: lj_idx; Lookup: search; Projections: body, id, title
+      TABLE_SCAN (est=5, rows=5) Index: lj_idx; Lookup: search; Projections: body, id, title
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) DESC, id LIMIT 3;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) DESC, id LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    LOOKUP_JOIN (est=3, rows=3, time=0.000000s) Key: rowid
-      TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: #0 DESC, #1 ASC
-        TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, id, rowid
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-            Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
-          Index Filter Execute: Total: 0µs; Rows: 1,000
-            hits::Posting {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 1,000}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    LOOKUP_JOIN (est=3, rows=3) Key: rowid
+      TOP_N (est=3, rows=3) Top: 3; Order By: #0 DESC, #1 ASC
+        TABLE_SCAN (est=600, rows=1000) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, id, rowid
+          Index Filter Prepare: Segments: 1 of 1
+            Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000}
+          Index Filter Execute: Rows: 1,000
+            hits::Posting {Plans: 1; Calls: 2; Rows: 1,000}
           Column Filter:
             Score {Field: score; Check: optional: Dynamic Filter (score >= ?)}
-      TABLE_SCAN (est=3, rows=3, time=0.000000s) Index: lj_idx; Lookup: search; Projections: body, title
+      TABLE_SCAN (est=3, rows=3) Index: lj_idx; Lookup: search; Projections: body, title
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT id, title, n FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT id, title, n FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    LOOKUP_JOIN (est=5, rows=5, time=0.000000s) Key: rowid
-      TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: #0 ASC
-        TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, rowid
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-            Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
-          Index Filter Execute: Total: 0µs; Rows: 1,000
-            hits::Posting {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 1,000}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    LOOKUP_JOIN (est=5, rows=5) Key: rowid
+      TOP_N (est=5, rows=5) Top: 5; Order By: #0 ASC
+        TABLE_SCAN (est=600, rows=1000) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, rowid
+          Index Filter Prepare: Segments: 1 of 1
+            Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000}
+          Index Filter Execute: Rows: 1,000
+            hits::Posting {Plans: 1; Calls: 2; Rows: 1,000}
           Column Filter:
             Score {Field: score; Check: optional: Dynamic Filter (score < ?)}
-      TABLE_SCAN (est=5, rows=5, time=0.000000s) Index: lj_idx; Lookup: search; Projections: id, title, n
+      TABLE_SCAN (est=5, rows=5) Index: lj_idx; Lookup: search; Projections: id, title, n
 
 statement ok
 SET disabled_optimizers = 'late_materialization';
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT id, title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: #3 ASC
-      TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, title, body, sdb_inverted_index_score
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-          Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 1,000
-          hits::Posting {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 1,000}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=5, rows=5) Top: 5; Order By: #3 ASC
+      TABLE_SCAN (est=600, rows=1000) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, title, body, sdb_inverted_index_score
+        Index Filter Prepare: Segments: 1 of 1
+          Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000}
+        Index Filter Execute: Rows: 1,000
+          hits::Posting {Plans: 1; Calls: 2; Rows: 1,000}
         Column Filter:
           Score {Field: score; Check: optional: Dynamic Filter (score < ?)}
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) DESC, id LIMIT 3;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT title, body FROM lj_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_idx.tableoid) DESC, id LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: #2 DESC, #3 ASC
-      TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: title, body, sdb_inverted_index_score, id
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-          Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 1,000
-          hits::Posting {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 1,000}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=3, rows=3) Top: 3; Order By: #2 DESC, #3 ASC
+      TABLE_SCAN (est=600, rows=1000) Index: lj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: title, body, sdb_inverted_index_score, id
+        Index Filter Prepare: Segments: 1 of 1
+          Term {Field: body(string); Value: fox; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000}
+        Index Filter Execute: Rows: 1,000
+          hits::Posting {Plans: 1; Calls: 2; Rows: 1,000}
         Column Filter:
           Score {Field: score; Check: optional: Dynamic Filter (score >= ?)}
 
@@ -464,21 +456,20 @@ LOOKUP_JOIN (est=3) Key: rowid
   IRESEARCH_SCAN (est=3) Index: lj_hits; Projections: id, c1, c2, c3
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    LOOKUP_JOIN (est=3, rows=3, time=0.000000s) Key: rowid
-      TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: event_time ASC
-        TABLE_SCAN (est=1000, rows=715, time=0.000000s) Table: lj_hits; Projections: url, event_time, rowid
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    LOOKUP_JOIN (est=3, rows=3) Key: rowid
+      TOP_N (est=3, rows=3) Top: 3; Order By: event_time ASC
+        TABLE_SCAN (est=1000, rows=715) Table: lj_hits; Projections: url, event_time, rowid
+          Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             And
               Column {Field: url; Check: contains(url, 'google')}
               Dynamic Column {Field: event_time; Check: optional: Dynamic Filter (event_time < ?)}
-      TABLE_SCAN (est=3, rows=3, time=0.000000s) Index: lj_hits; Projections: id, c1, c2, c3
+      TABLE_SCAN (est=3, rows=3) Index: lj_hits; Projections: id, c1, c2, c3
 
 query
 SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
@@ -492,15 +483,14 @@ statement ok
 SET disabled_optimizers = 'late_materialization';
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT * FROM lj_hits WHERE url LIKE '%google%' ORDER BY event_time LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: event_time ASC
-      TABLE_SCAN (est=1000, rows=715, time=0.000000s) Table: lj_hits; Projections: id, url, event_time, c1, c2, c3
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=3, rows=3) Top: 3; Order By: event_time ASC
+      TABLE_SCAN (est=1000, rows=715) Table: lj_hits; Projections: id, url, event_time, c1, c2, c3
+        Index Filter Prepare: Segments: 1 of 1
         Column Filter:
           And
             Column {Field: url; Check: contains(url, 'google')}

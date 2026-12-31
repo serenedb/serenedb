@@ -17,6 +17,8 @@
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -123,7 +125,8 @@ class BatchMemoryManager : public StateWithBlockableTasks {
 
   void ReduceUnflushedMemory(idx_t memory_reduction) {
     if (unflushed_memory_usage < memory_reduction) {
-      throw InternalException("Reducing unflushed memory usage below zero!?");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Reducing unflushed memory usage below zero!?"));
     } else {
       unflushed_memory_usage -= memory_reduction;
     }
@@ -135,9 +138,10 @@ class BatchMemoryManager : public StateWithBlockableTasks {
 
   void FinalCheck() {
     if (unflushed_memory_usage != 0) {
-      throw InternalException(
-        "Unflushed memory usage is not zero at finalize but %llu",
-        unflushed_memory_usage.load());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unflushed memory usage is not zero at finalize but ",
+                unflushed_memory_usage.load()));
     }
   }
 };

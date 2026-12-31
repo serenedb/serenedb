@@ -14,6 +14,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -114,7 +116,8 @@ static void MarkJoinSwitch(const Vector& left, const Vector& right,
       return TemplatedMarkJoin<T, OP>(left, right, lcount, rcount, found_match);
     },
     [&] {
-      throw NotImplementedException("Unimplemented type for mark join!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for mark join!"));
     });
 }
 
@@ -154,7 +157,8 @@ static void MarkJoinComparisonSwitch(const Vector& left, const Vector& right,
       return MarkJoinSwitch<DistinctFrom>(left, right, lcount, rcount,
                                           found_match);
     default:
-      throw NotImplementedException("Unimplemented comparison type for join!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented comparison type for join!"));
   }
 }
 

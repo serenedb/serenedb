@@ -29,13 +29,15 @@
 #include <limits>
 #include <new>
 #include <numeric>
-#include <stdexcept>
 #include <system_error>
 
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace irs::fast_text {
 namespace {
@@ -54,7 +56,8 @@ constexpr int32_t kMaxId = std::numeric_limits<int32_t>::max();
 constexpr size_t kMinEntrySize = 1 + sizeof(int64_t) + sizeof(int8_t);
 
 [[noreturn]] void Invalid(std::string_view reason) {
-  throw std::invalid_argument(absl::StrCat("invalid fastText model: ", reason));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                  ERR_MSG("invalid fastText model: ", reason));
 }
 
 void PushOffset(std::vector<uint32_t>& offsets, size_t offset) {
@@ -87,8 +90,6 @@ uint32_t Hash(std::string_view word) noexcept {
   return hash;
 }
 
-bool IsContinuation(char c) noexcept { return (c & 0xC0) == 0x80; }
-
 float StdLog(float x) noexcept {
   return static_cast<float>(std::log(static_cast<double>(x) + 1e-5));
 }
@@ -114,8 +115,8 @@ class ModelFile {
   explicit ModelFile(const std::string& location)
     : _in{location, std::ios::binary} {
     if (!_in.is_open()) {
-      throw std::invalid_argument(
-        absl::StrCat(location, " cannot be opened for loading!"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                      ERR_MSG(location, " cannot be opened for loading!"));
     }
     std::error_code error;
     const auto size = std::filesystem::file_size(location, error);
@@ -294,8 +295,8 @@ Model::Model(const std::string& location) {
   const auto magic = in.Read<int32_t>();
   const auto version = in.Read<int32_t>();
   if (magic != kMagic || version > kVersion) {
-    throw std::invalid_argument(
-      absl::StrCat(location, " has wrong file format!"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG(location, " has wrong file format!"));
   }
   _dim = in.Read<int32_t>();
   in.Read<int32_t>();
@@ -487,14 +488,14 @@ void Model::AddSubwords(std::string_view word,
                         std::vector<int32_t>& ids) const {
   const auto bucket = static_cast<uint32_t>(_bucket);
   for (size_t i = 0; i < word.size(); ++i) {
-    if (IsContinuation(word[i])) {
+    if (utf8_utils::IsContinuation(word[i])) {
       continue;
     }
     uint32_t hash = kFnvBasis;
     for (size_t j = i, n = 1;
          j < word.size() && n <= static_cast<size_t>(_maxn); ++n) {
       hash = HashStep(hash, word[j++]);
-      while (j < word.size() && IsContinuation(word[j])) {
+      while (j < word.size() && utf8_utils::IsContinuation(word[j])) {
         hash = HashStep(hash, word[j++]);
       }
       if (n >= static_cast<size_t>(_minn) &&
@@ -623,7 +624,8 @@ void Model::SearchTree(float threshold, Scratch& scratch) const {
     }
     float f = _output.DotRow(scratch.hidden.data(), node - _nlabels);
     if (!_output.Quantized() && std::isnan(f)) {
-      throw std::runtime_error("Encountered NaN.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                      ERR_MSG("Encountered NaN."));
     }
     f = static_cast<float>(1. / (1 + std::exp(-f)));
     pending.push_back({score + StdLog(f), right});
@@ -655,7 +657,8 @@ void Model::Predict(std::string_view text, int32_t k, float threshold,
     _output.DotRows(scratch.hidden.data(), output.data());
     if (!_output.Quantized() &&
         absl::c_any_of(output, [](float x) { return std::isnan(x); })) {
-      throw std::runtime_error("Encountered NaN.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                      ERR_MSG("Encountered NaN."));
     }
     if (_loss == Loss::kSoftmax) {
       float max = output[0];
@@ -734,13 +737,10 @@ std::shared_ptr<const Model> GetOrBuildModel(duckdb::SharedObjectCache& cache,
   try {
     return cache.GetOrBuild<Model>(
       location, [&] { return std::make_unique<Model>(location); });
-  } catch (const std::exception& e) {
+  } catch (const SqlError& error) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG("failed to load fasttext model from: ", location,
-                            ", error: ", e.what()));
-  } catch (...) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
-                    ERR_MSG("failed to load fasttext model from: ", location));
+                            ", error: ", error.Message()));
   }
 }
 

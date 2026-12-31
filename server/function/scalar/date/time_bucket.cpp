@@ -21,7 +21,8 @@
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -106,16 +107,19 @@ struct TimeBucket {
   [[noreturn]] static void ThrowInvalidWidth(const interval_t& width,
                                              bool mixed) {
     if (width.months != 0 && (width.days != 0 || width.micros != 0)) {
-      throw NotImplementedException(
-        "Month intervals cannot have day or time component");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Month intervals cannot have day or time component"));
     }
     if (mixed) {
-      throw NotImplementedException("Day intervals cannot have time component");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Day intervals cannot have time component"));
     }
     [[maybe_unused]] const auto period =
       width.months != 0 ? width.months : Interval::GetMicro(width);
     D_ASSERT(period <= 0);
-    throw NotImplementedException("Period must be greater than 0");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Period must be greater than 0"));
   }
 
   template<typename T>

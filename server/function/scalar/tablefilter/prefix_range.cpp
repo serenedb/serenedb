@@ -26,6 +26,8 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -511,9 +513,10 @@ std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(
       return std::make_unique<TypedPrefixRangeFilter<T>>();
     },
     [&] {
-      throw NotImplementedException(
-        "Prefix range filter is not implemented for type %s",
-        key_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Prefix range filter is not implemented for type ",
+                key_type.ToString()));
     });
 }
 

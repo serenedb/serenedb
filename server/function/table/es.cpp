@@ -51,6 +51,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/json/parser_buffers.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
@@ -267,10 +268,10 @@ CreateIndexRequest ParseCreateIndexBody(std::string_view index,
   try {
     utils::JsonSource source{json.Document()};
     irs::utils::ReadObject(source, request);
-  } catch (const std::exception& e) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("Failed to parse mapping for index [", index, "]: ", e.what()));
+  } catch (const irs::SqlError& e) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Failed to parse mapping for index [", index,
+                            "]: ", e.Message()));
   }
   return request;
 }

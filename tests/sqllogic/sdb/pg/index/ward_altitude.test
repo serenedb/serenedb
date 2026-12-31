@@ -1,0 +1,47 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY high_ground AS encode_geojson(coding := 's2point');
+
+
+statement ok
+CREATE TABLE ward_spots (hero text PRIMARY KEY, spot GEOMETRY('OGC:CRS84'));
+
+
+statement ok
+CREATE INDEX vision ON ward_spots USING inverted(hero, spot high_ground);
+
+
+statement ok
+INSERT INTO ward_spots
+SELECT hero, spot::GEOMETRY('OGC:CRS84') FROM (VALUES
+    ('Pudge', 'POINT Z (7 9 322)'),
+    ('Chinchopa', 'POINT M (7 9 9001)'),
+    ('Riki', 'POINT ZM (8 9 0 42)'),
+    ('Techies', 'LINESTRING M (7 9 1,9 9 3)'),
+    ('Roshan', 'POLYGON Z ((10 10 5,12 10 5,12 12 5,10 12 5,10 10 5))')
+) replay(hero, spot);
+
+
+query
+SELECT hero FROM vision
+WHERE ST_Contains(spot, 'POINT (7 9)'::GEOMETRY('OGC:CRS84'))
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+
+
+query
+SELECT hero FROM vision
+WHERE ST_Contains(spot, 'POINT Z (8 9 13)'::GEOMETRY('OGC:CRS84'))
+   OR ST_Contains(spot, 'POINT M (8 9 37)'::GEOMETRY('OGC:CRS84'))
+   OR ST_Contains(spot, 'LINESTRING Z (7 9 2,9 9 4)'::GEOMETRY('OGC:CRS84'))
+   OR ST_Contains(spot, 'LINESTRING (7 9,9 9)'::GEOMETRY('OGC:CRS84'))
+   OR ST_Contains(spot, 'POLYGON M ((10 10 0,12 10 0,12 12 0,10 12 0,10 10 0))'::GEOMETRY('OGC:CRS84'))
+   OR ST_Contains(spot, 'POLYGON ((10 10,12 10,12 12,10 12,10 10))'::GEOMETRY('OGC:CRS84'))
+ORDER BY hero;
+----
+hero
+Riki
+Roshan
+Techies

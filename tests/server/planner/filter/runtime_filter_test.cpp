@@ -415,12 +415,11 @@ TEST(RuntimeFilterSpanTest, SkipsBlocksBetweenKeysFarApart) {
     return stats;
   };
   for (const Expression* filter : {&by_hash, &by_range}) {
-    EXPECT_EQ(
-      ExpressionFilter::CheckExpressionStatistics(*filter, block(-99, 99)),
-      FilterPropagateResult::FILTER_ALWAYS_FALSE);
-    EXPECT_EQ(
-      ExpressionFilter::CheckExpressionStatistics(*filter, block(-100, 100)),
-      FilterPropagateResult::NO_PRUNING_POSSIBLE);
+    const auto checker = duckdb::CompileZonemapChecker(*filter);
+    EXPECT_EQ(checker->Check(block(-99, 99), nullptr),
+              FilterPropagateResult::FILTER_ALWAYS_FALSE);
+    EXPECT_EQ(checker->Check(block(-100, 100), nullptr),
+              FilterPropagateResult::NO_PRUNING_POSSIBLE);
   }
 }
 

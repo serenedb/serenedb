@@ -71,8 +71,7 @@ DistinctAggregateState::DistinctAggregateState(
     if (!aggregate.IsDistinct()) {
       continue;
     }
-    D_ASSERT(data.info.table_map.count(i));
-    idx_t table_idx = data.info.table_map.at(i);
+    idx_t table_idx = data.info.table_map[i].GetIndex();
     if (!data.radix_tables[table_idx]) {
       //! This table is unused because the aggregate shares its data with
       //! another
@@ -104,8 +103,7 @@ DistinctAggregateData::DistinctAggregateData(
   for (auto& i : info.indices) {
     auto& aggregate = downCast<BoundAggregateExpression>(*info.aggregates[i]);
 
-    D_ASSERT(info.table_map.count(i));
-    idx_t table_idx = info.table_map.at(i);
+    idx_t table_idx = info.table_map[i].GetIndex();
     if (radix_tables[table_idx]) {
       //! This aggregate shares a table with another aggregate, and the table is
       //! already initialized
@@ -173,6 +171,7 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
   std::vector<aggr_ref_t> table_inputs;
 
   D_ASSERT(table_map.empty());
+  table_map.resize(aggregates.size());
   for (auto& agg_idx : indices) {
     D_ASSERT(agg_idx < aggregates.size());
     auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[agg_idx]);
@@ -190,8 +189,6 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
     table_map[agg_idx] = table_inputs.size();
     table_inputs.push_back(std::ref(aggregate));
   }
-  //! Every distinct aggregate needs to be assigned an index
-  D_ASSERT(table_map.size() == indices.size());
   //! There can not be more tables than there are distinct aggregates
   D_ASSERT(table_inputs.size() <= indices.size());
 
@@ -223,7 +220,7 @@ DistinctAggregateCollectionInfo::Create(
 }
 
 bool DistinctAggregateData::IsDistinct(idx_t index) const {
-  bool is_distinct = !radix_tables.empty() && info.table_map.count(index);
+  bool is_distinct = !radix_tables.empty() && info.table_map[index].IsValid();
 #ifdef DEBUG
   //! Make sure that if it is distinct, it's also in the indices
   //! And if it's not distinct, that it's also not in the indices

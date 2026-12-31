@@ -41,7 +41,7 @@ std::vector<std::string> NamedCopies(const std::string& directory) {
   return result;
 }
 
-constexpr idx_t COPY_SIZE = 32 + BLOCK;
+constexpr idx_t COPY_SIZE = 8 + BLOCK;
 
 template<typename ORDER>
 void PinBlocks(ExternalFileCache& cache, InputFile& file, idx_t blocks,

@@ -67,7 +67,7 @@ class RecursiveDependentJoinPlanner : public LogicalOperatorVisitor {
   std::unique_ptr<LogicalOperator> root;
   Binder& binder;
   conditions_t throwing_conditions;
-  reference_map_t<LogicalOperator, bool> needs_planning;
+  reference_memo_t<LogicalOperator, bool> needs_planning;
 };
 
 }  // namespace duckdb

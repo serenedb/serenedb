@@ -136,24 +136,27 @@ class MaskedLeaf {
       MatchMasked(base, targets, first, end, hits, index);
       return FindMasked(base, targets[end - 1]);
     }
-    const auto from = LowerBound(docs, _at, targets[first]);
-    const auto to = LowerBound(docs, from, targets[end - 1] + 1);
-    if (to - from < end - first) {
-      for (auto at = from; at != to; ++at) {
+    const auto last = targets[end - 1];
+    auto at = LowerBound(docs, _at, targets[first]);
+    if (docs[std::min(at + end - first, kBlock) - 1] > last) {
+      for (; docs[at] <= last; ++at) {
         const auto doc = docs[at];
         const auto i = CountLess<N>(targets, doc);
         hits |= static_cast<Mask>(targets[i] == doc) << i;
         index[i] = at;
       }
     } else {
-      for (auto i = first, at = from; i != end; ++i) {
-        at = LowerBound(docs, at, targets[i]);
+      for (auto i = first;;) {
         hits |= static_cast<Mask>(docs[at] == targets[i]) << i;
         index[i] = at;
+        if (++i == end) {
+          break;
+        }
+        at = LowerBound(docs, at, targets[i]);
       }
     }
-    _at = _index = std::min(to, kBlock - 1);
-    return docs[_at];
+    _at = _index = at;
+    return docs[at];
   }
 
  private:

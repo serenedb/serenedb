@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS hooktv (TYPE clickhouse);
+
+statement ok
+CREATE TABLE hooktv.default.hooktv_kills (
+  id BIGINT PRIMARY KEY, tips INTEGER[], player STRUCT(hero VARCHAR, mmr INTEGER),
+  items MAP(VARCHAR, INTEGER), kda FLOAT
+);
+
+statement count 3
+INSERT INTO hooktv.default.hooktv_kills VALUES
+  (1, [1], {'hero': 'Pudge', 'mmr': 322}, MAP {'boots': 1}, 0.5),
+  (2, [2], {'hero': 'Chinchopa', 'mmr': 420}, MAP {'blink': 1}, 2),
+  (3, [3], {'hero': 'Riki', 'mmr': 17}, MAP {'boots': 2}, 1);
+
+statement count 2
+UPDATE hooktv.default.hooktv_kills
+SET tips = [id::INTEGER, NULL, 322],
+    player = {'hero': player.hero || '''s courier', 'mmr': player.mmr - 25},
+    items = MAP {'dust': id::INTEGER, 'ward': 4},
+    kda = kda + 0.25
+WHERE id IN (1, 3);
+
+query
+SELECT id, tips[1] AS sender, tips[2] AS absent, tips[3] AS tip,
+       player.hero AS hero, player.mmr AS mmr, items['dust'] AS dust, items['ward'] AS wards, kda
+FROM hooktv.default.hooktv_kills ORDER BY id;
+----
+id	sender	absent	tip	hero	mmr	dust	wards	kda
+1	1	NULL	322	Pudge's courier	297	1	4	0.75
+2	2	NULL	NULL	Chinchopa	420	NULL	NULL	2
+3	3	NULL	322	Riki's courier	-8	3	4	1.25
+
+statement ok
+DROP TABLE hooktv.default.hooktv_kills;
+
+statement ok
+DETACH hooktv;

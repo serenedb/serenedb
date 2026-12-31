@@ -27,6 +27,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/io/files/file_list.hpp"
@@ -35,6 +36,9 @@
 #include "server/remote/files/store.hpp"
 
 namespace irs::httpfs {
+
+bool IsGlob(std::string_view path);
+std::string_view LiteralPrefix(std::string_view pattern);
 
 std::vector<std::string_view> SplitPath(std::string_view path);
 

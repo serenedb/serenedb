@@ -4,10 +4,6 @@
 # statistics cover the whole index. A pattern scores as a constant and isn't.
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
-statement ok
 SET threads = 1;
 
 
@@ -55,134 +51,128 @@ VACUUM (FLUSH_TABLE) unmatched_t;
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM unmatched_idx
 WHERE country = 1 AND body @@ ts_regexp('word.');
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: unmatched_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 3 of 3
-          And {Estimated Matches: 1,000; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=600, rows=1000) Index: unmatched_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 3 of 3
+          And {Estimated Matches: 1,000}
             Terms {Field: country(numeric); Values: 1}
-            Automaton {Field: body(string); Pattern: word.; Posting Lists: 10; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 1,000
-          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,000}
+            Automaton {Field: body(string); Pattern: word.; Posting Lists: 10; Estimated Matches: 1,000; Postings: 1,000}
+        Index Filter Execute: Rows: 1,000
+          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 1,000}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM unmatched_idx
 WHERE country = 2 AND body @@ ts_regexp('word.');
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=600, rows=1500, time=0.000000s) Index: unmatched_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 3 of 3
-          And {Posting Lists: 1; Estimated Matches: 1,500; Postings: 500; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=600, rows=1500) Index: unmatched_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 3 of 3
+          And {Posting Lists: 1; Estimated Matches: 1,500; Postings: 500}
             Terms {Field: country(numeric); Values: 2}
-            Automaton {Field: body(string); Pattern: word.; Posting Lists: 20; Estimated Matches: 2,000; Postings: 2,000; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 1,500
-          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,000}
-          count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 500}
+            Automaton {Field: body(string); Pattern: word.; Posting Lists: 20; Estimated Matches: 2,000; Postings: 2,000}
+        Index Filter Execute: Rows: 1,500
+          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 1,000}
+          count::BooleanWindow {Plans: 1; Calls: 3; Rows: 500}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM unmatched_idx
 WHERE country = 9 AND body @@ ts_regexp('word.');
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=600, rows=0, time=0.000000s) Index: unmatched_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 3 of 3
-          And {Estimated Matches: 0; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=600, rows=0) Index: unmatched_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 3 of 3
+          And {Estimated Matches: 0}
             Terms {Field: country(numeric); Values: 9}
             Automaton {Field: body(string); Pattern: word.}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM unmatched_idx
 WHERE country = 1 AND (tag = 'b' OR body @@ ts_regexp('word[0-4]'));
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=600, rows=500, time=0.000000s) Index: unmatched_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 3 of 3
-          And {Estimated Matches: 410; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=600, rows=500) Index: unmatched_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 3 of 3
+          And {Estimated Matches: 410}
             Terms {Field: country(numeric); Values: 1}
-            Or {Estimated Matches: 410; Total: 0µs; Time: 0µs}
+            Or {Estimated Matches: 410}
               Terms {Field: tag(string); Values: 'b'}
-              Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 5; Estimated Matches: 500; Postings: 500; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 500
-          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 500}
+              Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 5; Estimated Matches: 500; Postings: 500}
+        Index Filter Execute: Rows: 500
+          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 500}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM unmatched_idx
 WHERE (tag = 'a' OR tag = 'x') AND NOT body @@ ts_regexp('word[0-4]');
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=600, rows=500, time=0.000000s) Index: unmatched_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 3 of 3
-          Bool {Estimated Matches: 590; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=600, rows=500) Index: unmatched_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 3 of 3
+          Bool {Estimated Matches: 590}
             Must
-              Or {Estimated Matches: 1,000; Time: 0µs}
+              Or {Estimated Matches: 1,000}
                 Terms {Field: tag(string); Values: 'a', 'x'}
             Must Not
               Terms {Field: body(null)}
-              Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 5; Estimated Matches: 500; Postings: 500; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 500
-          count::Subtract {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 500}
+              Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 5; Estimated Matches: 500; Postings: 500}
+        Index Filter Execute: Rows: 500
+          count::Subtract {Plans: 1; Calls: 3; Rows: 500}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM unmatched_idx
 WHERE NOT country = 1 AND NOT body @@ ts_regexp('word[0-4]');
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=600, rows=1000, time=0.000000s) Index: unmatched_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 3 of 3
-          Not {Estimated Matches: 1,180; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=600, rows=1000) Index: unmatched_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 3 of 3
+          Not {Estimated Matches: 1,180}
             Terms {Field: country(numeric); Values: 1}
             Terms {Field: country(null)}
             Terms {Field: body(null)}
-            Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 10; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 1,000
-          count::Subtract {Plans: 2; Calls: 6; Plan: 0µs; Time: 0µs; Rows: 1,000}
+            Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 10; Estimated Matches: 1,000; Postings: 1,000}
+        Index Filter Execute: Rows: 1,000
+          count::Subtract {Plans: 2; Calls: 6; Rows: 1,000}
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id, BM25(unmatched_idx.tableoid) AS score
 FROM unmatched_idx
 WHERE country = 1
@@ -194,23 +184,22 @@ ORDER BY score DESC, id
 LIMIT 3;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: #1 DESC, id ASC
-      TABLE_SCAN (est=600, rows=400, time=0.000000s) Index: unmatched_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 3 of 3; Stats: 0µs
-          And {Estimated Matches: 448; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=3, rows=3) Top: 3; Order By: #1 DESC, id ASC
+      TABLE_SCAN (est=600, rows=400) Index: unmatched_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+        Index Filter Prepare: Segments: 3 of 3
+          And {Estimated Matches: 448}
             Terms {Field: country(numeric); Values: 1}
-            Automaton {Field: body(string); Pattern: word[3-9]; Score: unscored; Posting Lists: 7; Estimated Matches: 700; Postings: 700; Time: 0µs}
-            Or {Estimated Matches: 842; Total: 0µs; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:word3(0, 0); Term:common(1, 1);"; Posting Lists: 6; Estimated Matches: 303; Postings: 3,300; Time: 0µs}
-              Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 5; Estimated Matches: 500; Postings: 500; Time: 0µs}
-              And {Posting Lists: 1; Estimated Matches: 200; Postings: 1,000; Total: 0µs; Time: 0µs}
+            Automaton {Field: body(string); Pattern: word[3-9]; Score: unscored; Posting Lists: 7; Estimated Matches: 700; Postings: 700}
+            Or {Estimated Matches: 842}
+              Phrase {Field: body(string); Parts: "Term:word3(0, 0); Term:common(1, 1);"; Posting Lists: 6; Estimated Matches: 303; Postings: 3,300}
+              Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 5; Estimated Matches: 500; Postings: 500}
+              And {Posting Lists: 1; Estimated Matches: 200; Postings: 1,000}
                 Terms {Field: tag(string); Values: 'a'}
-                Automaton {Field: body(string); Pattern: word[5-6]; Posting Lists: 2; Estimated Matches: 200; Postings: 200; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 400
-          hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 400}
+                Automaton {Field: body(string); Pattern: word[5-6]; Posting Lists: 2; Estimated Matches: 200; Postings: 200}
+        Index Filter Execute: Rows: 400
+          hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 1; Rows: 400}
         Column Filter:
           Score {Field: score; Check: optional: Dynamic Filter (score >= ?)}
 

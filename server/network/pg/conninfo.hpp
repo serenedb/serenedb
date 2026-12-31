@@ -153,6 +153,17 @@ struct ConnInfo {
   bool operator==(const ConnInfo&) const = default;
 };
 
+struct ConnOption {
+  std::string_view name;
+  const char* envvar = nullptr;
+  const char* compiled = nullptr;
+  bool secret = false;
+  bool server_file = false;
+  bool any_owner = false;
+};
+
+std::span<const ConnOption> ConnOptions() noexcept;
+
 struct ConnInfoValue {
   std::string_view name;
   std::string value;

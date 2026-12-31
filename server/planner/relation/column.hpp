@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "iresearch/types/logical_type.hpp"
+#include "server/catalog/definition.hpp"
 #include "server/catalog/oid.hpp"
 
 namespace sdb::connector {
@@ -37,6 +38,7 @@ struct RelationColumn {
   catalog::Oid oid = 0;
   uint32_t storage = 0;
   uint32_t in_row = kNotInRow;
+  catalog::Column::Identity identity = catalog::Column::Identity::None;
   bool generated = false;
   bool not_null = false;
 };

@@ -50,17 +50,6 @@ BlockCodec ArrowIpcBlockCodec(ArrowIpcCodec codec) {
   }
 }
 
-const char* ArrowIpcCodecName(ArrowIpcCodec codec) {
-  switch (codec) {
-    case ArrowIpcCodec::ZSTD:
-      return "zstd";
-    case ArrowIpcCodec::LZ4_FRAME:
-      return "lz4";
-    default:
-      return "uncompressed";
-  }
-}
-
 namespace {
 
 [[noreturn]] void ThrowIpc(std::string_view message,
@@ -275,8 +264,14 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
       return absl::StrCat(mode == 0 ? "+us:" : "+ud:",
                           absl::StrJoin(std::views::iota(idx_t{0}, ids.Size()),
                                         ",", [&](std::string* out, idx_t i) {
-                                          absl::StrAppend(
-                                            out, ids.Scalar<int32_t>(i));
+                                          const auto id =
+                                            ids.Scalar<int32_t>(i);
+                                          if (id < 0 || id > 127) {
+                                            ThrowIpc(
+                                              "a union type id is out of "
+                                              "range");
+                                          }
+                                          absl::StrAppend(out, id);
                                         }));
     }
     case TYPE_FIXED_BINARY:
@@ -371,161 +366,95 @@ std::vector<ArrowIpcBlock> DecodeBlocks(FlatBufferVector blocks) {
   return result;
 }
 
-idx_t ParseNumber(const char*& format) {
-  idx_t value = 0;
-  bool digits = false;
-  while (*format >= '0' && *format <= '9') {
-    value = value * 10 + idx_t(*format - '0');
-    digits = true;
-    if (value > std::numeric_limits<int32_t>::max()) {
-      ThrowIpc("a format number is too large");
-    }
-    format++;
+ArrowFormat FormatOf(const char* text) {
+  auto format = ArrowFormat::Parse(text);
+  if (!format) {
+    ThrowIpc(absl::StrCat("the format \"", text, "\" is not supported"),
+             ERRCODE_FEATURE_NOT_SUPPORTED);
   }
-  if (!digits) {
-    ThrowIpc("a format is missing a number");
-  }
-  return value;
+  return *std::move(format);
 }
 
 //! Fills the layout of a field from its format
-void LayoutOf(const char* format, ArrowIpcField& field) {
-  field.format = format;
-  const std::string_view text = field.format;
+void LayoutOf(ArrowFormat format, ArrowIpcField& field) {
+  using enum ArrowFormatKind;
+  const auto laid_out = [&](ArrowIpcLayout layout, idx_t buffers) {
+    field.layout = layout;
+    field.ipc_buffers = buffers;
+  };
   const auto fixed = [&](idx_t width, idx_t swap) {
-    field.layout = ArrowIpcLayout::FIXED;
+    laid_out(ArrowIpcLayout::FIXED, 2);
     field.width = width;
     field.swap = swap;
-    field.ipc_buffers = 2;
   };
-  if (text.size() == 1) {
-    switch (format[0]) {
-      case 'n':
-        field.layout = ArrowIpcLayout::NULL_TYPE;
-        return;
-      case 'b':
-        field.layout = ArrowIpcLayout::BOOLEAN;
-        field.ipc_buffers = 2;
-        return;
-      case 'c':
-      case 'C':
-        return fixed(1, 0);
-      case 's':
-      case 'S':
-      case 'e':
-        return fixed(2, 2);
-      case 'i':
-      case 'I':
-      case 'f':
-        return fixed(4, 4);
-      case 'l':
-      case 'L':
-      case 'g':
-        return fixed(8, 8);
-      case 'z':
-      case 'u':
-        field.layout = ArrowIpcLayout::BINARY;
-        field.ipc_buffers = 3;
-        return;
-      case 'Z':
-      case 'U':
-        field.layout = ArrowIpcLayout::LARGE_BINARY;
-        field.ipc_buffers = 3;
-        return;
-      default:
-        break;
-    }
-  } else if (text == "vz" || text == "vu") {
-    field.layout = ArrowIpcLayout::VIEW;
-    field.ipc_buffers = 2;
-    return;
-  } else if (text == "tdD" || text == "tts" || text == "ttm" || text == "tiM") {
-    return fixed(4, 4);
-  } else if (text == "tdm" || text == "ttu" || text == "ttn" ||
-             (text.size() >= 3 && text[0] == 't' &&
-              (text[1] == 's' || text[1] == 'D'))) {
-    return fixed(8, 8);
-  } else if (text == "tiD") {
-    return fixed(8, 4);
-  } else if (text == "tin") {
-    return fixed(16, SWAP_MONTH_DAY_NANO);
-  } else if (text.starts_with("d:")) {
-    const char* cursor = format + 2;
-    ParseNumber(cursor);
-    if (*cursor++ != ',') {
-      ThrowIpc("a decimal format is malformed");
-    }
-    ParseNumber(cursor);
-    idx_t bits = 128;
-    if (*cursor == ',') {
-      cursor++;
-      bits = ParseNumber(cursor);
-    }
-    if (*cursor || (bits != 32 && bits != 64 && bits != 128 && bits != 256)) {
-      ThrowIpc("a decimal format is malformed");
-    }
-    return fixed(bits / 8, bits / 8);
-  } else if (text.starts_with("w:")) {
-    const char* cursor = format + 2;
-    const auto width = ParseNumber(cursor);
-    if (*cursor) {
-      ThrowIpc("a fixed size binary format is malformed");
-    }
-    return fixed(width, 0);
-  } else if (text == "+l" || text == "+m") {
-    field.layout = ArrowIpcLayout::LIST;
-    field.ipc_buffers = 2;
-    return;
-  } else if (text == "+L") {
-    field.layout = ArrowIpcLayout::LARGE_LIST;
-    field.ipc_buffers = 2;
-    return;
-  } else if (text == "+vl") {
-    field.layout = ArrowIpcLayout::LIST_VIEW;
-    field.ipc_buffers = 3;
-    return;
-  } else if (text == "+vL") {
-    field.layout = ArrowIpcLayout::LARGE_LIST_VIEW;
-    field.ipc_buffers = 3;
-    return;
-  } else if (text.starts_with("+w:")) {
-    const char* cursor = format + 3;
-    field.width = ParseNumber(cursor);
-    if (*cursor) {
-      ThrowIpc("a fixed size list format is malformed");
-    }
-    field.layout = ArrowIpcLayout::FIXED_LIST;
-    field.ipc_buffers = 1;
-    return;
-  } else if (text == "+s") {
-    field.layout = ArrowIpcLayout::STRUCT;
-    field.ipc_buffers = 1;
-    return;
-  } else if (text == "+r") {
-    field.layout = ArrowIpcLayout::RUN_END;
-    return;
-  } else if (text.starts_with("+us:") || text.starts_with("+ud:")) {
-    const bool dense = text[2] == 'd';
-    field.layout =
-      dense ? ArrowIpcLayout::DENSE_UNION : ArrowIpcLayout::SPARSE_UNION;
-    field.ipc_buffers = dense ? 2 : 1;
-    const char* cursor = format + 4;
-    while (*cursor) {
-      const auto id = ParseNumber(cursor);
-      if (id > 127) {
-        ThrowIpc("a union type id is out of range");
-      }
-      field.union_type_ids.push_back(static_cast<int8_t>(id));
-      if (*cursor == ',') {
-        cursor++;
-      } else if (*cursor) {
-        ThrowIpc("a union format is malformed");
-      }
-    }
-    return;
+  field.kind = format.kind;
+  switch (format.kind) {
+    case Null:
+      return laid_out(ArrowIpcLayout::NULL_TYPE, 0);
+    case Bool:
+      return laid_out(ArrowIpcLayout::BOOLEAN, 2);
+    case Int8:
+    case UInt8:
+      return fixed(1, 0);
+    case Int16:
+    case UInt16:
+    case Half:
+      return fixed(2, 2);
+    case Int32:
+    case UInt32:
+    case Float:
+      return fixed(4, 4);
+    case Int64:
+    case UInt64:
+    case Double:
+    case Timestamp:
+    case Duration:
+      return fixed(8, 8);
+    case Date:
+      return format.unit == 'D' ? fixed(4, 4) : fixed(8, 8);
+    case Time:
+      return format.unit == 's' || format.unit == 'm' ? fixed(4, 4)
+                                                      : fixed(8, 8);
+    case Interval:
+      return format.unit == 'M'   ? fixed(4, 4)
+             : format.unit == 'D' ? fixed(8, 4)
+                                  : fixed(16, SWAP_MONTH_DAY_NANO);
+    case Decimal:
+      return fixed(format.bits / 8, format.bits / 8);
+    case FixedBinary:
+      return fixed(format.size, 0);
+    case Binary:
+    case Utf8:
+      return laid_out(ArrowIpcLayout::BINARY, 3);
+    case LargeBinary:
+    case LargeUtf8:
+      return laid_out(ArrowIpcLayout::LARGE_BINARY, 3);
+    case BinaryView:
+    case Utf8View:
+      return laid_out(ArrowIpcLayout::VIEW, 2);
+    case List:
+    case Map:
+      return laid_out(ArrowIpcLayout::LIST, 2);
+    case LargeList:
+      return laid_out(ArrowIpcLayout::LARGE_LIST, 2);
+    case ListView:
+      return laid_out(ArrowIpcLayout::LIST_VIEW, 3);
+    case LargeListView:
+      return laid_out(ArrowIpcLayout::LARGE_LIST_VIEW, 3);
+    case FixedList:
+      field.width = format.size;
+      return laid_out(ArrowIpcLayout::FIXED_LIST, 1);
+    case Struct:
+      return laid_out(ArrowIpcLayout::STRUCT, 1);
+    case RunEnd:
+      return laid_out(ArrowIpcLayout::RUN_END, 0);
+    case SparseUnion:
+      field.union_type_ids = std::move(format.type_ids);
+      return laid_out(ArrowIpcLayout::SPARSE_UNION, 1);
+    case DenseUnion:
+      field.union_type_ids = std::move(format.type_ids);
+      return laid_out(ArrowIpcLayout::DENSE_UNION, 2);
   }
-  ThrowIpc(absl::StrCat("the format \"", text, "\" is not supported"),
-           ERRCODE_FEATURE_NOT_SUPPORTED);
 }
 
 bool HasValidity(ArrowIpcLayout layout) {
@@ -678,10 +607,10 @@ idx_t ArrowIpcFieldTree::Add(const ArrowSchema& schema,
                              idx_t& next_dictionary) {
   const auto index = fields.size();
   fields.emplace_back();
-  LayoutOf(schema.format, fields[index]);
+  LayoutOf(FormatOf(schema.format), fields[index]);
+  fields[index].format = schema.format;
   if (schema.dictionary) {
-    const auto layout = fields[index].layout;
-    if (layout != ArrowIpcLayout::FIXED || fields[index].format.size() != 1) {
+    if (!IsInteger(fields[index].kind)) {
       ThrowIpc("a dictionary's index type must be an integer");
     }
     if (next_dictionary >= dictionary_ids.size()) {
@@ -1109,8 +1038,9 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage& message,
         if (!decompressor->TryDecompress(
               ArrowIpcBlockCodec(message.codec), pointer, size, target.get(),
               static_cast<idx_t>(uncompressed), error)) {
-          ThrowIpc(absl::StrCat("failed to decompress a buffer with ",
-                                ArrowIpcCodecName(message.codec), ": ", error));
+          ThrowIpc(absl::StrCat(
+            "failed to decompress a buffer with ",
+            BlockCodecName(ArrowIpcBlockCodec(message.codec)), ": ", error));
         }
         pointer = target.get();
         size = static_cast<idx_t>(uncompressed);
@@ -1543,8 +1473,7 @@ void ArrowIpcDecoder::ValidateField(idx_t field_index, const ArrowArray& array,
         }
       }
     };
-    const bool is_unsigned = field.format[0] == 'C' || field.format[0] == 'S' ||
-                             field.format[0] == 'I';
+    const bool is_unsigned = IsUnsigned(field.kind);
     switch (field.width) {
       case 1:
         return is_unsigned ? check(uint8_t()) : check(int8_t());
@@ -1762,9 +1691,9 @@ void ArrowIpcDecoder::ColumnStarts(const ArrowIpcMessage& message,
   starts[count] = {state.node, state.buffer, state.variadic};
 }
 
-void ArrowIpcDecoder::ColumnRanges(
-  const ArrowIpcMessage& message, std::span<const idx_t> columns,
-  std::vector<std::pair<idx_t, idx_t>>& ranges) const {
+void ArrowIpcDecoder::ColumnRanges(const ArrowIpcMessage& message,
+                                   std::span<const idx_t> columns,
+                                   std::vector<FileRange>& ranges) const {
   if (columns.empty()) {
     return;
   }
@@ -1781,7 +1710,7 @@ void ArrowIpcDecoder::ColumnRanges(
         CheckedSpan(message, i, static_cast<idx_t>(message.body_length));
       if (span.length > 0) {
         ranges.emplace_back(static_cast<idx_t>(span.offset),
-                            static_cast<idx_t>(span.offset + span.length));
+                            static_cast<idx_t>(span.length));
       }
     }
   }
@@ -1810,169 +1739,111 @@ Ref EncodeMetadata(FlatBufferBuilder& builder, const char* metadata) {
   return builder.CreateOffsetVector(entries);
 }
 
-Ref EmptyTable(FlatBufferBuilder& builder) {
-  builder.StartTable();
-  return builder.EndTable();
-}
-
-Ref UnitTable(FlatBufferBuilder& builder, int16_t unit) {
-  builder.StartTable();
-  builder.AddScalar<int16_t>(0, unit);
-  return builder.EndTable();
-}
-
 Ref EncodeType(FlatBufferBuilder& builder, const ArrowSchema& schema,
                uint8_t& type_id) {
-  const std::string_view format = schema.format;
-  const auto int_table = [&](int32_t bits, bool is_signed) {
-    type_id = TYPE_INT;
-    builder.StartTable();
-    builder.AddScalar<int32_t>(0, bits);
-    builder.AddScalar<uint8_t>(1, is_signed);
-    return builder.EndTable();
-  };
-  const auto float_table = [&](int16_t precision) {
-    type_id = TYPE_FLOAT;
-    builder.StartTable();
-    builder.AddScalar<int16_t>(0, precision);
-    return builder.EndTable();
-  };
-  const auto empty = [&](uint8_t id) {
+  using enum ArrowFormatKind;
+  const auto format = FormatOf(schema.format);
+  const auto table = [&](TypeId id, auto... scalars) {
     type_id = id;
-    return EmptyTable(builder);
+    builder.StartTable();
+    idx_t field = 0;
+    (builder.AddScalar(field++, scalars), ...);
+    return builder.EndTable();
   };
-  if (format.size() == 1) {
-    switch (format[0]) {
-      case 'n':
-        return empty(TYPE_NULL);
-      case 'b':
-        return empty(TYPE_BOOL);
-      case 'c':
-        return int_table(8, true);
-      case 'C':
-        return int_table(8, false);
-      case 's':
-        return int_table(16, true);
-      case 'S':
-        return int_table(16, false);
-      case 'i':
-        return int_table(32, true);
-      case 'I':
-        return int_table(32, false);
-      case 'l':
-        return int_table(64, true);
-      case 'L':
-        return int_table(64, false);
-      case 'e':
-        return float_table(0);
-      case 'f':
-        return float_table(1);
-      case 'g':
-        return float_table(2);
-      case 'z':
-        return empty(TYPE_BINARY);
-      case 'u':
-        return empty(TYPE_UTF8);
-      case 'Z':
-        return empty(TYPE_LARGE_BINARY);
-      case 'U':
-        return empty(TYPE_LARGE_UTF8);
-      default:
-        break;
+  switch (format.kind) {
+    case Int8:
+    case UInt8:
+    case Int16:
+    case UInt16:
+    case Int32:
+    case UInt32:
+    case Int64:
+    case UInt64: {
+      ArrowIpcField field;
+      LayoutOf(format, field);
+      return table(TYPE_INT, static_cast<int32_t>(field.width * 8),
+                   static_cast<uint8_t>(!IsUnsigned(format.kind)));
     }
-  } else if (format == "vz") {
-    return empty(TYPE_BINARY_VIEW);
-  } else if (format == "vu") {
-    return empty(TYPE_UTF8_VIEW);
-  } else if (format == "tdD" || format == "tdm") {
-    type_id = TYPE_DATE;
-    return UnitTable(builder, format[2] == 'D' ? 0 : 1);
-  } else if (format.size() == 3 && format.starts_with("tt")) {
-    type_id = TYPE_TIME;
-    const auto unit = UnitOf(format[2]);
-    builder.StartTable();
-    builder.AddScalar<int16_t>(0, unit);
-    builder.AddScalar<int32_t>(1, unit <= 1 ? 32 : 64);
-    return builder.EndTable();
-  } else if (format.size() >= 4 && format.starts_with("ts") &&
-             format[3] == ':') {
-    type_id = TYPE_TIMESTAMP;
-    const auto timezone = format.substr(4);
-    Ref zone = timezone.empty() ? 0 : builder.CreateString(timezone);
-    builder.StartTable();
-    builder.AddScalar<int16_t>(0, UnitOf(format[2]));
-    if (zone) {
-      builder.AddOffset(1, zone);
+    case Half:
+      return table(TYPE_FLOAT, int16_t{0});
+    case Float:
+      return table(TYPE_FLOAT, int16_t{1});
+    case Double:
+      return table(TYPE_FLOAT, int16_t{2});
+    case Date:
+      return table(TYPE_DATE, static_cast<int16_t>(format.unit == 'm'));
+    case Time: {
+      const auto unit = UnitOf(format.unit);
+      return table(TYPE_TIME, unit, int32_t{unit <= 1 ? 32 : 64});
     }
-    return builder.EndTable();
-  } else if (format.size() == 3 && format.starts_with("tD")) {
-    type_id = TYPE_DURATION;
-    return UnitTable(builder, UnitOf(format[2]));
-  } else if (format == "tiM" || format == "tiD" || format == "tin") {
-    type_id = TYPE_INTERVAL;
-    return UnitTable(builder, format[2] == 'M' ? 0 : format[2] == 'D' ? 1 : 2);
-  } else if (format.starts_with("d:")) {
-    type_id = TYPE_DECIMAL;
-    const char* cursor = schema.format + 2;
-    const auto precision = ParseNumber(cursor);
-    cursor++;
-    const auto scale = ParseNumber(cursor);
-    idx_t bits = 128;
-    if (*cursor == ',') {
-      cursor++;
-      bits = ParseNumber(cursor);
+    case Timestamp: {
+      const Ref zone =
+        format.zone.empty() ? 0 : builder.CreateString(format.zone);
+      type_id = TYPE_TIMESTAMP;
+      builder.StartTable();
+      builder.AddScalar<int16_t>(0, UnitOf(format.unit));
+      if (zone) {
+        builder.AddOffset(1, zone);
+      }
+      return builder.EndTable();
     }
-    builder.StartTable();
-    builder.AddScalar<int32_t>(0, NumericCast<int32_t>(precision));
-    builder.AddScalar<int32_t>(1, NumericCast<int32_t>(scale));
-    builder.AddScalar<int32_t>(2, NumericCast<int32_t>(bits));
-    return builder.EndTable();
-  } else if (format.starts_with("w:")) {
-    type_id = TYPE_FIXED_BINARY;
-    const char* cursor = schema.format + 2;
-    const auto width = ParseNumber(cursor);
-    builder.StartTable();
-    builder.AddScalar<int32_t>(0, NumericCast<int32_t>(width));
-    return builder.EndTable();
-  } else if (format == "+l") {
-    return empty(TYPE_LIST);
-  } else if (format == "+L") {
-    return empty(TYPE_LARGE_LIST);
-  } else if (format == "+vl") {
-    return empty(TYPE_LIST_VIEW);
-  } else if (format == "+vL") {
-    return empty(TYPE_LARGE_LIST_VIEW);
-  } else if (format.starts_with("+w:")) {
-    type_id = TYPE_FIXED_LIST;
-    const char* cursor = schema.format + 3;
-    const auto size = ParseNumber(cursor);
-    builder.StartTable();
-    builder.AddScalar<int32_t>(0, NumericCast<int32_t>(size));
-    return builder.EndTable();
-  } else if (format == "+s") {
-    return empty(TYPE_STRUCT);
-  } else if (format == "+m") {
-    type_id = TYPE_MAP;
-    builder.StartTable();
-    builder.AddScalar<uint8_t>(
-      0, (schema.flags & ARROW_FLAG_MAP_KEYS_SORTED) ? 1 : 0);
-    return builder.EndTable();
-  } else if (format == "+r") {
-    return empty(TYPE_RUN_END);
-  } else if (format.starts_with("+us:") || format.starts_with("+ud:")) {
-    type_id = TYPE_UNION;
-    ArrowIpcField field;
-    LayoutOf(schema.format, field);
-    std::vector<int32_t> ids(field.union_type_ids.begin(),
-                             field.union_type_ids.end());
-    const auto ids_ref = builder.CreateVector(ids.data(), ids.size(),
-                                              sizeof(int32_t), sizeof(int32_t));
-    builder.StartTable();
-    builder.AddScalar<int16_t>(0, format[2] == 'd' ? 1 : 0);
-    builder.AddOffset(1, ids_ref);
-    return builder.EndTable();
+    case Duration:
+      return table(TYPE_DURATION, UnitOf(format.unit));
+    case Interval:
+      return table(TYPE_INTERVAL, format.unit == 'M'   ? int16_t{0}
+                                  : format.unit == 'D' ? int16_t{1}
+                                                       : int16_t{2});
+    case Decimal:
+      return table(TYPE_DECIMAL, format.size, format.scale, format.bits);
+    case FixedBinary:
+      return table(TYPE_FIXED_BINARY, format.size);
+    case FixedList:
+      return table(TYPE_FIXED_LIST, format.size);
+    case Map:
+      return table(
+        TYPE_MAP,
+        static_cast<uint8_t>((schema.flags & ARROW_FLAG_MAP_KEYS_SORTED) != 0));
+    case SparseUnion:
+    case DenseUnion: {
+      const std::vector<int32_t> ids(format.type_ids.begin(),
+                                     format.type_ids.end());
+      const auto ids_ref = builder.CreateVector(
+        ids.data(), ids.size(), sizeof(int32_t), sizeof(int32_t));
+      type_id = TYPE_UNION;
+      builder.StartTable();
+      builder.AddScalar<int16_t>(0, format.kind == DenseUnion);
+      builder.AddOffset(1, ids_ref);
+      return builder.EndTable();
+    }
+    case Null:
+      return table(TYPE_NULL);
+    case Bool:
+      return table(TYPE_BOOL);
+    case Binary:
+      return table(TYPE_BINARY);
+    case LargeBinary:
+      return table(TYPE_LARGE_BINARY);
+    case BinaryView:
+      return table(TYPE_BINARY_VIEW);
+    case Utf8:
+      return table(TYPE_UTF8);
+    case LargeUtf8:
+      return table(TYPE_LARGE_UTF8);
+    case Utf8View:
+      return table(TYPE_UTF8_VIEW);
+    case List:
+      return table(TYPE_LIST);
+    case LargeList:
+      return table(TYPE_LARGE_LIST);
+    case ListView:
+      return table(TYPE_LIST_VIEW);
+    case LargeListView:
+      return table(TYPE_LARGE_LIST_VIEW);
+    case Struct:
+      return table(TYPE_STRUCT);
+    case RunEnd:
+      return table(TYPE_RUN_END);
   }
-  ThrowIpc(absl::StrCat("the format \"", format, "\" cannot be written"));
 }
 
 Ref EncodeField(FlatBufferBuilder& builder, const ArrowSchema& schema) {

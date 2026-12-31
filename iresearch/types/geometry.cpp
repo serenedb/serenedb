@@ -604,7 +604,11 @@ class GeometryTextFormatter {
 
   template<typename FORMAT>
   void FormatList(FORMAT&& format_item) {
-    const auto count = reader.Read<uint32_t>();
+    FormatList(reader.Read<uint32_t>(), format_item);
+  }
+
+  template<typename FORMAT>
+  void FormatList(uint32_t count, FORMAT&& format_item) {
     if (count == 0) {
       writer.Write("EMPTY");
       return;
@@ -619,9 +623,11 @@ class GeometryTextFormatter {
     writer.Write(')');
   }
 
-  void FormatVertices() {
+  void FormatVertices() { FormatVertices(reader.Read<uint32_t>()); }
+
+  void FormatVertices(uint32_t count) {
     const auto dimensions = GetDimensions(vertex_type);
-    FormatList([&] {
+    FormatList(count, [&] {
       WriteVertex(reader.Reserve(dimensions * sizeof(double)), dimensions);
     });
   }
@@ -637,7 +643,26 @@ class GeometryTextFormatter {
   }
 
   void FormatRings() {
-    FormatList([&] { FormatVertices(); });
+    const auto count = reader.Read<uint32_t>();
+    bool has_ring = false;
+    for (uint32_t i = 0; i < count; i++) {
+      const auto vertices = reader.Read<uint32_t>();
+      if (vertices == 0) {
+        continue;
+      }
+      if (has_ring) {
+        writer.Write(", ");
+      } else {
+        writer.Write('(');
+        has_ring = true;
+      }
+      FormatVertices(vertices);
+    }
+    if (has_ring) {
+      writer.Write(')');
+    } else {
+      writer.Write("EMPTY");
+    }
   }
 
   template<bool HAS_PARENTHESES>
@@ -996,10 +1021,16 @@ IRS_NO_INLINE bool TryRewriteBinary(const string_t& wkb, string_t& result,
 
 bool TryParseText(const string_t& text, GeometryTextParser& parser,
                   string_t& result, StringHeap& heap) {
-  if (text.GetSize() > 0 && text.GetData()[0] == '0') {
+  auto hex = text.AsView();
+  if ((hex.starts_with('S') || hex.starts_with('s')) &&
+      absl::StartsWithIgnoreCase(hex, "SRID=")) {
+    hex.remove_prefix(std::min(hex.find(';'), hex.size() - 1) + 1);
+  }
+  if (hex.starts_with('0')) {
     std::string error;
-    return Geometry::TryFromHexBinary(text, result, heap,
-                                      MixedDimensions::REJECT, error) ||
+    return Geometry::TryFromHexBinary(
+             string_t(hex.data(), UnsafeNumericCast<uint32_t>(hex.size())),
+             result, heap, MixedDimensions::REJECT, error) ||
            parser.SetError("Invalid hexadecimal WKB");
   }
   return parser.Parse(result);

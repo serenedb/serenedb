@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/base/attributes.h>
+
 #include <vector>
 
 #include "iresearch/types/variant/variant.hpp"
@@ -347,7 +349,9 @@ class VectorIterator<VectorVariantType> {
 
  public:
   //! Returns a cursor pointing at the root VARIANT value of the given row
-  VariantNode operator[](idx_t row) const { return state.Root(row); }
+  VariantNode operator[](idx_t row) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return state.Root(row);
+  }
   //! Whether the row is a valid (non-NULL) variant
   bool RowIsValid(idx_t row) const { return state.RowIsValid(row); }
   idx_t size() const { return count; }

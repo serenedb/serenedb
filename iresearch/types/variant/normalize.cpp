@@ -59,12 +59,8 @@ void VariantNormalizer::VisitMetadata(VariantLogicalType type_id,
 void VariantNormalizer::VisitArray(PlainVariantNode array, idx_t depth,
                                    VariantNormalizerState& state) {
   const auto nested_data = array.GetNestedData();
-  WriteVarint(nested_data.child_count, state);
-  if (!nested_data.child_count) {
-    return;
-  }
   uint32_t result_children_idx = state.children_size;
-  WriteVarint(result_children_idx, state);
+  Write(state, VariantNestedData{nested_data.child_count, result_children_idx});
   state.children_size += nested_data.child_count;
 
   for (idx_t i = 0; i < nested_data.child_count; i++) {
@@ -100,13 +96,9 @@ template<typename FIELD>
 static void WriteOrderedObject(PlainVariantNode object, uint32_t children_idx,
                                uint32_t count, FIELD&& field, idx_t depth,
                                VariantNormalizerState& state) {
-  VariantNormalizer::WriteVarint(count, state);
-  if (!count) {
-    return;
-  }
   auto child_position = state.children_size;
   auto key_position = state.keys_size;
-  VariantNormalizer::WriteVarint(child_position, state);
+  VariantNormalizer::Write(state, VariantNestedData{count, child_position});
   state.children_size += count;
   state.keys_size += count;
   for (uint32_t i = 0; i < count; i++) {

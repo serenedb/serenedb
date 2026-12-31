@@ -63,27 +63,20 @@ struct VariantToVariantSizeAnalyzer {
 
   template<VariantLogicalType>
   static uint32_t VisitText(const string_t& text, AnalyzeState& state) {
-    return EncodingUtil::LEB128Size(text.GetSize()) + text.GetSize();
+    return VariantValueSize(text);
   }
 
   template<typename T>
-  static uint32_t VisitDecimal(T, uint32_t width, uint32_t scale,
+  static uint32_t VisitDecimal(T value, uint32_t width, uint32_t scale,
                                AnalyzeState& state) {
-    uint32_t size =
-      EncodingUtil::LEB128Size(width) + EncodingUtil::LEB128Size(scale);
-    size += sizeof(T);
-    return size;
+    return VariantValueSize(value, DecimalPayload{width, scale});
   }
 
   static uint32_t VisitArray(PlainVariantNode array, idx_t depth,
                              AnalyzeState& state) {
-    const auto nested_data = array.GetNestedData();
-    uint32_t size = EncodingUtil::LEB128Size(nested_data.child_count);
-    if (nested_data.child_count) {
-      size += EncodingUtil::LEB128Size(nested_data.children_idx +
-                                       state.children_offset);
-    }
-    return size;
+    auto nested_data = array.GetNestedData();
+    nested_data.children_idx += state.children_offset;
+    return VariantValueSize(nested_data);
   }
 
   static uint32_t VisitObject(PlainVariantNode object, idx_t depth,
@@ -95,14 +88,12 @@ struct VariantToVariantSizeAnalyzer {
 struct VariantToVariantDataWriter : VariantBlobWriter<WriteState> {
   static void VisitArray(PlainVariantNode array, idx_t depth,
                          WriteState& state) {
-    const auto nested_data = array.GetNestedData();
-    WriteVarint(nested_data.child_count, state);
-    if (nested_data.child_count) {
-      //! NOTE: The 'child_index' stored in the OBJECT/ARRAY data could require
-      //! more bits That's the reason we have to rewrite the data in
-      //! VARIANT->VARIANT cast
-      WriteVarint(nested_data.children_idx + state.children_offset, state);
-    }
+    //! NOTE: The 'child_index' stored in the OBJECT/ARRAY data could require
+    //! more bits That's the reason we have to rewrite the data in
+    //! VARIANT->VARIANT cast
+    auto nested_data = array.GetNestedData();
+    nested_data.children_idx += state.children_offset;
+    Write(state, nested_data);
   }
 
   static void VisitObject(PlainVariantNode object, idx_t depth,

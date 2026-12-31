@@ -18,7 +18,6 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
@@ -37,6 +36,7 @@
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/top_n.hpp"
 
 namespace duckdb {
@@ -268,12 +268,7 @@ bool PhysicalPlanGenerator::ReadsTextsOfAllGroups(
         return texts[column.Index()];
       });
   };
-  const auto cuts_groups = [&](LogicalOperator& limit) {
-    return limit.EstimateCardinality(context) <=
-           group_by.estimated_cardinality /
-             TaskScheduler::QueryThreads(context);
-  };
-  for (LogicalOperator& above :
+  for (const LogicalOperator& above :
        path | std::views::reverse | std::views::drop(1)) {
     if (!absl::c_linear_search(texts, true)) {
       return false;
@@ -293,11 +288,15 @@ bool PhysicalPlanGenerator::ReadsTextsOfAllGroups(
       }
       case LogicalOperatorType::LOGICAL_FILTER:
         return absl::c_any_of(above.expressions, reads);
-      case LogicalOperatorType::LOGICAL_LIMIT:
-        return !cuts_groups(above);
-      case LogicalOperatorType::LOGICAL_TOP_N:
-        return !cuts_groups(above) ||
-               reads(downCast<LogicalTopN>(above).orders[0].expression);
+      case LogicalOperatorType::LOGICAL_LIMIT: {
+        const auto rows = downCast<LogicalLimit>(above).TotalRows();
+        return !rows.IsValid() || rows.GetIndex() > STANDARD_VECTOR_SIZE;
+      }
+      case LogicalOperatorType::LOGICAL_TOP_N: {
+        const auto& top = downCast<LogicalTopN>(above);
+        return top.limit + top.offset > STANDARD_VECTOR_SIZE ||
+               reads(top.orders[0].expression);
+      }
       case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
         return absl::c_any_of(downCast<LogicalAggregate>(above).groups,
                               reads) ||

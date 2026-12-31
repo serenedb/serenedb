@@ -337,8 +337,15 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
   ColumnRefExpression table{star.RelationName()};
   table.node = star.node;
   table.SetQueryLocation(star.GetQueryLocation());
-  auto row = WholeRow(table);
-  return row ? std::move(row) : ResolveUnqualified(table).expression;
+  if (auto row = WholeRow(table)) {
+    return row;
+  }
+  for (ExpressionBinder& scope : _binder.ScopesOfBody() | std::views::reverse) {
+    if (auto row = scope.CreateColumnQualifier()->WholeRow(table)) {
+      return row;
+    }
+  }
+  return ResolveUnqualified(table).expression;
 }
 
 void ColumnQualifier::TakeColumnsOfRows(FunctionExpression& row) {

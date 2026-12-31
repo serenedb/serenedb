@@ -48,10 +48,10 @@ a
 
 
 query
-SELECT count(DISTINCT wre.*) AS rows_, count(wre.*) AS counted, count(*) FILTER (WHERE wre.* IS NOT NULL) AS complete FROM wre;
+SELECT count(DISTINCT wre.*) AS rows_, count(wre.*) AS counted FROM wre;
 ----
-rows_	counted	complete
-3	3	2
+rows_	counted
+3	3
 
 
 query
@@ -64,12 +64,23 @@ a	b	same_text	same_hash
 
 
 query
-SELECT CASE WHEN wre.* IS NOT NULL THEN 'complete' ELSE 'partial' END AS kind, coalesce(wre.*, wre.*) = wre.* AS kept FROM wre ORDER BY a;
+SELECT CASE WHEN wre.* = ROW(1, 'x') THEN 'first' ELSE 'other' END AS kind, coalesce(wre.*, wre.*) = wre.* AS kept FROM wre ORDER BY a;
 ----
 kind	kept
-complete	t
-partial	t
-complete	t
+first	t
+other	t
+other	t
+
+
+# A table of an outer query comes before a column with its name
+
+query
+SELECT wre.a, (SELECT wre.* IS DISTINCT FROM n.* FROM wre_new AS n WHERE n.a = wre.a) AS changed, (SELECT (wre.*)::text FROM (SELECT 5 AS wre) AS q) AS as_text, (SELECT ROW(wre.*, q.z) = ROW(wre.a, wre.b, 5) FROM (SELECT 5 AS z) AS q) AS and_more FROM wre ORDER BY wre.a;
+----
+a	changed	as_text	and_more
+1	f	(1,x)	t
+2	t	(2,)	NULL
+3	NULL	(3,z)	t
 
 
 query
@@ -134,7 +145,7 @@ a	b
 # A view keeps the row when the table and its columns get other names
 
 statement ok
-CREATE VIEW wre_view AS SELECT wre.a, wre.* IS NOT NULL AS complete FROM wre;
+CREATE VIEW wre_view AS SELECT wre.a, wre.* IS DISTINCT FROM ROW(5, NULL::text) AS other FROM wre;
 
 
 statement ok
@@ -150,9 +161,9 @@ INSERT INTO wre_renamed VALUES (5, NULL);
 
 
 query
-SELECT a, complete FROM wre_view ORDER BY a;
+SELECT a, other FROM wre_view ORDER BY a;
 ----
-a	complete
+a	other
 2	t
 3	t
 4	t

@@ -290,24 +290,27 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes,
   return FileBufferHandleGroup(std::move(pins));
 }
 
-bool CachingFileHandle::ReadAhead(const idx_t nr_bytes, const idx_t location) {
+optional_idx CachingFileHandle::ReadAhead(const idx_t nr_bytes,
+                                          const idx_t location,
+                                          const idx_t needed) {
   auto file = GetInputFile();
   if (!file || file->IsUnbacked()) {
-    return false;
+    return {};
   }
+  const auto end = location + nr_bytes;
   const auto size = file->GetSize();
   if (location >= size || nr_bytes == 0) {
-    return true;
+    return end;
   }
   const auto count = std::min(nr_bytes, size - location);
   if (!file->HasSource()) {
     if (file->GetCache().IsHeld(*file, location, count)) {
-      return true;
+      return end;
     }
     file->SetSource(GetFileHandle());
   }
-  file->ReadAhead(location, count, 0);
-  return true;
+  const auto asked = file->ReadAhead(location, count, needed);
+  return asked < location + count ? asked : end;
 }
 
 bool CachingFileHandle::Validate() const {

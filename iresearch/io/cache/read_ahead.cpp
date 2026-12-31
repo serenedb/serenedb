@@ -57,13 +57,19 @@ void ReadAhead::Launch(Batch& batch, idx_t begin, idx_t wanted_end) {
                       wanted_end),
              file.size);
   next_batch_size = std::min<idx_t>(next_batch_size * 2, MAX_BATCH_BYTES);
-  if (file.cached && file.cached.get_mutable()->ReadAhead(
-                       batch.end - batch.begin, batch.begin)) {
-    batch.cached = true;
-    launched_batches++;
-    return;
-  }
   const auto size = batch.end - batch.begin;
+  if (file.cached) {
+    const auto needed =
+      wanted_end > begin ? std::max(wanted_end - begin, FIRST_BATCH_BYTES) : 0;
+    if (const auto asked =
+          file.cached.get_mutable()->ReadAhead(size, begin, needed);
+        asked.IsValid()) {
+      batch.end = std::max(begin, asked.GetIndex());
+      batch.cached = true;
+      launched_batches++;
+      return;
+    }
+  }
   batch.data = file.allocator.Allocate(size);
   batch.executor = std::make_unique<TaskExecutor>(
     file.scheduler, TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);

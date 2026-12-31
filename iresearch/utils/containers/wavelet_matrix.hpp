@@ -69,6 +69,10 @@ class RankBitVector {
       bits, std::memory_order_relaxed);
   }
 
+  void KeepInWord(size_t w, uint64_t bits) noexcept {
+    _lines[w / kLineWords].words[w % kLineWords] &= bits;
+  }
+
   void Finish() noexcept { FinishLines(0, _size + 1, 0); }
 
   void FinishLines(size_t begin, size_t end, uint64_t ones) noexcept {

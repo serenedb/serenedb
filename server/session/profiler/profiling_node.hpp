@@ -40,7 +40,8 @@ struct OperatorMetrics {
     final_extra_info;
   idx_t final_extra_info_version;
 
-  profiler_metrics_t GetMetrics(const GatheredMetrics& info) const;
+  profiler_metrics_t GetMetrics(const GatheredMetrics& info,
+                                const ExplainParts& parts) const;
   void ResetMetrics() {
     time = 0;
     elements_returned = 0;

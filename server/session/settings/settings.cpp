@@ -40,9 +40,7 @@ namespace {
 
 const duckdb::ConfigurationOption& StoredAs(
   const duckdb::ConfigurationOption& option) {
-  return option.to_stored
-           ? duckdb::RuntimeConfig::GetOptions()[option.stored_as]
-           : option;
+  return duckdb::RuntimeConfig::GetOptions()[option.StoredIndex()];
 }
 
 void RefuseInBlock(duckdb::ClientContext& context, std::string_view name,
@@ -315,8 +313,7 @@ void SessionSettings::CheckLock(const duckdb::ClientContext& context,
   const auto& allowed = config.options.allowed_configs;
   if (option && (option->name == duckdb::SearchPathSetting::Name ||
                  option->name == duckdb::SchemaSetting::Name ||
-                 allowed.contains(option->index) ||
-                 allowed.contains(StoredAs(*option).index))) {
+                 allowed.contains(option->StoredIndex()))) {
     return;
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),

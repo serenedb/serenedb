@@ -1,5 +1,5 @@
 CopyStatement <- 'COPY' CopyVariations
-CopyVariations <- CopyTable / CopySelect / CopyFile / CopyFromDatabase
+CopyVariations <- CopyTable / CopySelect / CopyChanges / CopyFile / CopyFromDatabase
 
 CopyTable <- BaseTableName InsertColumnList? FromOrTo CopyFileName CopyOptions? WhereClause?
 FromOrTo <- CopyFrom / CopyTo
@@ -7,6 +7,7 @@ CopyFrom <- 'FROM'
 CopyTo <- 'TO'
 
 CopySelect <- Parens(SelectStatementInternal) 'TO' CopyFileName CopyOptions?
+CopyChanges <- Parens(Statement) 'TO' CopyFileName CopyOptions?
 CopyFile <- StringLiteral InsertColumnList? 'TO' CopyFileName CopyOptions?
 
 CopyFileName <- CopyFileNameExpression / CopyFileNameStringLiteral / CopyFileNameIdentifierColId / CopyFileNameIdentifier

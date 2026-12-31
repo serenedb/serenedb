@@ -22,6 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <optional>
 #include <span>
 
 #include "iresearch/utils/sync/atomic.hpp"
@@ -158,6 +159,10 @@ class CsvScanGlobal {
   std::shared_ptr<CSVBufferHandle> Buffer(idx_t buffer) const {
     return source.buffer_manager->GetBuffer(buffer);
   }
+  const StrpTimeFormat& TimestampFormat(const LogicalType& type) const {
+    return type.id() == LogicalTypeId::TIMESTAMP ? timestamp_format
+                                                 : stated_timestamp_format;
+  }
 
  public:
   ClientContext& context;
@@ -185,6 +190,7 @@ class CsvScanGlobal {
   std::vector<bool> filtered;
   StrpTimeFormat date_format;
   StrpTimeFormat timestamp_format;
+  StrpTimeFormat stated_timestamp_format;
   CsvNullMatcher extra_nulls;
   idx_t skip_rows = 0;
   idx_t start = 0;
@@ -293,6 +299,7 @@ class CsvScan {
   bool DecodeCopyValue(const CsvScanColumn& column, idx_t row, Vector& vector,
                        idx_t target, idx_t valid_to, CsvRowError& error);
   idx_t ValidTo(idx_t from, idx_t to) const;
+  ValueParseContext ParseContext(const LogicalType& type, const char* limit);
   CsvRowError CastFailure(const CsvScanColumn& column, idx_t position,
                           std::string_view value) const;
   bool TakeNull(const CsvScanColumn& column, Vector& vector, idx_t row,
@@ -375,6 +382,7 @@ class CsvScan {
   std::string number_buffer;
   std::vector<CsvSniffColumn> sniff_columns;
   ValueParseContext sniff_context{};
+  std::optional<TimestampTzReader> zoned;
   std::vector<bool> sniff_checking;
   std::vector<std::unique_ptr<Vector>> sniff_scratch;
   std::vector<std::pair<idx_t, std::shared_ptr<RowBytes>>> sniff_batches;

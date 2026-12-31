@@ -129,7 +129,7 @@ SELECT 1;
 
 <SqlLogicTest id="data/formats/markdown/example_005" />
 
-[`md_blocks_to_md`](../../reference/sql/functions/markdown.md#blocks) turns blocks back into Markdown that says the same: plain text is escaped where it would read as formatting. The `content` of a table holds the plain text of its cells; a cell whose text you don't change is written with the formatting it has in the `markdown` attribute.
+[`md_blocks_to_md`](../../reference/sql/functions/markdown.md#blocks) turns blocks back into Markdown that says the same: plain text is escaped where it would read as formatting. The `content` of a table holds the plain text of its cells; a cell whose text you don't change is written with the formatting it has in the `markdown` attribute. A table with aligned columns and no formatting has the attribute `alignment` instead, with `left`, `center`, `right` or `none` for each column, such as `left,none`. You can set it for a table of your own.
 
 ## Reading Several Files
 

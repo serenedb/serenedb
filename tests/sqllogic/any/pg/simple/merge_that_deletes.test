@@ -1,0 +1,161 @@
+# The actions of a MERGE run beside each other: a DELETE must not see an UPDATE half done.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE mtd (id INTEGER PRIMARY KEY, c TEXT);
+
+
+statement ok
+INSERT INTO mtd SELECT i, 'x' || i FROM generate_series(1, 100000) g(i);
+
+
+statement ok
+CREATE INDEX ON mtd (c);
+
+
+statement ok
+CREATE TABLE mtd_changes (id INTEGER);
+
+
+statement ok
+INSERT INTO mtd_changes SELECT i FROM generate_series(1, 200000, 2) g(i);
+
+
+loop i 0 5
+
+statement ok
+BEGIN;
+
+
+statement count 100000
+MERGE INTO mtd t USING mtd_changes s ON t.id = s.id
+WHEN MATCHED THEN DELETE
+WHEN NOT MATCHED BY SOURCE THEN UPDATE SET c = 'kept';
+
+
+query
+SELECT count(*), count(DISTINCT id) AS ids, min(c), max(c), sum(id % 2) AS odd FROM mtd;
+----
+count	ids	min	max	odd
+50000	50000	kept	kept	0
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+BEGIN;
+
+
+statement count 100000
+MERGE INTO mtd t USING mtd_changes s ON t.id = s.id
+WHEN MATCHED THEN DELETE
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, 'new');
+
+
+query
+SELECT count(*), count(DISTINCT id) AS ids, sum(id % 2) AS odd, count(*) FILTER (WHERE c = 'new') AS new FROM mtd;
+----
+count	ids	odd	new
+100000	100000	50000	50000
+
+
+statement ok
+ROLLBACK;
+
+
+endloop
+
+
+# A real duplicate is still refused, whichever actions run.
+statement ok
+CREATE TABLE mtd_few (id INTEGER PRIMARY KEY, u INTEGER UNIQUE);
+
+
+statement ok
+INSERT INTO mtd_few VALUES (1, 1), (2, 2), (3, 3);
+
+
+statement error
+MERGE INTO mtd_few t USING (VALUES (1), (4)) s(id) ON t.id = s.id
+WHEN MATCHED THEN DELETE
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, 2);
+----
+db error: ERROR: duplicate key value violates unique constraint "mtd_few_u_key"
+DETAIL: Key (u)=(2) already exists.
+
+
+statement error
+MERGE INTO mtd_few t USING (VALUES (1), (2), (3)) s(id) ON t.id = s.id
+WHEN MATCHED AND s.id = 1 THEN DELETE
+WHEN MATCHED THEN UPDATE SET u = 7;
+----
+db error: ERROR: duplicate key value violates unique constraint "mtd_few_u_key"
+DETAIL: Key (u)=(7) already exists.
+
+
+query
+SELECT id, u FROM mtd_few ORDER BY id;
+----
+id	u
+1	1
+2	2
+3	3
+
+
+# Rows that the same statement writes elsewhere may reference the rows that a MERGE inserts.
+foreach n 1 2 3
+
+statement ok
+CREATE TABLE mtd_child${n} (id INTEGER);
+
+
+statement ok
+CREATE TABLE mtd_parent${n} (id INTEGER PRIMARY KEY);
+
+
+statement ok
+INSERT INTO mtd_parent${n} VALUES (1), (2);
+
+
+statement ok
+ALTER TABLE mtd_child${n} ADD FOREIGN KEY (id) REFERENCES mtd_parent${n};
+
+
+statement count 2
+WITH m AS (
+  MERGE INTO mtd_parent${n} t USING (VALUES (1), (11), (12)) s(id) ON t.id = s.id
+  WHEN MATCHED THEN DELETE
+  WHEN NOT MATCHED THEN INSERT VALUES (s.id)
+  RETURNING t.id
+)
+INSERT INTO mtd_child${n} SELECT id FROM m WHERE id > 10;
+
+
+query
+SELECT (SELECT string_agg(id::text, ',' ORDER BY id) FROM mtd_parent${n}) AS parents, (SELECT string_agg(id::text, ',' ORDER BY id) FROM mtd_child${n}) AS children;
+----
+parents	children
+2,11,12	11,12
+
+
+statement error
+MERGE INTO mtd_parent${n} t USING (VALUES (11), (13)) s(id) ON t.id = s.id
+WHEN MATCHED THEN DELETE
+WHEN NOT MATCHED THEN INSERT VALUES (s.id);
+----
+<REGEX>:(?s).*update or delete on table "mtd_parent\d" violates foreign key constraint "mtd_child\d_id_fkey" on table "mtd_child\d".*Key \(id\)=\(11\) is still referenced from table.*
+
+
+statement ok
+DROP TABLE mtd_child${n}, mtd_parent${n};
+
+
+endloop
+
+
+statement ok
+DROP TABLE mtd, mtd_changes, mtd_few;

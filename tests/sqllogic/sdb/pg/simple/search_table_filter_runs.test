@@ -1,0 +1,211 @@
+statement ok
+CREATE TABLE fr (
+  id BIGINT,
+  one BIGINT USING COMPRESSION rle,
+  two SMALLINT USING COMPRESSION rle,
+  six INTEGER USING COMPRESSION rle,
+  far BIGINT USING COMPRESSION rle,
+  grow INTEGER USING COMPRESSION rle,
+  rare SMALLINT USING COMPRESSION rle,
+  dbl DOUBLE USING COMPRESSION rle,
+  big BIGINT USING COMPRESSION rle,
+  wide HUGEINT USING COMPRESSION rle,
+  edge SMALLINT USING COMPRESSION rle,
+  nn INTEGER USING COMPRESSION rle,
+  near HUGEINT USING COMPRESSION rle)
+WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE VIEW fro AS SELECT
+  i AS id,
+  i % 7 AS one,
+  ((i // 2) % 9)::SMALLINT AS two,
+  ((i // 6) % 13)::INTEGER AS six,
+  (i // 300) % 11 AS far,
+  (floor(sqrt(i))::INTEGER % 17)::INTEGER AS grow,
+  (CASE WHEN i % 1000 < 3 THEN 5 ELSE 0 END)::SMALLINT AS rare,
+  ((i // 4) % 10) * 0.5::DOUBLE AS dbl,
+  ((i // 3) % 50) * 1000 AS big,
+  ((i // 4) % 30)::HUGEINT * 100000000000000000000 AS wide,
+  (CASE WHEN (i // 5) % 2 = 0 THEN -32768 ELSE 32767 END)::SMALLINT AS edge,
+  (CASE WHEN i % 97 = 0 THEN NULL ELSE (i // 8) % 6 END)::INTEGER AS nn,
+  100000000000000000000 + ((i // 4) % 30)::HUGEINT AS near
+FROM range(70000) t(i);
+
+
+statement ok
+INSERT INTO fr SELECT * FROM fro;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fr;
+
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('fr')
+WHERE column_name NOT IN ('id', 'one') AND segment_type <> 'VALIDITY'
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+big	RLE
+dbl	RLE
+edge	RLE
+far	RLE
+grow	RLE
+near	RLE
+nn	RLE
+rare	RLE
+six	RLE
+two	RLE
+wide	RLE
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE one = 3) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE one = 3) AS one_eq,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fr WHERE one <> 3) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fro WHERE one <> 3) AS one_ne,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fr WHERE one < 2) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fro WHERE one < 2) AS one_lt,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE one BETWEEN 2 AND 4) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE one BETWEEN 2 AND 4) AS one_between,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fr WHERE one IN (1, 5)) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fro WHERE one IN (1, 5)) AS one_in,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fr WHERE one = 1 OR one = 5) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fro WHERE one = 1 OR one = 5) AS one_or;
+----
+one_eq	one_ne	one_lt	one_between	one_in	one_or
+t	t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE two = 4) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE two = 4) AS two_eq,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(two)} FROM fr WHERE two > 1) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(two)} FROM fro WHERE two > 1) AS two_gt,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(two)} FROM fr WHERE two IN (0, 8)) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(two)} FROM fro WHERE two IN (0, 8)) AS two_in,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(six)} FROM fr WHERE six = 7) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(six)} FROM fro WHERE six = 7) AS six_eq,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE six <> 7) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE six <> 7) AS six_ne,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(six)} FROM fr WHERE six < 12) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(six)} FROM fro WHERE six < 12) AS six_lt;
+----
+two_eq	two_gt	two_in	six_eq	six_ne	six_lt
+t	t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(far)} FROM fr WHERE far = 3) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(far)} FROM fro WHERE far = 3) AS far_eq,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE far <= 9) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE far <= 9) AS far_le,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(far)} FROM fr WHERE far IN (0, 10)) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(far)} FROM fro WHERE far IN (0, 10)) AS far_in,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(grow)} FROM fr WHERE grow = 8) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(grow)} FROM fro WHERE grow = 8) AS grow_eq,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE grow < 16) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE grow < 16) AS grow_lt,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(rare)} FROM fr WHERE rare = 5) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(rare)} FROM fro WHERE rare = 5) AS rare_eq,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE rare = 0) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE rare = 0) AS rare_zero;
+----
+far_eq	far_le	far_in	grow_eq	grow_lt	rare_eq	rare_zero
+t	t	t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(dbl)} FROM fr WHERE dbl = 2.5) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(dbl)} FROM fro WHERE dbl = 2.5) AS dbl_eq,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE dbl < 4.0) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE dbl < 4.0) AS dbl_lt,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(big)} FROM fr WHERE big = 7000) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(big)} FROM fro WHERE big = 7000) AS big_eq,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(big)} FROM fr WHERE big >= 3000) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(big)} FROM fro WHERE big >= 3000) AS big_ge,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(wide)} FROM fr WHERE wide = 700000000000000000000) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(wide)} FROM fro WHERE wide = 700000000000000000000) AS wide_eq,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE wide > 2000000000000000000000) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE wide > 2000000000000000000000) AS wide_gt,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(near)} FROM fr WHERE near = 100000000000000000007) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(near)} FROM fro WHERE near = 100000000000000000007) AS near_eq,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE near > 100000000000000000020) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE near > 100000000000000000020) AS near_gt;
+----
+dbl_eq	dbl_lt	big_eq	big_ge	wide_eq	wide_gt	near_eq	near_gt
+t	t	t	t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(edge)} FROM fr WHERE edge = -32768) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(edge)} FROM fro WHERE edge = -32768) AS edge_min,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE edge > 0) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE edge > 0) AS edge_max,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(nn)} FROM fr WHERE nn = 4) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(nn)} FROM fro WHERE nn = 4) AS nulls_eq,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE nn <> 4) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE nn <> 4) AS nulls_ne;
+----
+edge_min	edge_max	nulls_eq	nulls_ne
+t	t	t	t
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(one) + sum(six)} FROM fr WHERE one = 3 AND six < 12) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(one) + sum(six)} FROM fro WHERE one = 3 AND six < 12) AS one_six,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(far)} FROM fr WHERE six = 7 AND far <= 9) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(far)} FROM fro WHERE six = 7 AND far <= 9) AS six_far,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(one) + sum(two)} FROM fr WHERE two > 1 AND one <> 3) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(one) + sum(two)} FROM fro WHERE two > 1 AND one <> 3) AS two_one,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(grow)} FROM fr WHERE far = 3 AND grow < 16) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(grow)} FROM fro WHERE far = 3 AND grow < 16) AS far_grow,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fr WHERE rare = 0 AND one IN (1, 5)) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fro WHERE rare = 0 AND one IN (1, 5)) AS rare_one,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(six)} FROM fr WHERE id < 60000 AND six = 7) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(six)} FROM fro WHERE id < 60000 AND six = 7) AS id_six;
+----
+one_six	six_far	two_one	far_grow	rare_one	id_six
+t	t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT list(id ORDER BY grow DESC, id) FROM (SELECT id, grow FROM fr WHERE six = 7 ORDER BY grow DESC, id LIMIT 5)) =
+    (SELECT list(id ORDER BY grow DESC, id) FROM (SELECT id, grow FROM fro WHERE six = 7 ORDER BY grow DESC, id LIMIT 5))
+    AS top_grow,
+  (SELECT list(id ORDER BY one, id) FROM (SELECT id, one FROM fr WHERE far <= 9 ORDER BY one, id LIMIT 7)) =
+    (SELECT list(id ORDER BY one, id) FROM (SELECT id, one FROM fro WHERE far <= 9 ORDER BY one, id LIMIT 7))
+    AS top_one;
+----
+top_grow	top_one
+t	t
+
+
+statement ok
+DELETE FROM fr WHERE id % 97 = 0;
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fr WHERE one <> 3) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(one)} FROM fro WHERE one <> 3 AND id % 97 <> 0) AS deleted_one,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fr WHERE six = 7) =
+    (SELECT {'c': count(*), 's': sum(id)} FROM fro WHERE six = 7 AND id % 97 <> 0) AS deleted_six,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(far)} FROM fr WHERE far <= 9) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(far)} FROM fro WHERE far <= 9 AND id % 97 <> 0) AS deleted_far,
+  (SELECT {'c': count(*), 's': sum(id), 'v': sum(wide)} FROM fr WHERE wide > 2000000000000000000000) =
+    (SELECT {'c': count(*), 's': sum(id), 'v': sum(wide)} FROM fro WHERE wide > 2000000000000000000000 AND id % 97 <> 0)
+    AS deleted_wide;
+----
+deleted_one	deleted_six	deleted_far	deleted_wide
+t	t	t	t

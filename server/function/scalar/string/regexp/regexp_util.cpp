@@ -17,6 +17,7 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "re2/re2.h"
@@ -24,6 +25,7 @@
 #include "re2/stringpiece.h"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/string/regexp.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 #include "server/planner/expression/function.hpp"
 #include "util/utf.h"
 
@@ -172,6 +174,23 @@ idx_t AdvanceOneUTF8Basic(const re2::StringPiece& input, idx_t base) {
     return 1;
   }
   return char_len;
+}
+
+idx_t SearchStart(const re2::StringPiece& input, int64_t start) {
+  const auto skipped = static_cast<idx_t>(start - 1);
+  const auto position =
+    Utf8CharacterOffset(input.data(), input.size(), skipped);
+  const bool behind_end = position == input.size() &&
+                          Utf8CharacterCount(input.data(), position) < skipped;
+  return position + behind_end;
+}
+
+void CheckAtLeast(std::string_view parameter, int64_t value, int64_t least) {
+  if (value < least) [[unlikely]] {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"", parameter, "\": ", value));
+  }
 }
 
 void VerifyUTF8Result(const char* data, idx_t size) {

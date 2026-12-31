@@ -11,9 +11,6 @@ statement ok
 CREATE TABLE u (x INTEGER, y TEXT)
   WITH (compaction_interval = 0);
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
 query
 EXPLAIN (FORMAT compact) INSERT INTO u
   SELECT * FROM (VALUES (5, 'i5'), (7, 'i7')) v(x, y)

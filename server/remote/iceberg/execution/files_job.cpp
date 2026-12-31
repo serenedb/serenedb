@@ -30,17 +30,12 @@
 #include "server/execution/plan/generator.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
-#include "server/planner/operator/extension_operator.hpp"
+#include "server/planner/operator/iceberg_files.hpp"
 
 namespace sdb::remote {
 namespace {
 
 using Job = std::shared_ptr<const IcebergFilesJob>;
-
-std::vector<duckdb::LogicalType> TypesOf(const IcebergFilesJob& job) {
-  return std::vector<duckdb::LogicalType>(job.Answer(0).size(),
-                                          duckdb::LogicalType::BIGINT);
-}
 
 class JobFiles final : public catalog::CopyToFiles {
  public:
@@ -60,8 +55,9 @@ class JobFiles final : public catalog::CopyToFiles {
 
 class JobSink final : public catalog::WriteSink {
  public:
-  JobSink(duckdb::PhysicalPlan& plan, Job job)
-    : WriteSink{plan, TypesOf(*job)}, _job{std::move(job)} {}
+  JobSink(duckdb::PhysicalPlan& plan, Job job,
+          std::vector<duckdb::LogicalType> types)
+    : WriteSink{plan, std::move(types)}, _job{std::move(job)} {}
 
   std::string GetName() const final { return std::string{_job->Name()}; }
   duckdb::InsertionOrderPreservingMap<std::string> ParamsToString()
@@ -86,56 +82,14 @@ class JobSink final : public catalog::WriteSink {
   const Job _job;
 };
 
-class LogicalJob final : public duckdb::LogicalExtensionOperator {
- public:
-  LogicalJob(duckdb::TableIndex index, Job job)
-    : _index{index}, _job{std::move(job)} {}
-
-  std::string GetName() const final { return std::string{_job->Name()}; }
-  std::vector<duckdb::ColumnBinding> GetColumnBindings() final {
-    return GenerateColumnBindings(_index, TypesOf(*_job).size());
-  }
-  std::vector<duckdb::TableIndex> GetTableIndex() const final {
-    return {_index};
-  }
-  duckdb::idx_t EstimateCardinality(duckdb::ClientContext&) final { return 1; }
-  bool SupportSerialization() const final { return false; }
-
-  duckdb::PhysicalOperator& CreatePlan(
-    duckdb::ClientContext& context,
-    duckdb::PhysicalPlanGenerator& planner) final {
-    auto& sink = irs::utils::downCast<JobSink>(planner.Make<JobSink>(_job));
-    if (children.empty()) {
-      return sink;
-    }
-    auto& rows = catalog::Project(
-      planner, planner.CreatePlan(*children.front()), std::move(expressions));
-    const auto layout = _job->Layout(context);
-    auto& files = irs::utils::downCast<JobFiles>(planner.Make<JobFiles>(
-      _job, std::move(layout->function), rows.estimated_cardinality));
-    catalog::PlanFiles(context, planner, sink, files, *layout, rows);
-    return sink;
-  }
-
- private:
-  void ResolveTypes() final { types = TypesOf(*_job); }
-
-  const duckdb::TableIndex _index;
-  const Job _job;
-};
-
 }  // namespace
-
-std::unique_ptr<duckdb::LogicalOperator> PlanIcebergFiles(
-  duckdb::TableIndex index, std::shared_ptr<const IcebergFilesJob> job) {
-  return std::make_unique<LogicalJob>(index, std::move(job));
-}
 
 std::unique_ptr<duckdb::LogicalOperator> PlanIcebergFiles(
   duckdb::ClientContext& context, duckdb::TableIndex index,
   std::shared_ptr<const IcebergFilesJob> job, duckdb::BoundStatement rows,
   const duckdb::IcebergTableSchema& schema) {
-  auto plan = PlanIcebergFiles(index, std::move(job));
+  auto plan =
+    std::make_unique<duckdb::LogicalIcebergFiles>(index, std::move(job));
   const auto bindings = rows.plan->GetColumnBindings();
   SDB_ASSERT(bindings.size() == schema.columns.size());
   plan->expressions.reserve(bindings.size());
@@ -151,3 +105,33 @@ std::unique_ptr<duckdb::LogicalOperator> PlanIcebergFiles(
 }
 
 }  // namespace sdb::remote
+namespace duckdb {
+
+std::string LogicalIcebergFiles::GetName() const {
+  return std::string{job->Name()};
+}
+
+std::vector<ColumnBinding> LogicalIcebergFiles::GetColumnBindings() {
+  return GenerateColumnBindings(table_index, job->Answer(0).size());
+}
+
+void LogicalIcebergFiles::ResolveTypes() {
+  types.assign(job->Answer(0).size(), LogicalType::BIGINT);
+}
+
+PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalIcebergFiles& op) {
+  auto& sink = downCast<sdb::remote::JobSink>(
+    Make<sdb::remote::JobSink>(op.job, std::move(op.types)));
+  if (op.children.empty()) {
+    return sink;
+  }
+  auto& rows = sdb::catalog::Project(*this, CreatePlan(*op.children.front()),
+                                     std::move(op.expressions));
+  const auto layout = op.job->Layout(context);
+  auto& files = downCast<sdb::remote::JobFiles>(Make<sdb::remote::JobFiles>(
+    op.job, std::move(layout->function), rows.estimated_cardinality));
+  sdb::catalog::PlanFiles(context, *this, sink, files, *layout, rows);
+  return sink;
+}
+
+}  // namespace duckdb

@@ -25,9 +25,6 @@ class CommonAggregateOptimizer : public LogicalOperatorVisitor {
 
  private:
   void StandardVisitOperator(LogicalOperator& op);
-  std::unique_ptr<Expression> VisitReplace(
-    BoundColumnRefExpression& expr,
-    std::unique_ptr<Expression>* expr_ptr) override;
   void ExtractCommonAggregates(LogicalAggregate& aggr);
 
  private:

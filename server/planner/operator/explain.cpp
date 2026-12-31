@@ -66,7 +66,6 @@ std::unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
           break;
         default:

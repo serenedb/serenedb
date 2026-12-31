@@ -54,8 +54,6 @@ class IcebergFilesJob {
 };
 
 std::unique_ptr<duckdb::LogicalOperator> PlanIcebergFiles(
-  duckdb::TableIndex index, std::shared_ptr<const IcebergFilesJob> job);
-std::unique_ptr<duckdb::LogicalOperator> PlanIcebergFiles(
   duckdb::ClientContext& context, duckdb::TableIndex index,
   std::shared_ptr<const IcebergFilesJob> job, duckdb::BoundStatement rows,
   const duckdb::IcebergTableSchema& schema);

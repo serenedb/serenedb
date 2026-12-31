@@ -25,6 +25,7 @@
 #include "iresearch/utils/sort/radix_sort.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/join/outer_join_marker.hpp"
@@ -569,8 +570,9 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(
             left.Slice(*sel, tail_count);
             right.Slice(*sel, tail_count);
           }
-          tail_count = SelectJoinTail(conditions[cmp_idx].GetComparisonType(),
-                                      left, right, sel, tail_count, &state.sel);
+          tail_count = VectorOperations::Select(
+            conditions[cmp_idx].GetComparisonType(), left, right, sel,
+            tail_count, &state.sel, nullptr);
           sel = &state.sel;
         }
 

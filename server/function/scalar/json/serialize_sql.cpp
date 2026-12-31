@@ -261,28 +261,30 @@ ScalarFunctionSet JSONFunctions::GetDeserializeSqlFunction() {
   return set;
 }
 
+static std::unique_ptr<SelectStatement> DeserializeOnlyStatement(
+  const Value& serialized, std::string_view caller) {
+  if (serialized.IsNull()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG("json_execute_serialized_sql cannot execute NULL plan"));
+  }
+  JSONTreeParser parser(JSONCommon::READ_FLAG);
+  auto stmts = DeserializeSelectStatement(StringValue::Get(serialized), parser);
+  if (stmts.size() != 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(caller, " expects exactly one statement"));
+  }
+  return std::move(stmts[0]);
+}
+
 //----------------------------------------------------------------------
 // JSON EXECUTE SERIALIZED SQL (PRAGMA)
 //----------------------------------------------------------------------
 static std::string ExecuteJsonSerializedSqlPragmaFunction(
   ClientContext&, const FunctionParameters& parameters) {
-  JSONTreeParser parser(JSONCommon::READ_FLAG);
-
-  if (parameters.values[0].IsNull()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-      ERR_MSG("json_execute_serialized_sql cannot execute NULL plan"));
-  }
-
-  auto input = parameters.values[0].GetValueUnsafe<string_t>();
-  auto stmts = DeserializeSelectStatement(input, parser);
-  if (stmts.size() != 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(
-        "json_execute_serialized_sql pragma expects exactly one statement"));
-  }
-  return stmts[0]->ToString();
+  return DeserializeOnlyStatement(parameters.values[0],
+                                  "json_execute_serialized_sql pragma")
+    ->ToString();
 }
 
 PragmaFunctionSet JSONFunctions::GetExecuteJsonSerializedSqlPragmaFunction() {
@@ -297,21 +299,8 @@ PragmaFunctionSet JSONFunctions::GetExecuteJsonSerializedSqlPragmaFunction() {
 //----------------------------------------------------------------------
 static std::unique_ptr<TableRef> ExecuteJsonSerializedSqlBindReplace(
   ClientContext&, TableFunctionBindInput& input) {
-  JSONTreeParser parser(JSONCommon::READ_FLAG);
-
-  if (input.inputs[0].IsNull()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-      ERR_MSG("json_execute_serialized_sql cannot execute NULL plan"));
-  }
-  const auto& serialized = StringValue::Get(input.inputs[0]);
-  auto stmts = DeserializeSelectStatement(serialized, parser);
-  if (stmts.size() != 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("json_execute_serialized_sql expects exactly one statement"));
-  }
-  return std::make_unique<SubqueryRef>(std::move(stmts[0]));
+  return std::make_unique<SubqueryRef>(
+    DeserializeOnlyStatement(input.inputs[0], "json_execute_serialized_sql"));
 }
 
 TableFunctionSet JSONFunctions::GetExecuteJsonSerializedSqlFunction() {

@@ -55,7 +55,7 @@ QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-      EXTENSION (est=300000, rows=200) Join Type: INNER; Conditions: st_intersects(geom, box)
+      SPATIAL_JOIN (est=300000, rows=200) Join Type: INNER; Conditions: st_intersects(geom, box)
         TABLE_SCAN (est=300000, rows=38912) Table: probe; Projections: geom
           Index Filter Prepare: Segments: 1 of 1
           Column Filter:

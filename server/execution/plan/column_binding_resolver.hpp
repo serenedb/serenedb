@@ -54,7 +54,6 @@ class ColumnBindingResolver : public LogicalOperatorVisitor {
 
   std::vector<ColumnBinding> bindings;
   std::vector<LogicalType> types;
-  idx_t external_binding_updates = 0;
   bool verify_only;
   bool binding_positions_valid = false;
   column_binding_map_t<idx_t> binding_positions;

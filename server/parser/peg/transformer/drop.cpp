@@ -65,11 +65,6 @@ DropInfo PEGTransformerFactory::TransformDropTable(
   return Drop(type, if_exists, names);
 }
 
-ObjectType PEGTransformerFactory::TransformTableOrView(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
 DropInfo PEGTransformerFactory::TransformDropMacroTable(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
   const std::vector<ObjectName>& macros) {
@@ -84,11 +79,6 @@ DropInfo PEGTransformerFactory::TransformDropFunction(
   const std::vector<ObjectName>& routines) {
   return {
     .objects = routines, .if_exists = if_exists.value_or(false), .type = type};
-}
-
-ObjectType PEGTransformerFactory::TransformRoutineOrMacro(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
 }
 
 DropInfo PEGTransformerFactory::TransformDropSchema(
@@ -140,21 +130,11 @@ DropInfo PEGTransformerFactory::TransformDropType(
   return Drop(type, if_exists, names);
 }
 
-ObjectType PEGTransformerFactory::TransformTypeOrDomain(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
 DropInfo PEGTransformerFactory::TransformDropNamed(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists,
   const std::vector<QualifiedName>& names) {
   return Drop(type, if_exists, names);
-}
-
-ObjectType PEGTransformerFactory::TransformJobOrDictionary(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
 }
 
 DropInfo PEGTransformerFactory::TransformDropSecret(
@@ -180,22 +160,12 @@ DropInfo PEGTransformerFactory::TransformDropPlace(
   return Drop(type, if_exists, names);
 }
 
-ObjectType PEGTransformerFactory::TransformDroppedPlaceType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
 DropInfo PEGTransformerFactory::TransformDropDatabase(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
   const QualifiedName& name, const std::optional<bool>& force) {
   auto info = Drop(ObjectType::Database, if_exists, {name});
   info.force = force.value_or(false);
   return info;
-}
-
-bool PEGTransformerFactory::TransformDropDatabaseForce(
-  PEGTransformer& transformer) {
-  return true;
 }
 
 DropInfo PEGTransformerFactory::TransformDropRole(
@@ -212,20 +182,6 @@ DropInfo PEGTransformerFactory::TransformDropRole(
     names.emplace_back(role.name);
   }
   return Drop(ObjectType::Role, if_exists, names);
-}
-
-bool PEGTransformerFactory::TransformCascadeDropBehavior(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformRestrictDropBehavior(
-  PEGTransformer& transformer) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformIfExists(PEGTransformer& transformer) {
-  return true;
 }
 
 }  // namespace duckdb

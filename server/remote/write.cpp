@@ -152,7 +152,7 @@ class PassToRemote final : public duckdb::PhysicalOperator {
                std::vector<duckdb::LogicalType> types,
                std::vector<duckdb::idx_t> values,
                std::vector<duckdb::idx_t> row_ids, duckdb::idx_t rows)
-    : PhysicalOperator{plan, duckdb::PhysicalOperatorType::EXTENSION,
+    : PhysicalOperator{plan, duckdb::PhysicalOperatorType::REMOTE_ROWS,
                        std::move(types), rows},
       _target{target},
       _values{std::move(values)},

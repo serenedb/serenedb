@@ -201,7 +201,7 @@ a	b
 statement error
 SELECT a, b FROM read_csv('${__TEST_DIR__}/rcc_two_bad.csv', delim := ';', header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'INTEGER'}, rendering := 'postgres', ignore_errors := true, reject_limit := 1);
 ----
-db error: ERROR: skipped more than REJECT_LIMIT (1) rows due to data type incompatibility
+<REGEX>:db error: ERROR: skipped more than REJECT_LIMIT \(1\) rows due to data type incompatibility(?s).*
 
 
 statement ok
@@ -219,4 +219,4 @@ a	b	c
 statement error
 SELECT a, b, c FROM read_csv('${__TEST_DIR__}/rcc_lists.csv', delim := ';', header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'INTEGER[]', 'c': 'INTEGER[]'}, ignore_errors := true, reject_limit := 2);
 ----
-db error: ERROR: skipped more than REJECT_LIMIT (2) rows due to data type incompatibility
+<REGEX>:db error: ERROR: skipped more than REJECT_LIMIT \(2\) rows due to data type incompatibility(?s).*

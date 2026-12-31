@@ -89,5 +89,52 @@ id	ts
 statement ok
 DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.months;
 
+# the values written before the type of their column changes are of the new type
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.widened (id INTEGER, p INTEGER) PARTITIONED BY (p);
+
+statement ok
+BEGIN;
+
+statement count 3
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.widened VALUES (1, 7), (2, 10), (3, NULL);
+
+statement ok
+ALTER TABLE srv_${__DATABASE__}.${__DATABASE__}.widened ALTER p TYPE BIGINT;
+
+statement count 1
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.widened VALUES (4, 9000000000);
+
+query
+SELECT id, p FROM srv_${__DATABASE__}.${__DATABASE__}.widened WHERE p > 8 ORDER BY id;
+----
+id	p
+2	10
+4	9000000000
+
+query
+SELECT partition_constants."2" AS p, typeof(partition_constants."2") AS type
+FROM iceberg_scan_plan('srv_${__DATABASE__}.${__DATABASE__}.widened') ORDER BY p;
+----
+p	type
+7	BIGINT
+10	BIGINT
+9000000000	BIGINT
+NULL	BIGINT
+
+statement ok
+COMMIT;
+
+query
+SELECT id, p FROM srv_${__DATABASE__}.${__DATABASE__}.widened WHERE p > 8 ORDER BY id;
+----
+id	p
+2	10
+4	9000000000
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.widened;
+
 statement ok
 DROP SCHEMA srv_${__DATABASE__}.${__DATABASE__};

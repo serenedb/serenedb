@@ -22,6 +22,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -135,50 +136,47 @@ int8_t Comparator::Operation(const double& left, const double& right) {
   return ComparatorFloat<double>(left, right);
 }
 
-//===--------------------------------------------------------------------===//
-// Fast path: direct BinaryExecutor for primitive types (single pass, no
-// intermediate vector)
-//===--------------------------------------------------------------------===//
 template<typename OP>
-static bool TryPrimitiveComparisonExecute(const Vector& left,
-                                          const Vector& right, Vector& result) {
+static void ExecuteComparison(const Vector& left, const Vector& right,
+                              Vector& result) {
   D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
-  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
     left.GetType().InternalType(),
+    // Fast path: direct BinaryExecutor for primitive types (single pass, no
+    // intermediate vector)
     [&]<typename T> IRS_FORCE_INLINE {
       BinaryExecutor::Execute<T, T, bool, OP>(left, right, result);
-      return true;
     },
-    [] { return false; });
+    [&] {
+      D_ASSERT(result.GetType() == LogicalType::BOOLEAN);
+      Vector orders(LogicalType::TINYINT);
+      VectorOperations::Comparator(left, right, orders,
+                                   ExpressionType::COMPARE_EQUAL);
+      if (left.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+          right.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+        // the comparison of two constants is a constant
+        orders.SetVectorType(VectorType::CONSTANT_VECTOR);
+      }
+      UnaryExecutor::Execute<int8_t, bool>(
+        orders, result, [](int8_t order) IRS_FORCE_INLINE {
+          return OP::Operation(order, Comparator::VALUES_ARE_EQUAL);
+        });
+    });
 }
 
-template<typename PREDICATE>
-static void ComparatorToBoolean(const Vector& left, const Vector& right,
-                                Vector& result, const ExpressionType comp,
-                                PREDICATE predicate) {
+template<typename OP>
+static void ExecuteDistinct(const Vector& left, const Vector& right,
+                            Vector& result) {
   D_ASSERT(result.GetType() == LogicalType::BOOLEAN);
-  Vector comparator_result(LogicalType::TINYINT);
-  VectorOperations::Comparator(left, right, comparator_result, comp);
-  const auto count = comparator_result.size();
-  auto cmp_data = comparator_result.Values<int8_t>();
-  if (left.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-      right.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    // the comparison of two constants is a constant
-    auto entry = cmp_data[0];
-    auto value = entry.IsValid() ? Value::BOOLEAN(predicate(entry.GetValue()))
-                                 : Value(LogicalType::BOOLEAN);
-    result.Reference(value, count_t(count));
-    return;
-  }
+  Vector orders(LogicalType::TINYINT);
+  VectorOperations::DistinctComparator(left, right, orders);
+  const auto count = orders.size();
+  const auto values = orders.Values<int8_t>();
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto result_data = FlatVector::Writer<bool>(result, count);
+  auto writer = FlatVector::Writer<bool>(result, count);
   for (idx_t i = 0; i < count; i++) {
-    auto entry = cmp_data[i];
-    if (!entry.IsValid()) {
-      result_data.WriteNull();
-    } else {
-      result_data.WriteValue(predicate(entry.GetValue()));
-    }
+    writer.WriteValue(
+      OP::Operation(values.GetValueUnsafe(i), Comparator::VALUES_ARE_EQUAL));
   }
 }
 
@@ -199,59 +197,44 @@ static idx_t GetComparisonCount(const Vector& left, const Vector& right,
 
 void VectorOperations::Equals(const Vector& left, const Vector& right,
                               Vector& result) {
-  if (!TryPrimitiveComparisonExecute<duckdb::Equals>(left, right, result)) {
-    ComparatorToBoolean(left, right, result, ExpressionType::COMPARE_EQUAL,
-                        [](int8_t v) { return v == 0; });
-  }
+  ExecuteComparison<duckdb::Equals>(left, right, result);
 }
 
 void VectorOperations::NotEquals(const Vector& left, const Vector& right,
                                  Vector& result) {
-  if (!TryPrimitiveComparisonExecute<duckdb::NotEquals>(left, right, result)) {
-    ComparatorToBoolean(left, right, result, ExpressionType::COMPARE_NOTEQUAL,
-                        [](int8_t v) { return v != 0; });
-  }
+  ExecuteComparison<duckdb::NotEquals>(left, right, result);
 }
 
 void VectorOperations::GreaterThan(const Vector& left, const Vector& right,
                                    Vector& result) {
-  if (!TryPrimitiveComparisonExecute<duckdb::GreaterThan>(left, right,
-                                                          result)) {
-    ComparatorToBoolean(left, right, result,
-                        ExpressionType::COMPARE_GREATERTHAN,
-                        [](int8_t v) { return v > 0; });
-  }
+  ExecuteComparison<duckdb::GreaterThan>(left, right, result);
 }
 
 void VectorOperations::GreaterThanEquals(const Vector& left,
                                          const Vector& right, Vector& result) {
-  if (!TryPrimitiveComparisonExecute<duckdb::GreaterThanEquals>(left, right,
-                                                                result)) {
-    ComparatorToBoolean(left, right, result,
-                        ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-                        [](int8_t v) { return v >= 0; });
-  }
+  ExecuteComparison<duckdb::GreaterThanEquals>(left, right, result);
 }
 
 void VectorOperations::LessThan(const Vector& left, const Vector& right,
                                 Vector& result) {
   // NOLINTNEXTLINE: flip right / left (left < right is equal to right > left)
-  if (!TryPrimitiveComparisonExecute<duckdb::GreaterThan>(right, left,
-                                                          result)) {
-    ComparatorToBoolean(left, right, result, ExpressionType::COMPARE_LESSTHAN,
-                        [](int8_t v) { return v < 0; });
-  }
+  GreaterThan(right, left, result);
 }
 
 void VectorOperations::LessThanEquals(const Vector& left, const Vector& right,
                                       Vector& result) {
   // NOLINTNEXTLINE: flip right / left (left <= right is equal to right >= left)
-  if (!TryPrimitiveComparisonExecute<duckdb::GreaterThanEquals>(right, left,
-                                                                result)) {
-    ComparatorToBoolean(left, right, result,
-                        ExpressionType::COMPARE_LESSTHANOREQUALTO,
-                        [](int8_t v) { return v <= 0; });
-  }
+  GreaterThanEquals(right, left, result);
+}
+
+void VectorOperations::DistinctFrom(const Vector& left, const Vector& right,
+                                    Vector& result) {
+  ExecuteDistinct<duckdb::NotEquals>(left, right, result);
+}
+
+void VectorOperations::NotDistinctFrom(const Vector& left, const Vector& right,
+                                       Vector& result) {
+  ExecuteDistinct<duckdb::Equals>(left, right, result);
 }
 
 struct StandardComparatorExecute {

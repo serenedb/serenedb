@@ -39,6 +39,16 @@
 #include "iresearch/utils/log/log.hpp"
 
 namespace irs {
+namespace {
+
+auto WriteOf(std::string_view content) {
+  return [content](duckdb::FileHandle& handle) {
+    handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
+                 content.size(), 0);
+  };
+}
+
+}  // namespace
 
 void ReleasedSegments::Release(std::string name, uint8_t kinds) {
   std::shared_ptr<const Released> released;
@@ -158,13 +168,7 @@ std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 std::string_view content, bool durable) {
-  WriteWhole(
-    fs, path,
-    [&](duckdb::FileHandle& handle) {
-      handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
-                   content.size(), 0);
-    },
-    durable);
+  WriteWhole(fs, path, WriteOf(content), durable);
 }
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
@@ -200,6 +204,11 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   fs.MoveFile(target, path);
   std::move(drop_temp).Cancel();
   fs.SyncDirectory(fs.JoinPath(path, ".."));
+}
+
+void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
+                 std::string_view content) {
+  CreateWhole(fs, path, WriteOf(content));
 }
 
 void CreateWhole(duckdb::FileSystem& fs, const std::string& path,

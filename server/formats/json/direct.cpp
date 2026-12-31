@@ -361,6 +361,7 @@ JsonDirectDecoder::JsonDirectDecoder(const std::vector<JsonDirectNode>& nodes_p,
                                      JSONStringWriter& writer_p)
   : nodes(nodes_p),
     options(options_p),
+    decimal_parameters(false, &options_p.error_message),
     parser(parser_p),
     writer(writer_p),
     states(nodes_p.size()) {}
@@ -1403,10 +1404,9 @@ bool JsonDirectDecoder::CastScalar(const LogicalType& column_type,
     case LogicalTypeId::DECIMAL: {
       const auto width = DecimalType::GetWidth(column_type);
       const auto scale = DecimalType::GetScale(column_type);
-      auto& parameters = options.parameters;
       return irs::Resolve<DecimalTypes>(
         column_type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
-          return JsonScalarDecimal<T>(scalar, parameters, width, scale,
+          return JsonScalarDecimal<T>(scalar, decimal_parameters, width, scale,
                                       reinterpret_cast<T*>(data)[row]);
         });
     }

@@ -160,7 +160,7 @@ struct FirstSortKeyState : FirstStringStateBase {
 template<bool LAST, bool SKIP_NULLS>
 struct FirstFunctionBase {
   static constexpr bool PLAIN_STATE = true;
-  static constexpr bool READS_FEW_ROWS = true;
+  static constexpr bool READS_ROWS_ONCE = true;
 
   static bool IgnoreNull() { return false; }
 

@@ -215,12 +215,12 @@ struct ClusteredAggr {
     VisitRunsOf<false>(nullptr, visit);
   }
 
-  template<bool FEW_ROWS = false, typename Visit>
+  template<bool ROWS_ONCE = false, typename Visit>
   void VisitRuns(const UnifiedVectorFormat& format, Visit&& visit) const {
     if (format.validity.CannotHaveNull()) {
-      VisitSelectedRuns<FEW_ROWS, false>(format, visit);
+      VisitSelectedRuns<ROWS_ONCE, false>(format, visit);
     } else {
-      VisitSelectedRuns<FEW_ROWS, true>(format, visit);
+      VisitSelectedRuns<ROWS_ONCE, true>(format, visit);
     }
   }
 
@@ -257,10 +257,10 @@ struct ClusteredAggr {
     }
   }
 
-  template<bool FEW_ROWS, bool CAN_HAVE_NULL, typename Visit>
+  template<bool ROWS_ONCE, bool CAN_HAVE_NULL, typename Visit>
   void VisitSelectedRuns(const UnifiedVectorFormat& format,
                          Visit& visit) const {
-    if constexpr (FEW_ROWS) {
+    if constexpr (ROWS_ONCE) {
       if (format.sel->IsSet() && !consecutive) {
         for (const auto& run : runs()) {
           visit(run.state,

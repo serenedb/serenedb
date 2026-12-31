@@ -212,6 +212,8 @@ struct StringMinMaxBase : public MinMaxBase {
 
 template<typename COMPARE>
 struct StringMinMaxOperation : public StringMinMaxBase {
+  static constexpr bool READS_ROWS_ONCE = true;
+
   static sel_t Rank(sel_t entry) {
     return std::is_same_v<COMPARE, LessThan> ? 0 - entry : entry;
   }

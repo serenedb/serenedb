@@ -23,6 +23,7 @@
 #include <concepts>
 #include <cstring>
 
+#include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 
@@ -47,16 +48,18 @@ IRS_FORCE_INLINE inline void ForEachBlock(idx_t rows, ADD&& add,
   for (idx_t row = 0; row < whole; row += LANES) {
     add(Lanes{} + 1.0, irs::simd::Load<Lanes>(columns + row)...);
   }
-  if (whole < rows) {
-    const auto tail = [&](const double* column) {
+  if (const auto rest = rows - whole; rest != 0) {
+    static constexpr std::array<double, 2 * LANES> ONES{1, 1, 1, 1, 1, 1, 1, 1};
+    const auto weights = irs::simd::Load<Lanes>(ONES.data() + LANES - rest);
+    const auto tail = [&](const double* column) IRS_FORCE_INLINE {
+      if (const auto* readable = ReadableWithinPage(
+            reinterpret_cast<const char*>(column + whole), sizeof(Lanes))) {
+        return weights != 0.0 ? irs::simd::Load<Lanes>(readable) : Lanes{};
+      }
       Lanes block{};
-      std::memcpy(&block, column + whole, (rows - whole) * sizeof(double));
+      std::memcpy(&block, column + whole, rest * sizeof(double));
       return block;
     };
-    Lanes weights{};
-    for (idx_t lane = 0; lane < rows - whole; lane++) {
-      weights[lane] = 1.0;
-    }
     add(weights, tail(columns)...);
   }
 }

@@ -499,7 +499,6 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
   }
 
   void ScheduleFinalize(Pipeline& pipeline, Event& event);
-  void InitializeProbeSpill();
   //! First-chunk election: build the canonical layout (with per-column slot
   //! narrowing) and publish it. Idempotent and safe to call concurrently; only
   //! the first thread runs the slow path.
@@ -605,7 +604,7 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
   //! Excess probe data gathered during Sink
   std::vector<LogicalType> probe_types;
   TupleDataLayout probe_layout;
-  std::unique_ptr<JoinHashTable::ProbeSpill> probe_spill;
+  std::unique_ptr<ProbeSpill> probe_spill;
 
   //! Whether or not we have started scanning data using GetData
   std::atomic<bool> scanned_data;
@@ -1354,14 +1353,6 @@ void HashJoinGlobalSinkState::ScheduleFinalize(Pipeline& pipeline,
   new_init_event->InsertEvent(std::move(new_finalize_event));
 }
 
-void HashJoinGlobalSinkState::InitializeProbeSpill() {
-  absl::MutexLock guard(lock);
-  if (!probe_spill) {
-    probe_spill = std::make_unique<JoinHashTable::ProbeSpill>(
-      *hash_table, context, probe_types);
-  }
-}
-
 //! Computes and registers the runtime filters of an external join. Both
 //! external paths call this exactly once, after the whole build side has been
 //! merged into the global hash table and before the finalize event is
@@ -1603,6 +1594,8 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
       sink.hash_table->PrepareExternalFinalize(sink.GetMaxExternalHTSize());
       sink.ScheduleFinalize(pipeline, event);
     }
+    sink.probe_spill = std::make_unique<ProbeSpill>(context, sink.probe_types,
+                                                    ht.GetRadixBits());
     sink.finalized = true;
     return SinkFinalizeType::READY;
   }
@@ -1709,10 +1702,8 @@ class HashJoinOperatorState : public CachingOperatorState {
   ExpressionExecutor probe_executor;
   JoinHashTable::ScanStructure scan_structure;
 
-  JoinHashTable::ProbeSpillLocalAppendState spill_state;
+  ProbeSpill::Local* spill_local = nullptr;
   JoinHashTable::ProbeState probe_state;
-  //! Chunk to sink data into for external join
-  DataChunk spill_chunk;
 
  public:
   void Finalize(const PhysicalOperator& op,
@@ -1729,12 +1720,9 @@ class HashJoinOperatorState : public CachingOperatorState {
     lhs_probe_data.Reset();
     lhs_output_data.Reset();
     scan_structure.Reset();
-    spill_state = JoinHashTable::ProbeSpillLocalAppendState();
+    spill_local = nullptr;
     TupleDataCollection::InitializeChunkState(join_key_state,
                                               op.condition_types);
-    if (spill_chunk.ColumnCount() != 0) {
-      spill_chunk.Reset();
-    }
     probe_state.Reset();
     if (CanUseCompressedProbe(downCast<HashJoinGlobalSinkState>(*op.sink_state),
                               op.conditions)) {
@@ -1765,10 +1753,6 @@ std::unique_ptr<OperatorState> PhysicalHashJoin::GetOperatorState(
   }
   TupleDataCollection::InitializeChunkState(state->join_key_state,
                                             condition_types);
-
-  if (sink.external) {
-    sink.InitializeProbeSpill();
-  }
 
   if (CanUseCompressedProbe(sink, conditions)) {
     // non-null dict_state is the enabling signal for the compressed-vector
@@ -1818,16 +1802,8 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(
                           sink.hash_table->has_null);
   }
 
-  if (sink.external && !state.initialized) {
-    // some initialization for external hash join
-    if (state.spill_chunk.ColumnCount() == 0) {
-      state.spill_chunk.Initialize(
-        BufferAllocator::Get(context.client), sink.probe_types,
-        std::vector<bool>(sink.probe_types.size(), false));
-    }
-    sink.InitializeProbeSpill();
-    state.spill_state = sink.probe_spill->RegisterThread();
-    state.initialized = true;
+  if (sink.external && !state.spill_local) {
+    state.spill_local = &sink.probe_spill->RegisterThread();
   }
 
   if (state.scan_structure.is_null) {
@@ -1837,10 +1813,9 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(
 
     // perform the actual probe
     if (sink.external) {
-      sink.hash_table->ProbeAndSpill(state.scan_structure, state.lhs_join_keys,
-                                     state.join_key_state, state.probe_state,
-                                     input, *sink.probe_spill,
-                                     state.spill_state, state.spill_chunk);
+      sink.hash_table->ProbeAndSpill(
+        state.scan_structure, state.lhs_join_keys, state.join_key_state,
+        state.probe_state, input, *sink.probe_spill, *state.spill_local);
     } else {
       sink.hash_table->Probe(state.scan_structure, state.lhs_join_keys,
                              state.join_key_state, state.probe_state);
@@ -2077,7 +2052,6 @@ void HashJoinGlobalSourceState::Initialize(HashJoinGlobalSinkState& sink) {
   }
 
   if (sink.external) {
-    sink.InitializeProbeSpill();
     sink.probe_spill->Finalize();
   }
 
@@ -2166,8 +2140,8 @@ void HashJoinGlobalSourceState::PrepareBuild(HashJoinGlobalSinkState& sink) {
 }
 
 void HashJoinGlobalSourceState::PrepareProbe(HashJoinGlobalSinkState& sink) {
-  sink.probe_spill->PrepareNextProbe();
-  const auto& consumer = *sink.probe_spill->consumer;
+  sink.probe_spill->PrepareNextProbe(sink.hash_table->GetCurrentPartitions());
+  const auto& consumer = sink.probe_spill->Consumer();
 
   probe_chunk_count = consumer.Count() == 0 ? 0 : consumer.ChunkCount();
   probe_chunk_done = 0;
@@ -2212,8 +2186,7 @@ bool HashJoinGlobalSourceState::AssignTask(HashJoinGlobalSinkState& sink,
       }
       break;
     case HashJoinSourceStage::PROBE:
-      if (sink.probe_spill->consumer &&
-          sink.probe_spill->consumer->AssignChunk(lstate.probe_local_scan)) {
+      if (sink.probe_spill->Consumer().AssignChunk(lstate.probe_local_scan)) {
         lstate.local_stage = global_stage;
         lstate.empty_ht_probe_in_progress = false;
         return true;
@@ -2326,14 +2299,14 @@ void HashJoinLocalSourceState::ExternalProbe(HashJoinGlobalSinkState& sink,
   if (!scan_structure.is_null || empty_ht_probe_in_progress) {
     scan_structure.is_null = true;
     empty_ht_probe_in_progress = false;
-    sink.probe_spill->consumer->FinishChunk(probe_local_scan);
+    sink.probe_spill->Consumer().FinishChunk(probe_local_scan);
     absl::MutexLock guard(gstate.lock);
     gstate.probe_chunk_done++;
     return;
   }
 
   // Scan input chunk for next probe
-  sink.probe_spill->consumer->ScanChunk(probe_local_scan, lhs_probe_chunk);
+  sink.probe_spill->Consumer().ScanChunk(probe_local_scan, lhs_probe_chunk);
 
   // Get the probe chunk columns/hashes
   lhs_join_keys.Reset();

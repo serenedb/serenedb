@@ -292,23 +292,6 @@ void QueryGraphManager::GetEquivalenceBinding(const Expression& expression,
   D_ASSERT(normalized);
 }
 
-static std::unique_ptr<LogicalOperator> PushFilter(
-  std::unique_ptr<LogicalOperator> node, std::unique_ptr<Expression> expr) {
-  // push an expression into a filter
-  // first check if we have any filter to push it into
-  if (node->type != LogicalOperatorType::LOGICAL_FILTER) {
-    // we don't, we need to create one
-    auto filter = std::make_unique<LogicalFilter>();
-    filter->children.push_back(std::move(node));
-    node = std::move(filter);
-  }
-  // push the filter into the LogicalFilter
-  D_ASSERT(node->type == LogicalOperatorType::LOGICAL_FILTER);
-  auto& filter = downCast<LogicalFilter>(*node);
-  filter.expressions.push_back(std::move(expr));
-  return node;
-}
-
 void QueryGraphManager::BindFilterEndpoints() {
   for (auto& filter_info : filters_and_bindings) {
     if (filter_info->must_remain_filter) {
@@ -575,8 +558,7 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
     // check if the filter has already been extracted
     if (filter->filter) {
       // if not we need to push it
-      join_tree.op =
-        PushFilter(std::move(join_tree.op), std::move(filter->filter));
+      LogicalFilter::AddCondition(join_tree.op, std::move(filter->filter));
     }
   }
 
@@ -843,8 +825,7 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
       downCast<LogicalComparisonJoin>(*result_operator)
         .conditions.emplace_back(std::move(combined));
     } else {
-      result_operator =
-        PushFilter(std::move(result_operator), std::move(combined));
+      LogicalFilter::AddCondition(result_operator, std::move(combined));
     }
   }
 
@@ -883,8 +864,7 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
         // check if we are in a join or in a base table
         if (!left_node || !info.left_set) {
           // base table or non-comparison expression, push it as a filter
-          result_operator =
-            PushFilter(std::move(result_operator), std::move(filter));
+          LogicalFilter::AddCondition(result_operator, std::move(filter));
           continue;
         }
         // the node below us is a join or cross product and the expression is a
@@ -901,8 +881,7 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
         }
         if (!found_subset) {
           // could not be split up into left/right
-          result_operator =
-            PushFilter(std::move(result_operator), std::move(filter));
+          LogicalFilter::AddCondition(result_operator, std::move(filter));
           continue;
         }
         // Ordinary predicates have INNER semantics. They can become join
@@ -916,8 +895,7 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
             (join_node->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
              downCast<LogicalComparisonJoin>(*join_node).join_type !=
                JoinType::INNER)) {
-          result_operator =
-            PushFilter(std::move(result_operator), std::move(filter));
+          LogicalFilter::AddCondition(result_operator, std::move(filter));
           continue;
         }
         // create the join condition, whose sides are the relations available

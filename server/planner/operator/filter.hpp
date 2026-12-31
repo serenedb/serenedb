@@ -54,6 +54,8 @@ class LogicalFilter : public LogicalOperator {
   static std::unique_ptr<LogicalOperator> SelectColumns(
     std::unique_ptr<LogicalOperator> op,
     const std::vector<ColumnBinding>& columns);
+  static void AddCondition(std::unique_ptr<LogicalOperator>& op,
+                           std::unique_ptr<Expression> condition);
 
  protected:
   void ResolveTypes() override {

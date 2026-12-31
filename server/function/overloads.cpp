@@ -191,27 +191,34 @@ optional_idx InferAndChoose(
   std::span<const ArgumentType> arguments, Inference inference) {
   const auto positional = PositionalCount(arguments);
   const auto shared = SharedType(arguments.first(positional));
-  ArgumentTypes assumed{arguments.begin(), arguments.end()};
-  if (shared.IsValid() &&
-      (inference == Inference::Operator ||
-       KnownTypesDecide(signatures, arguments.first(positional)))) {
+  const auto choose_by_shared = [&]() -> optional_idx {
+    if (!shared.IsValid()) {
+      return {};
+    }
+    ArgumentTypes assumed{arguments.begin(), arguments.end()};
     for (auto& argument : assumed) {
       if (argument.name.empty() && argument.type->IsUnknown()) {
         argument.type = &shared;
       }
     }
-    const auto chosen = OnlyCheapest(signatures, assumed);
-    if (chosen.IsValid()) {
+    return OnlyCheapest(signatures, assumed);
+  };
+  const bool shared_first =
+    inference == Inference::Operator ||
+    KnownTypesDecide(signatures, arguments.first(positional));
+  if (shared_first) {
+    if (const auto chosen = choose_by_shared(); chosen.IsValid()) {
       return chosen;
     }
   }
+  ArgumentTypes assumed{arguments.begin(), arguments.end()};
   for (idx_t i = 0; i < positional; ++i) {
     if (!arguments[i].type->IsUnknown()) {
       continue;
     }
     assumed[i].type = AgreedType(signatures, i);
     if (!assumed[i].type) {
-      return {};
+      return shared_first ? optional_idx{} : choose_by_shared();
     }
   }
   return OnlyCheapest(signatures, assumed);

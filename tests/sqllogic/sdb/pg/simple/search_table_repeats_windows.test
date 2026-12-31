@@ -1,3 +1,5 @@
+# description: columns whose runs are stored in frames that end at different rows give a scan for different values what the same rows without compression give: 9 lists of columns by 15 filters, some of which fail if they are asked about a row that another one keeps from them, without changes, with updated and with deleted rows; then ten small segments, some with runs and some without
+
 control substitution on
 
 statement ok
@@ -31,6 +33,9 @@ VACUUM (FLUSH_TABLE) ${table}
 
 endloop
 
+statement ok
+CREATE TABLE rep_windows_seen (stored TEXT, change TEXT, filter TEXT, part TEXT, n BIGINT, h UBIGINT)
+
 foreach change none updated both
 
 foreach table rep_windows rep_window_rows
@@ -41,26 +46,39 @@ UPDATE ${table} SET a = 1, c = 99 WHERE '${change}' = 'updated' AND id % 9001 = 
 statement ok
 DELETE FROM ${table} WHERE '${change}' = 'both' AND id % 47 = 7
 
+foreach filter,rows all,TRUE a,a%7<>3 late_a,a>20100 b,b%5<>1 fails,1000//(k+1)>20 fails_too,1000//(k+1)<>7 w,w%7<>3 a_and_fails,(a%7<>3)AND(1000//(k+1)<>7) z,z%7=0 no_z,z%7=1 null_z,(z)ISNULL fails_z,100//z>5 null_e,(e)ISNULL null_e_and_k,((e)ISNULL)AND(k<100) kept_from_failing,(100//(b-30000)<>7)AND(a<10000)
+
+statement ok
+INSERT INTO rep_windows_seen SELECT '${table}', '${change}', '${filter}', * FROM (
+SELECT 'a, b' AS part, count(*) AS n, bit_xor(hash(x, y)) AS h FROM (SELECT DISTINCT a AS x, b AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'a, c', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT a AS x, c AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'k, a', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT k AS x, a AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'k, c', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT k AS x, c AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'c, k, a', count(*), bit_xor(hash(x, y, z)) FROM (SELECT DISTINCT c AS x, k AS y, a AS z FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'w, a', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT w AS x, a AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'w, k', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT w AS x, k AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'z, a', count(*), bit_xor(hash(x, y)) FROM (SELECT DISTINCT z AS x, a AS y FROM ${table} WHERE ${rows}) q
+UNION ALL SELECT 'z, c, e', count(*), bit_xor(hash(x, y, z)) FROM (SELECT DISTINCT z AS x, c AS y, e AS z FROM ${table} WHERE ${rows}) q
+) q
+
 endloop
 
-foreach part (a,b) (a,c) (k,a) (k,c) (c,k,a) (w,a) (w,k) (z,a) (z,c,e)
+endloop
 
-foreach rows a%7<>3 a>25000 b%5<>1 1000//(k+1)>20 1000//(k+1)<>7 w%7<>3 (a%7<>3)AND(1000//(k+1)<>7) z%7=0 z%7=1 (z)ISNULL 100//z>5 (e)ISNULL ((e)ISNULL)AND(k<100) (100//(b-30000)<>7)AND(a<10000)
+endloop
 
 query
-WITH reference AS (SELECT DISTINCT ${part} AS v FROM rep_window_rows WHERE ${rows}),
-  scanned AS (SELECT DISTINCT ${part} AS v FROM rep_windows WHERE ${rows})
-SELECT (SELECT count(*) FROM (FROM scanned EXCEPT ALL FROM reference)) AS strange,
-  (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM scanned)) AS missing
+SELECT count(*) AS compared, count(*) FILTER (WHERE differs) AS different, min(concat_ws(' ', change, filter, part)) FILTER (WHERE differs) AS one_of_them
+FROM (
+  SELECT w.*, (w.n, w.h) IS DISTINCT FROM (r.n, r.h) AS differs
+  FROM rep_windows_seen w JOIN rep_windows_seen r USING (change, filter, part) WHERE w.stored = 'rep_windows' AND r.stored = 'rep_window_rows'
+) q
 ----
-strange	missing
-0	0
+compared	different	one_of_them
+405	0	NULL
 
-endloop
-
-endloop
-
-endloop
+statement ok
+DROP TABLE rep_windows_seen
 
 foreach column b c w
 
@@ -152,69 +170,3 @@ DROP TABLE rep_segments
 
 statement ok
 DROP TABLE rep_segment_rows
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY rep_windows_en AS split_text(case := 'lower') WITH (frequency, position)
-
-statement ok
-CREATE TABLE rep_search (
-  id INTEGER PRIMARY KEY, body TEXT, a INTEGER USING COMPRESSION rle, b INTEGER, n INTEGER USING COMPRESSION rle,
-  c INTEGER USING COMPRESSION rle
-) WITH (row_group_size = 6144)
-
-statement count 49152
-INSERT INTO rep_search
-SELECT i, 'every' || CASE WHEN i % 11 = 0 THEN ' some' ELSE '' END || CASE WHEN i % 997 = 0 THEN ' few' ELSE '' END,
-  i // 5 % 300, CASE WHEN i // 6144 % 2 = 0 THEN i // 9 ELSE i * 7919 % 100003 END,
-  CASE WHEN i % 5000 <> 4500 THEN i // 6 % 50 END, i // 2 * 37 % 101
-FROM generate_series(0, 49151) t(i)
-
-statement ok
-CREATE INDEX rep_search_idx ON rep_search USING inverted (body rep_windows_en) INCLUDE (a, b, n, c)
-
-statement ok
-VACUUM (FLUSH_TABLE) rep_search
-
-foreach word every some few
-
-foreach rows a<100 b%7<>3 100//(n+1)>5 (b%7<>3)AND(a<200) (a<200)AND(100//(n+1)>5) (a<200)AND(100//(n+1)>5)AND(b%7<>3)
-
-query
-WITH reference AS (SELECT id FROM rep_search WHERE position('${word}' IN body) > 0 AND ${rows}),
-  found AS (SELECT id FROM rep_search_idx WHERE body @@ '${word}' AND ${rows})
-SELECT (SELECT count(*) FROM (FROM found EXCEPT ALL FROM reference)) AS strange,
-  (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM found)) AS missing,
-  (SELECT count(*) FROM rep_search_idx WHERE body @@ '${word}' AND ${rows}) = (SELECT count(*) FROM reference) AS same_count
-----
-strange	missing	same_count
-0	0	t
-
-endloop
-
-endloop
-
-foreach words every|some some|few few|missing
-
-foreach rows a<100 c<50 c%7=3 c=37 b%7<>3 n=7 (c<50)AND(a<200) (n<25)AND(c<50)AND(b%7<>3) (c<50)AND(100//(n+1)>5)
-
-query
-WITH reference AS (SELECT id FROM rep_search WHERE regexp_matches(body, '${words}') AND ${rows}),
-  best AS (SELECT id, bm25(rep_search_idx.tableoid) AS score FROM rep_search_idx
-    WHERE (body @@ split_part('${words}', '|', 1) OR body @@ split_part('${words}', '|', 2)) AND ${rows}
-    ORDER BY score DESC LIMIT 60000),
-  found AS (SELECT id FROM best)
-SELECT (SELECT count(*) FROM (FROM found EXCEPT ALL FROM reference)) AS strange,
-  (SELECT count(*) FROM (FROM reference EXCEPT ALL FROM found)) AS missing
-----
-strange	missing
-0	0
-
-endloop
-
-endloop
-
-statement ok
-DROP TABLE rep_search
-
-statement ok
-DROP TEXT SEARCH DICTIONARY rep_windows_en

@@ -763,15 +763,18 @@ PEGTransformerFactory::TransformLogicalAndExpression(
                                    ExpressionType::CONJUNCTION_AND);
 }
 
+static std::unique_ptr<ParsedExpression> Negate(
+  std::unique_ptr<ParsedExpression> expression) {
+  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
+                                              std::move(expression));
+}
+
 static std::unique_ptr<ParsedExpression> ApplyNotKeywords(
   PEGTransformer& transformer, size_t count,
   std::unique_ptr<ParsedExpression> expr) {
   transformer.AddDepth(count);
   for (size_t i = 0; i < count; i++) {
-    std::vector<std::unique_ptr<ParsedExpression>> inner_list_children;
-    inner_list_children.push_back(std::move(expr));
-    expr = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                                std::move(inner_list_children));
+    expr = Negate(std::move(expr));
   }
   return expr;
 }
@@ -985,8 +988,7 @@ static std::unique_ptr<ParsedExpression> IsFunction(
     return std::move(function);
   }
   transformer.AddDepth(1);
-  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                              std::move(function));
+  return Negate(std::move(function));
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsDocument(
@@ -1027,12 +1029,6 @@ PEGTransformerFactory::TransformComparisonExpressionTail(
 static bool IsRegexMatch(std::string_view symbol) {
   absl::ConsumePrefix(&symbol, "!");
   return symbol == "~" || symbol == "~*";
-}
-
-static std::unique_ptr<ParsedExpression> Negate(
-  std::unique_ptr<ParsedExpression> expression) {
-  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                              std::move(expression));
 }
 
 static std::unique_ptr<ParsedExpression> OperatorCall(
@@ -1179,11 +1175,8 @@ PEGTransformerFactory::TransformInExpressionList(
       in_children[0]->GetExpressionClass() == ExpressionClass::SUBQUERY) {
     auto& subquery_expr = downCast<SubqueryExpression>(*in_children[0]);
     if (subquery_expr.GetSubqueryType() == SubqueryType::SCALAR) {
-      auto result = std::make_unique<SubqueryExpression>();
-      result->GetSubqueryTypeMutable() = SubqueryType::ANY;
-      result->GetComparisonTypeMutable() = ExpressionType::COMPARE_EQUAL;
-      result->SubqueryMutable() = std::move(subquery_expr.SubqueryMutable());
-      return std::move(result);
+      return TransformInSelectStatement(
+        transformer, std::move(subquery_expr.SubqueryMutable()));
     }
   }
   auto result = std::make_unique<OperatorExpression>(ExpressionType::COMPARE_IN,
@@ -1339,8 +1332,7 @@ static std::unique_ptr<ParsedExpression> TransformAnyAllComparison(
   subquery_expr->GetComparisonTypeMutable() =
     NegateComparisonExpression(expression_type);
   transformer.AddDepth(1);
-  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                              std::move(subquery_expr));
+  return Negate(std::move(subquery_expr));
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2031,14 +2023,8 @@ PEGTransformerFactory::TransformWindowFrameNameContents(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Invalid window name \"", window_name, "\""));
   }
-  auto copied_window = transformer.GetWindowClause(*base_window_name);
-  if (copied_window->StartExpr() || copied_window->EndExpr() ||
-      !transformer.IsWindowFrameDefault(copied_window->WindowStart(),
-                                        copied_window->WindowEnd())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
-                    ERR_MSG("cannot copy window \"", window_name,
-                            "\" because it has a frame clause"));
-  }
+  auto copied_window =
+    TransformParensIdentifier(transformer, *base_window_name);
   copied_window->WindowStartMutable() = window_frame_contents->WindowStart();
   copied_window->WindowEndMutable() = window_frame_contents->WindowEnd();
   copied_window->WindowExcludeMutable() =
@@ -2500,13 +2486,7 @@ PEGTransformerFactory::TransformCaseExpression(
   std::vector<CaseCheck> case_when_then,
   std::optional<std::unique_ptr<ParsedExpression>> case_else) {
   auto result = std::make_unique<CaseExpression>();
-
-  for (auto& case_expr : case_when_then) {
-    CaseCheck new_case;
-    new_case.when_expr = std::move(case_expr.when_expr);
-    new_case.then_expr = std::move(case_expr.then_expr);
-    result->CaseChecksMutable().push_back(std::move(new_case));
-  }
+  result->CaseChecksMutable() = std::move(case_when_then);
   if (case_else) {
     result->ElseMutable() = std::move(*case_else);
   } else {
@@ -2593,12 +2573,8 @@ PEGTransformerFactory::TransformSubqueryExpression(
       SelectNode::AllOf(std::move(subquery_reference)));
   }
   if (is_not) {
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    children.push_back(std::move(result));
-    auto not_operator = std::make_unique<OperatorExpression>(
-      ExpressionType::OPERATOR_NOT, std::move(children));
     transformer.AddDepth(1);
-    return std::move(not_operator);
+    return Negate(std::move(result));
   }
   return std::move(result);
 }

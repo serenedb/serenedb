@@ -157,7 +157,8 @@ std::string Error(const RpcId& id, RpcCode code, std::string message) {
 
 template<typename R>
 std::string Result(const RpcId& id, R result) {
-  return utils::ToJson(ResultResponse<R>{.id = id, .result = std::move(result)});
+  return utils::ToJson(
+    ResultResponse<R>{.id = id, .result = std::move(result)});
 }
 
 // --- initialize --------------------------------------------------------------

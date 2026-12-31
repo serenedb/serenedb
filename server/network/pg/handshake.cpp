@@ -176,7 +176,8 @@ std::string CheckConnInfo(const ConnInfo& conninfo) {
       conninfo.sslmode == SslMode::VerifyFull) {
     return {};
   }
-  return absl::StrCat("weak sslmode \"", magic_enum::enum_name(conninfo.sslmode),
+  return absl::StrCat("weak sslmode \"",
+                      magic_enum::enum_name(conninfo.sslmode),
                       "\" may not be used with sslrootcert=system (use "
                       "\"verify-full\")");
 }

@@ -629,7 +629,8 @@ yaclib::Task<bool> RunAggregation(
       const auto type = fields.find(agg.field);
       const bool adds_dates = (agg.kind == Aggregation::Kind::kAvg ||
                                agg.kind == Aggregation::Kind::kSum) &&
-                              type != fields.end() && type->second.type == "date";
+                              type != fields.end() &&
+                              type->second.type == "date";
       sql = absl::StrCat("SELECT ", fn, adds_dates ? "(epoch_ms(" : "(", field,
                          adds_dates ? ")) FROM " : ") FROM ", relation,
                          " WHERE ", filter);
@@ -1196,8 +1197,7 @@ class CatIndicesHandler final : public HttpHandler {
       if (json) {
         absl::StrAppend(
           &body, row > 0 ? "," : "",
-          R"({"health":"green","status":"open","index":)",
-          utils::ToJson(index),
+          R"({"health":"green","status":"open","index":)", utils::ToJson(index),
           R"(,"uuid":"_na_","pri":"1","rep":"0","docs.count":")", docs,
           R"(","docs.deleted":"0","store.size":"0b","pri.store.size":"0b"})");
       } else {
@@ -1576,8 +1576,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
         R"("ingest":{"total":{"count":0,"time_in_millis":0,"current":0,)"
         R"("failed":0},"pipelines":{}}}}})");
     case Endpoint::ClusterSettings:
-      // GET|PUT /_cluster/settings -- nothing configurable yet; PUT acknowledges,
-      // GET reports empty (rally's delete-index runner reads
+      // GET|PUT /_cluster/settings -- nothing configurable yet; PUT
+      // acknowledges, GET reports empty (rally's delete-index runner reads
       // action.destructive_requires_name before deleting).
       return std::make_unique<FixedHandler>(
         R"({"acknowledged":true,"persistent":{},"transient":{}})");
@@ -1595,8 +1595,7 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
         R"({"_shards":{"total":1,"successful":1,"failed":0}})");
     case Endpoint::Refresh:
       return std::make_unique<CallHandler>(
-        "es_refresh",
-        R"({"_shards":{"total":1,"successful":1,"failed":0}})");
+        "es_refresh", R"({"_shards":{"total":1,"successful":1,"failed":0}})");
     case Endpoint::CreateIndex:
       return std::make_unique<CreateIndexHandler>();
     case Endpoint::DeleteIndex:

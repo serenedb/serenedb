@@ -438,10 +438,10 @@ Target ReadTarget(std::string_view payload, std::string_view message) {
   const bool password = method == hba::Method::Password ||
                         method == hba::Method::Md5 ||
                         method == hba::Method::Scram;
-  THROW_SQL_ERROR(ERR_CODE(password
-                             ? ERRCODE_INVALID_PASSWORD
-                             : ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-                  ERR_MSG(what, " failed for user \"", user, "\""));
+  THROW_SQL_ERROR(
+    ERR_CODE(password ? ERRCODE_INVALID_PASSWORD
+                      : ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+    ERR_MSG(what, " failed for user \"", user, "\""));
 }
 
 // The GUCs reported to the client via ParameterStatus: once at startup
@@ -2742,8 +2742,7 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("invalid value for parameter \"replication\": \"",
                 _params["replication"], "\""),
-        ERR_HINT(
-          "Valid values are: \"false\", 0, \"true\", 1, \"database\"."));
+        ERR_HINT("Valid values are: \"false\", 0, \"true\", 1, \"database\"."));
     }
 
     // SereneDB has no WAL/walsender, so refuse replication connections with a

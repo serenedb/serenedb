@@ -642,7 +642,8 @@ void PgReplicationClient::Feeder() {
 }
 
 bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
-  _last_receipt_time.store(duckdb::Timestamp::GetCurrentTimestamp().value, std::memory_order_relaxed);
+  _last_receipt_time.store(duckdb::Timestamp::GetCurrentTimestamp().value,
+                           std::memory_order_relaxed);
   _last_activity = SteadyMicros();
   const auto record_lsn = [&](uint64_t lsn) {
     if (lsn > _received_lsn.load(std::memory_order_relaxed)) {
@@ -827,11 +828,14 @@ void PgReplicationClient::SendFeedback(bool reply, bool force) {
   absl::big_endian::Store64(body.data() + 9, flushed);
   absl::big_endian::Store64(body.data() + 17, flushed);
   absl::big_endian::Store64(
-    body.data() + 25, static_cast<uint64_t>(duckdb::Timestamp::GetCurrentTimestamp().value - kPgEpochMicros));
+    body.data() + 25,
+    static_cast<uint64_t>(duckdb::Timestamp::GetCurrentTimestamp().value -
+                          kPgEpochMicros));
   body[33] = reply ? 1 : 0;
   if (_publisher.PutCopyData({body.data(), body.size()}) &&
       _publisher.Flush()) {
-    _latest_end_time.store(duckdb::Timestamp::GetCurrentTimestamp().value, std::memory_order_relaxed);
+    _latest_end_time.store(duckdb::Timestamp::GetCurrentTimestamp().value,
+                           std::memory_order_relaxed);
   }
 }
 

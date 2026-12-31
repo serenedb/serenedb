@@ -488,8 +488,9 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
   DiscoveryDocument document;
   auto& issuer = document.issuer.value;
   const auto& jwks_uri = document.jwks_uri.value;
-  if (discovery.body.empty() || !utils::ReadJson(json, discovery.body, document) ||
-      issuer.empty() || jwks_uri.empty()) {
+  if (discovery.body.empty() ||
+      !utils::ReadJson(json, discovery.body, document) || issuer.empty() ||
+      jwks_uri.empty()) {
     SDB_INFO(GENERAL, "OAuth discovery document \"", discovery_url,
              "\" does not name an issuer and a jwks_uri");
     return nullptr;

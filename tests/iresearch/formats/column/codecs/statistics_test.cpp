@@ -453,6 +453,38 @@ TEST_F(ColumnStatisticsTest, RowGroupsOfOneValueStoreNothingBesideIt) {
   }
 }
 
+TEST_F(ColumnStatisticsTest, RowGroupsOfNullsStoreNothing) {
+  auto types = IntegerTypes();
+  types.insert(types.end(),
+               {LogicalType::DOUBLE, LogicalType::BOOLEAN, LogicalType::VARCHAR,
+                LogicalType::BLOB, LogicalType::UUID, LogicalType::INTERVAL,
+                LogicalType::DECIMAL(38, 2)});
+  for (const auto& type : types) {
+    const Case c{type.ToString(), type,
+                 [](uint64_t g) { return g / kRgSize % 2 == 1; },
+                 [&](uint64_t g) { return SomeValue(type, g); }, 4 * kRgSize};
+    const auto rows = ExpectedRows(c);
+    for (const auto compression : kCompressions) {
+      SCOPED_TRACE(
+        absl::StrCat(c.name, ", ", magic_enum::enum_name(compression)));
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
+      irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+      const auto* col = r.Column(kField);
+      ASSERT_NE(nullptr, col);
+      const auto blocks = col->DataBlocks();
+      ASSERT_EQ(4, blocks.size());
+      for (size_t group = 0; group != blocks.size(); ++group) {
+        EXPECT_EQ(group % 2 == 0, blocks[group].codec->kind == Kind::Constant)
+          << group;
+        EXPECT_EQ(group % 2 == 0, blocks[group].byte_size == 0) << group;
+      }
+      ASSERT_NO_FATAL_FAILURE(
+        CheckWholeScan({r, r.Ctx(), *col, rows, c.rg_size}));
+    }
+  }
+}
+
 TEST_F(ColumnStatisticsTest, VectorsOfOneValueAreConstantVectors) {
   constexpr uint64_t kRun = 5000;
   constexpr uint64_t kValues = 40000;

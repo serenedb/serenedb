@@ -38,6 +38,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "tests/iresearch/formats/column/codecs/column_cases.hpp"
 #include "tests/iresearch/formats/column/column_filter.hpp"
 
 namespace tests::codecs {
@@ -202,6 +203,52 @@ inline void CheckSelections(const ColumnUnderTest& c) {
           ASSERT_NO_FATAL_FAILURE(
             ExpectRow(c, out, k, anchor + sel.get_index(k)));
         }
+      }
+    }
+  }
+}
+
+inline void CheckAlternatingReads(const ColumnUnderTest& c) {
+  auto state = c.Open();
+  uint64_t done = 0;
+  for (uint64_t round = 0;; ++round) {
+    const uint64_t pos = c.column.GatherCursor(state);
+    if (pos >= c.Rows()) {
+      return;
+    }
+    if (round != 0) {
+      ASSERT_LT(done, pos);
+    }
+    done = pos;
+    const auto left = c.Rows() - pos;
+    duckdb::Vector out{c.Type(), STANDARD_VECTOR_SIZE};
+    if (round % 3 == 0) {
+      std::vector<uint64_t> picked{pos + std::min(left - 1, round % 5)};
+      while (picked.size() != 40 && picked.back() + 71 < c.Rows()) {
+        picked.push_back(picked.back() + 71);
+      }
+      irs::column_internal::GatherRows(c.column, state,
+                                       PickedRows{picked.data(), picked.size()},
+                                       out, 0, /*whole_output=*/true);
+      for (size_t k = 0; k != picked.size(); ++k) {
+        ASSERT_NO_FATAL_FAILURE(ExpectRow(c, out, k, picked[k]));
+      }
+    } else if (round % 3 == 1) {
+      const auto take = std::min<duckdb::idx_t>(left, 900);
+      c.column.ScanCount(state, out, take, 0);
+      for (duckdb::idx_t k = 0; k != take; ++k) {
+        ASSERT_NO_FATAL_FAILURE(ExpectRow(c, out, k, pos + k));
+      }
+    } else {
+      const auto span = std::min<duckdb::idx_t>(left, STANDARD_VECTOR_SIZE);
+      duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+      duckdb::idx_t hits = 0;
+      for (duckdb::idx_t i = 0; i < span; i += 3) {
+        sel.set_index(hits++, i);
+      }
+      c.column.GatherDense(state, pos, sel, hits, span, out);
+      for (duckdb::idx_t k = 0; k != hits; ++k) {
+        ASSERT_NO_FATAL_FAILURE(ExpectRow(c, out, k, pos + 3 * k));
       }
     }
   }
@@ -415,19 +462,6 @@ inline void CheckFilter(const ColumnUnderTest& c, const FilterForm& form,
   }
 }
 
-inline duckdb::Value SomeValue(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::INTERVAL:
-      return duckdb::Value::INTERVAL(1, 2, 3);
-    case duckdb::LogicalTypeId::DATE:
-      return duckdb::Value::DATE(duckdb::date_t{42});
-    case duckdb::LogicalTypeId::BLOB:
-      return duckdb::Value::BLOB("1");
-    default:
-      return duckdb::Value::BIGINT(1).DefaultCastAs(type);
-  }
-}
-
 inline void CheckFilterForms(const ColumnUnderTest& c) {
   duckdb::Value lo;
   duckdb::Value hi;
@@ -466,6 +500,7 @@ inline void CheckEveryRead(const ColumnUnderTest& c) {
   ASSERT_NO_FATAL_FAILURE(CheckScans(c));
   ASSERT_NO_FATAL_FAILURE(CheckGathers(c));
   ASSERT_NO_FATAL_FAILURE(CheckSelections(c));
+  ASSERT_NO_FATAL_FAILURE(CheckAlternatingReads(c));
   if (c.Type().IsNested()) {
     return;
   }

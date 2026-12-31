@@ -371,6 +371,39 @@ TEST_F(RowGroupsTest, ListsOfNoneAndOfThousandsOfElementsReadBack) {
   }
 }
 
+TEST_F(RowGroupsTest, ListsOfEveryTypeBesideRowGroupsWithoutElementsReadBack) {
+  constexpr uint32_t kGroup = 500;
+  auto elements = IntegerTypes();
+  elements.insert(
+    elements.end(),
+    {LogicalType::FLOAT, LogicalType::DOUBLE, LogicalType::BOOLEAN,
+     LogicalType::DATE, LogicalType::TIMESTAMP, LogicalType::DECIMAL(4, 1),
+     LogicalType::DECIMAL(9, 2), LogicalType::DECIMAL(18, 3),
+     LogicalType::DECIMAL(38, 4), LogicalType::UUID, LogicalType::INTERVAL,
+     LogicalType::VARCHAR, LogicalType::BLOB});
+  for (const auto& element : elements) {
+    const auto type = LogicalType::LIST(element);
+    const auto rows = RowsOf(6 * kGroup + 100, [&](uint64_t row) {
+      if (NullOf(row, kGroup)) {
+        return Value{type};
+      }
+      std::vector<Value> values;
+      for (uint64_t i = 0; i != ElementsOf(row, kGroup, 700); ++i) {
+        values.push_back((row + i) % 10 == 9 ? Value{element}
+                                             : SomeValue(element, row + i));
+      }
+      return Value::LIST(element, std::move(values));
+    });
+    for (const auto compression : kCompressions) {
+      SCOPED_TRACE(
+        absl::StrCat(type.ToString(), ", ", magic_enum::enum_name(compression)));
+      ASSERT_NO_FATAL_FAILURE(
+        CheckWritten({{type.ToString(), type, rows, compression, kGroup}},
+                     /*every_read=*/true));
+    }
+  }
+}
+
 TEST_F(RowGroupsTest, MergedListsOfNoneAndOfThousandsOfElementsReadBack) {
   constexpr uint32_t kGroup = 1000;
   for (const auto compression : kCompressions) {

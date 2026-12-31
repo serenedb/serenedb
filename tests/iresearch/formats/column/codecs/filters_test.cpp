@@ -19,11 +19,13 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/flat_hash_set.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -420,6 +422,67 @@ TEST_F(ColumnFiltersTest, KeysNoRowHoldsFindTheirNeighbours) {
          }},
         {Value::BIGINT(0), Value::BIGINT(1000000), Value::BIGINT(1000003),
          Value::BIGINT(1040000), Value::BIGINT(9000000000)});
+}
+
+TEST_F(ColumnFiltersTest, ListsOfKeysOfEverySizeMatchTheValues) {
+  const auto check = [&](const Case& c,
+                         const std::function<Value(uint64_t)>& absent) {
+    InEveryConfig(c, [&](const ColumnUnderTest& column) {
+      for (const size_t size : {1, 2, 3, 8, 9, 40, 300}) {
+        SCOPED_TRACE(absl::StrCat(size, " keys"));
+        std::vector<Value> keys;
+        absl::flat_hash_set<std::string> wanted;
+        for (uint64_t i = 0; i != size; ++i) {
+          const auto& key = keys.emplace_back(
+            i % 2 == 0 ? column.rows[Mix(i + size) % column.Rows()]
+                       : absent(i));
+          if (!key.IsNull()) {
+            wanted.insert(key.ToString());
+          }
+        }
+        ASSERT_NO_FATAL_FAILURE(CheckFilter(
+          column, {"", tests::AnyOf(c.type, keys), [&](const Value& v) {
+                     return !v.IsNull() && wanted.contains(v.ToString());
+                   }}));
+      }
+    });
+  };
+  const auto number = [](uint64_t v) {
+    return Value::BIGINT(static_cast<int64_t>(v));
+  };
+  check({"texts of a dictionary", LogicalType::VARCHAR, Periodic,
+         [](uint64_t g) {
+           return Value{absl::StrCat("tenant-", Mix(g) % 3000, "/item")};
+         }},
+        [](uint64_t i) { return Value{absl::StrCat("tenant-", i, "/none")}; });
+  check({"texts that differ", LogicalType::VARCHAR, Periodic,
+         [](uint64_t g) { return Value{absl::StrCat("row ", g, " of all")}; }},
+        [](uint64_t i) { return Value{absl::StrCat("row ", i)}; });
+  check({"a few numbers", LogicalType::BIGINT, Periodic,
+         [&](uint64_t g) { return number(Mix(g) % 500 * 100); }},
+        [&](uint64_t i) { return number(i * 100 + 1); });
+  check({"numbers of every bit", LogicalType::BIGINT, All,
+         [&](uint64_t g) { return number(Mix(g)); }},
+        number);
+  check({"runs", LogicalType::SMALLINT, Periodic,
+         [](uint64_t g) {
+           return Value::SMALLINT(static_cast<int16_t>(g / 50 % 40));
+         }},
+        [](uint64_t i) {
+          return Value::SMALLINT(static_cast<int16_t>(1000 + i));
+        });
+  check({"prices", LogicalType::DOUBLE, Periodic,
+         [](uint64_t g) {
+           return Value::DOUBLE(static_cast<double>(1 + Mix(g) % 99999) / 100);
+         }},
+        [](uint64_t i) { return Value::DOUBLE(static_cast<double>(i) + 0.001); });
+  for (const auto& type : std::vector<LogicalType>{
+         LogicalType::UUID, LogicalType::DATE, LogicalType::BOOLEAN,
+         LogicalType::HUGEINT, LogicalType::DECIMAL(38, 2)}) {
+    check({type.ToString(), type, Periodic,
+           [&](uint64_t g) { return SomeValue(type, Mix(g) % 90); }},
+          [&](uint64_t i) { return SomeValue(type, 90 + i % 10); });
+  }
 }
 
 TEST_F(ColumnFiltersTest, FiltersOverRowsKeepTheSurvivorsInOrder) {

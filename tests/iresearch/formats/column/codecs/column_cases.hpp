@@ -80,6 +80,31 @@ inline Value Int(const LogicalType& type, int64_t v) {
   return Value::BIGINT(v).DefaultCastAs(type);
 }
 
+inline Value SomeValue(const LogicalType& type, uint64_t k = 1) {
+  const auto small = static_cast<int64_t>(k % 100);
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::BOOLEAN:
+      return Value::BOOLEAN(k % 2 == 1);
+    case duckdb::LogicalTypeId::DATE:
+      return Value::DATE(duckdb::date_t{static_cast<int32_t>(small)});
+    case duckdb::LogicalTypeId::TIME:
+      return Value::TIME(duckdb::dtime_t{small * 1000000});
+    case duckdb::LogicalTypeId::TIMESTAMP:
+      return Value::TIMESTAMP(duckdb::timestamp_t{small * 1000000});
+    case duckdb::LogicalTypeId::INTERVAL:
+      return Value::INTERVAL(static_cast<int32_t>(small % 12),
+                             static_cast<int32_t>(small % 28), small * 1000);
+    case duckdb::LogicalTypeId::UUID:
+      return Value::UUID(duckdb::hugeint_t{static_cast<int64_t>(Mix(k)), k});
+    case duckdb::LogicalTypeId::VARCHAR:
+      return Value{absl::StrCat("text ", k)};
+    case duckdb::LogicalTypeId::BLOB:
+      return Value::BLOB_RAW(absl::StrCat("bytes ", k));
+    default:
+      return Int(type, small);
+  }
+}
+
 inline Value NearMaximum(const LogicalType& type, uint64_t below) {
   if (type.id() == duckdb::LogicalTypeId::UHUGEINT) {
     return Value::UHUGEINT(

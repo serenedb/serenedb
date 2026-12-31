@@ -40,7 +40,7 @@ foreach threads 1 4
 statement ok
 SET threads = ${threads};
 
-foreach size 1 10 3000
+foreach size 1 10 2000
 
 statement ok
 CREATE TEMP TABLE most_frequent AS

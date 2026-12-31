@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <cstdlib>
 #include <functional>
 #include <span>
 
@@ -34,12 +33,6 @@
 
 namespace irs {
 namespace {
-
-size_t RowsOfLook() {
-  static const char* const kRows = std::getenv("LOOK_ROWS");
-  static const size_t kLook = kRows ? std::atoi(kRows) : STANDARD_VECTOR_SIZE;
-  return kLook;
-}
 
 struct SampledKey {
   uint64_t key;
@@ -67,6 +60,9 @@ KeyEstimate EstimateKeys(std::span<const int64_t> keys_in, size_t looks) {
   if (groups >= kGroupsOfTable) {
     return {.groups = groups, .rare_keys = once};
   }
+  if (looks < 3) {
+    return {.groups = groups, .rare_keys = 0};
+  }
   const double as_rare_as_twice = 2 * (places - 2) / (3 * (places - 1)) *
                                   twice * twice / thrice *
                                   (1 + 2 / std::sqrt(thrice));
@@ -79,7 +75,7 @@ KeyEstimate EstimateKeys(std::span<const int64_t> keys_in, size_t looks) {
 bool KeyLook::Add(duckdb::DataChunk& rows) {
   auto& read = _keys.Read(rows);
   _passed_rows += read.size();
-  if (const size_t left = RowsOfLook() - _rows; read.size() > left) {
+  if (const size_t left = _most_rows - _rows; read.size() > left) {
     read.Slice(0, left);
   }
   auto& keys = _runs.Reduce(read);
@@ -94,7 +90,7 @@ bool KeyLook::Add(duckdb::DataChunk& rows) {
   if (_hashes.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
     _words.push_back(HashRun::Of(
       *duckdb::ConstantVector::GetData<duckdb::hash_t>(_hashes), count));
-    return _rows == RowsOfLook();
+    return _rows == _most_rows;
   }
   const auto* const hashes =
     duckdb::FlatVector::GetData<duckdb::hash_t>(_hashes);
@@ -106,13 +102,13 @@ bool KeyLook::Add(duckdb::DataChunk& rows) {
     _words[known + i] =
       HashRun::Of(hashes[i], has_single_rows ? 1 : starts[i + 1] - starts[i]);
   }
-  return _rows == RowsOfLook();
+  return _rows == _most_rows;
 }
 
 bool KeySampler::Look(size_t place, duckdb::DataChunk& rows) {
   auto& look = _places[place].look;
   if (!look) {
-    look = std::make_unique<KeyLook>(_context, _keys);
+    look = std::make_unique<KeyLook>(_context, _keys, _rows_per_look);
   }
   return look->Add(rows);
 }
@@ -138,7 +134,7 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
                        static_cast<double>(read_rows);
     }
   }
-  if (looks.size() < kLeastPlaces) {
+  if (looks.size() < std::min(_count, kEnoughPlaces)) {
     return sample;
   }
   std::vector<SampledKey> keys(std::bit_ceil(kSlotsPerRun * runs));

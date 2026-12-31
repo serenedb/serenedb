@@ -95,7 +95,7 @@ static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
     group_limit.filter_column = group_limit.columns[0];
   }
   data.group_limit = std::move(group_limit);
-  if (runs_once) {
+  if (runs_once && limit <= STANDARD_VECTOR_SIZE) {
     aggregate->top_groups = irs::TopGroups::TryCreate(
       data, aggregate->children[0],
       aggregate->groupings[0].Table().GetLayout().GetRowWidth());

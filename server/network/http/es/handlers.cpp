@@ -841,8 +841,8 @@ class SearchHandler final : public HttpHandler {
     int64_t total = spec.from + static_cast<int64_t>(rows);
     if (static_cast<int64_t>(rows) == spec.size ||
         (rows == 0 && spec.from > 0)) {
-      auto count = co_await RunSql(ctx, CountSql(relation, spec.where), writer,
-                                   index);
+      auto count =
+        co_await RunSql(ctx, CountSql(relation, spec.where), writer, index);
       if (!count) {
         co_return {};
       }

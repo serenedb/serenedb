@@ -833,8 +833,7 @@ static void CompareFlat(const T* IRS_RESTRICT ldata, const RIGHT right,
     const T rvalue = right(i);
     const auto is_greater = CompareInLoop<GreaterThan>(ldata[i], rvalue);
     if constexpr (std::is_integral_v<T>) {
-      orders[i] =
-        static_cast<int8_t>((ldata[i] >= rvalue) + is_greater - 1);
+      orders[i] = static_cast<int8_t>((ldata[i] >= rvalue) + is_greater - 1);
     } else {
       orders[i] = static_cast<int8_t>(
         is_greater - CompareInLoop<GreaterThan>(rvalue, ldata[i]));
@@ -921,13 +920,12 @@ static void DistinctExecute(const Vector& left, const Vector& right,
     }
   }
   if (right_is_constant && !right_is_null) {
-    irs::ResolveFlags({!ldata.sel->IsSet(), ldata.validity.CanHaveNull()},
-                      [&]<bool LEFT_FLAT, bool LEFT_NULLS> {
-                        DistinctExecuteConstantRightLoop<T, OP, LEFT_FLAT,
-                                                         LEFT_NULLS>(
-                          lvalues, *rvalues, orders, *ldata.sel, count,
-                          ldata.validity);
-                      });
+    irs::ResolveFlags(
+      {!ldata.sel->IsSet(), ldata.validity.CanHaveNull()},
+      [&]<bool LEFT_FLAT, bool LEFT_NULLS> {
+        DistinctExecuteConstantRightLoop<T, OP, LEFT_FLAT, LEFT_NULLS>(
+          lvalues, *rvalues, orders, *ldata.sel, count, ldata.validity);
+      });
     return;
   }
   DistinctExecuteGenericLoop<T, OP>(lvalues, rvalues, orders, ldata.sel,

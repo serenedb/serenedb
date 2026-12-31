@@ -68,45 +68,10 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTriggerStmt(
   return info;
 }
 
-TriggerTiming PEGTransformerFactory::TransformTriggerBefore(
-  PEGTransformer& transformer) {
-  return TriggerTiming::BEFORE;
-}
-
-TriggerTiming PEGTransformerFactory::TransformTriggerAfter(
-  PEGTransformer& transformer) {
-  return TriggerTiming::AFTER;
-}
-
-TriggerTiming PEGTransformerFactory::TransformTriggerInsteadOf(
-  PEGTransformer& transformer) {
-  return TriggerTiming::INSTEAD_OF;
-}
-
-TriggerEventClause PEGTransformerFactory::TransformTriggerEventInsert(
-  PEGTransformer& transformer) {
-  return {.event = TriggerEventType::INSERT_EVENT};
-}
-
-TriggerEventClause PEGTransformerFactory::TransformTriggerEventDelete(
-  PEGTransformer& transformer) {
-  return {.event = TriggerEventType::DELETE_EVENT};
-}
-
-TriggerEventClause PEGTransformerFactory::TransformTriggerEventUpdate(
-  PEGTransformer& transformer) {
-  return {.event = TriggerEventType::UPDATE_EVENT};
-}
-
 TriggerEventClause PEGTransformerFactory::TransformTriggerEventUpdateOf(
-  PEGTransformer& transformer, const std::vector<std::string>& columns) {
+  PEGTransformer& transformer, std::vector<Identifier> columns) {
   return {.event = TriggerEventType::UPDATE_EVENT,
-          .columns = StringsToIdentifiers(columns)};
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformTriggerColumnList(
-  PEGTransformer& transformer, const std::vector<Identifier>& columns) {
-  return IdentifiersToStrings(columns);
+          .columns = std::move(columns)};
 }
 
 TransitionTables PEGTransformerFactory::TransformReferencingNewTableAs(
@@ -132,16 +97,6 @@ TransitionTables PEGTransformerFactory::TransformReferencingClause(
     }
   }
   return tables;
-}
-
-TriggerForEach PEGTransformerFactory::TransformForEachRow(
-  PEGTransformer& transformer) {
-  return TriggerForEach::ROW;
-}
-
-TriggerForEach PEGTransformerFactory::TransformForEachStatement(
-  PEGTransformer& transformer) {
-  return TriggerForEach::STATEMENT;
 }
 
 }  // namespace duckdb

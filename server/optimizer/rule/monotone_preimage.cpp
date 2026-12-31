@@ -211,15 +211,8 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
   if (!func_is_left) {
     cmp = FlipComparisonExpression(cmp);
   }
-  switch (cmp) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      break;
-    default:
-      return nullptr;
+  if (cmp != ExpressionType::COMPARE_EQUAL && !IsOrderingComparison(cmp)) {
+    return nullptr;
   }
 
   auto& context = rewriter.context;

@@ -143,8 +143,10 @@ std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
 std::unique_ptr<RemoteHandle> HttpFileSystem::CreateHandle(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  auto store = std::make_shared<HttpStore>(
-    file.path, file.path, HttpOptions(opener, file.path, kHttpSecret));
+  auto options = HttpOptions(opener, file.path, kHttpSecret);
+  options.follow_redirects = OpensAnyFile(opener);
+  auto store =
+    std::make_shared<HttpStore>(file.path, file.path, std::move(options));
   return std::make_unique<RemoteHandle>(*this, file, flags, std::move(store),
                                         file.path);
 }

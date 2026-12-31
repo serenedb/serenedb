@@ -13,7 +13,6 @@
 
 #include <stdint.h>
 
-#include <initializer_list>
 #include <memory>
 #include <string>
 #include <utility>
@@ -88,7 +87,7 @@ void ParquetLookupRows(ClientContext& context, ParquetReader& reader,
 
 class ParquetScanFunction {
  public:
-  static constexpr std::initializer_list<BlockCodec> BLOCK_CODECS = {
+  static constexpr BlockCodec BLOCK_CODECS[] = {
     BlockCodec::SNAPPY, BlockCodec::GZIP, BlockCodec::ZSTD,
     BlockCodec::BROTLI, BlockCodec::LZ4,
   };

@@ -1,0 +1,51 @@
+control substitution on
+
+foreach format parquet arrow arrows avro csv
+
+statement count 20000
+COPY (SELECT i FROM generate_series(1, 20000) t(i)) TO '${__TEST_DIR__}/batches_${format}' (FORMAT ${format}, BATCH_SIZE 2048, BATCHES_PER_FILE 1);
+
+query
+SELECT count(*) > 1 AS several_files FROM glob('${__TEST_DIR__}/batches_${format}/*');
+----
+several_files
+t
+
+
+endloop
+
+
+foreach format parquet arrow arrows avro csv
+
+statement count 20000
+COPY (SELECT i FROM generate_series(1, 20000) t(i)) TO '${__TEST_DIR__}/batches_by_bytes_${format}' (FORMAT ${format}, BATCH_SIZE_BYTES '10KB', BATCHES_PER_FILE 1);
+
+query
+SELECT count(*) > 1 AS several_files FROM glob('${__TEST_DIR__}/batches_by_bytes_${format}/*');
+----
+several_files
+t
+
+
+endloop
+
+
+query
+SELECT count(*) AS rows, sum(i) AS sum FROM read_parquet('${__TEST_DIR__}/batches_parquet/*');
+----
+rows	sum
+20000	200010000
+
+
+query
+SELECT count(*) AS rows, sum(i) AS sum FROM read_arrow('${__TEST_DIR__}/batches_arrow/*');
+----
+rows	sum
+20000	200010000
+
+
+query
+SELECT count(*) AS rows, sum(i) AS sum FROM read_avro('${__TEST_DIR__}/batches_avro/*');
+----
+rows	sum
+20000	200010000

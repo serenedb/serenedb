@@ -30,8 +30,8 @@ static void CurrentTimeFunction(DataChunk& input, ExpressionState& state,
 
   dtime_tz_t result_time(dtime_t(0), 0);
   ICUToTimeTZ::ToTimeTZ(
-    data.calendar.get(),
-    sdb::ConnectionContext::Get(context).Transaction().Start(), result_time);
+    data.zone.get(), sdb::ConnectionContext::Get(context).Transaction().Start(),
+    result_time);
   auto val = Value::TIMETZ(result_time);
   result.Reference(val, count_t(input.size()));
 }

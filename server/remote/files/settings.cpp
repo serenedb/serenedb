@@ -73,23 +73,25 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   if (secret_types.empty()) {
     return options;
   }
-  duckdb::KeyValueSecretReader reader{*opener, path, secret_types};
-  duckdb::Value value;
-  if (reader.TryGetSecretKey("http_proxy", value) && !value.IsNull()) {
-    if (const auto proxy = value.ToString(); !proxy.empty()) {
-      http::ParseProxy(proxy, options.proxy);
-    }
+  const duckdb::KeyValueSecretReader reader{*opener, path, secret_types};
+  if (std::string proxy;
+      reader.TryGetSecretKey("http_proxy", proxy) && !proxy.empty()) {
+    http::ParseProxy(proxy, options.proxy);
   }
-  if (reader.TryGetSecretKey("verify_ssl", value) && !value.IsNull()) {
-    options.verify = value.GetValue<bool>();
-  }
+  reader.TryGetSecretKey("verify_ssl", options.verify);
   reader.TryGetSecretKey("http_proxy_username", options.proxy.username);
   reader.TryGetSecretKey("http_proxy_password", options.proxy.password);
   reader.TryGetSecretKey("bearer_token", options.bearer_token);
-  if (reader.TryGetSecretKey("extra_http_headers", value)) {
-    http::MergeHeaders(value, options.extra_headers);
+  if (duckdb::Value headers;
+      reader.TryGetSecretKey("extra_http_headers", headers)) {
+    http::MergeHeaders(headers, options.extra_headers);
   }
   return options;
+}
+
+bool OpensAnyFile(duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  const auto session = duckdb::FileOpener::TryGetClientContext(opener);
+  return !session || sdb::ConnectionContext::Get(*session).OpensAnyFile();
 }
 
 void ApplyEnvironment(duckdb::RuntimeConfig& config) {

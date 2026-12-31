@@ -39,15 +39,16 @@
 #include "server/planner/operator/execute.hpp"
 #include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/expression_get.hpp"
-#include "server/planner/operator/extension_operator.hpp"
 #include "server/planner/operator/fill_table.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/planner/operator/iceberg_files.hpp"
 #include "server/planner/operator/insert.hpp"
 #include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/lookup_join.hpp"
 #include "server/planner/operator/materialized_cte.hpp"
 #include "server/planner/operator/merge_into.hpp"
+#include "server/planner/operator/merge_work.hpp"
 #include "server/planner/operator/order.hpp"
 #include "server/planner/operator/pivot.hpp"
 #include "server/planner/operator/positional_join.hpp"
@@ -293,10 +294,10 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
       return CreatePlan(downCast<LogicalPivot>(op));
     case LogicalOperatorType::LOGICAL_SECURE_VIEW:
       return CreatePlan(downCast<LogicalSecureView>(op));
-    case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
-      auto& extension_op = downCast<LogicalExtensionOperator>(op);
-      return extension_op.CreatePlan(context, *this);
-    }
+    case LogicalOperatorType::LOGICAL_ICEBERG_FILES:
+      return CreatePlan(downCast<LogicalIcebergFiles>(op));
+    case LogicalOperatorType::LOGICAL_MERGE_WORK:
+      return CreatePlan(downCast<LogicalMergeWork>(op));
     case LogicalOperatorType::LOGICAL_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
     case LogicalOperatorType::LOGICAL_INVALID: {

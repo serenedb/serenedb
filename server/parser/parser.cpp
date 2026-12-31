@@ -114,13 +114,18 @@ class CompletenessTokenizerBehavior final : public TokenizerBehavior {
 
 }  // namespace
 
-void Parser::ParseQuery(std::string_view query) {
+TokenIterator Parser::Tokenize(std::string_view query,
+                               std::vector<MatcherToken>& tokens) {
   VerifyUTF8(query);
-  std::vector<MatcherToken> tokens;
   ParserTokenizerBehavior behavior(query, tokens);
   auto& tokenizer = CompiledGrammar::Base().GetTokenizer();
   tokenizer.TokenizeInput(behavior);
-  TokenIterator token_iterator(tokens, tokenizer.literal_table);
+  return {tokens, tokenizer.literal_table};
+}
+
+void Parser::ParseQuery(std::string_view query) {
+  std::vector<MatcherToken> tokens;
+  auto token_iterator = Tokenize(query, tokens);
   idx_t next_statement_offset = 0;
   while (auto statement =
            ParseNextStatement(token_iterator, query, next_statement_offset)) {

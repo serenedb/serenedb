@@ -167,22 +167,4 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(
                 downCast<ListParseResult>(parse_result).GetChild(1))});
 }
 
-ShowType PEGTransformerFactory::TransformSummarizeRule(
-  PEGTransformer& transformer) {
-  return ShowType::SUMMARY;
-}
-
-ShowType PEGTransformerFactory::TransformShowRule(PEGTransformer& transformer) {
-  return ShowType::SHOW;
-}
-
-ShowType PEGTransformerFactory::TransformDescribeLongRule(
-  PEGTransformer& transformer) {
-  return ShowType::DESCRIBE;
-}
-
-ShowType PEGTransformerFactory::TransformDescRule(PEGTransformer& transformer) {
-  return ShowType::DESCRIBE;
-}
-
 }  // namespace duckdb

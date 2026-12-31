@@ -11,7 +11,14 @@
 
 #pragma once
 
-#include "server/remote/iceberg/planning/metadata_io/base_manifest_reader.hpp"
+#include <map>
+#include <vector>
+
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/metadata/partition_spec.hpp"
 
 namespace duckdb {
 
@@ -32,20 +39,10 @@ struct IcebergManifestReaderInput {
 
 namespace manifest_file {
 
-class ManifestReader : public BaseManifestReader {
- public:
-  ManifestReader(const AvroScan& scan) : BaseManifestReader(scan) {}
-
- public:
-  void Read();
-
- public:
-  static void ReadChunk(
-    DataChunk& chunk,
-    const std::map<idx_t, LogicalType>& partition_field_id_to_type,
-    IcebergManifestReaderInput& reader_input,
-    std::vector<IcebergManifestEntry>& result);
-};
+void ReadChunk(DataChunk& chunk,
+               const std::map<idx_t, LogicalType>& partition_field_id_to_type,
+               IcebergManifestReaderInput& reader_input,
+               std::vector<IcebergManifestEntry>& result);
 
 }  // namespace manifest_file
 }  // namespace duckdb

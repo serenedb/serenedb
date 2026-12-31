@@ -31,6 +31,8 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/glob.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/secret/secret.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
@@ -56,17 +58,40 @@ bool Covers(std::string_view granted, std::string_view path) {
 
 }  // namespace
 
-bool ConnectionContext::HidesSecrets() const {
+bool ConnectionContext::EachFileRole(
+  absl::FunctionRef<bool(const catalog::RoleAccess&)> matches) const {
   if (access_scope) {
-    return access_scope->role && !access_scope->role->superuser;
+    return !access_scope->role || matches(*access_scope->role);
   }
   const auto properties = ActiveStatementProperties();
-  return properties && properties->hide_secrets;
+  return !properties ||
+         absl::c_all_of(properties->file_roles,
+                        [&](catalog::Oid role) { return matches(Role(role)); });
+}
+
+bool ConnectionContext::HidesSecrets() const {
+  return !EachFileRole(
+    [](const catalog::RoleAccess& role) { return role.superuser; });
+}
+
+bool ConnectionContext::MayUse(const catalog::Object& secret) const {
+  return EachFileRole([&](const catalog::RoleAccess& role) {
+    return static_cast<bool>(
+      catalog::Check(View(), role, secret, catalog::AclMode::Usage));
+  });
+}
+
+bool ConnectionContext::OpensAnyFile() const {
+  return EachFileRole([](const catalog::RoleAccess& role) {
+    return role.superuser ||
+           role.Uses(duckdb::RoleCapability::ReadServerFiles |
+                     duckdb::RoleCapability::WriteServerFiles);
+  });
 }
 
 catalog::SecretsOf ConnectionContext::SecretsFor(std::string_view path) const {
   if (HidesSecrets()) {
-    return catalog::SecretsOf::Nobody;
+    return catalog::SecretsOf::Granted;
   }
   if (access_scope) {
     return access_scope->secrets;
@@ -129,15 +154,19 @@ void ConnectionContext::CheckFileAccess(const std::string& requested,
     }
     const auto& current = Role();
     const auto& role = access_scope->role ? *access_scope->role : current;
-    if (!holds(role)) {
+    const auto by_secret = !holds(role);
+    if (by_secret && !catalog::MayUseSecretFor(*this, role, path)) {
       return false;
     }
     if (auto* properties = access_scope->properties.get_mutable()) {
       absl::MutexLock lock{access_scope->recording};
-      properties->hide_secrets |= !role.superuser;
+      if (!role.superuser &&
+          !absl::c_linear_search(properties->file_roles, role.role)) {
+        properties->file_roles.push_back(role.role);
+      }
       const auto stored =
         access_scope->secrets == catalog::SecretsOf::InstanceOnly;
-      if ((stored || &role != &current) &&
+      if ((stored || by_secret || &role != &current) &&
           absl::c_none_of(properties->file_grants, granted)) {
         properties->file_grants.emplace_back(path, sufficient,
                                              access_scope->secrets);
@@ -146,16 +175,17 @@ void ConnectionContext::CheckFileAccess(const std::string& requested,
     return true;
   }();
   if (!allowed) {
+    const auto writes = sufficient == duckdb::RoleCapability::WriteServerFiles;
+    const auto remote = duckdb::FileSystem::IsRemoteFile(path);
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
       ERR_MSG("permission denied to access \"", requested, "\""),
-      ERR_DETAIL(sufficient == duckdb::RoleCapability::WriteServerFiles
-                   ? "Only roles with privileges of the "
-                     "\"pg_write_server_files\" role may write to server files "
-                     "and URLs."
-                   : "Only roles with privileges of the "
-                     "\"pg_read_server_files\" role may read server files and "
-                     "URLs."));
+      ERR_DETAIL("Only roles with privileges of the \"",
+                 writes ? "pg_write_server_files" : "pg_read_server_files",
+                 "\" role ",
+                 remote ? "or USAGE on a persistent secret for this URL " : "",
+                 writes ? "may write to " : "may read ",
+                 remote ? "it." : "server files and URLs."));
   }
 }
 

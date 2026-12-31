@@ -27,6 +27,7 @@
 #include <bit>
 
 #include "iresearch/utils/bits/csv_simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 
 namespace duckdb {
@@ -323,7 +324,7 @@ void MarkCandidateBytes(const char* data, idx_t begin, idx_t end,
        block += CSV_BLOCK_BYTES) {
     const idx_t available = std::min<idx_t>(end - block, CSV_BLOCK_BYTES);
     const auto vector = LoadBlock(data + block, available);
-    const uint64_t valid = BlockMask(available);
+    const uint64_t valid = irs::LowBits(available);
     for (idx_t i = 0; i < missing_count;) {
       if (vector.Equal(missing[i]) & valid) {
         present.set(static_cast<uint8_t>(missing[i]));

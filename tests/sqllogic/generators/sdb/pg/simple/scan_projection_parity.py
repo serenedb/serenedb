@@ -185,8 +185,9 @@ for shape in ("", " WHERE i % 3 <> 1", " WHERE i % 101 = 5", " WHERE un <> ''", 
                  f"JOIN spp_long s USING (i) WHERE {wrong}", ["mismatches"], [[0]])
 
 t.part()
-t.section("Two segments merge into one with a block for each, so the rows of one vector come from two blocks: of "
-          "different codecs, with NULLs inside the codes or in a mask of their own.")
+t.section("An index that names a codec writes all rows anew, so two segments merge into one with a block for each and the "
+          "rows of one vector come from two blocks: of different codecs, with NULLs inside the codes or in a mask of "
+          "their own.")
 halves = {f"{first}_{second}": (HALVES[first], HALVES[second]) for first in HALVES for second in HALVES}
 t.statement("CREATE TABLE spp_halves (i INT, " + ", ".join(f"{name} TEXT" for name in halves)
             + ") WITH (compaction_interval = 0)")
@@ -194,12 +195,14 @@ for half, rows in enumerate((f"range({SPLIT})", f"range({SPLIT}, {SPANNED})")):
     t.statement("INSERT INTO spp_halves SELECT i, " + ", ".join(pair[half][0] for pair in halves.values())
                 + f" FROM {rows} r(i)")
     t.statement("VACUUM (FLUSH_TABLE) spp_halves")
-t.statement(f"CREATE INDEX spp_halves_idx ON spp_halves USING inverted (i) INCLUDE ({', '.join(halves)})")
-t.expect("SELECT column_name, string_agg(start || '+' || count || ' ' || compression, ', ' ORDER BY start) AS blocks "
+t.statement("CREATE INDEX spp_halves_idx ON spp_halves USING inverted (i) "
+            f"INCLUDE (i included (compression = 'bitpacking'), {', '.join(halves)})")
+t.expect("SELECT column_name, count(DISTINCT row_group_id) AS segments, "
+         "string_agg(start || '+' || count || ' ' || compression, ', ' ORDER BY start) AS blocks "
          "FROM pragma_storage_info('spp_halves_idx') WHERE column_name <> 'i' AND segment_type <> 'VALIDITY' "
          "GROUP BY column_name ORDER BY column_name",
-         ["column_name", "blocks"],
-         sorted((name, f"0+{SPLIT} {first}, {SPLIT}+{SPANNED - SPLIT} {second}")
+         ["column_name", "segments", "blocks"],
+         sorted((name, 1, f"0+{SPLIT} {first}, {SPLIT}+{SPANNED - SPLIT} {second}")
                 for name, ((_, first), (_, second)) in halves.items()))
 for where in ("i % 9 = 1", "i % 40 = 4", "i % 3 = 0", "i BETWEEN 650 AND 760", "i % 3 <> 1", "TRUE"):
     for form in ("octet_length({})", "length({})", "left({}, 3)", "left({}, 9)", "substr({}, 4, 6)"):

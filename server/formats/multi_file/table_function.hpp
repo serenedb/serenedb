@@ -13,7 +13,6 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <initializer_list>
 #include <span>
 
 #include "iresearch/types/name/lookup.hpp"
@@ -621,7 +620,7 @@ class TableFunctionMultiFileWrapper {
     std::vector<Identifier>& expected_names,
     std::vector<LogicalType>& expected_types,
     TableFunction single_file_function, TableFunctionMultiFileSettings settings,
-    std::initializer_list<BlockCodec> block_codecs);
+    std::span<const BlockCodec> block_codecs);
   template<typename FORMAT>
   static std::unique_ptr<FunctionData> MultiFileBindCopyFormat(
     ClientContext& context, CopyFromFunctionBindInput& input,

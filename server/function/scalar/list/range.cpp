@@ -53,8 +53,7 @@ class SeriesLists {
         ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
         ERR_MSG("Lists larger than 2^32 elements are not supported"));
     }
-    const auto offset = ListVector::GetListSize(_result);
-    ListVector::Reserve(_result, offset + count);
+    const auto offset = ListVector::AppendList(_result, row, count);
     auto* const values = FlatVector::GetDataMutable<int64_t>(
                            ListVector::GetChildMutable(_result)) +
                          offset;
@@ -68,8 +67,6 @@ class SeriesLists {
         _unchecked = 0;
       }
     }
-    ListVector::SetListSize(_result, offset + count);
-    _lists[row] = {offset, count};
   }
 
   void Add(idx_t row, const Series& series) {

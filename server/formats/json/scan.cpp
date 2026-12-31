@@ -283,25 +283,31 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
         ValueRenderingFromString(StringValue::Get(value), "rendering");
       break;
     case FORMAT: {
-      auto arg = absl::AsciiStrToLower(StringValue::Get(value));
-      static const auto FORMAT_OPTIONS = case_insensitive_map_t<JSONFormat>{
+      struct Format {
+        std::string_view name;
+        JSONFormat format;
+      };
+      static constexpr Format FORMATS[] = {
         {"auto", JSONFormat::AUTO_DETECT},
         {"unstructured", JSONFormat::UNSTRUCTURED},
         {"newline_delimited", JSONFormat::NEWLINE_DELIMITED},
         {"nd", JSONFormat::NEWLINE_DELIMITED},
-        {"array", JSONFormat::ARRAY}};
-      auto lookup = FORMAT_OPTIONS.find(arg);
-      if (lookup == FORMAT_OPTIONS.end()) {
+        {"array", JSONFormat::ARRAY},
+      };
+      const auto arg = absl::AsciiStrToLower(StringValue::Get(value));
+      const auto found = absl::c_find_if(
+        FORMATS, [&](const Format& known) { return known.name == arg; });
+      if (found == std::end(FORMATS)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("format must be one of [",
-                  absl::StrJoin(FORMAT_OPTIONS, ", ",
-                                [](std::string* out, const auto& pair) {
-                                  absl::StrAppend(out, "'", pair.first, "'");
+                  absl::StrJoin(FORMATS, ", ",
+                                [](std::string* out, const Format& known) {
+                                  absl::StrAppend(out, "'", known.name, "'");
                                 }),
                   "], not '", arg, "'"));
       }
-      options.format = lookup->second;
+      options.format = found->format;
       options.format_specified = true;
       break;
     }

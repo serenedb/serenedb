@@ -42,7 +42,6 @@
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/remote/cloud/xml_reader.hpp"
-#include "server/remote/files/upload.hpp"
 
 namespace irs::httpfs::s3 {
 namespace {
@@ -142,8 +141,7 @@ std::string CompletionXml(std::span<const UploadPart> parts, bool checksums) {
   for (size_t i = 0; i != parts.size(); ++i) {
     xml += "<Part>";
     if (checksums) {
-      absl::StrAppend(&xml, "<ChecksumCRC32C>",
-                      Upload::EncodeChecksum(absl::crc32c_t{parts[i].crc}),
+      absl::StrAppend(&xml, "<ChecksumCRC32C>", Base64BigEndian(parts[i].crc),
                       "</ChecksumCRC32C>");
     }
     absl::StrAppend(&xml, "<ETag>",
@@ -298,6 +296,7 @@ void S3Store::Prepare(const Call& call, std::string& url,
   const auto& endpoint = config->endpoint;
   const bool bucket_level = call.op == Op::List || call.op == Op::DeleteMany;
   const bool vhost = config->style == Style::Virtual && !endpoint.Address() &&
+                     IsHostName(_bucket) &&
                      !(endpoint.https && _bucket.contains('.'));
   std::string host = vhost ? absl::StrCat(_bucket, ".", endpoint.Authority())
                            : endpoint.Authority();
@@ -874,8 +873,7 @@ void S3Store::Copy(std::string_view source, std::string_view target) {
 bool S3Store::MakeDirectory(std::string_view key) {
   Call call{.method = http::Method::Put, .op = Op::Put, .key = key};
   if (Policy().checksum) {
-    call.headers.Set("x-amz-checksum-crc32c",
-                     Upload::EncodeChecksum(absl::crc32c_t{0}));
+    call.headers.Set("x-amz-checksum-crc32c", Base64BigEndian(0));
   }
   call.payload_hash = aws::kEmptyPayloadHash;
   return CreateMarker(call, "x-amz-meta-duckdb-create-id");
@@ -914,8 +912,7 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
   call.query.emplace_back("uploadId", upload);
   decltype(aws::PayloadHash(body)) hash;
   if (checksum) {
-    call.headers.Set("x-amz-checksum-crc32c",
-                     Upload::EncodeChecksum(absl::crc32c_t{crc}));
+    call.headers.Set("x-amz-checksum-crc32c", Base64BigEndian(crc));
     call.payload_hash = aws::kUnsignedPayload;
   } else {
     hash = aws::PayloadHash(body);
@@ -938,8 +935,7 @@ std::string S3Store::UploadComplete(std::string_view key,
   call.query.emplace_back("uploadId", upload);
   call.headers.Set("Content-Type", "application/octet-stream");
   if (checksum) {
-    call.headers.Set("x-amz-checksum-crc32c",
-                     Upload::EncodeChecksum(absl::crc32c_t{crc}));
+    call.headers.Set("x-amz-checksum-crc32c", Base64BigEndian(crc));
     call.headers.Set("x-amz-checksum-type", "FULL_OBJECT");
   }
   if (exclusive) {
@@ -999,8 +995,7 @@ std::string S3Store::Put(std::string_view key, Body body, uint32_t crc,
   call.headers.Set("Content-Type", "application/octet-stream");
   decltype(aws::PayloadHash(body)) hash;
   if (checksum) {
-    call.headers.Set("x-amz-checksum-crc32c",
-                     Upload::EncodeChecksum(absl::crc32c_t{crc}));
+    call.headers.Set("x-amz-checksum-crc32c", Base64BigEndian(crc));
     call.payload_hash = aws::kUnsignedPayload;
   } else {
     hash = aws::PayloadHash(body);

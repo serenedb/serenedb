@@ -632,9 +632,9 @@ std::optional<std::string> RenderTSQueryExpression(
 
 std::optional<std::string> RenderTSQueryCall(
   duckdb::ClientContext& context, const duckdb::BoundFunctionExpression& call) {
-  const auto name = call.Function().GetName().GetIdentifierName();
+  const auto& name = call.Function().GetName().GetIdentifierName();
   const auto& children = call.GetChildren();
-  if (name == "list_value" || name == "array_value") {
+  if (MakesList(call)) {
     return RenderJoinedArgs(context, children, {}, "[", "]");
   }
   switch (const auto op = ClassifyTSQueryFunction(name); op) {

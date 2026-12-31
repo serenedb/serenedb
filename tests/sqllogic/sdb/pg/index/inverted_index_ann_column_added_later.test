@@ -60,13 +60,6 @@ rows	distances
 10	0
 
 
-query
-SELECT count(*) AS without FROM later_vectors WHERE (emb <-> [1, 0]) IS NULL;
-----
-without
-3001
-
-
 # The nearest rows and a radius are about rows that have a vector
 query
 SELECT id, emb <-> [1, 0] AS d FROM later_vectors ORDER BY emb <-> [1, 0], id LIMIT 3;

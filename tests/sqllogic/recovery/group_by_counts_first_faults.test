@@ -3,6 +3,10 @@ control substitution on
 # description: GROUP BY ... ORDER BY count(*) DESC LIMIT reads its table twice, first the keys: a failure, a cancel, other sessions' changes between the two reads and keys whose hashes are equal don't change its answer
 
 statement ok
+SET sdb_faults = 'group_keys_counted_first';
+
+
+statement ok
 SET threads = 4;
 
 
@@ -54,7 +58,7 @@ db error: ERROR: intentional debug error
 
 
 statement ok
-RESET sdb_faults;
+SET sdb_faults = '-shared_step_fails';
 
 
 statement ok
@@ -70,7 +74,7 @@ rows	largest	last	wrong
 
 
 statement ok
-RESET sdb_faults;
+SET sdb_faults = '-group_hashes_collide';
 
 
 statement ok

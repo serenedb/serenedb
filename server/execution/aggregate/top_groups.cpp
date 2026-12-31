@@ -205,6 +205,7 @@ void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
 }
 
 bool TopGroups::PaysToCount(const KeySample& sample, size_t threads) const {
+  SDB_IF_FAILURE("group_keys_counted_first") { return sample.rows > 0; }
   static const bool kLog = std::getenv("RULE_LOG");
   static const char* const kWay = std::getenv("WAY");
   static constexpr double kRowsPerRareKey = 6;

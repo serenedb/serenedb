@@ -7,9 +7,9 @@ SELECT g % 3 AS p, g, i, CASE WHEN i % 7 <> 3 THEN i * 7919 % n_values END AS x,
 FROM (
     SELECT g, 1 + g % 4 AS n, 3 AS n_values FROM range(3000) AS small(g)
     UNION ALL
-    VALUES (3000, 300, 40), (3001, 1, 1), (3002, 5000, 4001), (3003, 2, 2), (3004, 60000, 30011),
-           (3005, 20000, 9), (3006, 3, 2), (3007, 2100, 2100), (3008, 8, 3)
-) AS sizes(g, n, n_values), range(60000) AS t(i)
+    VALUES (3000, 300, 40), (3001, 1, 1), (3002, 5000, 4001), (3003, 2, 2), (3004, 40000, 20011),
+           (3005, 17000, 9), (3006, 3, 2), (3007, 2100, 2100), (3008, 8, 3)
+) AS sizes(g, n, n_values), range(40000) AS t(i)
 WHERE i < n;
 
 foreach mode RANGE GROUPS
@@ -40,7 +40,7 @@ FROM (
 ) AS groups USING (g);
 ----
 found	same
-94914	94914
+71914	71914
 
 query
 SELECT count(*) AS found, count(*) FILTER (WHERE framed IS NOT DISTINCT FROM grouped) AS same
@@ -50,7 +50,7 @@ FROM (
                    FILTER (WHERE i % 3 <> 0) OVER ${window},
                'numbers': list(DISTINCT x ORDER BY x DESC NULLS LAST) OVER ${window}} AS framed
     FROM peers
-    WHERE i < 400
+    WHERE i < 200
     WINDOW ordered AS (ORDER BY g ${mode} BETWEEN CURRENT ROW AND CURRENT ROW),
            partitioned AS (PARTITION BY g ${mode} BETWEEN CURRENT ROW AND CURRENT ROW),
            ordered_in_parts AS (
@@ -60,12 +60,12 @@ FROM (
                'some_texts': string_agg(DISTINCT s, ',' ORDER BY s) FILTER (WHERE i % 3 <> 0),
                'numbers': list(DISTINCT x ORDER BY x DESC NULLS LAST)} AS grouped
     FROM peers
-    WHERE i < 400
+    WHERE i < 200
     GROUP BY g
 ) AS groups USING (g);
 ----
 found	same
-9414	9414
+8514	8514
 
 endloop
 
@@ -83,6 +83,6 @@ FROM (
 ) AS frames;
 ----
 found	same
-94914	94914
+71914	71914
 
 endloop

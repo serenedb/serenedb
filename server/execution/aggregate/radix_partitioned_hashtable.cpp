@@ -897,11 +897,8 @@ bool RadixHTLocalSinkState::DropNulls(DataChunk& groups) {
     valid_sel.Initialize(STANDARD_VECTOR_SIZE);
   }
   const auto count = groups.size();
-  idx_t valid_count = 0;
-  for (idx_t i = 0; i < count; i++) {
-    valid_sel.set_index(valid_count, i);
-    valid_count += keys.validity.RowIsValidUnsafe(keys.sel->get_index(i));
-  }
+  const auto valid_count = keys.SelectValid(
+    *FlatVector::IncrementalSelectionVector(), count, valid_sel);
   if (valid_count != count) {
     groups.Slice(valid_sel, valid_count);
   }

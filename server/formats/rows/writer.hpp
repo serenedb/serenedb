@@ -28,25 +28,10 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-class VectorRows {
- public:
-  explicit VectorRows(const UnifiedVectorFormat& data)
-    : sel(data.sel->data()), validity(data.validity.GetData()) {}
-  idx_t Index(idx_t row) const { return sel ? sel[row] : row; }
-  bool Valid(idx_t idx) const {
-    return !validity || ValidityMask::RowIsValid(
-                          validity[idx / ValidityMask::BITS_PER_VALUE],
-                          idx % ValidityMask::BITS_PER_VALUE);
-  }
-
- private:
-  const sel_t* sel;
-  const validity_t* validity;
-};
 
 struct TextRowShape {
   char tag = '\0';

@@ -15,7 +15,6 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 

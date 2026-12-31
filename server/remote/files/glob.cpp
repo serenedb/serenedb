@@ -33,8 +33,9 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/glob.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/function/scalar/string/string_common.hpp"
@@ -46,11 +47,8 @@ namespace {
 bool Throttled(const std::exception_ptr& error) {
   try {
     std::rethrow_exception(error);
-  } catch (const std::exception& ex) {
-    duckdb::ErrorData data{ex};
-    auto status = data.ExtraInfo().find("status_code");
-    return status != data.ExtraInfo().end() &&
-           (status->second == "429" || status->second == "503");
+  } catch (const SqlError& ex) {
+    return ex.Code() == ERRCODE_INSUFFICIENT_RESOURCES;
   } catch (...) {
     return false;
   }
@@ -63,6 +61,14 @@ void Interrupt(duckdb::optional_ptr<duckdb::ClientContext> context) {
 }
 
 }  // namespace
+
+bool IsGlob(std::string_view path) {
+  return path.find_first_of("*[\\") != std::string_view::npos;
+}
+
+std::string_view LiteralPrefix(std::string_view pattern) {
+  return pattern.substr(0, pattern.find_first_of("*?[\\"));
+}
 
 std::vector<std::string_view> SplitPath(std::string_view path) {
   return absl::StrSplit(path, '/', absl::SkipEmpty{});
@@ -120,7 +126,7 @@ ListingGlob::ListingGlob(ListTarget target, std::string pattern,
     _max_concurrency{std::max<uint64_t>(
       Setting<duckdb::S3ListConcurrencySetting>(opener), 1)} {
   _parts = SplitPath(_pattern);
-  _shared = _pattern.substr(0, _pattern.find_first_of("*[\\"));
+  _shared = LiteralPrefix(_pattern);
   _recursive = Setting<duckdb::S3AllowRecursiveGlobbingSetting>(opener);
 }
 
@@ -330,9 +336,10 @@ bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
   const auto context = duckdb::FileOpener::TryGetClientContext(opener);
   auto child = [&](std::string_view key) {
     if (!absl::StartsWith(key, prefix)) {
-      throw duckdb::IOException(
-        "Malformed list response for \"%s\": \"%s\" is not below it",
-        store.Display(prefix), std::string{key});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("Malformed list response for \"", store.Display(prefix),
+                "\": \"", key, "\" is not below it"));
     }
     return std::string{key.substr(prefix.size())};
   };

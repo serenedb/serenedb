@@ -237,11 +237,11 @@ std::unique_ptr<duckdb::Expression> BuildTsDictAggregate(
     std::pair<duckdb::Identifier, std::unique_ptr<duckdb::Expression>>>
     args;
   args.emplace_back(duckdb::Identifier{}, std::move(child));
-  duckdb::ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto result = duckdb::FunctionBinder{context}.BindAggregateFunction(
     function, std::move(args), error);
   if (!result) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   return result;
 }

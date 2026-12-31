@@ -24,7 +24,9 @@
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -78,7 +80,8 @@ static LogicalType StructureStringToType(const JSONNode& val,
 static LogicalType StructureStringToTypeArray(const JSONNode& arr,
                                               BindScalarFunctionInput& input) {
   if (arr.size != 1) {
-    throw BinderException("Too many values in array of JSON structure");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Too many values in array of JSON structure"));
   }
   return LogicalType::LIST(StructureStringToType(*arr.First(), input));
 }
@@ -93,7 +96,8 @@ static LogicalType StructureToTypeObject(const JSONNode& obj,
     auto& val = *(&key + 1);
     const auto key_str = key.GetString();
     if (key_str.empty()) {
-      throw BinderException("Empty key in object in JSON structure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Empty key in object in JSON structure"));
     }
     if (!names.insert(key_str).second) {
       JSONCommon::ThrowValFormatError(
@@ -103,7 +107,8 @@ static LogicalType StructureToTypeObject(const JSONNode& obj,
   }
   D_ASSERT(obj.size == names.size());
   if (child_types.empty()) {
-    throw BinderException("Empty object in JSON structure");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Empty object in JSON structure"));
   }
   return LogicalType::STRUCT(std::move(child_types));
 }
@@ -119,7 +124,8 @@ static LogicalType StructureStringToType(const JSONNode& val,
     case JSONValueType::STRING:
       return input.GetNamedType(val.GetString());
     default:
-      throw BinderException("invalid JSON structure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("invalid JSON structure"));
   }
 }
 
@@ -136,7 +142,8 @@ static std::unique_ptr<FunctionData> JSONTransformBind(
     auto json_structure_val =
       structure_val.DefaultTryCastAs(LogicalType::JSON());
     if (!json_structure_val) {
-      throw BinderException("Cannot cast JSON structure to string");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Cannot cast JSON structure to string"));
     }
     auto structure_string = json_structure_val->GetValueUnsafe<string_t>();
     JSONTreeParser parser(JSONCommon::READ_FLAG);
@@ -167,11 +174,11 @@ bool JSONTransform::CastValues(Vector& source, Vector& result,
   bool cast;
   if (context && options.rendering != ValueRendering::NATIVE &&
       source.GetType().id() == LogicalTypeId::VARCHAR) {
-    ErrorData error;
+    irs::pg::SqlErrorData error;
     cast = MakeValueDecoder(*context, result.GetType(), options.rendering)
              ->Decode(source, result, 0, count, error);
     if (!cast) {
-      options.error_message = error.RawMessage();
+      options.error_message = std::move(error.errmsg);
     }
   } else if (context) {
     cast = VectorOperations::TryCast(*context, source, result, count,
@@ -282,6 +289,46 @@ static bool FastDates(const Vector& string_vector, Vector& result,
   return true;
 }
 
+static bool ParseTimestamps(Vector& string_vector, Vector& result,
+                            const idx_t count, JSONTransformOptions& options) {
+  static const StrpTimeFormat NO_FORMAT;
+  const auto& type = result.GetType();
+  TimestampTzReader zoned(*options.parameters.context);
+  const ValueParseContext context{
+    .date_format = &NO_FORMAT,
+    .timestamp_format =
+      &options.date_format_map->GetFormats(type.id()).front().format,
+    .limit = nullptr,
+    .separator = '.',
+    .zoned = &zoned,
+  };
+  idx_t failed = count;
+  WithValueParser<TextForm::DuckDB>(
+    type, context, [&](auto parsed, auto parse) {
+      using T = typename decltype(parsed)::type;
+      const auto strings = FlatVector::GetData<string_t>(string_vector);
+      const auto& string_validity = FlatVector::Validity(string_vector);
+      auto values = FlatVector::GetDataMutable<T>(result);
+      auto& validity = FlatVector::ValidityMutable(result);
+      for (idx_t i = count; i-- > 0;) {
+        if (!string_validity.RowIsValid(i)) {
+          validity.SetInvalid(i);
+        } else if (!parse(strings[i].GetData(), strings[i].GetSize(),
+                          values[i])) {
+          validity.SetInvalid(i);
+          failed = i;
+        }
+      }
+      return true;
+    });
+  if (failed == count) {
+    return true;
+  }
+  Vector string(string_vector, failed, failed + 1);
+  Vector value(type, 1);
+  return JSONTransform::CastValues(string, value, 1, options, true);
+}
+
 bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
                                      const idx_t count,
                                      const uint32_t fitting_formats,
@@ -296,6 +343,11 @@ bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
   if (result.GetType() == LogicalType::DATE &&
       FastDates(string_vector, result, count)) {
     return true;
+  }
+  if (options.date_format_map && options.parameters.context &&
+      options.rendering == ValueRendering::NATIVE &&
+      options.date_format_map->HasFormats(result.GetType().id())) {
+    return ParseTimestamps(string_vector, result, count, options);
   }
   return CastValues(string_vector, result, count, options, true);
 }
@@ -456,8 +508,9 @@ bool TransformDecoded(const UnifiedVectorFormat& input_data,
         char_ptr_cast(rewrite.get()), wrapped, wrapped + padding, i);
       lstate.rewrites.push_back(std::move(rewrite));
       if (status == JsonDecodeStatus::SYNTAX) {
-        throw InternalException("JSON that parses does not decode: %s",
-                                std::string_view(input, size));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("JSON that parses does not decode: ",
+                                std::string_view(input, size)));
       }
     }
     if (status == JsonDecodeStatus::CONVERSION) {
@@ -536,7 +589,8 @@ static void TransformFunction(DataChunk& args, ExpressionState& state,
   options.parameters.context = &state.GetContext();
   if (!TransformFunctionInternal(args.data[0], args.size(), result, lstate,
                                  options)) {
-    throw InvalidInputException(options.error_message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(options.error_message));
   }
 }
 
@@ -592,7 +646,8 @@ static bool JSONToAnyCast(Vector& source, Vector& result, idx_t count,
   auto success =
     TransformFunctionInternal(source, count, result, lstate, options);
   if (!success) {
-    HandleCastError::AssignError(options.error_message, parameters);
+    HandleCastError::AssignError(options.error_message, parameters,
+                                 ERRCODE_INVALID_TEXT_REPRESENTATION);
   }
   return success;
 }

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/stable_hash.h>
 
 #include <array>
 #include <memory>
@@ -33,7 +34,6 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/expression_type.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -301,7 +301,7 @@ TEST(TupleDataCollection,
         static_cast<int64_t>(chunk_index * STANDARD_VECTOR_SIZE + i);
       chunk.data[0].SetValue(i, duckdb::Value::BIGINT(value));
       chunk.data[1].SetValue(i, PartitionedRowString(value));
-      hashes[i] = duckdb::Hash(value);
+      hashes[i] = absl::StableHash(value);
     }
     chunk.SetCardinalityUnsafe(STANDARD_VECTOR_SIZE);
   }

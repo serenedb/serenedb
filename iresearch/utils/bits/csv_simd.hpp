@@ -27,6 +27,7 @@
 #include <string_view>
 
 #include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 #if defined(__x86_64__)
@@ -132,11 +133,6 @@ struct CsvVector {
   __m256i high;
 };
 
-inline uint64_t CsvPrefixXor(uint64_t bits) {
-  return static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_clmulepi64_si128(
-    _mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
-}
-
 #else
 
 struct CsvVector {
@@ -228,11 +224,6 @@ struct CsvVector {
 
   uint8x16_t parts[4];
 };
-
-inline uint64_t CsvPrefixXor(uint64_t bits) {
-  const auto product = vmull_p64(bits, ~uint64_t(0));
-  return absl::little_endian::Load64(&product);
-}
 
 #endif
 

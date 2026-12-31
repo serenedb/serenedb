@@ -24,9 +24,10 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "server/formats/rows/writer.hpp"
 
 namespace duckdb {
@@ -35,11 +36,12 @@ class TextEscaping {
  public:
   TextEscaping() : TextEscaping("\"", 1, '\0', false) {}
   TextEscaping(std::string quote, uint32_t backslashes, char delimiter,
-               bool controls);
+               bool controls, char comment = '\0');
 
   TextEscaping InArray() const;
   TextEscaping InRecord() const {
-    return TextEscaping(quote + quote, backslashes * 2, delimiter, controls);
+    return TextEscaping(quote + quote, backslashes * 2, delimiter, controls,
+                        comment);
   }
 
   const std::string& Quote() const { return quote; }
@@ -58,6 +60,7 @@ class TextEscaping {
   std::string quote;
   uint32_t backslashes;
   char delimiter;
+  char comment;
   bool controls;
   bool identity;
   ByteSet specials;

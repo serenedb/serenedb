@@ -15,6 +15,8 @@
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/list.hpp"
@@ -82,9 +84,10 @@ template<typename TYPE>
 const BaseStatistics& ElementStats<TYPE>::GetChildStats(
   const BaseStatistics& stats) {
   if (stats.GetStatsType() != ELEMENT_STATS<TYPE>) {
-    throw InternalException(
-      "GetChildStats called on stats that is not %s",
-      std::is_same_v<TYPE, ListType> ? "a list" : "an array");
+    constexpr bool kIsList = std::is_same_v<TYPE, ListType>;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("GetChildStats called on stats that is not ",
+                            kIsList ? "a list" : "an array"));
   }
   D_ASSERT(stats.child_stats);
   return stats.child_stats[0];

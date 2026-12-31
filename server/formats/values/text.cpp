@@ -35,8 +35,10 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
+#include "server/formats/rows/writer.hpp"
 
 namespace duckdb {
 namespace {
@@ -665,8 +667,9 @@ struct ValueBinder {
       case LogicalTypeId::UUID:
         return BindForm<FORM, UuidText>();
       default:
-        throw InternalException("ValueTextColumn: no text for type %s",
-                                type.ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("ValueTextColumn: no text for type ", type.ToString()));
     }
   }
 };

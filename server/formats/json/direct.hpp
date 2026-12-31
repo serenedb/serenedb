@@ -25,7 +25,6 @@
 #include <cmath>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/key_image.hpp"
 #include "iresearch/utils/json/parser_buffers.hpp"
@@ -117,7 +116,8 @@ class JsonKeyMap {
   static constexpr uint8_t EXACT = 4;
   static constexpr uint8_t UNKNOWN = 8;
 
-  void Add(const std::string& name, idx_t column);
+  void Add(const std::string& name, idx_t position, idx_t column);
+  void AddUnread(const std::string& name, idx_t position);
   [[gnu::always_inline]] optional_ptr<const JsonKeyHint> Match(
     std::vector<JsonKeyHint>& hints, idx_t position,
     std::string_view key) const;
@@ -129,8 +129,13 @@ class JsonKeyMap {
                                         const JSONKeyImage& image) const;
   void Classify(std::string_view key, JsonKeyHint& hint) const;
 
+  struct Folded {
+    idx_t position;
+    idx_t column;
+  };
+
   irs::containers::FlatHashMap<std::string, idx_t> keys;
-  case_insensitive_map_t<idx_t> folded_keys;
+  case_insensitive_map_t<Folded> folded_keys;
 };
 
 struct JsonDirectNode {
@@ -181,6 +186,7 @@ struct JsonDirectNodeState {
 
 struct JsonPlanOptions {
   bool rendering = false;
+  bool names_differ_only_in_case = false;
   bool postgres_blobs = false;
   optional_ptr<const DateFormatMap> date_format_map;
 };

@@ -495,6 +495,73 @@ n
 endloop
 
 statement ok
+CREATE TABLE esvo_fallible (s TEXT, a TEXT);
+
+
+statement ok
+INSERT INTO esvo_fallible VALUES ('esvo_hidden', 'none'), ('7', '1'), ('8', '2');
+
+
+statement ok
+CREATE SECURE VIEW esvo_own_cast AS SELECT * FROM esvo_fallible WHERE s <> 'esvo_hidden' AND a::INT > 0;
+
+
+statement ok
+GRANT SELECT ON esvo_own_cast TO esvo_reader;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT s FROM esvo_own_cast WHERE s::INT = 7;
+----
+s
+7
+
+
+statement ok
+CREATE TABLE esvo_added (id INT PRIMARY KEY, s TEXT, z TEXT);
+
+
+statement ok
+INSERT INTO esvo_added VALUES (1, 'esvo_hidden', 'm'), (2, '7', 'm');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) esvo_added;
+
+
+statement ok
+ALTER TABLE esvo_added ADD COLUMN added TEXT;
+
+
+statement ok
+CREATE SECURE VIEW esvo_added_column AS SELECT * FROM esvo_added WHERE coalesce(added, 'esvo_view')::INT = 1;
+
+
+statement ok
+CREATE SECURE VIEW esvo_added_column_by_key AS SELECT * FROM esvo_added WHERE id = 1 AND coalesce(added, 'esvo_view')::INT = 1;
+
+
+statement ok
+CREATE SECURE VIEW esvo_added_column_outer AS SELECT * FROM (SELECT * FROM esvo_added) q WHERE z <> 'x' AND coalesce(added, 'esvo_view')::INT = 1;
+
+
+foreach view esvo_added_column esvo_added_column_by_key esvo_added_column_outer
+
+statement ok
+GRANT SELECT ON ${view} TO esvo_reader;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement error
+SELECT s FROM ${view} WHERE s::INT = 7;
+----
+<REGEX>:.*'esvo_view'.*
+
+
+endloop
+
+statement ok
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM esvo_reader;
 
 

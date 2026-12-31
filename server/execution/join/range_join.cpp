@@ -368,8 +368,8 @@ PhysicalRangeJoin::PhysicalRangeJoin(
         inverse[cond_idx[i]] = i;
       }
       for (auto& idx : filter_pushdown->join_condition) {
-        if (inverse.contains(idx)) {
-          idx = inverse[idx];
+        if (const auto it = inverse.find(idx); it != inverse.end()) {
+          idx = it->second;
         }
       }
     }
@@ -512,8 +512,9 @@ idx_t PhysicalRangeJoin::SelectJoinTail(const ExpressionType& condition,
       return VectorOperations::Equals(left, right, sel, count, true_sel,
                                       nullptr);
     default:
-      throw InternalException(
-        "Unsupported comparison type for PhysicalRangeJoin");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported comparison type for PhysicalRangeJoin"));
   }
 }
 

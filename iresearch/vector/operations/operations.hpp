@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -25,7 +27,7 @@ struct GetCastFunctionInput;
 // exception is thrown. Note that the functions underneath use restrict
 // pointers, hence the data that the vectors point to (and hence the vector
 // themselves) should not be equal! For example, if you call the function Add(A,
-// B, A) then ASSERT_RESTRICT will be triggered. Instead call AddInPlace(A, B)
+// B, A) then an assertion will be triggered. Instead call AddInPlace(A, B)
 // or Add(A, B, C)
 struct VectorOperations {
   //===--------------------------------------------------------------------===//
@@ -186,21 +188,24 @@ struct VectorOperations {
   //===--------------------------------------------------------------------===//
   // Hash functions
   //===--------------------------------------------------------------------===//
-  // hashes = HASH(input)
-  // FIXME: this "count" needs to go
+  static constexpr hash_t kNullHash = 0xbf58476d1ce4e5b9;
+
+  static void Hash(std::span<const Vector> columns, Vector& hashes,
+                   idx_t count);
+  static void Hash(std::span<const Vector> columns, Vector& hashes,
+                   const SelectionVector& rsel, idx_t count);
   static void Hash(const Vector& input, Vector& hashes, idx_t count);
   static void Hash(const Vector& input, Vector& hashes,
                    const SelectionVector& rsel, idx_t count);
-  //! Convenience overload without explicit count - count is derived from
-  //! input.size()
-  static void Hash(const Vector& input, Vector& result) {
-    Hash(input, result, input.size());
+  static void Hash(const Vector& input, Vector& hashes) {
+    Hash(input, hashes, input.size());
   }
-  // hashes ^= HASH(input)
-  // FIXME: this "count" needs to go
-  static void CombineHash(Vector& hashes, const Vector& input, idx_t count);
-  static void CombineHash(Vector& hashes, const Vector& input,
-                          const SelectionVector& rsel, idx_t count);
+  //! Hashes values that aren't those of a vector; their type isn't nested
+  static void Hash(PhysicalType type, const_data_ptr_t values, idx_t count,
+                   hash_t* hashes);
+  //! Whether a value of this type adds its own hash to that of its row, so that
+  //! a column of its hashes can take its place. A number adds itself
+  static bool AddsItsHashToRow(const LogicalType& type);
 
   //===--------------------------------------------------------------------===//
   // Generate functions

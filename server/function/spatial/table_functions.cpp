@@ -13,6 +13,8 @@
 
 #include <functional>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/map.hpp"
@@ -70,7 +72,8 @@ struct ST_GeneratePoints {
     const auto& count_value = input.inputs[1];
     const auto count = count_value.GetValue<int64_t>();
     if (count < 0) {
-      throw BinderException("Count must be a non-negative integer");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Count must be a non-negative integer"));
     }
     result->count = UnsafeNumericCast<idx_t>(count);
 
@@ -111,13 +114,15 @@ struct ST_GeneratePoints {
     auto x_data = FlatVector::GetDataMutable<double>(point_vec[0]);
     auto y_data = FlatVector::GetDataMutable<double>(point_vec[1]);
 
+    const auto between = [&](const double from, const double to) {
+      return from + state.rng.NextRandom32() * (to - from);
+    };
+    const auto& box = bind_data.bbox;
     const auto chunk_size = std::min<idx_t>(
       STANDARD_VECTOR_SIZE, bind_data.count - state.current_idx);
     for (idx_t i = 0; i < chunk_size; i++) {
-      x_data[i] =
-        state.rng.NextRandom32(bind_data.bbox.min.x, bind_data.bbox.max.x);
-      y_data[i] =
-        state.rng.NextRandom32(bind_data.bbox.min.y, bind_data.bbox.max.y);
+      x_data[i] = between(box.min.x, box.max.x);
+      y_data[i] = between(box.min.y, box.max.y);
 
       state.current_idx++;
     }

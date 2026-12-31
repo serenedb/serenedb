@@ -122,8 +122,13 @@ static void AddOuterColumns(Binder& binder, const Binder& subquery) {
 BindResult ExpressionBinder::BindExpression(SubqueryExpression& expr,
                                             idx_t depth) {
   if (inside_try) {
-    throw BinderException(
-      "TRY can not be used in combination with a scalar subquery");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("TRY can not be used in combination with a scalar subquery"),
+      CURSOR_POS(expr));
+  }
+  if (expr.GetSubqueryType() == SubqueryType::ARRAY) {
+    return BindSubquery(*expr.ArrayAsScalar(), nullptr, depth);
   }
   if (auto parameter = UnnestedParameter(expr)) {
     return BindOverParameter(expr, *parameter, depth);
@@ -205,8 +210,10 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
       }
     }
     if (node.types.size() != expected_columns) {
-      throw BinderException(expr, "Subquery returns %zu columns - expected %d",
-                            node.types.size(), expected_columns);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Subquery returns ", node.types.size(),
+                              " columns - expected ", expected_columns),
+                      CURSOR_POS(expr));
     }
   }
   LogicalType return_type = expr.GetSubqueryType() == SubqueryType::SCALAR
@@ -231,11 +238,12 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
       LogicalType compare_type;
       if (!LogicalType::TryGetMaxLogicalType(context, child_type, subquery_type,
                                              compare_type)) {
-        throw BinderException(
-          expr,
-          "Cannot compare values of type %s and %s in IN/ANY/ALL clause - an "
-          "explicit cast is required",
-          child_type.ToString(), subquery_type);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+          ERR_MSG("Cannot compare values of type ", child_type.ToString(),
+                  " and ", subquery_type.ToString(),
+                  " in IN/ANY/ALL clause - an explicit cast is required"),
+          CURSOR_POS(expr.GetQueryLocation()));
       }
       child = BoundCastExpression::AddCastToType(binder, std::move(child),
                                                  compare_type);
@@ -257,11 +265,12 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
         LogicalType compare_type;
         if (!LogicalType::TryGetMaxLogicalType(context, child_type,
                                                subquery_type, compare_type)) {
-          throw BinderException(
-            expr,
-            "Cannot compare values of type %s and %s in IN/ANY/ALL clause - an "
-            "explicit cast is required",
-            child_type.ToString(), subquery_type);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+            ERR_MSG("Cannot compare values of type ", child_type.ToString(),
+                    " and ", subquery_type.ToString(),
+                    " in IN/ANY/ALL clause - an explicit cast is required"),
+            CURSOR_POS(expr.GetQueryLocation()));
         }
         child = BoundCastExpression::AddCastToType(binder, std::move(child),
                                                    compare_type);

@@ -52,6 +52,7 @@ SET disabled_optimizers='join_filter_pushdown'
 statement ok
 RESET disabled_optimizers
 
+# a barrier is always evaluated after the other filters of a scan
 query
 SELECT * FROM secrets WHERE __internal_barrier(s::INT = 42) AND id = 2
 ----

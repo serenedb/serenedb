@@ -15,6 +15,8 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/identifier.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/query_node.hpp"
@@ -68,7 +70,7 @@ class WindowExpression : public ParsedExpression {
   std::string ToString() const override;
 
   bool Equals(const ParsedExpression& other) const override;
-  hash_t NodeHash() const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -190,7 +192,8 @@ class WindowExpression : public ParsedExpression {
         break;
       case WindowBoundary::UNBOUNDED_FOLLOWING:
       case WindowBoundary::INVALID:
-        throw InternalException("Unrecognized FROM in WindowExpression");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unrecognized FROM in WindowExpression"));
     }
 
     std::string to;
@@ -231,7 +234,8 @@ class WindowExpression : public ParsedExpression {
                         WindowBoundary::EXPR_FOLLOWING_GROUPS);
         break;
       case WindowBoundary::INVALID:
-        throw InternalException("Unrecognized TO in WindowExpression");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unrecognized TO in WindowExpression"));
     }
     auto exclude_clause = entry.WindowExclude();
     if (exclude_clause != WindowExcludeMode::NO_OTHER) {

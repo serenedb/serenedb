@@ -13,11 +13,16 @@
 
 #include <array>
 #include <span>
+#include <type_traits>
 
+#include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/abs.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -245,22 +250,36 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         middle, finalize_data.result);
     };
     std::array<T, 2> middle;
+    MEDIAN_TYPE med;
     if (QuantileLongList<INPUT_TYPE>::IsLong(state.linked_list)) {
       const QuantileLongList<INPUT_TYPE> values(bind_data.context,
                                                 state.linked_list);
       const std::span interps(&interp, 1);
-      const auto med = median(values.Select(interps, false).data());
+      med = median(values.Select(interps, false).data());
       absl::c_copy(values.Select(interps, false, MAD(med)), middle.begin());
     } else {
       auto* values = FlattenedQuantileValues<INPUT_TYPE>::Flatten(
                        finalize_data, state.linked_list)
                        .Data();
-      const auto med = median(SelectInPlace(values, 0, count, interp, false));
+      med = median(SelectInPlace(values, 0, count, interp, false));
       const MAD mad(med);
       SelectInPlace(values, 0, count, interp, false, mad);
       middle = {mad(values[interp.FRN]), mad(values[interp.CRN])};
     }
     target = interp.template Extract<T, T>(middle.data(), finalize_data.result);
+    CheckDeviation(med, target);
+  }
+
+  template<typename T>
+  static void CheckDeviation(const MEDIAN_TYPE& median, const T& deviation) {
+    if constexpr (std::is_same_v<MEDIAN_TYPE, timestamp_t>) {
+      if (!median.IsFinite() && Interval::GetMicro(deviation) != 0) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+          ERR_MSG(
+            "Cannot compute the deviation of finite values from infinity"));
+      }
+    }
   }
 
   template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
@@ -341,6 +360,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         D_ASSERT(deviations.size() == n);
         rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
           SelectInPlace(deviations.data(), 0, n, interp, false), result);
+        CheckDeviation(med, rdata[ridx]);
       } else {
         // The median lies between the two halves of the sorted frame values.
         // Absolute deviations decrease as values in the lower half approach the
@@ -422,8 +442,10 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
             type, type);
         },
         [&] {
-          throw NotImplementedException(
-            "Unimplemented Median Absolute Deviation DECIMAL aggregate");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unimplemented Median Absolute Deviation DECIMAL aggregate"));
         });
 
     case LogicalTypeId::DATE:
@@ -442,8 +464,9 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
         dtime_tz_t, dtime_t, interval_t>(type, LogicalType::INTERVAL);
 
     default:
-      throw NotImplementedException(
-        "Unimplemented Median Absolute Deviation aggregate");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented Median Absolute Deviation aggregate"));
   }
 }
 

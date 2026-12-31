@@ -164,17 +164,14 @@ void WindowSlidingGlobalState::Build(WindowCursor& cursor,
   Allocate(width);
 
   constexpr idx_t SUBTREE_LEVELS = 3;
-  steps.Run(BUILD_SUBTREES, (count + BUILD_ROWS - 1) / BUILD_ROWS,
-            [&](const idx_t unit) {
-              const auto begin = unit * BUILD_ROWS;
-              const auto end = std::min(begin + BUILD_ROWS, count);
-              BuildRows(cursor, arena, begin, end);
-              for (idx_t level = 1;
-                   level < std::min<idx_t>(SUBTREE_LEVELS, levels.size());
-                   ++level) {
-                BuildLevel(arena, level, begin, end);
-              }
-            });
+  steps.RunRows(
+    BUILD_SUBTREES, count, BUILD_ROWS, [&](const idx_t begin, const idx_t end) {
+      BuildRows(cursor, arena, begin, end);
+      for (idx_t level = 1;
+           level < std::min<idx_t>(SUBTREE_LEVELS, levels.size()); ++level) {
+        BuildLevel(arena, level, begin, end);
+      }
+    });
   steps.Run(BUILD_TOP, 1, [&](idx_t) {
     for (idx_t level = SUBTREE_LEVELS; level < levels.size(); ++level) {
       BuildLevel(arena, level, 0, count);
@@ -495,10 +492,9 @@ void WindowSlidingAggregator::Finalize(ExecutionContext& context,
 
   auto& gstate = downCast<WindowSlidingGlobalState>(sink.global_state);
   auto& lstate = downCast<WindowSlidingLocalState>(sink.local_state);
-  const auto widest = std::min(stats[1].end - stats[0].begin + 1,
-                               NumericCast<int64_t>(collection->size()));
-  if (widest > int64_t(WindowSlidingGlobalState::MAX_SUFFIXES)) {
-    gstate.Build(*lstate.cursor, lstate.allocator, idx_t(widest));
+  const auto widest = WidestFrame(stats, collection->size());
+  if (widest > WindowSlidingGlobalState::MAX_SUFFIXES) {
+    gstate.Build(*lstate.cursor, lstate.allocator, widest);
   }
 }
 

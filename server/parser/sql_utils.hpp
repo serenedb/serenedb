@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,7 +38,5 @@ size_t QuotedLiteralSize(std::string_view value);
 void WriteQuotedLiteral(std::span<char> out, std::string_view value);
 void AppendLiteral(std::string& out, std::string_view value);
 std::string QuoteLiteral(std::string_view value);
-
-int32_t ParseInt4(std::string_view text);
 
 }  // namespace sdb::pg

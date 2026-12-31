@@ -64,7 +64,7 @@ qualify
 query
 SELECT * FROM (SELECT 'a' AS pivot, y FROM semi) PIVOT (sum(y) AS total FOR pivot IN ('a'));
 ----
-a
+a_total
 70
 
 

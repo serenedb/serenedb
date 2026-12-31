@@ -11,6 +11,7 @@
 
 #include "iresearch/vector/dictionary.hpp"
 
+#include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -190,20 +191,27 @@ DictionaryVector::CreateReusableGlobalDictionary(const LogicalType& type,
   return entry;
 }
 
-const Vector& DictionaryVector::GetCachedHashes(const Vector& input) {
-  D_ASSERT(CanCacheHashes(input));
-
+const Vector* DictionaryVector::GetCachedHashes(const Vector& input,
+                                                idx_t count) {
+  static constexpr idx_t VECTORS_PER_DICTIONARY =
+    DEFAULT_ROW_GROUP_SIZE / STANDARD_VECTOR_SIZE;
+  if (!CanCacheHashes(input)) {
+    return nullptr;
+  }
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
   absl::MutexLock guard(entry.cached_hashes_lock);
 
   if (!entry.cached_hashes) {
-    // Uninitialized: hash the dictionary
     const auto dictionary_size = DictionarySize(input).GetIndex();
+    if (dictionary_size > count * VECTORS_PER_DICTIONARY &&
+        !entry.global_dictionary) {
+      return nullptr;
+    }
     entry.cached_hashes =
       std::make_unique<Vector>(LogicalType::HASH, dictionary_size);
     VectorOperations::Hash(entry.data, *entry.cached_hashes);
   }
-  return *entry.cached_hashes;
+  return entry.cached_hashes.get();
 }
 
 bool DictionaryBuffer::TrySerialize(Serializer& serializer,

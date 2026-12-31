@@ -70,11 +70,6 @@ PEGTransformerFactory::TransformMergeIntoStatement(
   return std::move(result);
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformMergeIntoUsingClause(
-  PEGTransformer& transformer, std::unique_ptr<TableRef> table_ref) {
-  return table_ref;
-}
-
 std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>
 PEGTransformerFactory::TransformMatchedClause(
   PEGTransformer& transformer,
@@ -158,13 +153,13 @@ PEGTransformerFactory::TransformInsertByNameOrPosition(
 std::unique_ptr<MergeIntoAction>
 PEGTransformerFactory::TransformInsertValuesList(
   PEGTransformer& transformer,
-  const std::optional<std::vector<std::string>>& insert_column_list,
+  std::optional<std::vector<Identifier>> insert_column_list,
   const std::optional<InsertOverriding>& overriding,
   std::vector<std::unique_ptr<ParsedExpression>> expression) {
   auto result = std::make_unique<MergeIntoAction>();
   result->overriding = overriding.value_or(InsertOverriding::NONE);
   if (insert_column_list) {
-    result->insert_columns = StringsToIdentifiers(*insert_column_list);
+    result->insert_columns = std::move(*insert_column_list);
   }
   result->expressions = std::move(expression);
   return result;
@@ -190,11 +185,6 @@ PEGTransformerFactory::TransformErrorMatchClause(
   return result;
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAndExpression(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
-}
-
 std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>
 PEGTransformerFactory::TransformNotMatchedClause(
   PEGTransformer& transformer,
@@ -211,16 +201,6 @@ PEGTransformerFactory::TransformNotMatchedClause(
   }
   return std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>(
     action_condition, std::move(matched_clause_action));
-}
-
-MergeActionCondition PEGTransformerFactory::TransformBySource(
-  PEGTransformer& transformer) {
-  return MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE;
-}
-
-MergeActionCondition PEGTransformerFactory::TransformByTarget(
-  PEGTransformer& transformer) {
-  return MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET;
 }
 
 }  // namespace duckdb

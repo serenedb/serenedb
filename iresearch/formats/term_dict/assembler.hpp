@@ -76,6 +76,21 @@ struct TermCursor {
     return false;
   }
 
+  template<typename OnTerm>
+  void WriteBatches(PostingsWriter& pw, OnTerm&& on_term) {
+    constexpr size_t kTermBatch = 128;
+    bytes_view term_batch[kTermBatch];
+    PostingRows posting_batch[kTermBatch];
+    while (const size_t n = terms->NextTermsWithPostings(
+             term_batch, posting_batch, features)) {
+      for (size_t i = 0; i != n; ++i) {
+        PostingRecord posting;
+        pw.WritePostings(posting_batch[i], posting, tee);
+        Consume(term_batch[i], posting, on_term);
+      }
+    }
+  }
+
   TermOnlyIterator* terms = nullptr;
   TermPostings* postings = nullptr;
   PostingRecord record;

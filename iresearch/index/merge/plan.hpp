@@ -240,6 +240,10 @@ class MergePlan {
                                   : MergedDocOrder::Interleaved;
   }
 
+  std::unique_ptr<MergeUnitItem> MakeUnit(MergeStep step,
+                                          std::unique_ptr<MergeItem> steps,
+                                          absl::AnyInvocable<bool()> finish);
+
   void FinishSetup(uint64_t live_docs);
 
   uint32_t AddPrepGroup(PrepGroup group);

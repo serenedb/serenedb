@@ -42,4 +42,10 @@ std::string LambdaRefExpression::ToString() const {
                           "ToString should never be called"));
 }
 
+std::unique_ptr<ParsedExpression> LambdaRefExpression::Copy() const {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("lambda reference expressions are transient, "
+                          "Copy should never be called"));
+}
+
 }  // namespace duckdb

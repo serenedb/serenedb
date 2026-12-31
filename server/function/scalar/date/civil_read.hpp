@@ -94,6 +94,7 @@ class PlansBySize {
 
   void Add(const ReadPlanner& planner);
 
+  bool Empty() const { return _plans.empty(); }
   const ReadPlan* ForText(size_t size) const { return Find(size, false); }
   const ReadPlan* ForRows(size_t size) const {
     if (_cuts_longer) {

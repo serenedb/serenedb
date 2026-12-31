@@ -70,49 +70,37 @@ static idx_t DynamicFilterSelect(DataChunk& args, ExpressionState& state,
   }
   FlatVector::SetSize(*local.constant, count);
 
-  auto& result_true_sel =
-    GetFilterResultSelection(count, sel, true_sel, local.result_sel);
-  const auto approved_count = VectorOperations::Select(
-    filter_data.comparison_type, input, *local.constant, nullptr, count,
-    &result_true_sel, nullptr);
-  return TranslateSelection(count, sel, result_true_sel, approved_count,
-                            true_sel, false_sel);
+  return SelectFilteredRows(count, sel, true_sel, false_sel, local.result_sel,
+                            [&](SelectionVector& positions) {
+                              return VectorOperations::Select(
+                                filter_data.comparison_type, input,
+                                *local.constant, nullptr, count, &positions,
+                                nullptr);
+                            });
 }
 
 ScalarFunction DynamicFilterScalarFun::GetFunction(
   const LogicalType& input_type) {
-  ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN, nullptr,
-                      TableFilterFunctions::Bind);
-  func.GetSignature().GetParameter(0).SetName("col");
-  func.SetInitStateCallback(DynamicFilterInitLocalState);
-  func.SetSelectCallback(DynamicFilterSelect);
-  func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  func.SetFilterPruneCallback(DynamicFilterScalarFun::FilterPrune);
-  func.SetSerializeCallback(TableFilterFunctionSerialize);
-  func.SetToStringCallback(TableFilterFunctionToString);
-  return func;
+  return MakeTableFilterFunction(NAME, input_type, DynamicFilterInitLocalState,
+                                 DynamicFilterSelect, FilterPrune);
 }
 
 FilterPropagateResult DynamicFilterScalarFun::FilterPrune(
   const FunctionStatisticsPruneInput& input) {
-  if (!input.bind_data) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& data = downCast<DynamicFilterFunctionData>(*input.bind_data);
-  if (!data.filter_data) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  const auto constant = data.filter_data->Constant().Newest();
-  if (!constant) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto column_stats = input.ChildStats(0);
-  if (!column_stats || column_stats->GetType() != constant->type()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return ZonemapChecker::CompileComparison(data.filter_data->comparison_type,
-                                           *constant)
-    ->Check(*column_stats, nullptr);
+  return PruneByColumn<DynamicFilterFunctionData>(
+    input, [](const DynamicFilterFunctionData& data,
+              const BaseStatistics& column_stats) {
+      if (!data.filter_data) {
+        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      }
+      const auto constant = data.filter_data->Constant().Newest();
+      if (!constant || column_stats.GetType() != constant->type()) {
+        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      }
+      return ZonemapChecker::CompileComparison(
+               data.filter_data->comparison_type, *constant)
+        ->Check(column_stats, nullptr);
+    });
 }
 
 std::string DynamicFilterScalarFun::ToString(

@@ -576,6 +576,33 @@ TEST_F(FileSystemTest, NewestCompressionFileSystemOpensItsFiles) {
   vfs.RemoveFile(path, nullptr);
 }
 
+TEST_F(FileSystemTest, CompressedHandleTellsItsCompression) {
+  VirtualFileSystem vfs;
+  for (const auto& compression :
+       {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
+    SCOPED_TRACE(compression.ToString());
+    const auto path = (test_dir() / compression.ToString()).string();
+    auto handle =
+      vfs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
+                           FileFlags::FILE_FLAGS_FILE_CREATE_NEW | compression);
+    EXPECT_EQ(handle->GetFileCompressionType().ToString(),
+              compression.ToString());
+    handle->Close();
+    vfs.RemoveFile(path, nullptr);
+  }
+}
+
+TEST_F(FileSystemTest, FailedOpenForWritingRemovesItsNewFile) {
+  VirtualFileSystem vfs;
+  const auto path = (test_dir() / "failed_open_for_writing").string();
+  EXPECT_THROW(vfs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
+                                    FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+                                    FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE |
+                                    FileCompressionType{"nonexistent"}),
+               irs::InvalidParameterValue);
+  EXPECT_FALSE(vfs.FileExists(path, nullptr));
+}
+
 struct FakeCompressFileHandle final : FileHandle {
   FakeCompressFileHandle(FileSystem& fs, std::unique_ptr<FileHandle> file)
     : FileHandle{fs, file->GetPath(), file->GetFlags()},

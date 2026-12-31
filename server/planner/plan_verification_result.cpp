@@ -151,14 +151,6 @@ LogicalPlanVerificationConstructIdentity::BindingTypeMismatch(
 }
 
 LogicalPlanVerificationConstructIdentity
-LogicalPlanVerificationConstructIdentity::Extension(std::string identifier) {
-  LogicalPlanVerificationConstructIdentity result;
-  result.type = LogicalPlanVerificationConstructType::EXTENSION;
-  result.identifier = std::move(identifier);
-  return result;
-}
-
-LogicalPlanVerificationConstructIdentity
 LogicalPlanVerificationConstructIdentity::ExportFeature(
   std::string identifier) {
   LogicalPlanVerificationConstructIdentity result;
@@ -187,7 +179,6 @@ bool LogicalPlanVerificationConstructIdentity::IsValid() const {
       return logical_type && logical_type->IsComplete();
     case LogicalPlanVerificationConstructType::BINDING_TYPE_MISMATCH:
       return type_mismatch && type_mismatch->IsValid();
-    case LogicalPlanVerificationConstructType::EXTENSION:
     case LogicalPlanVerificationConstructType::EXPORT_FEATURE:
       return identifier && !identifier->empty();
     default:
@@ -305,7 +296,6 @@ bool LogicalPlanVerificationConstructIdentity::operator<(
         return false;
       }
       return TypeMismatchLess(*type_mismatch, *other.type_mismatch);
-    case LogicalPlanVerificationConstructType::EXTENSION:
     case LogicalPlanVerificationConstructType::EXPORT_FEATURE:
       return identifier < other.identifier;
     default:
@@ -324,7 +314,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
         default:
@@ -337,7 +326,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::TYPE_MISMATCH:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
@@ -352,7 +340,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
@@ -432,10 +419,7 @@ bool LogicalPlanVerificationIssue::IsValid() const {
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_OPERATOR:
       return path && construct &&
              construct->type ==
-               LogicalPlanVerificationConstructType::LOGICAL_OPERATOR &&
-             construct->logical_operator &&
-             *construct->logical_operator !=
-               LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR;
+               LogicalPlanVerificationConstructType::LOGICAL_OPERATOR;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
       return path && construct &&
              construct->type ==
@@ -447,9 +431,6 @@ bool LogicalPlanVerificationIssue::IsValid() const {
       return path && construct &&
              construct->type ==
                LogicalPlanVerificationConstructType::SOURCE_FUNCTION;
-    case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
-      return path && construct &&
-             construct->type == LogicalPlanVerificationConstructType::EXTENSION;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
       return path && construct &&
              construct->type !=

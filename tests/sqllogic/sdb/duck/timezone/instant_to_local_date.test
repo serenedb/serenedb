@@ -1,0 +1,110 @@
+control substitution on
+
+# An instant outside the years of a zone's table has the date, the time of day and the offset that the zone gives it. All of it is read as text: over the extended protocol the runner prints a value before 1 AD itself.
+
+statement ok
+CREATE TABLE instants AS
+SELECT id, timezone('UTC', utc) AS at
+FROM (VALUES (1, TIMESTAMP '1800-01-01 00:00:00'), (2, '1883-11-18 16:59:59.999999'), (3, '1899-12-31 23:59:59.999999'), (4, '1900-01-01 00:00:00'),
+             (5, '1969-12-31 23:59:59.999999'), (6, '2024-03-10 07:00:00'), (7, '2299-12-31 23:59:59.999999'), (8, '2300-07-01 04:00:00'),
+             (9, '9998-12-31 23:59:59.999999'), (10, '0002-01-01 00:00:00'), (11, 'infinity'), (12, '-infinity'), (13, NULL)) t(id, utc);
+
+foreach calendar gregorian buddhist
+
+statement ok
+SET Calendar = '${calendar}';
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+query
+SELECT id, at::DATE::VARCHAR AS day, at::TIMETZ::VARCHAR AS time_of_day FROM instants ORDER BY id;
+----
+id	day	time_of_day
+1	1799-12-31	19:03:58-04:56:02
+2	1883-11-18	12:03:57.999999-04:56:02
+3	1899-12-31	18:59:59.999999-05
+4	1899-12-31	19:00:00-05
+5	1969-12-31	18:59:59.999999-05
+6	2024-03-10	03:00:00-04
+7	2299-12-31	18:59:59.999999-05
+8	2300-07-01	00:00:00-04
+9	9998-12-31	18:59:59.999999-05
+10	0001-12-31	19:03:58-04:56:02
+11	infinity	NULL
+12	-infinity	NULL
+13	NULL	NULL
+
+
+query
+SELECT epoch_us(at) AS us, at::DATE::VARCHAR AS day, at::TIMETZ::VARCHAR AS time_of_day
+FROM (VALUES ('0044-03-15 (BC) 12:00:00+00'::TIMESTAMPTZ), ('12345-07-01 03:59:59+00'), ('290309-12-22 (BC) 00:00:00+00')) t(at) ORDER BY us;
+----
+us	day	time_of_day
+-9223372022400000000	290309-12-21 (BC)	19:03:58-04:56:02
+-63517780800000000	0044-03-15 (BC)	07:03:58-04:56:02
+327419035199000000	12345-06-30	23:59:59-04
+
+
+query
+SELECT at::DATE::VARCHAR AS day, at::TIMETZ::VARCHAR AS time_of_day
+FROM (SELECT timezone('UTC', TIMESTAMP_NS '1800-01-02 04:56:01.999999999') AS at);
+----
+day	time_of_day
+1800-01-01	00:00:00-04:56:02
+
+
+statement ok
+SET TimeZone = 'Asia/Kolkata';
+
+query
+SELECT id, at::DATE::VARCHAR AS day, at::TIMETZ::VARCHAR AS time_of_day FROM instants ORDER BY id;
+----
+id	day	time_of_day
+1	1800-01-01	05:53:28+05:53:28
+2	1883-11-18	22:21:09.999999+05:21:10
+3	1900-01-01	05:21:09.999999+05:21:10
+4	1900-01-01	05:21:10+05:21:10
+5	1970-01-01	05:29:59.999999+05:30
+6	2024-03-10	12:30:00+05:30
+7	2300-01-01	05:29:59.999999+05:30
+8	2300-07-01	09:30:00+05:30
+9	9999-01-01	05:29:59.999999+05:30
+10	0002-01-01	05:53:28+05:53:28
+11	infinity	NULL
+12	-infinity	NULL
+13	NULL	NULL
+
+
+query
+SELECT at::DATE::VARCHAR AS day, at::TIMETZ::VARCHAR AS time_of_day FROM (VALUES ('294247-01-10 04:00:54.775806+00'::TIMESTAMPTZ)) t(at);
+----
+day	time_of_day
+294247-01-10	09:30:54.775806+05:30
+
+
+foreach zone America/New_York Asia/Kolkata Africa/Monrovia Etc/GMT+12 UTC
+
+statement ok
+SET TimeZone = '${zone}';
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE at::DATE = timezone('${zone}', at)::DATE) AS days,
+       count(*) FILTER (WHERE at::DATE + at::TIMETZ = at) AS instants,
+       count(*) FILTER (WHERE at::TIMESTAMPTZ_NS::DATE = at::DATE AND at::TIMESTAMPTZ_NS::TIMETZ = at::TIMETZ) AS nanos
+FROM instants WHERE id BETWEEN 1 AND 6;
+----
+n	days	instants	nanos
+6	6	6	6
+
+
+endloop
+
+endloop
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

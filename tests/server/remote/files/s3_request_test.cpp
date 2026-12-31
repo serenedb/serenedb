@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -98,6 +99,24 @@ TEST(S3RequestTest, encode_path_and_sorted_query_once) {
             "https://store.example/a%20b/proxy/bucket.with.dot/key");
   EXPECT_EQ(Prepare(dotted, {.op = Op::List, .key = "ignored"}).url,
             "https://store.example/a%20b/proxy/bucket.with.dot/");
+}
+
+TEST(S3RequestTest, only_a_bucket_that_is_a_host_name_goes_into_the_host) {
+  const auto url = [](std::string_view endpoint, std::string_view bucket) {
+    auto config = SignedConfig();
+    config.endpoint = Endpoint::Parse(endpoint, true);
+    S3Store store{std::move(config),
+                  std::string{bucket},
+                  {},
+                  nullptr,
+                  absl::StrCat("s3://", bucket, "/")};
+    return Prepare(store, {.key = "key"}).url;
+  };
+  EXPECT_EQ(url("http://store.example", "under_score.dot"),
+            "http://under_score.dot.store.example/key");
+  EXPECT_EQ(url("https://store.example", "elsewhere#"),
+            "https://store.example/elsewhere%23/key");
+  EXPECT_EQ(url("https://127.0.0.1", "bucket"), "https://127.0.0.1/bucket/key");
 }
 
 TEST(S3RequestTest, owns_transport_and_authentication_headers) {

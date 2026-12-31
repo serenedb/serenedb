@@ -64,11 +64,6 @@ constexpr std::array<std::string_view, 2> kScriptSettings{
   "integer_division",
 };
 constexpr std::array<std::string_view, 1> kFloatDigits{"extra_float_digits"};
-constexpr std::pair<std::string_view, std::string_view> kOnlyWritten[] = {
-  {"json", "encoding"},
-  {"arrow", "compression"},
-  {"arrows", "compression"},
-};
 
 std::string PlainName(std::string_view name) {
   std::string plain{name};
@@ -124,10 +119,8 @@ class Exporter final {
     auto read = _written.Copy();
     read->is_from = true;
     auto& options = read->options;
-    for (const auto& [format, option] : kOnlyWritten) {
-      if (format == _written.format) {
-        options.erase(option);
-      }
+    if (_written.format == "json") {
+      options.erase("encoding");
     }
     if (IsCsv() || _written.format == "text") {
       absl::erase_if(options, [](const auto& option) {

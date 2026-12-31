@@ -17,6 +17,7 @@
 #include <variant>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -35,6 +36,7 @@
 #include "server/remote/iceberg/logging.hpp"
 #include "server/remote/iceberg/metadata/puffin_metadata.hpp"
 #include "server/remote/iceberg/planning/metadata_io/deletes_file_reader.hpp"
+#include "server/remote/iceberg/utils.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -341,15 +343,9 @@ void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext& context,
     const auto& data_file = load.file;
     D_ASSERT(data_file.content == content);
     delete_file_paths.emplace_back(data_file.file_path);
-    delete_file_infos.emplace_back(data_file.file_path);
-    auto& file_info = delete_file_infos.back();
-    file_info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-    file_info.extended_info->file_size =
-      UnsafeNumericCast<idx_t>(data_file.file_size_in_bytes);
-    file_info.extended_info->options["validate_external_file_cache"] =
-      Value::BOOLEAN(false);
-    file_info.extended_info->etag = std::string();
-    file_info.extended_info->last_modified = timestamp_t(0);
+    delete_file_infos.push_back(ImmutableFile(
+      data_file.file_path, static_cast<idx_t>(IcebergUtils::AddFileSizeChecked(
+                             0, data_file.file_size_in_bytes))));
   }
 
   std::vector<MultiFileColumnDefinition> delete_schema =

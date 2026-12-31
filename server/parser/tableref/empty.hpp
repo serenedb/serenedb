@@ -25,11 +25,9 @@ class EmptyTableRef : public TableRef {
 
  public:
   std::string ToString() const override { return ""; }
-  bool Equals(const TableRef& other) const override {
-    return TableRef::Equals(other);
-  }
+  bool Equals(const TableRef& other) const override;
 
-  std::unique_ptr<TableRef> Copy() override;
+  std::unique_ptr<TableRef> Copy() const override;
 
   //! Deserializes a blob back into a DummyTableRef
   void Serialize(Serializer& serializer) const override;

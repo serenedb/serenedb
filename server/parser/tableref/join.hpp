@@ -58,7 +58,7 @@ class JoinRef : public TableRef {
   std::string ToString() const override;
   bool Equals(const TableRef& other_p) const override;
 
-  std::unique_ptr<TableRef> Copy() override;
+  std::unique_ptr<TableRef> Copy() const override;
 
   //! Deserializes a blob back into a JoinRef
   void Serialize(Serializer& serializer) const override;

@@ -538,8 +538,7 @@ class StatementWriter final {
     }
     switch (constraint.type) {
       case ConstraintType::NotNull:
-        Add("NOT NULL ");
-        List(constraint.columns, [&](const auto& name) { Name(name); });
+        Add("NOT NULL");
         break;
       case ConstraintType::Check:
         Add("CHECK (");
@@ -631,11 +630,8 @@ class StatementWriter final {
                         duckdb::ExpressionClass::COLUMN_REF;
     Add(column ? "" : "(");
     Expression(*key.expression);
-    Add(column ? "" : ")",
-        key.order == duckdb::OrderType::DESCENDING ? " DESC" : "",
-        key.nulls == duckdb::OrderByNullType::ORDER_DEFAULT ? ""
-        : key.nulls == duckdb::OrderByNullType::NULLS_FIRST ? " NULLS FIRST"
-                                                            : " NULLS LAST");
+    Add(column ? "" : ")", duckdb::OrderSuffix(key.order),
+        duckdb::OrderSuffix(key.nulls));
   }
 
   void Index(const duckdb::CreateIndexInfo& index) {
@@ -680,11 +676,7 @@ class StatementWriter final {
       }
       for (const auto& constraint : type.domain->constraints) {
         Add(" ");
-        if (constraint.type == ConstraintType::NotNull) {
-          Add("NOT NULL");
-        } else {
-          Constraint(constraint);
-        }
+        Constraint(constraint);
       }
       return;
     }

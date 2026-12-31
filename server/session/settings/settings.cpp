@@ -139,15 +139,10 @@ void StoreCustom(duckdb::ClientContext& context, std::string_view name,
                     ERR_MSG("parameter \"", name, "\" cannot be set globally"));
   }
   SessionSettings::CheckLock(context, name);
-  auto& settings = context.config.custom_settings;
-  const auto previous = settings.find(name);
-  ConnectionContext::Get(context).OnSettingChange(
-    name, scope,
-    previous == settings.end() ? duckdb::OwnSetting{} : previous->second);
-  settings.insert_or_assign(
-    name, duckdb::OwnSetting{
-            duckdb::Value{value.IsNull() ? std::string{} : value.ToString()},
-            chosen});
+  auto& own = context.config.custom_settings[name];
+  ConnectionContext::Get(context).OnSettingChange(name, scope, own);
+  own = {duckdb::Value{value.IsNull() ? std::string{} : value.ToString()},
+         chosen};
 }
 
 void ResetOption(duckdb::ClientContext& context,

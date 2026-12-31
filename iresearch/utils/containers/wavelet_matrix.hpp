@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
 
 #include <algorithm>
 #include <array>
@@ -107,7 +108,7 @@ class RankBitVector {
   static constexpr size_t kPrefixBits = 9;
   static constexpr uint64_t kPrefixMask = (uint64_t{1} << kPrefixBits) - 1;
 
-  struct alignas(64) Line {
+  struct ABSL_CACHELINE_ALIGNED Line {
     uint64_t ones;
     uint64_t prefix;
     uint64_t words[kLineWords];

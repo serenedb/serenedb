@@ -12,6 +12,7 @@
 #include "server/function/spatial/boost/module.hpp"
 
 #include "iresearch/types/geometry.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -86,16 +87,20 @@ BoostGeometry Deserialize(const string_t& blob) {
 template<BoostGeometry (*Parse)(const string_t&)>
 class LastParsed {
  public:
-  const BoostGeometry& operator()(const string_t& blob) {
+  IRS_FORCE_INLINE const BoostGeometry& operator()(const string_t& blob) {
     const auto* data = blob.IsInlined() ? nullptr : blob.GetData();
     if (!data || data != _data) {
-      _geom = Parse(blob);
-      _data = data;
+      ParseNext(blob, data);
     }
     return _geom;
   }
 
  private:
+  IRS_NO_INLINE void ParseNext(const string_t& blob, const char* data) {
+    _geom = Parse(blob);
+    _data = data;
+  }
+
   const char* _data = nullptr;
   BoostGeometry _geom;
 };

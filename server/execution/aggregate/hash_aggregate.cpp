@@ -147,7 +147,7 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   std::vector<GroupingSet> grouping_sets_p,
   std::vector<std::vector<ProjectionIndex>> grouping_functions_p,
   idx_t estimated_cardinality, TupleDataValidityType group_validity,
-  TupleDataValidityType distinct_validity)
+  TupleDataValidityType distinct_validity, GroupLimit group_limit)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::HASH_GROUP_BY,
                      std::move(types), estimated_cardinality),
     grouping_sets(std::move(grouping_sets_p)) {
@@ -165,6 +165,7 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   grouped_aggregate_data.InitializeGroupby(std::move(groups_p),
                                            std::move(expressions),
                                            std::move(grouping_functions_p));
+  grouped_aggregate_data.group_limit = std::move(group_limit);
 
   auto& aggregates = grouped_aggregate_data.aggregates;
   // filter_indexes must be pre-built, not lazily instantiated in parallel...

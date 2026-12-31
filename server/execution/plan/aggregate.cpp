@@ -322,9 +322,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   auto& group_by = Make<PhysicalHashAggregate>(
     context, op.types, std::move(op.expressions), std::move(op.groups),
     std::move(op.grouping_sets), std::move(op.grouping_functions),
-    op.estimated_cardinality, group_validity, op.distinct_validity);
+    op.estimated_cardinality, group_validity, op.distinct_validity,
+    std::move(op.group_limit));
   auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
-  data.group_limit = std::move(op.group_limit);
   data.unread_groups = std::move(op.unread_groups);
   data.group_stats = std::move(op.group_stats);
   group_by.children.push_back(plan);

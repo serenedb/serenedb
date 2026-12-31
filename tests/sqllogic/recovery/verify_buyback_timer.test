@@ -1,0 +1,62 @@
+statement ok
+CREATE TABLE spawns(tick BIGINT PRIMARY KEY, dead BOOLEAN);
+
+statement ok
+INSERT INTO spawns SELECT i, i IN (7, 322) FROM range(1000) t(i);
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET sdb_faults = 'verify_column_bindings';
+
+query
+SELECT s.tick, CASE s.tick WHEN 7 THEN 'Pudge' ELSE 'Chinchopa' END AS hero, q.ready
+FROM spawns s, LATERAL (
+    SELECT t.ready FROM spawns p, LATERAL (
+        WITH RECURSIVE timer(tick) USING KEY (tick) AS (
+            SELECT p.tick
+            UNION
+            SELECT t.tick + 1 FROM timer t
+            WHERE t.tick < p.tick + 3
+              AND NOT EXISTS (SELECT 1 FROM recurring.timer seen WHERE seen.tick = t.tick + 1)
+        )
+        SELECT max(tick) AS ready FROM timer
+    ) t
+    WHERE p.tick = s.tick
+    UNION ALL
+    SELECT s.tick WHERE s.tick < 10
+) q
+WHERE s.dead
+ORDER BY s.tick, q.ready;
+----
+tick	hero	ready
+7	Pudge	7
+7	Pudge	10
+322	Chinchopa	325
+
+query
+SELECT s.tick, q.name, q.ready FROM spawns s, LATERAL (
+    WITH options AS MATERIALIZED (
+        SELECT 'respawn' AS name, s.tick + 3 AS ready
+        UNION ALL SELECT 'buyback', s.tick
+        UNION ALL SELECT 'buyback', s.tick
+    )
+    SELECT name, ready FROM options
+    EXCEPT ALL
+    SELECT name, ready FROM options WHERE name = 'buyback' AND s.tick = 322
+) q
+WHERE s.dead
+ORDER BY s.tick, q.name;
+----
+tick	name	ready
+7	buyback	7
+7	buyback	7
+7	respawn	10
+322	respawn	325
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET debug_verification;

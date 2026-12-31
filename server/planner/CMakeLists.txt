@@ -9,7 +9,6 @@ target_sources(
         index/options.cpp
         index/rows.cpp
         index/view_fast_path.cpp
-        operator/spatial_join.cpp
         relation/plan.cpp
         relation/sequence_scan.cpp
 )
@@ -210,10 +209,8 @@ sdb_unity_sources(
     operator/deep_copy.cpp
     operator/delete.cpp
     operator/dependent_join.cpp
-    operator/dummy_scan.cpp
     operator/empty_result.cpp
     operator/explain.cpp
-    operator/expression_get.cpp
     operator/extension_operator.cpp
     operator/filter.cpp
     operator/get.cpp

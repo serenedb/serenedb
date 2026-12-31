@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+CREATE DATABASE tips_${__DATABASE__};
+
+statement ok
+CREATE MACRO tips_${__DATABASE__}.public.mvp(amount) AS sum(amount) + (SELECT amount);
+
+statement ok
+CREATE TABLE chat (hero TEXT, gold INTEGER);
+
+statement ok
+INSERT INTO chat VALUES ('Pudge', 5), ('Pudge', 5), ('Chinchopa', 10), ('Riki', NULL);
+
+query
+SELECT hero, tips_${__DATABASE__}.public.mvp(gold) AS tipped
+FROM chat GROUP BY hero, gold ORDER BY hero;
+----
+hero	tipped
+Chinchopa	20
+Pudge	15
+Riki	NULL
+
+query
+SELECT tips_${__DATABASE__}.public.mvp(5) AS tipped FROM chat;
+----
+tipped
+25
+
+statement error
+SELECT tips_${__DATABASE__}.public.mvp((SELECT max(gold) FROM chat));
+----
+db error: ERROR: an argument with a subquery is not supported for parameter "amount"
+DETAIL: The macro aggregates the rows of its caller and has a query of its own.
+
+
+statement ok
+DROP DATABASE tips_${__DATABASE__};

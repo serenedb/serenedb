@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT list([i, i + 1] ORDER BY i) AS wards, list(i ORDER BY i) AS players,
+           map(list(i ORDER BY i), list(CASE WHEN i % 2 = 0 THEN 'Pudge' ELSE 'Chinchopa' END ORDER BY i)) AS owners
+    FROM range(1, 4098) t(i)
+) TO '${__TEST_DIR__}/ward_spam.ndjson' (FORMAT json);
+
+query
+SELECT len(wards) AS pings, wards[2048][2] AS next_ward, wards[4097][1] AS last_ward,
+       players[4097] AS last_player, cardinality(owners) AS claimed,
+       map_extract_value(owners, 2048) AS even_ward, map_extract_value(owners, 4097) AS odd_ward
+FROM read_ndjson('${__TEST_DIR__}/ward_spam.ndjson',
+    columns = {wards: 'INTEGER[2][]', players: 'OID[]', owners: 'MAP(INTEGER, VARCHAR)'});
+----
+pings	next_ward	last_ward	last_player	claimed	even_ward	odd_ward
+4097	2049	4097	4097	4097	Pudge	Chinchopa
+
+statement ok
+COPY (
+    SELECT encode(line || chr(10)) FROM (VALUES
+        ('{"id":1,"call":{"hero":"Pudge"}}'),
+        ('{"id":2,"call":{"weather":"pord"}}'),
+        ('{"id":3,"call":{"hero":"Rubick","ping":322}}'),
+        ('{"id":4,"call":{}}'),
+        ('{"id":5,"call":{"ping":420}}')
+    ) t(line)
+) TO '${__TEST_DIR__}/conflicting_pings.ndjson' (FORMAT blob);
+
+query
+SELECT id, union_tag(call) AS signal, call.hero AS hero, call.ping AS ping
+FROM read_ndjson('${__TEST_DIR__}/conflicting_pings.ndjson',
+    columns = {id: 'INTEGER', call: 'UNION(hero VARCHAR, ping INTEGER)'}, ignore_errors = true)
+ORDER BY id;
+----
+id	signal	hero	ping
+1	hero	Pudge	NULL
+2	NULL	NULL	NULL
+3	NULL	NULL	NULL
+4	NULL	NULL	NULL
+5	ping	NULL	420

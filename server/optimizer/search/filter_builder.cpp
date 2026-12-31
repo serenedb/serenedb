@@ -3257,14 +3257,14 @@ void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
     ThrowArgError(err, " must be a non-null VARCHAR constant");
   }
   if (irs::pg::IsTsquery(val->type())) {
-    auto parts = TryGetTSQueryParts(*val);
+    const auto parts = TryGetTSQueryParts(*val);
     if (!parts) {
       ThrowArgError(err, " must be a non-null VARCHAR constant");
     }
     if (!parts->tokenizer.empty() || parts->boost != 1.0f) {
       ThrowArgError(err, " must not carry boost or tokenize modifiers");
     }
-    out = std::move(parts->text);
+    out = parts->text;
     return;
   }
   if (val->type().id() == duckdb::LogicalTypeId::BLOB) {
@@ -3389,7 +3389,7 @@ void RejectWholeIndexOperand(const SearchColumnInfo& column_info,
 void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
                        const SearchColumnInfo& column_info,
                        const duckdb::Value& value) {
-  auto parts = TryGetTSQueryParts(value);
+  const auto parts = TryGetTSQueryParts(value);
   if (!parts) {
     AddFilter<irs::Empty>(parent);
     return;

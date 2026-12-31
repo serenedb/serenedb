@@ -59,6 +59,7 @@
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -1113,8 +1114,8 @@ struct Outputs {
       const auto bytes = column.TextBytes();
       for (idx_t i = 0; i < asked.count; ++i) {
         const auto& value = values[entry_at(i)];
-        PrefetchText(value.GetData(),
-                     std::min<uint64_t>(value.GetSize(), bytes));
+        PrefetchLines(value.GetData(),
+                      std::min<uint64_t>(value.GetSize(), bytes));
       }
     }
     write(strings.nullable,

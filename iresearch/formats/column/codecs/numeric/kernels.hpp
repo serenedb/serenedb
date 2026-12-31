@@ -490,17 +490,51 @@ IRS_FORCE_INLINE void ExpandRunRows(const U* runs, uint32_t ended,
   }
 }
 
+inline bool EndsAreRare(std::span<const uint32_t> ends, uint32_t run,
+                        uint32_t row) noexcept {
+  constexpr uint32_t kRowsPerEnd = 32;
+  return kRowsPerEnd * (static_cast<uint32_t>(ends.size()) - run) <
+         ends.back() - row;
+}
+
+inline uint32_t MarkEndedRows(std::span<const uint32_t> ends, uint32_t run,
+                              uint32_t row, uint32_t rows,
+                              uint8_t* marks) noexcept {
+  constexpr uint32_t kBits = BitsRequired<uint64_t>();
+  constexpr uint32_t kMarks = 8;
+  const auto runs = static_cast<uint32_t>(ends.size());
+  const auto stop = row + rows;
+  const auto first = std::bit_cast<uintptr_t>(marks) -
+                     static_cast<uintptr_t>(static_cast<int32_t>(row)) - 1;
+  const auto mark = [&](uint32_t end) IRS_FORCE_INLINE {
+    *std::bit_cast<uint8_t*>(first + end) = 0xFF;
+  };
+  std::memset(marks, 0, size_t{(rows + kBits - 1) / kBits} * kBits);
+  for (; run + kMarks <= runs && ends[run + kMarks - 1] <= stop;
+       run += kMarks) {
+#pragma clang loop unroll(full)
+    for (uint32_t k = 0; k != kMarks; ++k) {
+      mark(ends[run + k]);
+    }
+  }
+  for (; run != runs && ends[run] <= stop; ++run) {
+    mark(ends[run]);
+  }
+  return run;
+}
+
+IRS_FORCE_INLINE inline uint64_t WordOfMarks(const uint8_t* marks) noexcept {
+  return simd::MoveMask(simd::Load<simd::I8x64>(marks) < 0);
+}
+
 inline uint32_t MarkRunEnds(std::span<const uint32_t> ends, uint32_t run,
                             uint32_t row, uint32_t rows,
                             uint64_t* ended) noexcept {
   constexpr uint32_t kBits = BitsRequired<uint64_t>();
-  constexpr uint32_t kRowsPerEnd = 32;
-  constexpr uint32_t kMarks = 8;
-  const auto runs = static_cast<uint32_t>(ends.size());
-  if (kRowsPerEnd * (runs - run) < ends.back() - row) {
+  if (EndsAreRare(ends, run, row)) {
     const auto stop = row + rows;
     std::fill_n(ended, (rows + kBits - 1) / kBits, uint64_t{0});
-    for (; run != runs && ends[run] <= stop; ++run) {
+    for (; run != ends.size() && ends[run] <= stop; ++run) {
       const auto at = ends[run] - row - 1;
       SetBit(ended[at / kBits], at % kBits);
     }
@@ -509,36 +543,19 @@ inline uint32_t MarkRunEnds(std::span<const uint32_t> ends, uint32_t run,
   uint8_t marks[STANDARD_VECTOR_SIZE];
   while (rows != 0) {
     const auto some = std::min<uint32_t>(rows, STANDARD_VECTOR_SIZE);
-    const auto words = (some + kBits - 1) / kBits;
-    const auto first = std::bit_cast<uintptr_t>(&marks[0]) -
-                       static_cast<uintptr_t>(static_cast<int32_t>(row)) - 1;
-    const auto mark = [&](uint32_t end) IRS_FORCE_INLINE {
-      *std::bit_cast<uint8_t*>(first + end) = 0xFF;
-    };
+    run = MarkEndedRows(ends, run, row, some, marks);
+    for (uint32_t at = 0; at < some; at += kBits) {
+      *ended++ = WordOfMarks(marks + at);
+    }
     row += some;
     rows -= some;
-    std::memset(marks, 0, size_t{words} * kBits);
-    for (; run + kMarks <= runs && ends[run + kMarks - 1] <= row;
-         run += kMarks) {
-#pragma clang loop unroll(full)
-      for (uint32_t k = 0; k != kMarks; ++k) {
-        mark(ends[run + k]);
-      }
-    }
-    for (; run != runs && ends[run] <= row; ++run) {
-      mark(ends[run]);
-    }
-    for (uint32_t word = 0; word != words; ++word) {
-      *ended++ = simd::MoveMask(
-        simd::Load<simd::I8x64>(marks + size_t{word} * kBits) < 0);
-    }
   }
   return run;
 }
 
-template<typename U, typename T>
-void ExpandRuns(const uint64_t* ended, const U* runs, size_t rows,
-                T* out) noexcept {
+template<typename U, typename T, typename NextWord>
+IRS_FORCE_INLINE void ExpandRunWords(NextWord&& next_word, const U* runs,
+                                     size_t rows, T* out) noexcept {
   constexpr uint32_t kBits = BitsRequired<uint64_t>();
   const auto expand_eight = [&](uint64_t& word) IRS_FORCE_INLINE {
     const uint32_t mask = word & 0xFF;
@@ -548,7 +565,7 @@ void ExpandRuns(const uint64_t* ended, const U* runs, size_t rows,
     word >>= 8;
   };
   for (; rows >= kBits; rows -= kBits) {
-    auto word = *ended++;
+    uint64_t word = next_word();
 #pragma clang loop unroll(full)
     for (uint32_t k = 0; k != kBits; k += 8) {
       expand_eight(word);
@@ -557,7 +574,7 @@ void ExpandRuns(const uint64_t* ended, const U* runs, size_t rows,
   if (rows == 0) {
     return;
   }
-  auto word = *ended;
+  uint64_t word = next_word();
   for (; rows >= 8; rows -= 8) {
     expand_eight(word);
   }
@@ -569,17 +586,33 @@ void ExpandRuns(const uint64_t* ended, const U* runs, size_t rows,
 }
 
 template<typename U, typename T>
+void ExpandRuns(const uint64_t* ended, const U* runs, size_t rows,
+                T* out) noexcept {
+  ExpandRunWords([&] { return *ended++; }, runs, rows, out);
+}
+
+template<typename U, typename T>
 uint32_t ExpandRuns(std::span<const uint32_t> ends, const U* values,
                     uint32_t run, uint32_t row, uint64_t count,
                     T* out) noexcept {
   SDB_ASSERT(count == 0 || row + count <= ends.back());
-  uint64_t ended[STANDARD_VECTOR_SIZE / BitsRequired<uint64_t>()];
+  constexpr uint32_t kBits = BitsRequired<uint64_t>();
   while (count != 0) {
     const auto rows =
       static_cast<uint32_t>(std::min<uint64_t>(count, STANDARD_VECTOR_SIZE));
-    const auto next = MarkRunEnds(ends, run, row, rows, ended);
-    ExpandRuns(ended, values + run, rows, out);
-    run = next;
+    const auto* runs = values + run;
+    if (EndsAreRare(ends, run, row)) {
+      uint64_t ended[STANDARD_VECTOR_SIZE / kBits];
+      run = MarkRunEnds(ends, run, row, rows, ended);
+      ExpandRuns(ended, runs, rows, out);
+    } else {
+      uint8_t marks[STANDARD_VECTOR_SIZE];
+      run = MarkEndedRows(ends, run, row, rows, marks);
+      const uint8_t* next = marks;
+      ExpandRunWords(
+        [&] { return WordOfMarks(std::exchange(next, next + kBits)); }, runs,
+        rows, out);
+    }
     row += rows;
     out += rows;
     count -= rows;

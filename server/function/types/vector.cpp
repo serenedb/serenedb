@@ -118,13 +118,11 @@ bool TextToVector(duckdb::Vector& source, duckdb::Vector& result,
         converted = false;
         return std::nullopt;
       }
-      const auto offset = duckdb::ListVector::GetListSize(result);
-      duckdb::ListVector::Reserve(result, offset + values.size());
+      const auto entry = duckdb::ListVector::Extend(result, values.size());
       absl::c_copy(values, duckdb::FlatVector::GetDataMutable<T>(
                              duckdb::ListVector::GetChildMutable(result)) +
-                             offset);
-      duckdb::ListVector::SetListSize(result, offset + values.size());
-      return duckdb::list_entry_t{offset, values.size()};
+                             entry.offset);
+      return entry;
     });
   return converted;
 }

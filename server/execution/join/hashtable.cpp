@@ -2175,7 +2175,6 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
                                        DataChunk& keys,
                                        TupleDataChunkState& key_state,
                                        ProbeState& probe_state) {
-  static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
   static constexpr idx_t DICTIONARY_THRESHOLD = 2;
 
   D_ASSERT(equality_types.size() == 1);
@@ -2200,7 +2199,7 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
     if (dict_size * DICTIONARY_THRESHOLD >= keys.size()) {
       return false;
     }
-  } else if (dict_size >= MAX_DICTIONARY_SIZE_THRESHOLD) {
+  } else if (dict_size >= DictionaryVector::MOST_REUSED_ENTRIES) {
     return false;
   }
   if (dict_size == 0) {
@@ -2275,8 +2274,8 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
     if (unique_values.ColumnCount() == 0) {
       unique_values.InitializeEmpty(std::span(equality_types).first(1));
     }
-    unique_values.data[0].Slice(dictionary_vector, unique_entries,
-                                unique_count);
+    DictionaryVector::SliceEntries(unique_values.data[0], dict_col,
+                                   unique_entries, unique_count);
     unique_values.CheckCardinality(unique_count);
 
     ResolveProbeKeys(scan_structure, unique_values, probe_state,

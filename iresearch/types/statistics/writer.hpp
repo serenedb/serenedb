@@ -234,6 +234,11 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
     total_string_length += value.GetSize();
   }
 
+  void AddRepeated(idx_t rows, idx_t bytes) {
+    AddValues(rows);
+    total_string_length += bytes;
+  }
+
   void Merge(BaseStatistics& other) const {
     MergeBase(other, Hugeint::Convert(total_string_length));
     if (is_geometry) {

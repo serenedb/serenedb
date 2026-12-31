@@ -26,6 +26,23 @@ target_sources(
         distance/string/jaro.cpp
         distance/string/weighted_distance.cpp
         distance/vector_kernels.cpp
+        encoding/beginnings.cpp
+        encoding/bin_table.cpp
+        encoding/code_book.cpp
+        encoding/number_estimate.cpp
+        encoding/number_writer.cpp
+        encoding/numbers.cpp
+        encoding/packed_block.cpp
+        encoding/packed_line.cpp
+        encoding/piece_finder.cpp
+        encoding/piece_learner.cpp
+        encoding/piece_pool.cpp
+        encoding/piece_table.cpp
+        encoding/pivot_tree.cpp
+        encoding/row_set.cpp
+        encoding/text_pages.cpp
+        encoding/text_writer.cpp
+        encoding/texts.cpp
         hash/crypto.cpp
         icu/break_iterator.cpp
         icu/casing.cpp
@@ -80,7 +97,6 @@ sdb_unity_sources(
     iresearch
     utils
     compression/block_codecs.cpp
-    compression/type.cpp
     constants.cpp
     containers/message_buffer.cpp
     debug/d_assert.cpp

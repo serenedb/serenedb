@@ -43,8 +43,6 @@ namespace irs {
 
 class SegmentReader;
 
-bool StreamsFrames(const duckdb::LogicalType& type);
-
 class ReadContext final : public BlockManager {
  public:
   ReadContext();
@@ -70,14 +68,6 @@ class ReadContext final : public BlockManager {
   void SetCache(duckdb::GlobalObjectCache::Handle cache) noexcept {
     _cache = std::move(cache);
   }
-  bool Streams() const noexcept { return _merge_read && _streams; }
-  void SetStreams(bool streams) noexcept { _streams = streams; }
-
-  duckdb::Vector Strings();
-
-  uint32_t StringSize(duckdb::block_id_t block);
-  duckdb::string_t ReadString(duckdb::Vector& result, duckdb::block_id_t block,
-                              int32_t offset);
 
   duckdb::const_data_ptr_t TryReadStable(duckdb::idx_t position,
                                          duckdb::idx_t size) {
@@ -100,8 +90,9 @@ class ReadContext final : public BlockManager {
     std::atomic<bool>* touched = nullptr;
     FirstTouches* paired_touches = nullptr;
     duckdb::GlobalObjectCache::Handle cache;
-    bool streams = false;
   };
+
+  static constexpr uint64_t kReadSlack = 64;
 
   std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
                                                         uint64_t size);
@@ -128,14 +119,11 @@ class ReadContext final : public BlockManager {
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;
-  bool _streams = false;
   duckdb::GlobalObjectCache::Handle _cache;
-  std::optional<duckdb::VectorCache> _strings;
 };
 
 std::shared_ptr<ReadContext> MergeReadContext(
-  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache,
-  bool streams = false);
+  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache);
 
 inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {
   return slot.touched->load(std::memory_order_relaxed) &&

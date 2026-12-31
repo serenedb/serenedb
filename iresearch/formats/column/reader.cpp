@@ -32,9 +32,8 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/gather.hpp"
-#include "iresearch/formats/column/reader_scan.hpp"
 #include "iresearch/formats/column/variant_reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/io/buffer/handle.hpp"
@@ -65,96 +64,17 @@
 namespace irs {
 namespace {
 
-using column_internal::BorrowsBlockStrings;
-using column_internal::FetchSegmentRows;
-using enum duckdb::CompressionType;
+using codecs::Kind;
 
 constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::kPageSize;
 constexpr size_t kBlocksAhead = 32;
+constexpr duckdb::idx_t kSlicedShare = 5;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
                    uint64_t size) noexcept {
   return file.IsPaged()
            ? duckdb::PageResidency::IsResident(file.Data() + offset, size)
            : file.IsResident(offset, size);
-}
-
-struct GatherBands {
-  uint32_t flat;
-  uint32_t native;
-};
-
-GatherBands BandsFor(const codecs::DecompressionFunction& function,
-                     duckdb::CompressionType codec,
-                     const duckdb::LogicalType& type) noexcept {
-  if (function.prefix_bytes && codecs::IsText(codec) &&
-      codecs::ShapeOf(codec) == codecs::Shape::Plain) {
-    return {0, 200};
-  }
-  const bool text = type.InternalType() == duckdb::PhysicalType::VARCHAR;
-  if (!text && codecs::IsNumeric(codec)) {
-    return {10, 200};
-  }
-  switch (codec) {
-    case COMPRESSION_CONSTANT:
-      return {0, 1000};
-    case COMPRESSION_LZ4:
-      return {0, 1000};
-    case COMPRESSION_ALP:
-    case COMPRESSION_ALPRD:
-      return {10, 90};
-    default:
-      return text ? GatherBands{10, 1000} : GatherBands{10, 0};
-  }
-}
-
-bool FewerRuns(const duckdb::SelectionVector& sel, duckdb::idx_t hits,
-               uint64_t limit) noexcept {
-  if (hits < limit) {
-    return true;
-  }
-  uint64_t runs = 1;
-  for (duckdb::idx_t i = 1; i < hits; ++i) {
-    runs += sel.get_index(i) != sel.get_index(i - 1) + 1;
-    if (runs >= limit) {
-      return false;
-    }
-  }
-  return runs < limit;
-}
-
-bool FewRuns(const duckdb::SelectionVector& sel, duckdb::idx_t hits,
-             duckdb::idx_t span) noexcept {
-  return FewerRuns(sel, hits, (120 * (span - hits) + 999) / 1000);
-}
-
-bool FewStringRuns(const duckdb::LogicalType& type, const ScanColumn& column,
-                   const duckdb::SelectionVector& sel, duckdb::idx_t hits,
-                   duckdb::idx_t span) noexcept {
-  return column.KeepsType() &&
-         type.InternalType() == duckdb::PhysicalType::VARCHAR &&
-         FewRuns(sel, hits, span);
-}
-
-bool ScatterWins(const codecs::DecompressionFunction& function,
-                 duckdb::CompressionType codec, const duckdb::LogicalType& type,
-                 duckdb::idx_t hits, duckdb::idx_t span) noexcept {
-  return hits * 1000 <= BandsFor(function, codec, type).flat * span;
-}
-
-bool SelectsNatively(const codecs::DecompressionFunction& function,
-                     duckdb::CompressionType codec,
-                     const duckdb::LogicalType& type, duckdb::idx_t hits,
-                     duckdb::idx_t span) noexcept {
-  return function.select &&
-         hits * 1000 <= BandsFor(function, codec, type).native * span;
-}
-
-bool ScansWindows(const duckdb::LogicalType& type,
-                  const ScanColumn& column) noexcept {
-  return !column.KeepsType() ||
-         (type.id() != duckdb::LogicalTypeId::VALIDITY &&
-          type.InternalType() != duckdb::PhysicalType::VARCHAR);
 }
 
 duckdb::ValidityMask& ResetAllValid(duckdb::Vector& v, duckdb::idx_t count) {
@@ -172,7 +92,6 @@ duckdb::idx_t RowsLeft(const ColumnReader::ScanState& s) noexcept {
 
 void Advance(ColumnReader::ScanState& s, duckdb::idx_t rows) noexcept {
   s.st.offset_in_column += rows;
-  s.st.internal_index = s.st.offset_in_column;
 }
 
 bool Opened(const ColumnReader::ScanState& s) noexcept {
@@ -211,6 +130,7 @@ struct ListDictionary {
 };
 
 struct ListScanState {
+  uint64_t last_offset = 0;
   std::unique_ptr<ColumnReader::VectorScratch> codes;
   std::unique_ptr<ColumnReader::VectorScratch> ends;
   ListDictionary dictionary;
@@ -252,15 +172,10 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
     _segments.empty() ? _type : _segments.front().statistics.GetType());
   _offsets.reserve(_segments.size() + 1);
   _offsets.push_back(0);
-  const bool text = _type.InternalType() == duckdb::PhysicalType::VARCHAR;
   for (const auto& m : _segments) {
     _row_count += m.tuple_count;
     _offsets.push_back(_row_count);
     stats.Merge(m.statistics);
-    const auto codec = m.codec->type;
-    _frame_point_reads |= text && codecs::IsText(codec) &&
-                          codecs::ShapeOf(codec) == codecs::Shape::Plain &&
-                          !codecs::Sorted(codecs::LeafOf(codec));
   }
   FinishStats(std::move(stats));
 }
@@ -353,15 +268,14 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
     .column = output,
     .count = m.tuple_count,
     .size = m.byte_size,
-    .codec = codec.type,
+    .kind = codec.kind,
     .shared_offset = m.shared_offset,
     .shared_size = m.shared_size,
   });
   if (m.byte_size == 0) {
-    if (codec.type != COMPRESSION_CONSTANT && codec.type != COMPRESSION_EMPTY)
+    if (codec.kind != Kind::Constant && codec.kind != Kind::Nulls)
       [[unlikely]] {
-      codecs::ThrowCorrupted(duckdb::CompressionTypeToString(codec.type),
-                             "segment has no bytes");
+      codecs::ThrowCorrupted("column", "no bytes");
     }
     return segment;
   }
@@ -371,7 +285,6 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   slot.touched = &_touched[block];
   slot.paired_touches = ctx.PairedTouches(_id);
   slot.cache = ctx.Cache();
-  slot.streams = ctx.Streams();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
   PrefetchPrefix(block, *segment, s);
   return segment;
@@ -491,7 +404,7 @@ void ColumnReader::PrefetchPrefix(size_t block,
     return;
   }
   const auto bytes =
-    segment.function.prefix_bytes(segment.Pin().Ptr(), segment.size);
+    segment.function.prefix_bytes(segment.Pin().Ptr(), segment.count);
   if (s) {
     s->prefix_row_bytes = static_cast<double>(bytes) / segment.count;
   }
@@ -533,48 +446,6 @@ ColumnReader::ScanState ColumnReader::InitScan(
 
 namespace {
 
-struct ScannedStrings final : duckdb::AuxiliaryDataHolder {
-  ScannedStrings(std::shared_ptr<ReadContext> ctx,
-                 duckdb::BufferHandle pin) noexcept
-    : ctx{std::move(ctx)}, pin{std::move(pin)} {}
-
-  bool CertifiesImmutablePayloads() const final { return true; }
-
-  std::shared_ptr<ReadContext> ctx;
-  duckdb::BufferHandle pin;
-};
-
-struct BorrowedStrings final : duckdb::AuxiliaryDataHolder {
-  bool BorrowsPayloads() const final { return true; }
-};
-
-void BorrowStrings(const codecs::ColumnSegment& segment,
-                   duckdb::Vector& result) {
-  if (!BorrowsBlockStrings(segment)) {
-    return;
-  }
-  SDB_ASSERT(result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
-  if (const auto& held = result.GetBufferRef()->GetAuxiliaryData();
-      !held || !held->borrows) {
-    duckdb::StringVector::AddAuxiliaryData(result,
-                                           std::make_unique<BorrowedStrings>());
-  }
-}
-
-void CertifyStrings(const ColumnReader::ScanState& s,
-                    const codecs::ColumnSegment& segment,
-                    duckdb::Vector& result) {
-  SDB_ASSERT(BorrowsBlockStrings(segment));
-  if (s.ctx.use_count() == 0) {
-    BorrowStrings(segment, result);
-    return;
-  }
-  SDB_ASSERT(segment.block);
-  SDB_ASSERT(result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
-  duckdb::StringVector::AddAuxiliaryData(
-    result, std::make_unique<ScannedStrings>(s.ctx, segment.Pin()));
-}
-
 void ShareState(ColumnReader::ScanState& s, codecs::ColumnSegment& segment) {
   if (segment.shared_size == 0) {
     return;
@@ -610,11 +481,8 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   ShareState(s, segment);
   s.opened_block = s.window.block;
   s.st.scan_state = segment.function.init_scan(segment);
-  s.st.internal_index = 0;
   s.st.rows_read = 0;
   s.st.rows_expected = static_cast<uint64_t>(share * segment.count);
-  s.st.strings_follow =
-    s.projected && !Functions(s.window.block, *s.projected).prefix_bytes;
 }
 
 void ColumnReader::BeginScanVector(ScanState& s) const {
@@ -624,48 +492,21 @@ void ColumnReader::BeginScanVector(ScanState& s) const {
   if (!Opened(s)) {
     OpenScanSegment(s);
   }
-  SDB_ASSERT(s.st.internal_index <= s.st.offset_in_column);
-  if (s.st.internal_index < s.st.offset_in_column) {
-    const auto& segment = *s.segments.back();
-    if (segment.function.skip) {
-      segment.function.skip(segment, s.st,
-                            s.st.offset_in_column - s.st.internal_index);
-    }
-    s.st.internal_index = s.st.offset_in_column;
-  }
 }
 
 namespace {
 
 bool HasRetired(const ColumnReader::ScanState& s) noexcept {
-  return !s.st.previous_states.empty() || !s.retired_fetches.empty() ||
-         !s.retired_states.empty() || s.segments.size() > 1;
+  return !s.st.previous_states.empty() || !s.retired_states.empty() ||
+         s.segments.size() > 1;
 }
 
 IRS_NO_INLINE void DropRetired(ColumnReader::ScanState& s) {
   s.st.previous_states.clear();
-  s.retired_fetches.clear();
   s.retired_states.clear();
   if (s.segments.size() > 1) {
     s.segments.erase(s.segments.begin(), s.segments.end() - 1);
   }
-}
-
-template<typename Scan>
-void ScanWithSpare(duckdb::ValidityMask& result, duckdb::ValidityMask& spare,
-                   Scan&& scan) {
-  if (result.GetData()) {
-    scan();
-    return;
-  }
-  spare.Reset(result.Capacity());
-  result = std::move(spare);
-  scan();
-  if (result.GetData()) {
-    spare.Initialize(result);
-    return;
-  }
-  spare = std::move(result);
 }
 
 }  // namespace
@@ -691,13 +532,8 @@ duckdb::ScanVectorType ColumnReader::GetVectorScanType(
   if (rows == 0 && s.window.block + 1 < _segments.size()) {
     rows = _segments[s.window.block + 1].tuple_count;
   }
-  if (rows < count) {
-    return duckdb::ScanVectorType::SCAN_FLAT_VECTOR;
-  }
-  if (!_validity) {
-    return duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR;
-  }
-  return _validity->GetVectorScanType(s.child_states[0], count, result);
+  return rows < count ? duckdb::ScanVectorType::SCAN_FLAT_VECTOR
+                      : duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR;
 }
 
 duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
@@ -716,9 +552,6 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
                    : result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
       segment.function.scan(segment, s.st, scan_count, result, result_offset,
                             scan_type);
-      if (BorrowsBlockStrings(segment)) [[unlikely]] {
-        CertifyStrings(s, segment, result);
-      }
       s.st.offset_in_column += scan_count;
       s.st.rows_read += scan_count;
       remaining -= scan_count;
@@ -731,53 +564,24 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
       OpenScanSegment(s);
     }
   }
-  s.st.internal_index = s.st.offset_in_column;
   return initial - remaining;
-}
-
-duckdb::idx_t ColumnReader::ScanValues(ScanState& s, duckdb::Vector& result,
-                                       duckdb::idx_t count,
-                                       duckdb::ScanVectorType scan_type,
-                                       duckdb::idx_t result_offset) const {
-  const auto* buffer = result.GetBufferRef().get();
-  const auto n = ScanVector(s, result, count, scan_type, result_offset);
-  if (!_validity) {
-    return n;
-  }
-  SDB_ASSERT(!s.child_states.empty());
-  const auto scan = [&] {
-    _validity->ScanVector(s.child_states[0], result, count, scan_type,
-                          result_offset);
-  };
-  if (result.GetBufferRef().get() == buffer ||
-      result.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) {
-    scan();
-    return n;
-  }
-  ScanWithSpare(duckdb::FlatVector::ValidityMutable(result), s.validity_spare,
-                scan);
-  return n;
 }
 
 duckdb::idx_t ColumnReader::Scan(ScanState& s, duckdb::Vector& result,
                                  duckdb::idx_t count) const {
   NewOutputVector(s);
-  return ScanValues(s, result, count, GetVectorScanType(s, count, result), 0);
+  return ScanVector(s, result, count, GetVectorScanType(s, count, result));
 }
 
 duckdb::idx_t ColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,
                                       duckdb::idx_t count,
                                       duckdb::idx_t result_offset) const {
-  return ScanValues(s, result, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR,
+  return ScanVector(s, result, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR,
                     result_offset);
 }
 
 void ColumnReader::Skip(ScanState& s, duckdb::idx_t count) const {
   SkipRows(s, count);
-  SkipValidity(s, count);
-}
-
-void ColumnReader::SkipValidity(ScanState& s, duckdb::idx_t count) const {
   if (_validity) {
     _validity->SkipRows(s.child_states[0], count);
   }
@@ -791,76 +595,6 @@ void ColumnReader::SkipTo(ScanState& s, uint64_t row) const {
   }
 }
 
-void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
-                             duckdb::sel_t* positions, duckdb::Vector& out,
-                             duckdb::idx_t at) const {
-  SDB_ASSERT(rows.size() <= codecs::kSparseRows);
-  std::array<duckdb::idx_t, codecs::kSparseRows> in_block;
-  for (duckdb::idx_t i = 0; i < rows.size();) {
-    if (!s.fetch.segment || rows[i] < s.fetch_window.begin ||
-        rows[i] >= s.fetch_window.end) {
-      if (s.fetch.segment) {
-        s.retired_fetches.push_back(std::move(s.fetch));
-        s.fetch = {};
-      }
-      s.fetch_window = Locate(rows[i], s.window);
-      s.fetch.segment = Open(s.fetch_window.block, *s.ctx, s.column);
-      ShareState(s, *s.fetch.segment);
-    }
-    auto end = i;
-    for (; end < rows.size() && rows[end] < s.fetch_window.end; ++end) {
-      in_block[end - i] = rows[end] - s.fetch_window.begin;
-    }
-    FetchSegmentRows(*s.fetch.segment, s.fetch.state, in_block.data(), end - i,
-                     out, duckdb::SelectionVector{positions + i, end - i}, at);
-    BorrowStrings(*s.fetch.segment, out);
-    i = end;
-  }
-}
-
-bool ColumnReader::FetchSparse(ScanState& s, uint64_t anchor,
-                               const duckdb::SelectionVector& sel,
-                               duckdb::idx_t hits, duckdb::Vector& out,
-                               duckdb::idx_t at) const {
-  const uint64_t first = anchor + sel.get_index(0);
-  const uint64_t last = anchor + sel.get_index(hits - 1);
-  if (hits >= codecs::kSparseRows || last >= _row_count) {
-    return false;
-  }
-  const auto window = Locate(first, s.window);
-  if (Opened(s) && window.block == s.window.block) {
-    return false;
-  }
-  SkipTo(s, first);
-  if (at == 0) {
-    out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  }
-  auto& mask = duckdb::FlatVector::ValidityMutable(out);
-  std::array<uint64_t, codecs::kSparseRows> rows;
-  std::array<duckdb::sel_t, codecs::kSparseRows> positions;
-  for (duckdb::idx_t i = 0; i < hits; ++i) {
-    rows[i] = anchor + sel.get_index(i);
-    positions[i] = static_cast<duckdb::sel_t>(i);
-    mask.SetValid(at + i);
-  }
-  auto valid = hits;
-  if (_validity) {
-    _validity->FetchInto(s.child_states[0], {rows.data(), hits},
-                         positions.data(), out, at);
-    valid = 0;
-    for (duckdb::idx_t i = 0; i < hits; ++i) {
-      if (mask.RowIsValid(at + i)) {
-        rows[valid] = rows[i];
-        positions[valid] = static_cast<duckdb::sel_t>(i);
-        ++valid;
-      }
-    }
-  }
-  FetchInto(s, {rows.data(), valid}, positions.data(), out, at);
-  ColumnReader::Skip(s, last + 1 - first);
-  return true;
-}
-
 void ColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
                                  const duckdb::SelectionVector& sel,
                                  duckdb::idx_t hits, duckdb::Vector& out,
@@ -868,34 +602,9 @@ void ColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
   if (at == 0) {
     NewOutputVector(s);
   }
-  if (FetchSparse(s, anchor, sel, hits, out, at)) {
-    return;
-  }
-  const auto span = sel.get_index(hits - 1) - sel.get_index(0) + 1;
-  const bool windows = ScansWindows(_type, s.column);
   for (duckdb::idx_t i = 0; i < hits;) {
     const auto first = sel.get_index(i);
-    if (anchor + first >= _row_count) {
-      column_internal::ScatterRuns(*this, s, anchor, sel, i, hits, out, at);
-      return;
-    }
     auto end = i + 1;
-    if (!windows) {
-      const auto block = Locate(anchor + first, s.window);
-      if (!SelectsNatively(Functions(block.block, s.column),
-                           _segments[block.block].codec->type, _type, hits,
-                           span)) {
-        if (anchor + sel.get_index(hits - 1) < block.end) {
-          end = hits;
-        }
-        while (end < hits && anchor + sel.get_index(end) < block.end) {
-          ++end;
-        }
-        column_internal::ScatterRuns(*this, s, anchor, sel, i, end, out, at);
-        i = end;
-        continue;
-      }
-    }
     while (end < hits && sel.get_index(end) - first < STANDARD_VECTOR_SIZE) {
       ++end;
     }
@@ -907,46 +616,11 @@ void ColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
       }
       window = &local;
     }
-    if ((i == 0 && end == hits) ||
-        !FetchSparse(s, anchor + first, *window, end - i, out, at + i)) {
-      GatherWindow(s, anchor + first, *window, end - i,
-                   sel.get_index(end - 1) - first + 1, out, at + i);
-    }
+    SkipTo(s, anchor + first);
+    SelectRows(s, *window, end - i, sel.get_index(end - 1) - first + 1, out,
+               at + i, duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
     i = end;
   }
-}
-
-void ColumnReader::GatherWindow(ScanState& s, uint64_t anchor,
-                                const duckdb::SelectionVector& sel,
-                                duckdb::idx_t hits, duckdb::idx_t span,
-                                duckdb::Vector& out, duckdb::idx_t at) const {
-  SDB_ASSERT(hits > 0 && hits <= span && span <= STANDARD_VECTOR_SIZE &&
-             anchor < _row_count);
-  const auto block = Locate(anchor, s.window).block;
-  if (hits != span &&
-      !ScatterWins(Functions(block, s.column), _segments[block].codec->type,
-                   _type, hits, span)) {
-    SkipTo(s, anchor);
-    if (SelectNative(s, sel, hits, span, out, at,
-                     duckdb::ScanVectorType::SCAN_FLAT_VECTOR)) {
-      return;
-    }
-    if (ScansWindows(_type, s.column)) {
-      SelectScanned(s, sel, hits, span, out, at);
-      return;
-    }
-  }
-  column_internal::ScatterRuns(*this, s, anchor, sel, 0, hits, out, at);
-}
-
-void ColumnReader::SelectScanned(ScanState& s,
-                                 const duckdb::SelectionVector& sel,
-                                 duckdb::idx_t hits, duckdb::idx_t span,
-                                 duckdb::Vector& out, duckdb::idx_t at) const {
-  auto& window = Scratch(s, out.GetType());
-  ColumnReader::ScanCount(s, window, span, 0);
-  out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  duckdb::VectorOperations::Copy(window, out, sel, hits, 0, at);
 }
 
 void ColumnReader::GatherDense(ScanState& s, uint64_t anchor,
@@ -955,174 +629,60 @@ void ColumnReader::GatherDense(ScanState& s, uint64_t anchor,
                                duckdb::Vector& out) const {
   SDB_ASSERT(hits > 0 && hits <= span && span <= STANDARD_VECTOR_SIZE);
   NewOutputVector(s);
-  if (FetchSparse(s, anchor, sel, hits, out, 0)) {
-    return;
-  }
   SkipTo(s, anchor);
-  if (hits == span) {
-    ColumnReader::Scan(s, out, span);
-    return;
-  }
-  if (anchor < _row_count) {
-    const auto block = Locate(anchor, s.window).block;
-    if (ScatterWins(Functions(block, s.column), _segments[block].codec->type,
-                    _type, hits, span)) {
-      column_internal::ScatterRuns(*this, s, anchor, sel, 0, hits, out, 0);
-      return;
-    }
-  }
-  if (SelectNative(s, sel, hits, span, out, 0,
-                   duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR)) {
-    return;
-  }
-  if (FewStringRuns(_type, s.column, sel, hits, span)) {
-    column_internal::ScatterRuns(*this, s, anchor, sel, 0, hits, out, 0);
-    return;
-  }
-  ColumnReader::ScanCount(s, out, span, 0);
-  duckdb::FlatVector::SetSize(out, span);
-  out.Slice(sel, hits);
-}
-
-bool ColumnReader::SelectsAcross(const ScanState& s,
-                                 duckdb::idx_t span) const noexcept {
-  const uint64_t end = s.window.begin + s.st.offset_in_column + span;
-  if (_type.InternalType() != duckdb::PhysicalType::VARCHAR ||
-      end > _offsets.back()) {
-    return false;
-  }
-  const auto validity = Functions(s.window.block, s.column).validity;
-  for (size_t block = s.window.block; _offsets[block] < end; ++block) {
-    const auto& function = Functions(block, s.column);
-    if (!function.select || function.validity != validity) {
-      return false;
-    }
-    const auto type = _segments[block].codec->type;
-    if (!s.column.Derived() &&
-        (!codecs::IsText(type) ||
-         codecs::ShapeOf(type) != codecs::Shape::Plain)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-namespace {
-
-bool IsDictionary(duckdb::CompressionType codec) noexcept {
-  return codecs::IsText(codec) &&
-         codecs::ShapeOf(codec) == codecs::Shape::Dictionary;
-}
-
-size_t LongRun(std::span<const duckdb::sel_t> rows) noexcept {
-  for (size_t i = 0; i + codecs::kSparseRows < rows.size(); ++i) {
-    if (rows[i + codecs::kSparseRows] - rows[i] == codecs::kSparseRows) {
-      return i;
-    }
-  }
-  return rows.size();
-}
-
-}  // namespace
-
-void ColumnReader::SelectAcross(ScanState& s,
-                                const duckdb::SelectionVector& sel,
-                                duckdb::idx_t hits, duckdb::idx_t span,
-                                duckdb::Vector& out, duckdb::idx_t at) const {
-  SDB_ASSERT(sel.IsSet());
-  out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  auto& piece = column_internal::Allocated(s.piece);
-  auto* piece_rows = piece.data();
-  const bool few_runs = FewRuns(sel, hits, span);
-  std::span<const duckdb::sel_t> listed{sel.data(), hits};
-  duckdb::idx_t row = 0;
-  while (row < span) {
-    const auto block = s.window.block + (RowsLeft(s) == 0);
-    const bool scanned =
-      !few_runs && IsDictionary(_segments[block].codec->type);
-    if (!scanned) {
-      if (listed.empty()) {
-        break;
-      }
-      SkipRows(s, listed.front() - row);
-      row = listed.front();
-    }
-    const auto first = row;
-    BeginScanVector(s);
-    const auto& segment = *s.segments.back();
-    auto rows = std::min<duckdb::idx_t>(span - first, RowsLeft(s));
-    auto taken =
-      listed.first(absl::c_lower_bound(listed, first + rows) - listed.begin());
-    const bool dictionary = IsDictionary(segment.codec);
-    s.st.across = codecs::AcrossBlocks::Scanned;
-    if (few_runs && dictionary) {
-      if (const auto run = LongRun(taken); run != 0) {
-        s.st.across = codecs::AcrossBlocks::Gathered;
-        taken = taken.first(run);
-      } else {
-        rows = PartitionIndex(codecs::kSparseRows, taken.size(),
-                              [&](size_t i) { return taken[i] - first == i; });
-        taken = taken.first(rows);
-      }
-    }
-    for (size_t i = 0; i < taken.size(); ++i) {
-      piece_rows[i] = taken[i] - first;
-    }
-    segment.function.select(segment, s.st, rows, out, at, piece, taken.size(),
-                            duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-    BorrowStrings(segment, out);
-    s.st.rows_read += taken.size();
-    row = dictionary && !few_runs ? first + rows : taken.back() + 1;
-    Advance(s, row - first);
-    at += taken.size();
-    listed = listed.subspan(taken.size());
-  }
-  s.st.across = codecs::AcrossBlocks::No;
-  SkipRows(s, span - row);
-}
-
-bool ColumnReader::SelectNative(ScanState& s,
-                                const duckdb::SelectionVector& sel,
-                                duckdb::idx_t hits, duckdb::idx_t span,
-                                duckdb::Vector& out, duckdb::idx_t at,
-                                duckdb::ScanVectorType scan_type) const {
   BeginScanVector(s);
-  const bool within = RowsLeft(s) >= span;
-  const auto& segment = *s.segments.back();
-  const auto& function = segment.function;
-  if (!SelectsNatively(function, segment.codec, _type, hits, span) ||
-      (!within && !SelectsAcross(s, span))) {
-    return false;
+  const auto kind = s.segments.back()->kind;
+  if (hits != span && kind != Kind::Plain &&
+      (kind != Kind::Numbers || hits * kSlicedShare <= span)) {
+    SelectRows(s, sel, hits, span, out, 0,
+               duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR);
+    return;
   }
-  const bool self_valid =
-    function.validity == codecs::CompressionValidity::NoValidityRequired;
-  if (_validity && !self_valid) {
-    auto& vs = s.child_states[0];
-    _validity->BeginScanVector(vs);
-    const auto mask = _validity->_segments[vs.window.block].codec->type;
-    if (RowsLeft(vs) < span ||
-        (mask == COMPRESSION_ROARING && !s.column.Derived())) {
-      return false;
+  ScanVector(s, out, span, GetVectorScanType(s, span, out));
+  if (hits != span) {
+    if (out.GetVectorType() == duckdb::VectorType::FLAT_VECTOR) {
+      duckdb::FlatVector::SetSize(out, span);
     }
+    out.Slice(sel, hits);
   }
-  if (within) {
-    function.select(segment, s.st, span, out, at, sel, hits, scan_type);
-    BorrowStrings(segment, out);
+}
+
+void ColumnReader::SelectRows(ScanState& s, const duckdb::SelectionVector& sel,
+                              duckdb::idx_t hits, duckdb::idx_t span,
+                              duckdb::Vector& out, duckdb::idx_t at,
+                              duckdb::ScanVectorType scan_type) const {
+  SDB_ASSERT(hits > 0 && hits <= span && span <= STANDARD_VECTOR_SIZE);
+  BeginScanVector(s);
+  if (RowsLeft(s) >= span) {
+    const auto& segment = *s.segments.back();
+    segment.function.select(segment, s.st, span, out, at, sel, hits, scan_type);
     s.st.rows_read += hits;
     Advance(s, span);
-  } else {
-    SelectAcross(s, sel, hits, span, out, at);
+    return;
   }
-  if (self_valid) {
-    SkipValidity(s, span);
-  } else if (_validity) {
-    auto& vs = s.child_states[0];
-    const auto& validity = *vs.segments.back();
-    validity.function.select(validity, vs.st, span, out, at, sel, hits,
-                             scan_type);
-    Advance(vs, span);
+  out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  auto& piece = column_internal::Allocated(s.piece);
+  duckdb::idx_t next = 0;
+  for (duckdb::idx_t row = 0; row < span && next < hits;) {
+    BeginScanVector(s);
+    const auto rows = std::min<duckdb::idx_t>(span - row, RowsLeft(s));
+    if (rows == 0 && s.window.end == _row_count) {
+      break;
+    }
+    duckdb::idx_t taken = 0;
+    for (; next < hits && sel.get_index(next) < row + rows; ++next) {
+      piece.set_index(taken++, sel.get_index(next) - row);
+    }
+    if (taken != 0) {
+      const auto& segment = *s.segments.back();
+      segment.function.select(segment, s.st, rows, out, at, piece, taken,
+                              duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+      s.st.rows_read += taken;
+      at += taken;
+    }
+    Advance(s, rows);
+    row += rows;
   }
-  return true;
 }
 
 duckdb::idx_t ColumnReader::GatherFilter(ScanState& s, uint64_t anchor,
@@ -1136,30 +696,12 @@ duckdb::idx_t ColumnReader::GatherFilter(ScanState& s, uint64_t anchor,
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
   SkipTo(s, anchor);
   BeginScanVector(s);
-  if (FiltersByBlock(s, anchor, span, null_check)) {
+  const auto end = anchor + span;
+  if (end > s.window.end && end <= _row_count) {
     return FilterBlocks(s, anchor, span, sel, sel_count, filter_state,
                         null_check, result);
   }
-  return FilterBlock(s, anchor, span, sel, sel_count, filter_state, null_check,
-                     result);
-}
-
-bool ColumnReader::FiltersByBlock(const ScanState& s, uint64_t anchor,
-                                  duckdb::idx_t span,
-                                  NullCheckKind null_check) const noexcept {
-  const uint64_t end = anchor + span;
-  if (end <= s.window.end || end > _offsets.back()) {
-    return false;
-  }
-  if (null_check != NullCheckKind::None) {
-    return true;
-  }
-  for (size_t block = s.window.block; _offsets[block] < end; ++block) {
-    if (Functions(block, s.column).filter) {
-      return true;
-    }
-  }
-  return false;
+  return FilterBlock(s, span, sel, sel_count, filter_state, null_check, result);
 }
 
 IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
@@ -1192,8 +734,8 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
     BeginScanVector(s);
     auto& part = Scratch(s, result.GetType());
     duckdb::SelectionVector part_rows{piece};
-    const auto approved = FilterBlock(s, anchor + base, count, part_rows,
-                                      offered, filter_state, null_check, part);
+    const auto approved = FilterBlock(s, count, part_rows, offered,
+                                      filter_state, null_check, part);
     for (duckdb::idx_t i = 0; i < approved;) {
       const auto first = part_rows.get_index(i);
       auto run = i + 1;
@@ -1215,69 +757,46 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
   return kept;
 }
 
-duckdb::idx_t ColumnReader::FilterBlock(ScanState& s, uint64_t anchor,
-                                        duckdb::idx_t span,
+duckdb::idx_t ColumnReader::FilterBlock(ScanState& s, duckdb::idx_t span,
                                         duckdb::SelectionVector& sel,
                                         duckdb::idx_t sel_count,
                                         duckdb::TableFilterState& filter_state,
                                         NullCheckKind null_check,
                                         duckdb::Vector& result) const {
-  const auto& seg = *s.segments.back();
-  const auto& function = seg.function;
-  duckdb::idx_t approved = sel_count;
-  const bool within_segment = RowsLeft(s) >= span;
-  const bool self_valid =
-    function.validity == codecs::CompressionValidity::NoValidityRequired;
-  const bool codec_filter =
-    within_segment && function.filter &&
-    (!filter_state.can_throw || function.filters_only_selected) &&
-    (self_valid || (null_check == NullCheckKind::None &&
-                    ValiditySpanAllValid(s, anchor, span)));
-  if (codec_filter) {
-    if (!self_valid) {
-      ResetAllValid(result, span);
-    }
-    function.filter(seg, s.st, span, result, sel, approved, filter_state);
-    s.st.rows_read += s.st.filter_only ? 0 : approved;
+  const auto& segment = *s.segments.back();
+  const auto& function = segment.function;
+  ResetAllValid(result, span);
+  if (RowsLeft(s) < span) {
+    ScanVector(s, result, span, duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+    codecs::FilterRows(sel, result, filter_state, span, sel_count);
+    return sel_count;
+  }
+  if (null_check != NullCheckKind::None) {
+    function.scan_nulls(segment, s.st, span, result);
     Advance(s, span);
-    SkipValidity(s, span);
-  } else if (within_segment && null_check != NullCheckKind::None &&
-             !self_valid) {
-    SkipRows(s, span);
-    auto& mask = ResetAllValid(result, span);
-    if (_validity) {
-      SDB_ASSERT(!s.child_states.empty());
-      _validity->ScanVector(s.child_states[0], result, span,
-                            duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-    }
-    const bool want_valid = null_check == NullCheckKind::IsNotNull;
+    const auto& validity = duckdb::FlatVector::Validity(result);
+    const bool wanted = null_check == NullCheckKind::IsNotNull;
     const duckdb::SelectionVector every_row;
     const auto& listed = sel_count == span ? every_row : sel;
     duckdb::idx_t kept = 0;
-    for (duckdb::idx_t k = 0; k < sel_count; ++k) {
-      const auto idx = listed.get_index(k);
-      if (mask.RowIsValid(idx) == want_valid) {
-        sel.set_index(kept++, idx);
+    for (duckdb::idx_t i = 0; i < sel_count; ++i) {
+      const auto row = listed.get_index(i);
+      if (validity.RowIsValid(row) == wanted) {
+        sel.set_index(kept++, row);
       }
     }
-    approved = kept;
-  } else {
-    ResetAllValid(result, span);
-    ColumnReader::ScanCount(s, result, span, 0);
-    codecs::FilterRows(sel, result, filter_state, span, approved);
+    return kept;
   }
-  return approved;
-}
-
-bool ColumnReader::ValiditySpanAllValid(ScanState& s, uint64_t anchor,
-                                        duckdb::idx_t span) const {
-  if (!_validity) {
-    return true;
+  if (!function.filter ||
+      (filter_state.can_throw && !function.filters_only_selected)) {
+    ScanVector(s, result, span, duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+    codecs::FilterRows(sel, result, filter_state, span, sel_count);
+    return sel_count;
   }
-  SDB_ASSERT(!s.child_states.empty());
-  const auto w = _validity->Locate(anchor, s.child_states[0].window);
-  return anchor + span <= w.end &&
-         _validity->_segments[w.block].codec->type == COMPRESSION_EMPTY;
+  function.filter(segment, s.st, span, result, sel, sel_count, filter_state);
+  s.st.rows_read += s.st.filter_only ? 0 : sel_count;
+  Advance(s, span);
+  return sel_count;
 }
 
 void ColumnReader::SkipRows(ScanState& s, duckdb::idx_t count) const {
@@ -1313,13 +832,20 @@ class ListColumnReader final : public ColumnReader {
   ListColumnReader(field_id id, duckdb::LogicalType type,
                    std::span<const ColumnBlockMeta> segments,
                    std::unique_ptr<ColumnReader> validity,
-                   std::vector<std::unique_ptr<ColumnReader>> children,
-                   std::span<const ListPart> parts)
+                   std::vector<std::unique_ptr<ColumnReader>> children)
     : ColumnReader{id, std::move(type), segments, std::move(validity),
-                   std::move(children)},
-      _parts{parts} {
-    if (_children.size() != 2) [[unlikely]] {
+                   std::move(children)} {
+    if (_children.size() != 2 ||
+        Ends().DataBlocks().size() != segments.size()) [[unlikely]] {
       codecs::ThrowCorrupted("list", "expected elements and ends");
+    }
+    _groups.reserve(segments.size());
+    uint64_t elem = 0;
+    for (size_t block = 0; block != segments.size(); ++block) {
+      _groups.push_back(
+        {DataBlockFirstRow(block), Ends().DataBlockFirstRow(block), elem});
+      elem += duckdb::NumericStats::GetMax<uint64_t>(
+        Ends().DataBlocks()[block].statistics);
     }
     _element_strings = duckdb::TypeVisitor::Contains(
       _children.front()->Type(), [](const duckdb::LogicalType& type) {
@@ -1381,11 +907,9 @@ class ListColumnReader final : public ColumnReader {
     const auto first = GatherCursor(s);
     const auto got = ScanVector(
       s, codes, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR, code_offset);
-    if (!_parts.empty()) {
-      AddBases(
-        &ListPart::row, &ListPart::code, first,
-        duckdb::FlatVector::GetDataMutable<uint64_t>(codes) + code_offset, got);
-    }
+    AddBases(&RowGroup::row, &RowGroup::list, first,
+             duckdb::FlatVector::GetDataMutable<uint64_t>(codes) + code_offset,
+             got);
     if (_validity) {
       _validity->ColumnReader::ScanCount(s.child_states[0], result, got,
                                          result_offset);
@@ -1397,14 +921,18 @@ class ListColumnReader final : public ColumnReader {
                          duckdb::idx_t count) const {
     const auto first = Ends().GatherCursor(s);
     const auto got = Ends().ScanCount(s, ends, count, 0);
-    if (!_parts.empty()) {
-      AddBases(&ListPart::code, &ListPart::elem, first,
-               duckdb::FlatVector::GetDataMutable<uint64_t>(ends), got);
-    }
+    AddBases(&RowGroup::list, &RowGroup::elem, first,
+             duckdb::FlatVector::GetDataMutable<uint64_t>(ends), got);
     return got;
   }
 
  private:
+  struct RowGroup {
+    uint64_t row;
+    uint64_t list;
+    uint64_t elem;
+  };
+
   static constexpr duckdb::idx_t kPointRows = 16;
   static constexpr uint64_t kReadAheadLists = 2048;
   static constexpr uint64_t kWholeBlockElems = 1 << 19;
@@ -1435,22 +963,22 @@ class ListColumnReader final : public ColumnReader {
     }
   }
 
-  void AddBases(uint64_t ListPart::* at, uint64_t ListPart::* base,
+  void AddBases(uint64_t RowGroup::* at, uint64_t RowGroup::* base,
                 uint64_t first, uint64_t* values,
                 uint64_t count) const noexcept {
     auto next = absl::c_upper_bound(
-      _parts, first,
-      [at](uint64_t value, const ListPart& part) { return value < part.*at; });
-    uint64_t add = next == _parts.begin() ? 0 : (*std::prev(next)).*base;
+      _groups, first,
+      [at](uint64_t value, const RowGroup& group) { return value < group.*at; });
+    uint64_t add = next == _groups.begin() ? 0 : (*std::prev(next)).*base;
     const uint64_t end = first + count;
     for (uint64_t pos = first; pos < end;) {
       const uint64_t stop =
-        next == _parts.end() ? end : std::min(end, (*next).*at);
+        next == _groups.end() ? end : std::min(end, (*next).*at);
       for (uint64_t k = pos; k < stop; ++k) {
         values[k - first] += add;
       }
       pos = stop;
-      if (next != _parts.end()) {
+      if (next != _groups.end()) {
         add = (*next).*base;
         ++next;
       }
@@ -1517,8 +1045,8 @@ class ListColumnReader final : public ColumnReader {
     const auto* ends = duckdb::FlatVector::GetData<uint64_t>(ends_vec);
     const auto* list_ends = ends + (end_count - count);
     const uint64_t first_elem =
-      first == 0 ? 0 : (chained ? s.st.last_offset : ends[0]);
-    s.st.last_offset = list_ends[count - 1];
+      first == 0 ? 0 : (chained ? List(s).last_offset : ends[0]);
+    List(s).last_offset = list_ends[count - 1];
     return {first_elem, list_ends};
   }
 
@@ -1549,7 +1077,7 @@ class ListColumnReader final : public ColumnReader {
     if (d.ends.back() > _children[0]->RowCount()) [[unlikely]] {
       codecs::ThrowCorrupted("list", "end out of range");
     }
-    s.st.last_offset = d.ends.back();
+    List(s).last_offset = d.ends.back();
     d.ends_block = key;
     d.ends_base = base;
     d.ends_begin = w.begin;
@@ -1868,7 +1396,7 @@ class ListColumnReader final : public ColumnReader {
       result, static_cast<duckdb::idx_t>(child_base + total));
   }
   bool _element_strings = false;
-  std::span<const ListPart> _parts;
+  std::vector<RowGroup> _groups;
 };
 
 class StructColumnReader final : public ColumnReader {
@@ -2126,7 +1654,7 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
   std::unique_ptr<ColumnReader> validity;
   if ((fieldless && !meta.validity.empty()) ||
       absl::c_any_of(meta.validity, [](const ColumnBlockMeta& m) {
-        return m.codec->type != COMPRESSION_EMPTY;
+        return m.statistics.CanHaveNull();
       })) {
     validity.reset(new ColumnReader{
       meta.id,
@@ -2164,8 +1692,8 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
     case duckdb::LogicalTypeId::LIST:
     case duckdb::LogicalTypeId::MAP:
       col = std::make_unique<ListColumnReader>(
-        meta.id, meta.type, meta.data, std::move(validity), std::move(children),
-        meta.list_parts);
+        meta.id, meta.type, meta.data, std::move(validity),
+        std::move(children));
       break;
     default:
       col.reset(new ColumnReader{
@@ -2178,7 +1706,7 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
       break;
   }
   col->_distinct = meta.distinct.get();
-  col->_compression_level = meta.compression_level;
+  col->_meta = &meta;
   col->_cache_id = cache_id;
   return col;
 }

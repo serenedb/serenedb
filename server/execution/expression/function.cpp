@@ -82,7 +82,6 @@ static void SetRowCount(DataChunk& arguments, idx_t count) {
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   const BoundFunctionExpression& expr, DataChunk& args, ExpressionState& state,
   Vector& result) {
-  static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 200000;
   static constexpr double CHUNK_FILL_RATIO_THRESHOLD = 0.5;
   static constexpr idx_t MIN_ROWS_PER_ENTRY = 2;
 
@@ -99,7 +98,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   }
 
   const auto input_dictionary_size = input_dictionary_size_opt.GetIndex();
-  if (input_dictionary_size >= MAX_DICTIONARY_SIZE_THRESHOLD) {
+  if (input_dictionary_size >= DictionaryVector::MOST_REUSED_ENTRIES) {
     return false;  // Dictionary is too large, bail
   }
 

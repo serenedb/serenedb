@@ -15,7 +15,7 @@
 #include <optional>
 #include <string_view>
 
-#include "iresearch/formats/column/codecs/text/entry_ranges.hpp"
+#include "iresearch/formats/column/filter/entry_ranges.hpp"
 #include "iresearch/formats/column/filter/cache.hpp"
 #include "iresearch/formats/column/filter/dynamic_filter_data.hpp"
 #include "iresearch/types/value.hpp"
@@ -33,7 +33,7 @@ namespace duckdb {
 
 class TextLookup {
  public:
-  virtual irs::codecs::text::EntryRange Equal(std::string_view key) = 0;
+  virtual irs::EntryRange Equal(std::string_view key) = 0;
   virtual uint32_t Lower(std::string_view key) = 0;
   virtual uint32_t Upper(std::string_view key) = 0;
 
@@ -76,7 +76,7 @@ class FilterExecutor {
   virtual std::unique_ptr<TableFilterCache> CreateCache(Vector& values,
                                                         idx_t count);
   virtual bool FindEntries(TextLookup& lookup,
-                           irs::codecs::text::EntryRanges& out) {
+                           irs::EntryRanges& out) {
     return false;
   }
   virtual std::optional<TextNeedle> Needle() { return std::nullopt; }

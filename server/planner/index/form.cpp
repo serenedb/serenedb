@@ -510,7 +510,6 @@ class FormBuilder final {
     }
     auto& options = added.field.column_options;
     options.compression = included.compression;
-    options.compression_level = included.compression_level;
     options.distinct = included.distinct;
     added.field.store_values = true;
   }

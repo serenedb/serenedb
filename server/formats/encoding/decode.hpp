@@ -19,7 +19,6 @@
 #include <vector>
 
 #include "iresearch/io/buffer/block_size.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/function/function.hpp"

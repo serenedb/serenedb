@@ -1,0 +1,93 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "iresearch/utils/encoding/numbers.hpp"
+#include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/piece_pool.hpp"
+#include "iresearch/utils/encoding/piece_table.hpp"
+#include "iresearch/utils/encoding/text_pages.hpp"
+
+namespace irs::encoding {
+
+enum class TextForm : uint8_t { Raw, Pieces };
+
+constexpr size_t PagesOf(size_t texts) noexcept {
+  return (texts + kPageTexts - 1) / kPageTexts;
+}
+
+class Texts {
+ public:
+  void OpenSizes(PartCursor& in, size_t texts);
+
+  void OpenTexts(PartCursor& in, const PoolView& pool);
+
+  size_t Size() const noexcept { return _size; }
+
+  size_t Pages() const noexcept { return PagesOf(_size); }
+
+  size_t TextsIn(size_t page) const noexcept {
+    return std::min(kPageTexts, _size - page * kPageTexts);
+  }
+
+  TextForm Form() const noexcept { return _form; }
+
+  const uint32_t* Sizes(size_t page) {
+    const size_t text = page * kPageTexts;
+    return _sizes->Block(text / kBlockRows) + text % kBlockRows;
+  }
+
+  size_t BytesIn(size_t page) const noexcept {
+    return _bytes[page + 1] - _bytes[page];
+  }
+
+  void Read(size_t page, char* out, uint32_t* ends);
+
+  std::string_view ReadOne(size_t text);
+
+  uint64_t Bytes() const noexcept { return _size == 0 ? 0 : _bytes[Pages()]; }
+
+  void Describe(std::string& out);
+
+ private:
+  const PieceTable& Table();
+
+  TextForm _form = TextForm::Raw;
+  size_t _size = 0;
+  PackedLine _bytes;
+  PackedLine _starts;
+  const byte_type* _data = nullptr;
+  std::optional<NumberCursor<uint32_t>> _sizes;
+  const PoolView* _pool = nullptr;
+  NumbersPtr<uint8_t> _kinds;
+  CodeBook _codes;
+  PieceTable _table;
+  PageReader _pages;
+};
+
+}  // namespace irs::encoding

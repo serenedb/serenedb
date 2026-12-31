@@ -27,7 +27,6 @@
 #include <cstring>
 #include <numeric>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/index/segment/view.hpp"
@@ -348,7 +347,7 @@ void ColFilterChain::FinishBind() {
       _dense = executor;
     }
   }
-  _point_reads = ClassifyPointReads();
+  _reads_points = EveryColumnReadsPoints();
 }
 
 template<bool Keep>
@@ -622,30 +621,14 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
   return w;
 }
 
-detail::PointRead ColFilterChain::ClassifyPointReads() const noexcept {
-  auto read = detail::PointRead::Row;
-  for (const auto& c : _cols) {
-    if (c.nested) {
-      return detail::PointRead::None;
-    }
-    if (c.reader->PointReadsDecodeFrames()) {
-      read = detail::PointRead::Vector;
-    }
-  }
-  for (const auto& r : _rows) {
-    for (const auto* reader : r.readers) {
-      if (!reader) {
-        continue;
-      }
-      if (reader->Type().IsNested()) {
-        return detail::PointRead::None;
-      }
-      if (reader->PointReadsDecodeFrames()) {
-        read = detail::PointRead::Vector;
-      }
-    }
-  }
-  return read;
+bool ColFilterChain::EveryColumnReadsPoints() const noexcept {
+  const auto nested = [](const irs::ColumnReader* reader) {
+    return reader && reader->Type().IsNested();
+  };
+  return absl::c_none_of(_cols, [](const auto& c) { return c.nested; }) &&
+         absl::c_none_of(_rows, [&](const auto& r) {
+           return absl::c_any_of(r.readers, nested);
+         });
 }
 
 bool ColFilterChain::AdmitRow(uint64_t row) {

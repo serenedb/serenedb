@@ -83,8 +83,8 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
   }
 
   bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
-    irs::codecs::text::EntryRanges ranges;
+                   irs::EntryRanges& out) final {
+    irs::EntryRanges ranges;
     for (idx_t i = 0; i < children.size(); i++) {
       if (!children[i]->FindEntries(lookup, i == 0 ? out : ranges)) {
         return false;
@@ -200,8 +200,8 @@ class ConjunctionOrFilterExecutor final : public FilterExecutor {
   }
 
   bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
-    irs::codecs::text::EntryRanges ranges;
+                   irs::EntryRanges& out) final {
+    irs::EntryRanges ranges;
     for (idx_t i = 0; i < children.size(); i++) {
       if (!children[i]->FindEntries(lookup, i == 0 ? out : ranges)) {
         return false;

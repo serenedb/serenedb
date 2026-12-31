@@ -97,6 +97,9 @@ class ColumnMerger {
 
   bool Copyable(field_id column, size_t input) const;
 
+  bool CopiesCheaply(field_id column, size_t input, uint64_t first,
+                     uint64_t rows) const;
+
   void Open(field_id column, ColWriter& output) const {
     output.OpenColumn(column, First(column).Type(), WriterOptions(column));
   }
@@ -141,8 +144,6 @@ class ColumnMerger {
   ColumnOptions Options(field_id column) const;
 
   bool ReusesDistinct(field_id column, size_t input) const;
-
-  ColCodecParams CodecParams(const ColumnOptions& opts) const;
 
   ColumnWriterOptions WriterOptions(field_id column) const;
 

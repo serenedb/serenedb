@@ -1,0 +1,374 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstring>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "iresearch/formats/column/codecs/codecs.hpp"
+#include "iresearch/formats/column/codecs/number_config.hpp"
+#include "iresearch/formats/column/codecs/row_masks.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/statistics/writer.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/encoding/numbers.hpp"
+#include "iresearch/utils/encoding/row_set.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+
+namespace irs::codecs {
+namespace {
+
+using duckdb::idx_t;
+using duckdb::ScanVectorType;
+using encoding::kBlockRows;
+
+using Wide = unsigned __int128;
+
+template<typename T>
+struct WideFields {
+  static constexpr size_t kFields = 2;
+  static constexpr Wide kBias =
+    std::is_same_v<T, duckdb::hugeint_t> ? Wide{1} << 127 : Wide{0};
+
+  static Wide Ordered(const T& value) noexcept {
+    return (Wide{static_cast<uint64_t>(value.upper)} << 64 | value.lower) ^
+           kBias;
+  }
+
+  static WideFields Of(std::span<const T> values) noexcept {
+    WideFields fields{std::numeric_limits<Wide>::max()};
+    for (const auto& value : values) {
+      fields.base = std::min(fields.base, Ordered(value));
+    }
+    return fields;
+  }
+
+  static WideFields Take(const byte_type*& in) noexcept {
+    return {encoding::TakeAs<Wide>(in)};
+  }
+
+  void Put(encoding::Buffer& out) const { encoding::PutAs(out, base); }
+
+  uint64_t Field(const T& value, size_t field) const noexcept {
+    return static_cast<uint64_t>((Ordered(value) - base) >> 64 * field);
+  }
+
+  T Join(const std::array<const uint64_t*, kFields>& fields,
+         size_t at) const noexcept {
+    const Wide value =
+      ((Wide{fields[1][at]} << 64 | fields[0][at]) + base) ^ kBias;
+    T out;
+    out.lower = static_cast<uint64_t>(value);
+    out.upper =
+      static_cast<decltype(out.upper)>(static_cast<uint64_t>(value >> 64));
+    return out;
+  }
+
+  Wide base = 0;
+};
+
+template<>
+struct WideFields<duckdb::interval_t> {
+  static constexpr size_t kFields = 3;
+  static constexpr uint64_t kSign = uint64_t{1} << 63;
+
+  static WideFields Of(std::span<const duckdb::interval_t>) noexcept {
+    return {};
+  }
+
+  static WideFields Take(const byte_type*&) noexcept { return {}; }
+
+  void Put(encoding::Buffer&) const noexcept {}
+
+  uint64_t Field(const duckdb::interval_t& value, size_t field) const noexcept {
+    const int64_t part = field == 0   ? int64_t{value.months}
+                         : field == 1 ? int64_t{value.days}
+                                      : value.micros;
+    return static_cast<uint64_t>(part) ^ kSign;
+  }
+
+  duckdb::interval_t Join(const std::array<const uint64_t*, kFields>& fields,
+                          size_t at) const noexcept {
+    const auto part = [&](size_t field) {
+      return static_cast<int64_t>(fields[field][at] ^ kSign);
+    };
+    duckdb::interval_t out;
+    out.months = static_cast<int32_t>(part(0));
+    out.days = static_cast<int32_t>(part(1));
+    out.micros = part(2);
+    return out;
+  }
+};
+
+template<typename T>
+class WideScan final : public SegmentScanState {
+ public:
+  explicit WideScan(const ColumnSegment& segment) : _bytes{segment.Pin()} {
+    encoding::PartCursor in{_bytes.Ptr()};
+    const auto nulls_in = static_cast<NullsIn>(*in.at++);
+    _fields = WideFields<T>::Take(in.at);
+    for (auto& numbers : _numbers) {
+      numbers.emplace(encoding::OpenNumbers<uint64_t>(in, segment.count));
+    }
+    _nulls.Open(nulls_in, &**_numbers.front(), in, segment.count);
+  }
+
+  void Read(uint64_t first, idx_t count, duckdb::Vector& result, idx_t offset) {
+    auto* const out =
+      duckdb::FlatVector::GetDataMutableUnsafe<T>(result) + offset;
+    ForEachPiece(first, count, [&](const Piece& piece) {
+      const auto fields = Block(piece.block);
+      for (idx_t i = 0; i < piece.rows; ++i) {
+        out[piece.done + i] = _fields.Join(fields, piece.at + i);
+      }
+    });
+    _nulls.ReadValidity(first, count, result, offset);
+  }
+
+  void ReadNulls(uint64_t first, idx_t count, duckdb::Vector& result) {
+    _nulls.ReadValidity(first, count, result, 0);
+  }
+
+  template<typename RowOf, typename ToOf>
+  void Pick(idx_t count, duckdb::Vector& result, RowOf&& row_of, ToOf&& to_of) {
+    auto* const out = duckdb::FlatVector::GetDataMutableUnsafe<T>(result);
+    auto& validity = duckdb::FlatVector::ValidityMutable(result);
+    for (idx_t i = 0; i < count; ++i) {
+      const uint64_t row = row_of(i);
+      const auto to = to_of(i);
+      const auto at = row % kBlockRows;
+      out[to] = _fields.Join(Block(row / kBlockRows), at);
+      const auto* const valid = _nulls.Valid(row / kBlockRows);
+      if (valid && (valid[at / 64] >> at % 64 & 1) == 0) {
+        validity.SetInvalid(to);
+      }
+    }
+  }
+
+  void Describe(std::string& out) const {
+    out += _nulls.Apart() ? "nulls+wide(" : "wide(";
+    for (size_t field = 0; field != _numbers.size(); ++field) {
+      out += field == 0 ? "" : ", ";
+      (*_numbers[field])->Describe(out);
+    }
+    out += ")";
+  }
+
+ private:
+  static constexpr size_t kFields = WideFields<T>::kFields;
+
+  std::array<const uint64_t*, kFields> Block(uint64_t block) {
+    std::array<const uint64_t*, kFields> fields;
+    for (size_t field = 0; field != kFields; ++field) {
+      fields[field] = _numbers[field]->Block(block);
+    }
+    return fields;
+  }
+
+  duckdb::BufferHandle _bytes;
+  WideFields<T> _fields;
+  std::array<std::optional<encoding::NumberCursor<uint64_t>>, kFields> _numbers;
+  RowNulls _nulls;
+};
+
+template<typename T>
+std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
+  return std::make_unique<WideScan<T>>(segment);
+}
+
+template<typename T>
+void Scan(const ColumnSegment&, ColumnScanState& state, idx_t count,
+          duckdb::Vector& result, idx_t offset, ScanVectorType) {
+  utils::downCast<WideScan<T>>(*state.scan_state)
+    .Read(state.GetPositionInSegment(), count, result, offset);
+}
+
+template<typename T>
+void Select(const ColumnSegment&, ColumnScanState& state, idx_t,
+            duckdb::Vector& result, idx_t offset,
+            const duckdb::SelectionVector& sel, idx_t sel_count,
+            ScanVectorType) {
+  const uint64_t first = state.GetPositionInSegment();
+  utils::downCast<WideScan<T>>(*state.scan_state)
+    .Pick(
+      sel_count, result, [&](idx_t i) { return first + sel.get_index(i); },
+      [&](idx_t i) { return offset + i; });
+}
+
+template<typename T>
+void ScanNulls(const ColumnSegment&, ColumnScanState& state, idx_t count,
+               duckdb::Vector& result) {
+  utils::downCast<WideScan<T>>(*state.scan_state)
+    .ReadNulls(state.GetPositionInSegment(), count, result);
+}
+
+template<typename T>
+void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
+               const idx_t* rows, idx_t count, duckdb::Vector& result,
+               const duckdb::SelectionVector& result_sel, idx_t offset) {
+  state
+    .GetOrCreateSegmentState<WideScan<T>>(
+      [&] { return std::make_unique<WideScan<T>>(segment); })
+    .Pick(
+      count, result, [&](idx_t i) { return uint64_t{rows[i]}; },
+      [&](idx_t i) { return offset + result_sel.get_index(i); });
+}
+
+template<typename T>
+void Describe(const ColumnSegment& segment, std::string& out) {
+  WideScan<T>{segment}.Describe(out);
+}
+
+template<typename T>
+WrittenPart Write(const PartRows& part, Encoder& encoder) {
+  const size_t count = part.rows.count;
+  std::vector<T> values;
+  values.reserve(count);
+  std::vector<uint8_t> any;
+  std::vector<uint32_t> nulls;
+  auto stats = duckdb::BaseStatistics::CreateEmpty(part.type);
+  constexpr bool kBounded = !std::is_same_v<T, duckdb::interval_t>;
+  duckdb::StatsWriter<std::conditional_t<kBounded, T, void>> writer;
+  if constexpr (kBounded) {
+    writer = duckdb::StatsWriter<T>{part.has_sum};
+  }
+  std::optional<T> last;
+  for (const auto& chunk : part.rows.chunks) {
+    SDB_ASSERT(chunk.data.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
+    const auto rows = chunk.data.size();
+    const auto* const from = duckdb::FlatVector::GetDataUnsafe<T>(chunk.data);
+    const auto& validity = duckdb::FlatVector::Validity(chunk.data);
+    for (idx_t i = 0; i < rows; ++i) {
+      if (validity.RowIsValid(i)) {
+        last = from[i];
+        if constexpr (kBounded) {
+          writer.UpdateMinMax(from[i]);
+        }
+      } else {
+        any.resize(count);
+        any[values.size()] = 1;
+        nulls.push_back(static_cast<uint32_t>(values.size()));
+      }
+      values.push_back(last.value_or(T{}));
+    }
+    if constexpr (kBounded) {
+      writer.AddRows(from, validity, 0, rows);
+    } else {
+      const auto valid = validity.CountValid(rows);
+      writer.AddValues(valid);
+      writer.AddNulls(rows - valid);
+    }
+  }
+  writer.Merge(stats);
+  size_t leading = 0;
+  while (leading != nulls.size() && nulls[leading] == leading) {
+    ++leading;
+  }
+  if (leading != count) {
+    std::fill_n(values.begin(), leading, values[leading]);
+  }
+  encoder.numbers.Configure(NumberConfigFor(part.compression));
+  auto& bytes = encoder.bytes;
+  bytes.push_back(byte_type{0});
+  const auto fields = WideFields<T>::Of(values);
+  fields.Put(bytes);
+  const size_t null_bytes =
+    nulls.empty() ? 0 : encoding::RowSetBytes(nulls, count);
+  auto nulls_in = nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet;
+  std::vector<uint64_t> numbers(count);
+  for (size_t field = 0; field != WideFields<T>::kFields; ++field) {
+    for (size_t i = 0; i != count; ++i) {
+      numbers[i] = fields.Field(values[i], field);
+    }
+    const auto written = encoder.numbers.Write<uint64_t>(
+      {
+        .values = numbers,
+        .any = any,
+        .any_bits = field == 0 ? 8 * static_cast<double>(null_bytes) : 0,
+      },
+      bytes);
+    if (field == 0 && written.holds_any) {
+      nulls_in = NullsIn::Values;
+    }
+  }
+  if (nulls_in == NullsIn::RowSet) {
+    encoding::WriteRowSet(nulls, count, bytes);
+  }
+  bytes.front() = static_cast<byte_type>(nulls_in);
+  return {Kind::Numbers, std::move(stats)};
+}
+
+template<typename T>
+constexpr ReadFunctions kRead{
+  .init_scan = InitScan<T>,
+  .scan = Scan<T>,
+  .select = Select<T>,
+  .scan_nulls = ScanNulls<T>,
+  .fetch_rows = FetchRows<T>,
+  .describe = Describe<T>,
+};
+
+template<typename T>
+constexpr Codec kCodec{
+  .kind = Kind::Numbers,
+  .tables = OnlyValues<kRead<T>>(),
+};
+
+}  // namespace
+
+const Codec* WideNumbersCodec(duckdb::PhysicalType physical) noexcept {
+  switch (physical) {
+    case duckdb::PhysicalType::INT128:
+      return &kCodec<duckdb::hugeint_t>;
+    case duckdb::PhysicalType::UINT128:
+      return &kCodec<duckdb::uhugeint_t>;
+    case duckdb::PhysicalType::INTERVAL:
+      return &kCodec<duckdb::interval_t>;
+    default:
+      return nullptr;
+  }
+}
+
+WrittenPart WriteWideNumbers(const PartRows& part, Encoder& encoder) {
+  switch (part.type.InternalType()) {
+    case duckdb::PhysicalType::INT128:
+      return Write<duckdb::hugeint_t>(part, encoder);
+    case duckdb::PhysicalType::UINT128:
+      return Write<duckdb::uhugeint_t>(part, encoder);
+    case duckdb::PhysicalType::INTERVAL:
+      return Write<duckdb::interval_t>(part, encoder);
+    default:
+      SDB_UNREACHABLE();
+  }
+}
+
+}  // namespace irs::codecs

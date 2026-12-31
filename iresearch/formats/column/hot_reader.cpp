@@ -26,7 +26,6 @@
 #include <optional>
 #include <utility>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/operator/comparison.hpp"
@@ -342,10 +341,6 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(StagedColumn&& column,
   }
   std::vector<ColumnBlockMeta> blocks;
   if (HasOwnBlocks(column.type)) {
-    const auto* codec =
-      codecs::GetCodec(duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
-                       column.type.InternalType());
-    SDB_ASSERT(codec);
     blocks.reserve(column.chunks.size());
     for (const auto& chunk : column.chunks) {
       blocks.push_back(ColumnBlockMeta{
@@ -353,7 +348,6 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(StagedColumn&& column,
                         ? stats->Get(column.type, chunk)
                         : duckdb::BaseStatistics::CreateUnknown(column.type),
         .tuple_count = chunk.count,
-        .codec = codec,
       });
     }
   }

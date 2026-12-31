@@ -69,15 +69,12 @@ class ColFilterVerify : public irs::detail::TableFilter {
     }
   }
 
-  irs::detail::PointRead PointReads() const noexcept final {
-    if (_score_state || _chain.Empty()) {
-      return irs::detail::PointRead::None;
-    }
-    return _chain.PointReads();
+  bool ReadsPoints() const noexcept final {
+    return !_score_state && !_chain.Empty() && _chain.ReadsPoints();
   }
 
   bool Admits(irs::doc_id_t doc) final {
-    if (PointReads() == irs::detail::PointRead::None) {
+    if (!ReadsPoints()) {
       return TableFilter::Admits(doc);
     }
     return _chain.AdmitRow(static_cast<uint32_t>(doc));

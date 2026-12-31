@@ -31,8 +31,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
-#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -42,6 +40,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/compression.hpp"
 #include "server/catalog/definition/references.hpp"
 #include "server/catalog/definition/tree.hpp"
 #include "server/catalog/names.hpp"
@@ -68,9 +67,9 @@ constexpr auto kTableOptions = std::to_array<TableOption>({
   {.name = kCompactionMaxSegmentsSetting, .alterable = true},
   {.name = kCompactionMaxSegmentsBytesSetting, .alterable = true},
   {.name = kCompactionFloorSegmentBytesSetting, .alterable = true},
+  {.name = kCompressionOption, .alterable = true},
   {.name = kSegmentMemoryMaxSetting},
   {.name = kRowGroupSizeSetting, .of_database = true},
-  {.name = kBlockSizeSetting, .of_database = true},
   {.name = kOptimizeTopKSetting},
 });
 
@@ -102,27 +101,12 @@ duckdb::Value CheckedOption(duckdb::ClientContext& context,
     search::ParseScorerExpression(nullptr, scorer.GetValue<std::string>());
     return scorer;
   }
+  if (name == kCompressionOption) {
+    const auto text = value.CastAs(context, duckdb::LogicalType::VARCHAR);
+    return duckdb::Value{
+      NameOf(CompressionNamed(duckdb::StringValue::Get(text)))};
+  }
   return connector::ValidateSetting(context, name, value);
-}
-
-irs::containers::FlatHashSet<duckdb::PhysicalType> LeafTypes(
-  const duckdb::LogicalType& type) {
-  irs::containers::FlatHashSet<duckdb::PhysicalType> leaves;
-  const auto collect = [&](this const auto& self,
-                           const duckdb::LogicalType& of) -> void {
-    bool leaf = true;
-    duckdb::TypeVisitor::AnyChild(
-      of, [&](std::string_view, const duckdb::LogicalType& child) {
-        leaf = false;
-        self(child);
-        return false;
-      });
-    if (leaf) {
-      leaves.insert(of.InternalType());
-    }
-  };
-  collect(type);
-  return leaves;
 }
 
 void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
@@ -228,43 +212,6 @@ void CheckColumnIsNew(const Object& table, std::string_view name) {
   }
 }
 
-void CheckCodec(std::string_view column, const duckdb::LogicalType& type,
-                duckdb::CompressionType codec, uint32_t level) {
-  const auto name =
-    absl::AsciiStrToLower(duckdb::CompressionTypeToString(codec));
-  if (!irs::codecs::IsCodec(codec)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Column \"", column, "\": unknown compression '", name, "'"));
-  }
-  if (const uint32_t max = irs::codecs::MaxLevel(codec); level > max) {
-    if (max == 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("Column \"", column, "\": compression '", name,
-                              "' takes no compression_level"));
-    }
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Column \"", column, "\": compression_level ", level,
-              " is out of range for '", name, "' (1 to ", max, ")"));
-  }
-  if (codec == duckdb::CompressionType::COMPRESSION_AUTO) {
-    return;
-  }
-  const auto leaves = LeafTypes(type);
-  if (leaves.empty() ||
-      !absl::c_all_of(leaves, [&](duckdb::PhysicalType physical) {
-        return irs::codecs::Writes(codec, physical);
-      })) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                    ERR_MSG("Can't compress column \"", column,
-                            "\" with type '", type.ToString(), "' (physical: ",
-                            magic_enum::enum_name(type.InternalType()),
-                            ") using compression type '",
-                            duckdb::CompressionTypeToString(codec), "'"));
-  }
-}
-
 std::string FreeRelationName(const Change& change, Oid schema,
                              std::string_view stem) {
   const auto& after = change.After();
@@ -349,7 +296,8 @@ void RenameConstraint(Change& change, const Object& table,
 
 void TakeSessionValue(duckdb::ClientContext& context, Options& options,
                       std::string_view name) {
-  const auto setting = name == kBlockSizeSetting ? "default_block_size" : name;
+  const auto setting =
+    name == kCompressionOption ? kDefaultTableCompressionSetting : name;
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(setting);
   duckdb::Value value;
   if (option && name != kOptimizeTopKSetting &&

@@ -1,0 +1,1385 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/utils/encoding/numbers.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/bits/prefix_sum.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/encoding/expand_runs.hpp"
+#include "iresearch/utils/encoding/kept_entries.hpp"
+#include "iresearch/utils/encoding/packed_block.hpp"
+#include "iresearch/utils/encoding/pivot_tree.hpp"
+
+namespace irs::encoding {
+namespace {
+
+inline constexpr size_t kLaneBytes = kBlockRows / 8;
+inline constexpr size_t kPackedAlone = 8;
+
+template<unsigned kLog2>
+using WordOf = std::conditional_t<
+  kLog2 == 0, uint8_t,
+  std::conditional_t<kLog2 == 1, uint16_t,
+                     std::conditional_t<kLog2 == 2, uint32_t, uint64_t>>>;
+
+template<typename U, typename F>
+IRS_FORCE_INLINE decltype(auto) WithWord(unsigned log2, F&& f) {
+  if (log2 == 0) {
+    return f.template operator()<uint8_t>();
+  }
+  if constexpr (sizeof(U) >= 2) {
+    if (log2 == 1) {
+      return f.template operator()<uint16_t>();
+    }
+  }
+  if constexpr (sizeof(U) >= 4) {
+    if (log2 == 2) {
+      return f.template operator()<uint32_t>();
+    }
+  }
+  if constexpr (sizeof(U) == 8) {
+    return f.template operator()<uint64_t>();
+  }
+  SDB_UNREACHABLE();
+}
+
+void ClearFrom(size_t rows, uint64_t* mask) noexcept {
+  if (rows != kBlockRows) {
+    mask[rows / 64] &= (uint64_t{1} << rows % 64) - 1;
+    std::fill(mask + rows / 64 + 1, mask + kMaskWords, 0);
+  }
+}
+
+void KeepRuns(const uint16_t* starts, size_t count, const uint64_t* kept,
+              size_t rows, uint64_t* mask) noexcept {
+  std::fill_n(mask, kMaskWords, 0);
+  size_t from = 0;
+  for (size_t run = 0; run <= count; ++run) {
+    const size_t to = run == count ? rows : starts[run];
+    if ((kept[run / 64] >> run % 64 & 1) != 0) {
+      for (size_t at = from; at < to;) {
+        const size_t end = std::min(to, at / 64 * 64 + 64);
+        const uint64_t bits = ~uint64_t{0} >> (64 - (end - at));
+        mask[at / 64] |= bits << at % 64;
+        at = end;
+      }
+    }
+    from = to;
+  }
+}
+
+constexpr uint64_t Ones(unsigned bits) noexcept {
+  return bits == 0 ? 0 : ~uint64_t{0} >> (64 - bits);
+}
+
+template<typename U>
+ValueRange<U> RangeUpTo(U least, unsigned __int128 rise, U bias) noexcept {
+  constexpr U kMost = std::numeric_limits<U>::max();
+  const U most =
+    rise > static_cast<U>(kMost - least) ? kMost : static_cast<U>(least + rise);
+  return {static_cast<U>(least + bias), static_cast<U>(most + bias)};
+}
+
+template<typename W>
+struct StepRange {
+  int64_t least = 0;
+  int64_t most = 0;
+
+  void Add(W low, unsigned bits) noexcept {
+    using Signed = std::make_signed_t<W>;
+    const __int128 from = static_cast<Signed>(low);
+    const __int128 to = from + Ones(bits);
+    least = std::min(least, static_cast<int64_t>(from));
+    most = std::max(most, static_cast<int64_t>(std::min<__int128>(
+                            to, std::numeric_limits<Signed>::max())));
+  }
+
+  template<typename U>
+  bool Values(U first, size_t rows, U bias,
+              ValueRange<U>& range) const noexcept {
+    using Signed = std::make_signed_t<W>;
+    __int128 down = static_cast<__int128>(least) * (rows - 1);
+    __int128 up = static_cast<__int128>(most) * (rows - 1);
+    if (down < std::numeric_limits<Signed>::min() ||
+        up > std::numeric_limits<Signed>::max()) {
+      if constexpr (std::is_same_v<U, W>) {
+        return false;
+      }
+      down = std::numeric_limits<Signed>::min();
+      up = std::numeric_limits<Signed>::max();
+    }
+    if (-down > first || up > static_cast<U>(~first)) {
+      return false;
+    }
+    range = {static_cast<U>(first + down + bias),
+             static_cast<U>(first + up + bias)};
+    return true;
+  }
+};
+
+template<typename W, typename U>
+IRS_FORCE_INLINE void WidenAdd(const W* IRS_RESTRICT in, size_t count, U base,
+                               U* IRS_RESTRICT out) noexcept {
+  for (size_t i = 0; i != count; ++i) {
+    out[i] = static_cast<U>(base + in[i]);
+  }
+}
+
+class PackedData {
+ public:
+  const byte_type* Open(const byte_type* in, size_t blocks) noexcept {
+    return _offsets.Open(in, blocks + 1);
+  }
+
+  const byte_type* SetData(const byte_type* data, size_t size) noexcept {
+    _data = data;
+    const size_t blocks = BlocksOf(size);
+    if (blocks == 0) {
+      return data;
+    }
+    const auto last = Block(blocks - 1);
+    return last.data +
+           bitpack::PackedBytes(RowsOf(blocks - 1, size), last.bits);
+  }
+
+  struct Place {
+    const byte_type* data;
+    unsigned bits;
+  };
+
+  IRS_FORCE_INLINE Place Block(size_t block) const noexcept {
+    const uint64_t first = _offsets[block];
+    return {_data + first * kLaneBytes,
+            static_cast<unsigned>(_offsets[block + 1] - first)};
+  }
+
+ private:
+  PackedLine _offsets;
+  const byte_type* _data = nullptr;
+};
+
+class Exceptions {
+ public:
+  const byte_type* Open(const byte_type* in, size_t size) noexcept {
+    in = _rows.Open(in, size);
+    return _highs.Open(in, _rows.Size());
+  }
+
+  bool Any() const noexcept { return _rows.Size() != 0; }
+
+  template<typename F>
+  IRS_FORCE_INLINE void Visit(size_t block, F&& visit) const noexcept {
+    const auto place = _rows.Locate(block);
+    if (place.count == 0) {
+      return;
+    }
+    uint16_t rows[kBlockRows];
+    _rows.List(block, place, rows);
+    for (size_t i = 0; i != place.count; ++i) {
+      visit(rows[i], _highs[place.before + i]);
+    }
+  }
+
+  uint64_t At(size_t index) const noexcept {
+    return _rows.Contains(index) ? _highs[_rows.Rank(index)] : 0;
+  }
+
+ private:
+  RowSet _rows;
+  PackedLine _highs;
+};
+
+template<typename U>
+class LineNumbers final : public Numbers<U> {
+ public:
+  LineNumbers(PartCursor& in, size_t size, U bias)
+    : Numbers<U>{size}, _bias{bias} {
+    in.at = _line.Open(in.at, size);
+  }
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const auto first = At(block * kBlockRows);
+    const auto step = static_cast<U>(_line[1] - _line[0]);
+    for (size_t i = 0; i != rows; ++i) {
+      out[i] = static_cast<U>(first + static_cast<U>(i) * step);
+    }
+  }
+
+  U At(size_t index) final { return static_cast<U>(_line[index] + _bias); }
+
+  size_t AloneRows() const noexcept final { return kBlockRows; }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    const size_t first = block * kBlockRows;
+    range = {At(first), At(first + RowsOf(block, this->Size()) - 1)};
+    return true;
+  }
+
+  void Describe(std::string& out) const final {
+    out += "line";
+  }
+
+ private:
+  PackedLine _line;
+  U _bias;
+};
+
+template<typename U, typename W>
+class PackedNumbers final : public Numbers<U> {
+ public:
+  PackedNumbers(PartCursor& in, size_t size, bool patched, U bias)
+    : Numbers<U>{size}, _bias{bias} {
+    const size_t blocks = BlocksOf(size);
+    in.at = _packed.Open(in.at, blocks);
+    in.at = _bases.Open(in.at, blocks);
+    if (patched) {
+      in.at = _exceptions.Open(in.at, size);
+    }
+    in.Align();
+    in.at = _packed.SetData(in.at, size);
+  }
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const auto [data, bits] = _packed.Block(block);
+    const auto base = static_cast<U>(_bases[block] + _bias);
+    if constexpr (std::is_same_v<U, W>) {
+      bitpack::UnpackBlock<U>(data, rows, bits, base, out);
+    } else {
+      alignas(64) W values[kBlockRows];
+      bitpack::UnpackBlock<W>(data, rows, bits, 0, values);
+      WidenAdd(values, rows, base, out);
+    }
+    if (_exceptions.Any()) {
+      _exceptions.Visit(block, [&](size_t row, uint64_t high) IRS_FORCE_INLINE {
+        out[row] = static_cast<U>(out[row] + (high << bits));
+      });
+    }
+  }
+
+  U At(size_t index) final {
+    const size_t block = index / kBlockRows;
+    const auto [data, bits] = _packed.Block(block);
+    uint64_t value =
+      _bases[block] + _bias + bitpack::BlockValue<W>(data, RowsOf(block, this->Size()),
+                                             bits, index % kBlockRows);
+    if (_exceptions.Any()) {
+      value += _exceptions.At(index) << bits;
+    }
+    return static_cast<U>(value);
+  }
+
+  size_t AloneRows() const noexcept final {
+    return _exceptions.Any() ? 1 : kPackedAlone;
+  }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    if (_exceptions.Any()) {
+      return false;
+    }
+    range = RangeUpTo(static_cast<U>(_bases[block]),
+                      Ones(_packed.Block(block).bits), _bias);
+    return true;
+  }
+
+  void Describe(std::string& out) const final {
+    absl::StrAppend(&out, "packed", _exceptions.Any() ? "+patch" : "");
+  }
+
+ private:
+  PackedData _packed;
+  PackedLine _bases;
+  Exceptions _exceptions;
+  U _bias;
+};
+
+template<typename U, typename W>
+class DeltaNumbers final : public Numbers<U> {
+ public:
+  DeltaNumbers(PartCursor& in, size_t size, bool patched, U bias)
+    : Numbers<U>{size}, _bias{bias} {
+    const size_t blocks = BlocksOf(size);
+    in.at = _packed.Open(in.at, blocks);
+    in.at = _firsts.Open(in.at, blocks);
+    in.at = _least.Open(in.at, blocks);
+    if (patched) {
+      in.at = _exceptions.Open(in.at, size);
+    }
+    in.Align();
+    in.at = _packed.SetData(in.at, size);
+  }
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const auto [data, bits] = _packed.Block(block);
+    const auto first = static_cast<U>(_firsts[block] + _bias);
+    const auto least = static_cast<W>(_least[block]);
+    if constexpr (std::is_same_v<U, W>) {
+      bitpack::UnpackSteps<U>(data, rows, bits, first, least, out);
+    } else {
+      using Signed = std::make_signed_t<W>;
+      alignas(64) W values[kBlockRows];
+      bitpack::UnpackSteps<W>(data, rows, bits, 0, least, values);
+      WidenAdd(reinterpret_cast<const Signed*>(values), rows, first, out);
+    }
+    if (_exceptions.Any()) {
+      U rise = 0;
+      size_t from = 0;
+      const auto lift = [&](size_t to) IRS_FORCE_INLINE {
+        for (size_t i = from; i < to; ++i) {
+          out[i] = static_cast<U>(out[i] + rise);
+        }
+        from = to;
+      };
+      _exceptions.Visit(block, [&](size_t row, uint64_t high) IRS_FORCE_INLINE {
+        lift(row);
+        rise = static_cast<U>(rise + (high << bits));
+      });
+      if (rise != 0) {
+        lift(rows);
+      }
+    }
+  }
+
+  U At(size_t index) final {
+    alignas(64) U values[kBlockRows];
+    Read(index / kBlockRows, values);
+    return values[index % kBlockRows];
+  }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    if (_exceptions.Any()) {
+      return false;
+    }
+    StepRange<W> steps;
+    steps.Add(static_cast<W>(_least[block]), _packed.Block(block).bits);
+    return steps.Values(static_cast<U>(_firsts[block]),
+                        RowsOf(block, this->Size()), _bias, range);
+  }
+
+  void Describe(std::string& out) const final {
+    absl::StrAppend(&out, "delta", _exceptions.Any() ? "+patch" : "");
+  }
+
+ private:
+  PackedData _packed;
+  PackedLine _firsts;
+  PackedLine _least;
+  Exceptions _exceptions;
+  U _bias;
+};
+
+template<typename U, typename W, bool kDelta>
+class BinNumbers final : public Numbers<U> {
+ public:
+  BinNumbers(PartCursor& in, size_t size, U bias)
+    : Numbers<U>{size}, _bias{bias} {
+    const size_t blocks = BlocksOf(size);
+    const byte_type head = *in.at++;
+    const size_t bins = size_t{head} % 16 + 1;
+    _holds_nulls = (head & 32) != 0;
+    const size_t used = bins - (_holds_nulls ? 1 : 0);
+    _coded = (head & 16) != 0;
+    _null_bin = static_cast<uint8_t>(bins - 1);
+    _id_bits = static_cast<unsigned>(std::bit_width(bins - 1));
+    if (_coded) {
+      in.at = _tree.Open(in.at, bins);
+    }
+    PackedLine line;
+    in.at = line.Open(in.at, bins);
+    std::array<W, kMostBins> lows;
+    for (size_t bin = 0; bin != bins; ++bin) {
+      lows[bin] = static_cast<W>(line[bin]);
+    }
+    _table.Set({lows.data(), bins}, {in.at, bins});
+    if constexpr (!kDelta) {
+      _least = *std::min_element(lows.begin(), lows.begin() + used);
+    }
+    for (size_t bin = 0; bin != used; ++bin) {
+      if constexpr (kDelta) {
+        _steps.Add(lows[bin], in.at[bin]);
+      } else {
+        _rise = std::max(_rise, uint64_t{lows[bin]} - _least + Ones(in.at[bin]));
+      }
+    }
+    in.at += bins;
+    in.at = _bases.Open(in.at, blocks);
+    _data = _offsets.Open(in.at, blocks + 1);
+    in.at = _data + _offsets[blocks];
+  }
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    alignas(64) uint8_t ids[kBlockRows + 64];
+    const auto* in = _data + _offsets[block];
+    const size_t bit = ReadIds(in, rows, ids);
+    const auto base = static_cast<U>(_bases[block] + _bias);
+    alignas(64) W values[kBlockRows];
+    _table.Join(in, bit, rows, ids, values);
+    if constexpr (kDelta) {
+      values[0] = 0;
+      PrefixSum<W, W, true>(reinterpret_cast<const uint8_t*>(values), rows, W{0},
+                            W{0}, values);
+      using Signed = std::make_signed_t<W>;
+      WidenAdd(reinterpret_cast<const Signed*>(values), rows, base, out);
+    } else {
+      WidenAdd(values, rows, base, out);
+    }
+  }
+
+  U At(size_t index) final {
+    const size_t block = index / kBlockRows;
+    const size_t at = index % kBlockRows;
+    if constexpr (kDelta) {
+      alignas(64) U values[kBlockRows];
+      Read(block, values);
+      return values[at];
+    }
+    alignas(64) uint8_t ids[kBlockRows + 64];
+    const auto* in = _data + _offsets[block];
+    const size_t bit = ReadIds(in, RowsOf(block, this->Size()), ids);
+    return static_cast<U>(
+      static_cast<U>(_bases[block] + _bias) +
+      _table.Value(in, bit + _table.BitsBefore(ids, at), ids[at]));
+  }
+
+  size_t AloneRows() const noexcept final { return kDelta ? 0 : 1; }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    const auto base = static_cast<U>(_bases[block]);
+    if constexpr (kDelta) {
+      return _steps.Values(base, RowsOf(block, this->Size()), _bias, range);
+    } else {
+      range = RangeUpTo(static_cast<U>(base + _least), _rise, _bias);
+      return true;
+    }
+  }
+
+  void Nulls(size_t block, uint64_t* mask) final {
+    alignas(64) uint8_t ids[kBlockRows + 64];
+    const size_t rows = RowsOf(block, this->Size());
+    ReadIds(_data + _offsets[block], rows, ids);
+    for (size_t first = 0; first < rows; first += 64) {
+      mask[first / 64] =
+        simd::MoveMask(simd::Load<simd::U8x64>(ids + first) == _null_bin);
+    }
+  }
+
+  void Describe(std::string& out) const final {
+    absl::StrAppend(&out, kDelta ? "delta+" : "", _coded ? "coded" : "bins",
+                    size_t{_null_bin} + 1, _holds_nulls ? "+null" : "");
+  }
+
+ private:
+  size_t ReadIds(const byte_type* in, size_t rows, uint8_t* ids) const noexcept {
+    if (_coded) {
+      return _tree.Unpack(in, 0, rows, ids);
+    }
+    bitpack::UnpackBlock<uint8_t>(in, rows, _id_bits, 0, ids);
+    return 8 * bitpack::PackedBytes(rows, _id_bits);
+  }
+
+  BinTable<W> _table;
+  PivotTree _tree;
+  PackedLine _bases;
+  PackedLine _offsets;
+  const byte_type* _data = nullptr;
+  StepRange<W> _steps;
+  uint64_t _rise = 0;
+  W _least = 0;
+  unsigned _id_bits = 0;
+  uint8_t _null_bin = 0;
+  bool _holds_nulls = false;
+  bool _coded = false;
+  U _bias;
+};
+
+template<typename U>
+class RunNumbers final : public Numbers<U> {
+ public:
+  RunNumbers(PartCursor& in, size_t size, U bias)
+    : Numbers<U>{size}, _values{Open(in, size, bias)} {}
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const auto place = _starts.Locate(block);
+    U values[kBlockRows + 16];
+    _values.Copy(place.before, place.count + 1, values);
+    if (place.count > kFewRuns) {
+      uint64_t mask[kMaskWords];
+      _starts.Mask(block, place, mask);
+      ExpandRuns(mask, values, rows, out);
+      return;
+    }
+    uint16_t starts[kBlockRows + 1];
+    _starts.List(block, place, starts);
+    starts[place.count] = static_cast<uint16_t>(rows);
+    size_t from = 0;
+    for (size_t run = 0; run <= place.count; ++run) {
+      const size_t to = starts[run];
+      std::fill(out + from, out + to, values[run]);
+      from = to;
+    }
+  }
+
+  U At(size_t index) final { return _values->At(_starts.Rank(index + 1)); }
+
+  size_t AloneRows() const noexcept final { return 1; }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    const auto place = _starts.Locate(block);
+    if (place.count != 0) {
+      return false;
+    }
+    range.least = range.most = Value(place.before);
+    return true;
+  }
+
+  bool Filter(size_t block, KeepValues<U> keep, uint64_t* mask) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const auto place = _starts.Locate(block);
+    if (place.count * 4 > rows) {
+      return false;
+    }
+    U values[kBlockRows + 16];
+    uint16_t starts[kBlockRows + 1];
+    uint64_t kept[kMaskWords + 1];
+    _values.Copy(place.before, place.count + 1, values);
+    _starts.List(block, place, starts);
+    keep(values, place.count + 1, kept);
+    KeepRuns(starts, place.count, kept, rows, mask);
+    return true;
+  }
+
+  void Describe(std::string& out) const final {
+    out += "runs(";
+    _values->Describe(out);
+    out += ")";
+  }
+
+ private:
+  static constexpr size_t kFewRuns = 24;
+
+  NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
+    in.at = _starts.Open(in.at, size);
+    return OpenNumbers<U>(in, _starts.Size() + 1, bias);
+  }
+
+  U Value(size_t run) {
+    return _values.Block(run / kBlockRows)[run % kBlockRows];
+  }
+
+  RowSet _starts;
+  NumberCursor<U> _values;
+};
+
+template<typename U>
+class NumberTable {
+ public:
+  void Open(PartCursor& in, size_t size, U bias) {
+    _size = size;
+    _stored = OpenNumbers<U>(in, size, bias);
+  }
+
+  size_t Size() const noexcept { return _size; }
+
+  const Numbers<U>& Stored() const noexcept { return *_stored; }
+
+  const U* Entries() {
+    if (_entries.empty()) {
+      _entries.resize(BlocksOf(_size) * kBlockRows);
+      for (size_t block = 0; block != BlocksOf(_size); ++block) {
+        _stored->Read(block, _entries.data() + block * kBlockRows);
+      }
+    }
+    return _entries.data();
+  }
+
+  U At(size_t entry) {
+    return _entries.empty() ? _stored->At(entry) : _entries[entry];
+  }
+
+ private:
+  size_t _size = 0;
+  NumbersPtr<U> _stored;
+  ScratchVector<U> _entries;
+};
+
+template<typename U, typename C>
+class DictionaryNumbers final : public Numbers<U> {
+ public:
+  DictionaryNumbers(PartCursor& in, size_t size, bool sorted, U bias)
+    : Numbers<U>{size}, _sorted{sorted} {
+    const size_t entries = vread<uint64_t>(in.at);
+    _table.Open(in, entries, bias);
+    _codes = OpenNumbers<C>(in, size);
+  }
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const U* entries = _table.Entries();
+    alignas(64) C codes[kBlockRows];
+    _codes->Read(block, codes);
+    for (size_t i = 0; i != rows; ++i) {
+      out[i] = entries[codes[i]];
+    }
+  }
+
+  U At(size_t index) final { return _table.At(_codes->At(index)); }
+
+  size_t AloneRows() const noexcept final { return _codes->AloneRows(); }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    ValueRange<C> codes;
+    if (!_codes->Bounds(block, codes) ||
+        (!_sorted && codes.least != codes.most)) {
+      return false;
+    }
+    const size_t last = std::min<size_t>(codes.most, _table.Size() - 1);
+    range = {_table.At(codes.least), _table.At(last)};
+    return true;
+  }
+
+  bool Filter(size_t block, KeepValues<U> keep, uint64_t* mask) final {
+    if (!_kept.Known()) {
+      if (_table.Size() > this->Size() / 4) {
+        return false;
+      }
+      const size_t entries = _table.Size();
+      std::vector<uint64_t> mask(entries / 64 + 1);
+      keep(_table.Entries(), entries, mask.data());
+      _kept.Set(std::move(mask), entries);
+    }
+    std::fill_n(mask, kMaskWords, 0);
+    if (_kept.None()) {
+      return true;
+    }
+    const auto by_code = [&](const C* codes, size_t count, uint64_t* kept) {
+      _kept.Mask(codes, count, kept);
+    };
+    if (!_codes->Filter(block, by_code, mask)) {
+      alignas(64) C codes[kBlockRows];
+      _codes->Read(block, codes);
+      _kept.Mask(codes, RowsOf(block, this->Size()), mask);
+    }
+    return true;
+  }
+
+  void Nulls(size_t block, uint64_t* mask) final { _codes->Nulls(block, mask); }
+
+  void Describe(std::string& out) const final {
+    absl::StrAppend(&out, _sorted ? "dict" : "often", _table.Size(), "(");
+    _table.Stored().Describe(out);
+    out += ", ";
+    _codes->Describe(out);
+    out += ")";
+  }
+
+ private:
+  NumberTable<U> _table;
+  KeptEntries _kept;
+  NumbersPtr<C> _codes;
+  bool _sorted;
+};
+
+template<typename U, typename H, typename L>
+class CutNumbers final : public Numbers<U> {
+ public:
+  CutNumbers(PartCursor& in, size_t size, U bias) : Numbers<U>{size} {
+    _unit = static_cast<U>(vread<uint64_t>(in.at));
+    _least = static_cast<U>(vread<uint64_t>(in.at));
+    _base = static_cast<U>(_least + bias);
+    _high = OpenNumbers<H>(in, size);
+    _low = OpenNumbers<L>(in, size);
+  }
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    alignas(64) H high[kBlockRows];
+    alignas(64) L low[kBlockRows];
+    _high->Read(block, high);
+    _low->Read(block, low);
+    if (std::has_single_bit(_unit)) {
+      const auto shift = static_cast<unsigned>(std::countr_zero(_unit));
+      for (size_t i = 0; i != rows; ++i) {
+        out[i] =
+          static_cast<U>((static_cast<U>(high[i]) << shift) + low[i] + _base);
+      }
+    } else {
+      for (size_t i = 0; i != rows; ++i) {
+        out[i] =
+          static_cast<U>(static_cast<U>(high[i]) * _unit + low[i] + _base);
+      }
+    }
+  }
+
+  U At(size_t index) final {
+    return static_cast<U>(static_cast<U>(_high->At(index)) * _unit +
+                          _low->At(index) + _base);
+  }
+
+  size_t AloneRows() const noexcept final {
+    return std::min(_high->AloneRows(), _low->AloneRows());
+  }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    ValueRange<H> high;
+    if (!_high->Bounds(block, high)) {
+      return false;
+    }
+    const auto from = static_cast<U>(static_cast<U>(high.least) * _unit);
+    const auto rise =
+      (static_cast<unsigned __int128>(high.most - high.least) + 1) * _unit - 1;
+    range = RangeUpTo(static_cast<U>(_least + from), rise,
+                      static_cast<U>(_base - _least));
+    return true;
+  }
+
+  void Nulls(size_t block, uint64_t* mask) final { _high->Nulls(block, mask); }
+
+  void Describe(std::string& out) const final {
+    absl::StrAppend(&out, "cut", uint64_t{_unit}, "(");
+    _high->Describe(out);
+    out += ", ";
+    _low->Describe(out);
+    out += ")";
+  }
+
+ private:
+  U _unit = 0;
+  U _least = 0;
+  U _base = 0;
+  NumbersPtr<H> _high;
+  NumbersPtr<L> _low;
+};
+
+template<typename U>
+class PatchNumbers final : public Numbers<U> {
+ public:
+  PatchNumbers(PartCursor& in, size_t size, U bias)
+    : Numbers<U>{size}, _values{Open(in, size, bias)} {
+    _inner = OpenNumbers<U>(in, size, bias);
+  }
+
+  void Read(size_t block, U* out) final {
+    _inner->Read(block, out);
+    const auto place = _rows.Locate(block);
+    if (place.count == 0) {
+      return;
+    }
+    uint16_t rows[kBlockRows];
+    U values[kBlockRows];
+    _rows.List(block, place, rows);
+    _values.Copy(place.before, place.count, values);
+    for (size_t i = 0; i != place.count; ++i) {
+      out[rows[i]] = values[i];
+    }
+  }
+
+  U At(size_t index) final {
+    return _rows.Contains(index) ? _values->At(_rows.Rank(index))
+                                 : _inner->At(index);
+  }
+
+  size_t AloneRows() const noexcept final {
+    return std::min<size_t>(_inner->AloneRows(), 1);
+  }
+
+  bool Filter(size_t block, KeepValues<U> keep, uint64_t* mask) final {
+    ValueRange<U> range;
+    if (!_inner->Bounds(block, range) || range.least != range.most) {
+      return false;
+    }
+    const size_t rows = RowsOf(block, this->Size());
+    const auto place = _rows.Locate(block);
+    uint64_t usual[1];
+    keep(&range.least, 1, usual);
+    std::fill_n(mask, kMaskWords, (usual[0] & 1) != 0 ? ~uint64_t{0} : 0);
+    if (place.count != 0) {
+      uint16_t at[kBlockRows];
+      U values[kBlockRows];
+      uint64_t kept[kMaskWords];
+      _rows.List(block, place, at);
+      _values.Copy(place.before, place.count, values);
+      keep(values, place.count, kept);
+      for (size_t i = 0; i != place.count; ++i) {
+        const uint64_t bit = uint64_t{1} << at[i] % 64;
+        auto& word = mask[at[i] / 64];
+        word = (kept[i / 64] >> i % 64 & 1) != 0 ? word | bit : word & ~bit;
+      }
+    }
+    ClearFrom(rows, mask);
+    return true;
+  }
+
+  void Describe(std::string& out) const final {
+    out += "usual(";
+    _inner->Describe(out);
+    out += ", ";
+    _values->Describe(out);
+    out += ")";
+  }
+
+ private:
+  NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
+    in.at = _rows.Open(in.at, size);
+    return OpenNumbers<U>(in, _rows.Size(), bias);
+  }
+
+  RowSet _rows;
+  NumberCursor<U> _values;
+  NumbersPtr<U> _inner;
+};
+
+template<typename U, typename W>
+class ScaleNumbers final : public Numbers<U> {
+ public:
+  ScaleNumbers(PartCursor& in, size_t size, U bias) : Numbers<U>{size} {
+    _least = static_cast<U>(vread<uint64_t>(in.at));
+    _base = static_cast<U>(_least + bias);
+    _factor = static_cast<U>(vread<uint64_t>(in.at));
+    _inner = OpenNumbers<W>(in, size);
+  }
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    alignas(64) W values[kBlockRows];
+    _inner->Read(block, values);
+    for (size_t i = 0; i != rows; ++i) {
+      out[i] = static_cast<U>(_base + static_cast<U>(values[i]) * _factor);
+    }
+  }
+
+  U At(size_t index) final {
+    return static_cast<U>(_base +
+                          static_cast<U>(_inner->At(index)) * _factor);
+  }
+
+  size_t AloneRows() const noexcept final { return _inner->AloneRows(); }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    ValueRange<W> inner;
+    if (!_inner->Bounds(block, inner)) {
+      return false;
+    }
+    const auto from = static_cast<U>(static_cast<U>(inner.least) * _factor);
+    const auto rise =
+      static_cast<unsigned __int128>(inner.most - inner.least) * _factor;
+    range = RangeUpTo(static_cast<U>(_least + from), rise,
+                      static_cast<U>(_base - _least));
+    return true;
+  }
+
+  void Nulls(size_t block, uint64_t* mask) final { _inner->Nulls(block, mask); }
+
+  void Describe(std::string& out) const final {
+    absl::StrAppend(&out, "scale", uint64_t{_factor}, "(");
+    _inner->Describe(out);
+    out += ")";
+  }
+
+ private:
+  U _least = 0;
+  U _base = 0;
+  U _factor = 0;
+  NumbersPtr<W> _inner;
+};
+
+template<typename U>
+class StrideNumbers final : public Numbers<U> {
+ public:
+  StrideNumbers(PartCursor& in, size_t size, U bias)
+    : Numbers<U>{size}, _bias{bias} {
+    _stride = size_t{*in.at++} + 1;
+    _least = static_cast<U>(vread<uint64_t>(in.at));
+    in.at = _firsts.Open(in.at, BlocksOf(size) * _stride);
+    _steps = OpenNumbers<U>(in, size);
+  }
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    _steps->Read(block, out);
+    const size_t firsts = std::min(rows, _stride);
+    for (size_t i = 0; i != firsts; ++i) {
+      out[i] = static_cast<U>(_firsts[block * _stride + i] + _bias);
+    }
+    for (size_t i = firsts; i != rows; ++i) {
+      out[i] = static_cast<U>(out[i] + out[i - _stride] + _least);
+    }
+  }
+
+  U At(size_t index) final {
+    alignas(64) U values[kBlockRows];
+    Read(index / kBlockRows, values);
+    return values[index % kBlockRows];
+  }
+
+  void Describe(std::string& out) const final {
+    absl::StrAppend(&out, "stride", _stride, "(");
+    _steps->Describe(out);
+    out += ")";
+  }
+
+ private:
+  size_t _stride = 0;
+  U _least = 0;
+  PackedLine _firsts;
+  NumbersPtr<U> _steps;
+  U _bias;
+};
+
+template<typename U, typename C>
+class ListNumbers final : public Numbers<U> {
+ public:
+  ListNumbers(PartCursor& in, size_t size, U bias)
+    : Numbers<U>{size}, _entries{Open(in, size, bias)} {
+    _index = OpenNumbers<C>(in, size);
+  }
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const size_t first = _ends[block];
+    U entries[kBlockRows];
+    alignas(64) C index[kBlockRows];
+    _entries.Copy(first, _ends[block + 1] - first, entries);
+    _index->Read(block, index);
+    for (size_t i = 0; i != rows; ++i) {
+      out[i] = entries[index[i]];
+    }
+  }
+
+  U At(size_t index) final {
+    return _entries->At(_ends[index / kBlockRows] + _index->At(index));
+  }
+
+  size_t AloneRows() const noexcept final {
+    return std::min<size_t>(_index->AloneRows(), 1);
+  }
+
+  void Nulls(size_t block, uint64_t* mask) final { _index->Nulls(block, mask); }
+
+  void Describe(std::string& out) const final {
+    out += "lists(";
+    _entries->Describe(out);
+    out += ", ";
+    _index->Describe(out);
+    out += ")";
+  }
+
+ private:
+  NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
+    const size_t blocks = BlocksOf(size);
+    in.at = _ends.Open(in.at, blocks + 1);
+    return OpenNumbers<U>(in, _ends[blocks], bias);
+  }
+
+  PackedLine _ends;
+  NumberCursor<U> _entries;
+  NumbersPtr<C> _index;
+};
+
+template<typename U>
+class RunAtNumbers final : public Numbers<U> {
+ public:
+  RunAtNumbers(PartCursor& in, size_t size, U bias)
+    : Numbers<U>{size},
+      _starts{OpenStarts(in, size)},
+      _values{OpenNumbers<U>(in, _runs, bias)} {}
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const size_t first = _before[block];
+    const size_t more = _before[block + 1] - first;
+    uint32_t starts[kBlockRows + 1];
+    U values[kBlockRows + 16];
+    _starts.Copy(first + 1, more, starts);
+    _values.Copy(first, more + 1, values);
+    if (more > kFewRuns) {
+      uint64_t mask[kMaskWords + 1] = {};
+      for (size_t run = 0; run != more; ++run) {
+        const size_t at = starts[run] - block * kBlockRows;
+        mask[at / 64] |= uint64_t{1} << at % 64;
+      }
+      ExpandRuns(mask, values, rows, out);
+      return;
+    }
+    size_t from = 0;
+    for (size_t run = 0; run != more; ++run) {
+      const size_t to = std::min(starts[run] - block * kBlockRows, rows);
+      std::fill(out + from, out + to, values[run]);
+      from = to;
+    }
+    std::fill(out + from, out + rows, values[more]);
+  }
+
+  U At(size_t index) final {
+    const size_t block = index / kBlockRows;
+    size_t low = _before[block];
+    size_t high = _before[block + 1];
+    while (low != high) {
+      const size_t middle = low + (high - low + 1) / 2;
+      if (_starts->At(middle) <= index) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return _values->At(low);
+  }
+
+  size_t AloneRows() const noexcept final { return 1; }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    const size_t run = _before[block];
+    if (run != _before[block + 1]) {
+      return false;
+    }
+    range.least = range.most =
+      _values.Block(run / kBlockRows)[run % kBlockRows];
+    return true;
+  }
+
+  bool Filter(size_t block, KeepValues<U> keep, uint64_t* mask) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const size_t first = _before[block];
+    const size_t more = _before[block + 1] - first;
+    if (more * 4 > rows) {
+      return false;
+    }
+    uint32_t from[kBlockRows + 1];
+    U values[kBlockRows + 16];
+    uint16_t starts[kBlockRows + 1];
+    uint64_t kept[kMaskWords + 1];
+    _starts.Copy(first + 1, more, from);
+    _values.Copy(first, more + 1, values);
+    for (size_t run = 0; run != more; ++run) {
+      starts[run] = static_cast<uint16_t>(
+        std::min(from[run] - block * kBlockRows, rows));
+    }
+    keep(values, more + 1, kept);
+    KeepRuns(starts, more, kept, rows, mask);
+    return true;
+  }
+
+  void Describe(std::string& out) const final {
+    out += "runs(";
+    _starts->Describe(out);
+    out += ": ";
+    _values->Describe(out);
+    out += ")";
+  }
+
+ private:
+  static constexpr size_t kFewRuns = 24;
+
+  NumbersPtr<uint32_t> OpenStarts(PartCursor& in, size_t size) {
+    const size_t blocks = BlocksOf(size);
+    in.at = _before.Open(in.at, blocks + 1);
+    _runs = _before[blocks] + 1;
+    return OpenNumbers<uint32_t>(in, _runs);
+  }
+
+  PackedLine _before;
+  size_t _runs = 0;
+  NumberCursor<uint32_t> _starts;
+  NumberCursor<U> _values;
+};
+
+template<typename U>
+class TupleNumbers final : public Numbers<U> {
+ public:
+  TupleNumbers(PartCursor& in, size_t size, U bias)
+    : Numbers<U>{size}, _symbols{Open(in, size, bias)} {}
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const size_t count = (rows + _arity - 1) / _arity;
+    const U* table = _table.Entries();
+    uint16_t symbols[kBlockRows];
+    _symbols.Copy(block * (kBlockRows / _arity), count, symbols);
+    if (_arity == 2) {
+      Expand<2>(table, symbols, count, out);
+    } else if (_arity == 4) {
+      Expand<4>(table, symbols, count, out);
+    } else {
+      Expand<8>(table, symbols, count, out);
+    }
+  }
+
+  U At(size_t index) final {
+    return _table.At(size_t{_symbols->At(index / _arity)} * _arity +
+                     index % _arity);
+  }
+
+  size_t AloneRows() const noexcept final { return 1; }
+
+  bool Filter(size_t block, KeepValues<U> keep, uint64_t* mask) final {
+    if (_kept.empty()) {
+      const size_t entries = _table.Size();
+      std::vector<uint64_t> kept(entries / 64 + 1);
+      keep(_table.Entries(), entries, kept.data());
+      _kept.resize(entries / _arity);
+      for (size_t symbol = 0; symbol != _kept.size(); ++symbol) {
+        const size_t at = symbol * _arity;
+        _kept[symbol] = static_cast<uint8_t>(kept[at / 64] >> at % 64 &
+                                             ((1U << _arity) - 1));
+      }
+    }
+    const size_t rows = RowsOf(block, this->Size());
+    const size_t count = (rows + _arity - 1) / _arity;
+    uint16_t symbols[kBlockRows];
+    _symbols.Copy(block * (kBlockRows / _arity), count, symbols);
+    std::fill_n(mask, kMaskWords, 0);
+    for (size_t i = 0; i != count; ++i) {
+      const size_t row = i * _arity;
+      mask[row / 64] |= uint64_t{_kept[symbols[i]]} << row % 64;
+    }
+    ClearFrom(rows, mask);
+    return true;
+  }
+
+  void Describe(std::string& out) const final {
+    absl::StrAppend(&out, "tuples", _arity, "x", _table.Size() / _arity, "(");
+    _table.Stored().Describe(out);
+    out += ", ";
+    _symbols->Describe(out);
+    out += ")";
+  }
+
+ private:
+  template<size_t kArity>
+  static void Expand(const U* table, const uint16_t* symbols, size_t count,
+                     U* out) noexcept {
+    for (size_t i = 0; i != count; ++i) {
+      __builtin_memcpy_inline(out + i * kArity,
+                              table + size_t{symbols[i]} * kArity,
+                              kArity * sizeof(U));
+    }
+  }
+
+  NumbersPtr<uint16_t> Open(PartCursor& in, size_t size, U bias) {
+    _arity = size_t{1} << *in.at++;
+    const size_t entries = vread<uint64_t>(in.at);
+    _table.Open(in, entries, bias);
+    return OpenNumbers<uint16_t>(in, (size + _arity - 1) / _arity);
+  }
+
+  size_t _arity = 0;
+  NumberTable<U> _table;
+  std::vector<uint8_t> _kept;
+  NumberCursor<uint16_t> _symbols;
+};
+
+template<typename U, typename W>
+class DecimalNumbers final : public Numbers<U> {
+ public:
+  using Float = std::conditional_t<sizeof(U) == 8, double, float>;
+
+  DecimalNumbers(PartCursor& in, size_t size) : Numbers<U>{size} {
+    const byte_type head = *in.at++;
+    _step.exponent = head & 0x1F;
+    if (head == kDivisor) {
+      _step.form = DecimalForm::Divisor;
+      _step.divisor = static_cast<double>(vread<uint64_t>(in.at));
+    } else {
+      _step.factor = *in.at++;
+    }
+    _base = static_cast<int64_t>(TakeAs<uint64_t>(in.at));
+    _inner = OpenNumbers<W>(in, size);
+  }
+
+  static constexpr byte_type kDivisor = 0xFF;
+
+  void Read(size_t block, U* out) final {
+    const size_t rows = RowsOf(block, this->Size());
+    alignas(64) W values[kBlockRows];
+    _inner->Read(block, values);
+    if (_step.form == DecimalForm::Divisor) {
+      const double divisor = _step.divisor;
+      for (size_t i = 0; i != rows; ++i) {
+        out[i] = std::bit_cast<U>(
+          static_cast<Float>(Whole(values[i]) / divisor));
+      }
+    } else {
+      const double factor = kPowers[_step.factor];
+      const double inverse = kInversePowers[_step.exponent];
+      for (size_t i = 0; i != rows; ++i) {
+        out[i] = std::bit_cast<U>(
+          static_cast<Float>(Whole(values[i]) * factor * inverse));
+      }
+    }
+  }
+
+  U At(size_t index) final {
+    return ValueOf(_inner->At(index));
+  }
+
+  size_t AloneRows() const noexcept final { return _inner->AloneRows(); }
+
+  bool Bounds(size_t block, ValueRange<U>& range) final {
+    ValueRange<W> inner;
+    if (!_inner->Bounds(block, inner) ||
+        inner.most > static_cast<uint64_t>(
+                       std::numeric_limits<int64_t>::max() - _base)) {
+      return false;
+    }
+    range = {ValueOf(inner.least), ValueOf(inner.most)};
+    return true;
+  }
+
+  void Nulls(size_t block, uint64_t* mask) final { _inner->Nulls(block, mask); }
+
+  void Describe(std::string& out) const final {
+    if (_step.form == DecimalForm::Divisor) {
+      absl::StrAppend(&out, "ratio", _step.divisor, "(");
+    } else {
+      absl::StrAppend(&out, "dec", _step.exponent - _step.factor, "(");
+    }
+    _inner->Describe(out);
+    out += ")";
+  }
+
+ private:
+  U ValueOf(W value) const noexcept {
+    return std::bit_cast<U>(
+      DecimalValue<Float>(_step, _base + static_cast<int64_t>(value)));
+  }
+
+  IRS_FORCE_INLINE double Whole(W value) const noexcept {
+    constexpr int64_t kMagic = 0x4338000000000000;
+    return std::bit_cast<double>(_base + static_cast<int64_t>(value) +
+                                 kMagic) -
+           std::bit_cast<double>(kMagic);
+  }
+
+  DecimalStep _step;
+  int64_t _base = 0;
+  NumbersPtr<W> _inner;
+};
+
+}  // namespace
+
+template<typename U>
+NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
+  const byte_type head = *in.at++;
+  const auto kind = static_cast<NumberKind>(head & 0xF);
+  const unsigned word = head >> 4 & 3;
+  const unsigned other = head >> 6;
+  switch (kind) {
+    case NumberKind::Line:
+      return std::make_unique<LineNumbers<U>>(in, size, bias);
+    case NumberKind::Packed:
+      return WithWord<U>(word, [&]<typename W> -> NumbersPtr<U> {
+        return std::make_unique<PackedNumbers<U, W>>(in, size, other != 0, bias);
+      });
+    case NumberKind::Delta:
+      return WithWord<U>(word, [&]<typename W> -> NumbersPtr<U> {
+        return std::make_unique<DeltaNumbers<U, W>>(in, size, other != 0, bias);
+      });
+    case NumberKind::Bins:
+      return WithWord<U>(word, [&]<typename W> -> NumbersPtr<U> {
+        return std::make_unique<BinNumbers<U, W, false>>(in, size, bias);
+      });
+    case NumberKind::DeltaBins:
+      return WithWord<U>(word, [&]<typename W> -> NumbersPtr<U> {
+        return std::make_unique<BinNumbers<U, W, true>>(in, size, bias);
+      });
+    case NumberKind::Runs:
+      return std::make_unique<RunNumbers<U>>(in, size, bias);
+    case NumberKind::Dictionary:
+      return WithWord<uint32_t>(word, [&]<typename C> -> NumbersPtr<U> {
+        return std::make_unique<DictionaryNumbers<U, C>>(in, size, other == 0,
+                                                         bias);
+      });
+    case NumberKind::Cut:
+      return WithWord<U>(word, [&]<typename H> {
+        return WithWord<U>(other, [&]<typename L> -> NumbersPtr<U> {
+          return std::make_unique<CutNumbers<U, H, L>>(in, size, bias);
+        });
+      });
+    case NumberKind::Patch:
+      return std::make_unique<PatchNumbers<U>>(in, size, bias);
+    case NumberKind::Scale:
+      return WithWord<U>(word, [&]<typename W> -> NumbersPtr<U> {
+        return std::make_unique<ScaleNumbers<U, W>>(in, size, bias);
+      });
+    case NumberKind::Stride:
+      return std::make_unique<StrideNumbers<U>>(in, size, bias);
+    case NumberKind::Lists:
+      return WithWord<uint16_t>(word, [&]<typename C> -> NumbersPtr<U> {
+        return std::make_unique<ListNumbers<U, C>>(in, size, bias);
+      });
+    case NumberKind::RunsAt:
+      return std::make_unique<RunAtNumbers<U>>(in, size, bias);
+    case NumberKind::Tuples:
+      return std::make_unique<TupleNumbers<U>>(in, size, bias);
+    case NumberKind::Decimal:
+      if constexpr (sizeof(U) >= sizeof(float)) {
+        return WithWord<uint64_t>(word, [&]<typename W> -> NumbersPtr<U> {
+          return std::make_unique<DecimalNumbers<U, W>>(in, size);
+        });
+      }
+      break;
+  }
+  SDB_UNREACHABLE();
+}
+
+template<typename U>
+void NumberCursor<U>::Copy(size_t first, size_t count, U* out) {
+  while (count != 0) {
+    const size_t block = first / kBlockRows;
+    const size_t at = first % kBlockRows;
+    const size_t n = std::min(count, kBlockRows - at);
+    if (n == kBlockRows && block != _block) {
+      _numbers->Read(block, out);
+    } else {
+      std::copy_n(Block(block) + at, n, out);
+    }
+    out += n;
+    first += n;
+    count -= n;
+  }
+}
+
+#define IRS_NUMBERS_OF(U)                                              \
+  template NumbersPtr<U> OpenNumbers<U>(PartCursor&, size_t, U); \
+  template class NumberCursor<U>;
+
+IRS_NUMBERS_OF(uint8_t)
+IRS_NUMBERS_OF(uint16_t)
+IRS_NUMBERS_OF(uint32_t)
+IRS_NUMBERS_OF(uint64_t)
+
+#undef IRS_NUMBERS_OF
+
+}  // namespace irs::encoding

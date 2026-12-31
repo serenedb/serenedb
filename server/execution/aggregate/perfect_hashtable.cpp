@@ -310,7 +310,7 @@ bool PerfectAggregateHashTable::FindDictionaryStates(const Vector& group) {
   const auto size = DictionaryVector::DictionarySize(group);
   const auto& id = DictionaryVector::DictionaryId(group);
   if (!size.IsValid() || id.empty() ||
-      size.GetIndex() >= MAX_DICTIONARY_SIZE_THRESHOLD) {
+      size.GetIndex() >= DictionaryVector::MOST_REUSED_ENTRIES) {
     return false;
   }
   const auto entries = size.GetIndex();

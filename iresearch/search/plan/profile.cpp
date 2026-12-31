@@ -262,9 +262,7 @@ class ProfiledChecks final : public detail::TableFilter {
 
   void Rewind() final { _inner.Rewind(); }
 
-  detail::PointRead PointReads() const noexcept final {
-    return _inner.PointReads();
-  }
+  bool ReadsPoints() const noexcept final { return _inner.ReadsPoints(); }
 
   double Share() const final { return _inner.Share(); }
 

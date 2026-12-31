@@ -149,14 +149,13 @@ void SortKeyBoundaryFilter::Compare(const Vector& input, idx_t col,
 
 const int8_t* SortKeyBoundaryFilter::DictionaryOrders(const Vector& input,
                                                       idx_t count) {
-  static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
   if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
     return nullptr;
   }
   const auto size = DictionaryVector::DictionarySize(input);
   const auto& id = DictionaryVector::DictionaryId(input);
   if (!size.IsValid() || id.empty() ||
-      size.GetIndex() >= MAX_DICTIONARY_SIZE_THRESHOLD) {
+      size.GetIndex() >= DictionaryVector::MOST_REUSED_ENTRIES) {
     return nullptr;
   }
   const auto dictionary_size = size.GetIndex();

@@ -1,0 +1,87 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/utils/encoding/piece_table.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+
+#include "iresearch/utils/debug/assert.hpp"
+
+namespace irs::encoding {
+
+template<size_t kStride>
+void PieceTable::Fill(const PoolView& pool,
+                      std::span<const uint8_t> classes) noexcept {
+  std::array<size_t, kMostBins + 1> next{};
+  for (size_t bin = 0; bin != _codes.Bins(); ++bin) {
+    next[bin + 1] = _codes.FirstCode(bin);
+  }
+  auto* const rows = _rows.data();
+  for (const auto& group : pool.Groups()) {
+    if (group.first >= classes.size()) {
+      break;
+    }
+    const size_t end = std::min<size_t>(group.end, classes.size());
+    const auto* const bytes = pool.Bytes() + group.start;
+    const size_t size = group.size;
+    for (size_t id = group.first; id != end; ++id) {
+      if (id + 8 <= end && ReadAs<uint64_t>(classes.data() + id) == 0) {
+        id += 7;
+        continue;
+      }
+      const uint8_t kind = classes[id];
+      if (kind == 0) {
+        continue;
+      }
+      auto* const row = rows + next[kind]++ * kStride;
+      __builtin_memcpy_inline(row, bytes + (id - group.first) * size, kStride);
+      row[kStride - 1] = static_cast<byte_type>(size);
+    }
+  }
+}
+
+void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
+                       const CodeBook& codes) {
+  _codes = codes;
+  _size = classes.size() -
+          static_cast<size_t>(std::count(classes.begin(), classes.end(), 0));
+  bool wide = false;
+  for (const auto& group : pool.Groups()) {
+    if (group.first >= classes.size() || wide) {
+      break;
+    }
+    wide = group.size >= 16 &&
+           std::any_of(classes.begin() + group.first,
+                       classes.begin() +
+                         std::min<size_t>(group.end, classes.size()),
+                       [](uint8_t kind) { return kind != 0; });
+  }
+  _stride = wide ? kPieceReach : 16;
+  _rows.resize(_size * _stride);
+  if (wide) {
+    Fill<kPieceReach>(pool, classes);
+  } else {
+    Fill<16>(pool, classes);
+  }
+}
+
+}  // namespace irs::encoding

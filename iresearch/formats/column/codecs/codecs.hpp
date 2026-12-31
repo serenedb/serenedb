@@ -20,41 +20,28 @@
 
 #pragma once
 
-#include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/type.hpp"
+#include <optional>
+
+#include "iresearch/formats/column/codecs/codec.hpp"
+#include "iresearch/formats/column/codecs/part_writer.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/vector/selection.hpp"
-#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/utils/encoding/packed_line.hpp"
 
 namespace irs::codecs {
 
-void SelectedScan(const duckdb::validity_t* input, duckdb::idx_t input_start,
-                  const duckdb::SelectionVector& sel, duckdb::idx_t count,
-                  duckdb::ValidityMask& result_mask,
-                  duckdb::idx_t result_offset);
+const Codec* ConstantCodec(duckdb::PhysicalType physical) noexcept;
+const Codec* PlainCodec(duckdb::PhysicalType physical) noexcept;
+const Codec* NumbersCodec(duckdb::PhysicalType physical) noexcept;
+const Codec* WideNumbersCodec(duckdb::PhysicalType physical) noexcept;
+const Codec* TextsCodec(duckdb::PhysicalType physical) noexcept;
+const Codec* NullsCodec(duckdb::PhysicalType physical) noexcept;
 
-extern const Codec kDictLz4Codec;
-extern const Codec kLz4Codec;
-extern const Codec kDictZstdCodec;
-extern const Codec kZstdCodec;
-extern const Codec kDictFsstFrontCodec;
-extern const Codec kFsstFrontCodec;
-extern const Codec kDictFsstPlusCodec;
-extern const Codec kFsstPlusCodec;
-extern const Codec kDictOnPairCodec;
-extern const Codec kOnPairCodec;
-extern const Codec kDictFsst12FrontCodec;
-extern const Codec kFsst12FrontCodec;
-const Codec* NumericCodecOf(Shape shape, ByteCodec leaf,
-                            duckdb::PhysicalType physical);
-const Codec* ConstantCodec(duckdb::PhysicalType physical);
-const Codec* EmptyCodec(duckdb::PhysicalType physical);
-const Codec* UncompressedCodec(duckdb::PhysicalType physical);
-const Codec* AlpCodec(duckdb::PhysicalType physical);
-const Codec* AlpRdCodec(duckdb::PhysicalType physical);
-const Codec* RoaringCodec(duckdb::PhysicalType physical);
-Features NumericFeatures(ColumnDataCheckpointData& data);
-Features TextFeatures(ColumnDataCheckpointData& data);
-uint64_t TextBytes(ColumnDataCheckpointData& data);
+std::optional<WrittenPart> WriteConstant(const PartRows& part,
+                                         encoding::Buffer& out);
+WrittenPart WriteNumbers(const PartRows& part, Encoder& encoder);
+WrittenPart WriteWideNumbers(const PartRows& part, Encoder& encoder);
+WrittenPart WriteTexts(const PartRows& part, Encoder& encoder,
+                       encoding::PiecePool& pool);
+WrittenPart WriteNulls(const PartRows& part, Encoder& encoder);
 
 }  // namespace irs::codecs

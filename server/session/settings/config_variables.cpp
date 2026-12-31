@@ -58,6 +58,7 @@
 #include "iresearch/utils/string/fixed_string.hpp"
 #include "server/app/run_history.hpp"
 #include "server/app/version.hpp"
+#include "server/catalog/compression.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/object.hpp"
@@ -1322,6 +1323,22 @@ constexpr NamedVariable kSettings[] = {
     },
   },
   {
+    kDefaultTableCompressionSetting,
+    {
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "How newly created tables and inverted indexes over views store their "
+      "columns: default, or compact, which takes less space and more time to "
+      "write and read. Their WITH (compression = ...) overrides it. Default: "
+      "default.",
+      [] { return duckdb::Value{"default"}; },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        value = duckdb::Value{catalog::NameOf(
+          catalog::CompressionNamed(duckdb::StringValue::Get(value)))};
+      },
+    },
+  },
+  {
     kReindexIntervalSetting,
     {
       kUserSetting,
@@ -2051,21 +2068,6 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
   if (value.IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(name, " setting cannot be NULL"));
-  }
-  if (name == kBlockSizeSetting) {
-    auto result = sdb::SessionSettings::ValueOf(
-      context, name, duckdb::LogicalType::UINTEGER, value);
-    const auto n = result.GetValue<uint32_t>();
-    if (!std::has_single_bit(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
-        n > duckdb::Storage::MAX_BLOCK_ALLOC_SIZE) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("invalid value for parameter \"block_size\": \"",
-                result.ToString(), "\" (must be a power of two from ",
-                duckdb::Storage::MIN_BLOCK_ALLOC_SIZE, " to ",
-                duckdb::Storage::MAX_BLOCK_ALLOC_SIZE, ")"));
-    }
-    return result;
   }
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
   SDB_ASSERT(option);

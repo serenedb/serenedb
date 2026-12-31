@@ -29,8 +29,6 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
-#include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/list_ingest.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -41,6 +39,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/distinct.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/encoding/piece_pool.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -66,61 +66,63 @@ struct StagedColumn {
 struct ColumnWriterOptions {
   bool skip_validity = false;
   uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE;
-  duckdb::CompressionType compression =
-    duckdb::CompressionType::COMPRESSION_AUTO;
+  Compression compression = Compression::Default;
   DistinctStats distinct = DistinctStats::None;
-  ColCodecParams codec_params;
 
   bool operator==(const ColumnWriterOptions&) const = default;
 };
 
 struct ColumnWriteState {
-  codecs::ColumnTuning tuning;
-  uint64_t list_running = 0;
-  uint64_t list_distinct = 0;
+  duckdb::LogicalType type;
+  std::unique_ptr<encoding::PiecePool> pieces;
   std::vector<ColumnWriteState> children;
-};
-
-class BlockReadAhead {
- public:
-  BlockReadAhead(const ReadContext& source,
-                 std::span<const ColumnBlockMeta> blocks) noexcept
-    : _file{source.File()}, _blocks{blocks} {}
-
-  void At(size_t block);
-
- private:
-  static constexpr uint64_t kWindow = duckdb::ExternalFileCache::MAX_READ_AHEAD;
-
-  const duckdb::InputFile* _file;
-  std::span<const ColumnBlockMeta> _blocks;
-  size_t _next = 0;
-  size_t _end = 0;
 };
 
 class ColumnSource final {
  public:
-  ColumnSource(const ColumnReader& column, ReadContext& ctx) noexcept
-    : _column{&column}, _ctx{&ctx} {}
+  ColumnSource(const ColumnReader& column, ReadContext& ctx,
+               uint64_t end) noexcept
+    : _column{&column}, _ctx{&ctx}, _end{end} {}
 
   const ColumnReader& Column() const noexcept { return *_column; }
   ReadContext& Context() const noexcept { return *_ctx; }
 
-  void Reset(const ColumnReader& column, ReadContext& ctx) noexcept {
+  void Reset(const ColumnReader& column, ReadContext& ctx,
+             uint64_t end) noexcept {
     SDB_ASSERT(column.Type() == _column->Type());
     _column = &column;
     _ctx = &ctx;
+    _end = end;
     _scan.reset();
+    _row_group = 0;
+    _row_group_start = 0;
+    _next_ahead = 0;
+    _ahead_end = 0;
+    _pools.clear();
   }
+
+  void SetEnd(uint64_t end) noexcept { _end = end; }
 
   ColumnReader::ScanState& ScanAt(uint64_t row);
   duckdb::Vector& Batch();
 
+  uint64_t RowGroupStart(uint64_t row);
+  size_t RowGroup() const noexcept { return _row_group; }
+  void ReadAhead();
+
+  uint64_t& CopyOfPool(uint64_t offset) { return _pools[offset]; }
+
  private:
   const ColumnReader* _column;
   ReadContext* _ctx;
+  uint64_t _end;
   std::optional<ColumnReader::ScanState> _scan;
   std::optional<ColumnReader::VectorScratch> _batch;
+  size_t _row_group = 0;
+  uint64_t _row_group_start = 0;
+  size_t _next_ahead = 0;
+  size_t _ahead_end = 0;
+  containers::FlatHashMap<uint64_t, uint64_t> _pools;
 };
 
 class StagingBudget {
@@ -186,16 +188,19 @@ class ColumnWriter final {
                               uint64_t first, uint64_t count,
                               absl::FunctionRef<bool()> progress);
 
-  static bool CopiesBlocks(const ColumnReader& column,
-                           const duckdb::LogicalType& type,
-                           const ColumnWriterOptions& options);
+  static bool Copies(const ColumnReader& column,
+                     const duckdb::LogicalType& type,
+                     const ColumnWriterOptions& options);
+
+  static bool CopiesCheaply(const ColumnReader& column, uint64_t first,
+                            uint64_t rows);
 
   std::vector<WriteChunk> Snapshot(uint64_t rows) const;
   size_t StagedBytes() const noexcept;
 
   void SetBudget(const StagingBudget& budget) noexcept { _budget = budget; }
 
-  void Finish() { SealRowGroup(); }
+  void Finish();
 
   void SetDistinct(std::shared_ptr<duckdb::DistinctStatistics> distinct);
 
@@ -217,13 +222,10 @@ class ColumnWriter final {
            _type.InternalType() == duckdb::PhysicalType::LIST;
   }
 
-  duckdb::CompressionType ForcedCodec() const;
-  bool ValidityCopyable(const ColumnReader& column, uint64_t first,
-                        uint64_t end) const noexcept;
-  void CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
+  void CopyBlock(const ColumnBlockMeta& block, ColumnSource& source,
                  std::vector<ColumnBlockMeta>& sink);
-  void CopyValidity(const ColumnReader& column, ReadContext& source,
-                    uint64_t first, uint64_t end);
+  void CopyRowGroup(const ColumnMeta& from, size_t group, bool skip_validity,
+                    ColumnSource& source, ColumnMeta& to);
   bool DecodeRows(ColumnSource& source, uint64_t first, uint64_t count,
                   absl::FunctionRef<bool()> progress);
 
@@ -231,16 +233,18 @@ class ColumnWriter final {
   void SealStaged(const WriteRows& rows);
   void OpenRowGroup() noexcept;
 
-  bool Compress(const duckdb::LogicalType& type, const WriteRows& rows,
-                duckdb::CompressionType method, codecs::ColumnTuning& tuning,
-                std::vector<ColumnBlockMeta>& sink, bool has_sum = false);
+  struct PoolUse {
+    encoding::PiecePool* pool;
+    std::vector<ColumnBlockMeta>* blocks;
+    size_t block;
+  };
 
-  bool Enabled(duckdb::CompressionType method,
-               const duckdb::LogicalType& type) const noexcept;
+  void WritePool(encoding::PiecePool& pool);
+  void WritePools(ColumnWriteState& state);
 
-  void CompressPlain(const duckdb::LogicalType& type,
-                     duckdb::CompressionType codec, const WriteRows& rows,
-                     std::vector<ColumnBlockMeta>& sink);
+  void WritePart(const duckdb::LogicalType& type, const WriteRows& rows,
+                 ColumnWriteState& state, std::vector<ColumnBlockMeta>& sink,
+                 bool has_sum = false);
 
   void SealValidity(const WriteRows& rows, std::vector<ColumnBlockMeta>& sink);
 
@@ -278,11 +282,7 @@ class ColumnWriter final {
   field_id _id;
   duckdb::LogicalType _type;
   ColumnWriterOptions _options;
-  duckdb::CompressionType _method = duckdb::CompressionType::COMPRESSION_AUTO;
-  duckdb::CompressionType _global_method =
-    duckdb::CompressionType::COMPRESSION_AUTO;
   bool _deferred = false;
-  codecs::CodecSet _disabled;
   std::vector<WriteChunk> _staged;
   std::vector<duckdb::VectorCache> _staged_caches;
   std::unique_ptr<duckdb::Vector> _null_pad;
@@ -291,9 +291,6 @@ class ColumnWriter final {
   uint64_t _full_chunk_bytes = 0;
   uint64_t _row_start = 0;
   uint64_t _rg_rows = 0;
-  const ReadContext* _shared_source = nullptr;
-  uint64_t _shared_from = 0;
-  uint64_t _shared_to = 0;
   StagingBudget _budget;
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;
@@ -302,6 +299,7 @@ class ColumnWriter final {
   std::vector<duckdb::UnifiedVectorFormat> _field_rows;
   ColumnMeta _meta;
   ColumnWriteState _state;
+  std::vector<PoolUse> _pool_uses;
 };
 
 }  // namespace irs

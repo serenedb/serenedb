@@ -292,20 +292,22 @@ void SegmentWriter::CopyColumns() {
     for (const auto& run : _copied_rows) {
       const auto* column = run.source.Column(id);
       if (column && run.first < column->RowCount()) {
+        const auto rows = std::min(run.count, column->RowCount() - run.first);
+        const auto end = run.first + rows;
         if (!writer) {
           writer = &_col_writer->OpenColumn(id, column->Type());
         }
         if (!from) {
           context.emplace(run.source.Base().Reader());
-          from.emplace(*column, *context);
+          from.emplace(*column, *context, end);
         } else if (&from->Column() != column) {
           context.emplace(run.source.Base().Reader());
-          from->Reset(*column, *context);
+          from->Reset(*column, *context, end);
+        } else {
+          from->SetEnd(end);
         }
         [[maybe_unused]] const bool copied =
-          writer->CopyRows(row, *from, run.first,
-                           std::min(run.count, column->RowCount() - run.first),
-                           [] { return true; });
+          writer->CopyRows(row, *from, run.first, rows, [] { return true; });
         SDB_ASSERT(copied);
       }
       row += run.count;

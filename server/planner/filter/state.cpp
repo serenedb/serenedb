@@ -113,7 +113,7 @@ class OptionalFilterExecutor final : public FilterExecutor {
   }
 
   bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
+                   irs::EntryRanges& out) final {
     if (child) {
       finder = TryCreateFastExecutor(*child, false, FilterReorder::NEVER);
       child = nullptr;
@@ -186,7 +186,7 @@ class SelectivityOptionalFilterExecutor final : public FilterExecutor {
   }
 
   bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
+                   irs::EntryRanges& out) final {
     return child && child->FindEntries(lookup, out);
   }
 

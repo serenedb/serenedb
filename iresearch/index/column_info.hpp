@@ -30,7 +30,6 @@
 #include <span>
 #include <string_view>
 
-#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -194,28 +193,17 @@ enum class DistinctStats : uint8_t {
   Exact,
 };
 
+enum class Compression : uint8_t {
+  Default,
+  Compact,
+  None,
+};
+
 struct ColumnOptions {
   bool skip_validity = false;
-  duckdb::CompressionType compression =
-    duckdb::CompressionType::COMPRESSION_AUTO;
+  Compression compression = Compression::Default;
   DistinctStats distinct = DistinctStats::None;
-  uint8_t compression_level = 0;
   std::optional<AnnInfo> ann_info;
-};
-
-inline constexpr uint32_t kDefaultColSegmentTarget = 512 * 1024;
-
-enum class WriteTier : uint8_t {
-  Flush,
-  Merge,
-};
-
-struct ColCodecParams {
-  uint8_t compression_level = 0;
-  uint32_t segment_target = kDefaultColSegmentTarget;
-  WriteTier tier = WriteTier::Merge;
-
-  bool operator==(const ColCodecParams&) const = default;
 };
 
 using ColumnOptionsProvider = std::function<ColumnOptions(field_id)>;
@@ -231,7 +219,6 @@ using AnnFieldsByColumn =
 class IndexFieldOptions {
  public:
   uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE;
-  ColCodecParams codec_params;
   AnnFieldsByColumn anns;
 
   std::span<const field_id> AnnFields(field_id column) const noexcept {
@@ -243,14 +230,6 @@ class IndexFieldOptions {
   virtual ColumnOptions GetColumnOptions(field_id id) const = 0;
   virtual field_id GetNormColumnId(field_id id) const = 0;
   virtual FieldKind GetFieldKind(field_id) const { return FieldKind::Index; }
-
-  ColCodecParams CodecParams(const ColumnOptions& options) const noexcept {
-    auto params = codec_params;
-    if (options.compression_level != 0) {
-      params.compression_level = options.compression_level;
-    }
-    return params;
-  }
 
   // Segment reuse gate: two writes share a segment only if their options are
   // equal (a segment must not mix encodings). Default is pointer identity --

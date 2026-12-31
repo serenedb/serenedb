@@ -25,7 +25,8 @@
 namespace sdb {
 
 inline constexpr std::string_view kRowGroupSizeSetting = "row_group_size";
-inline constexpr std::string_view kBlockSizeSetting = "block_size";
+inline constexpr std::string_view kDefaultTableCompressionSetting =
+  "default_table_compression";
 inline constexpr std::string_view kReindexIntervalSetting = "reindex_interval";
 inline constexpr std::string_view kCompactionIntervalSetting =
   "compaction_interval";

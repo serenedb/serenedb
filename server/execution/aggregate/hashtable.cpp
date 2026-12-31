@@ -661,7 +661,7 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   } else {
     // dictionary has an id - we can cache across vectors
     // use a much larger limit for dictionary
-    if (dict_size >= MAX_DICTIONARY_SIZE_THRESHOLD) {
+    if (dict_size >= DictionaryVector::MOST_REUSED_ENTRIES) {
       // dictionary is too large - use regular aggregation
       return optional_idx();
     }
@@ -788,22 +788,21 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
   DataChunk& groups, DataChunk& payload, const std::vector<idx_t>& filter) {
   // dictionary vector - check if this is a duplicate eliminated dictionary from
   // the storage
-  const auto& dict_col = groups.data[0];
+  auto& dict_col = groups.data[0];
   auto opt_dict_size = DictionaryVector::DictionarySize(dict_col);
   if (!opt_dict_size.IsValid()) {
     // dict size not known - this is not a dictionary that comes from the
     // storage
     return optional_idx();
   }
-  const auto& dictionary_vector = DictionaryVector::Child(dict_col);
   return AddDictionaryGroups(
     groups, payload, filter, opt_dict_size.GetIndex(),
     DictionaryVector::DictionaryId(dict_col),
     DictionaryVector::SelVector(dict_col),
     [&](DataChunk& unique_values, const SelectionVector& unique_entries,
         idx_t unique_count) {
-      unique_values.data[0].Slice(dictionary_vector, unique_entries,
-                                  unique_count);
+      DictionaryVector::SliceEntries(unique_values.data[0], dict_col,
+                                     unique_entries, unique_count);
     });
 }
 
@@ -827,7 +826,8 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryCombinationGroups(
     auto opt_dict_size = DictionaryVector::DictionarySize(dict_col);
     const auto& id = DictionaryVector::DictionaryId(dict_col);
     if (!opt_dict_size.IsValid() || id.empty() ||
-        dict_size > MAX_DICTIONARY_SIZE_THRESHOLD / opt_dict_size.GetIndex()) {
+        dict_size >
+          DictionaryVector::MOST_REUSED_ENTRIES / opt_dict_size.GetIndex()) {
       return optional_idx();
     }
     strides[col_idx] = dict_size;

@@ -34,7 +34,6 @@
 #include "iresearch/formats/column/writer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment/session.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"

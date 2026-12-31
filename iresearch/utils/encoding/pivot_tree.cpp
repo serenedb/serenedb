@@ -1,0 +1,396 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/utils/encoding/pivot_tree.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cstring>
+#include <numeric>
+
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/encoding/packed_block.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
+
+namespace irs::encoding {
+namespace {
+
+inline constexpr size_t kRoom = 64;
+
+IRS_FORCE_INLINE inline uint64_t BitsAt(const byte_type* in,
+                                        size_t bit) noexcept {
+  const auto* at = in + bit / 8;
+  const unsigned shift = bit % 8;
+  return ReadAs<uint64_t>(at) >> shift | uint64_t{at[8]} << 1 << (63 - shift);
+}
+
+size_t CountOnes(const byte_type* in, size_t bit, size_t count) noexcept {
+  size_t ones = 0;
+  size_t i = 0;
+  for (; i + 64 <= count; i += 64) {
+    ones += static_cast<size_t>(std::popcount(BitsAt(in, bit + i)));
+  }
+  if (i != count) {
+    ones += static_cast<size_t>(
+      std::popcount(BitsAt(in, bit + i) << (64 - (count - i))));
+  }
+  return ones;
+}
+
+struct Side {
+  const uint8_t* from;
+  size_t moves;
+};
+
+inline constexpr auto kMerges = [] {
+  std::array<uint64_t, 256> merges{};
+  for (size_t mask = 0; mask != merges.size(); ++mask) {
+    uint64_t left = 0;
+    uint64_t right = 8;
+    for (unsigned i = 0; i != 8; ++i) {
+      const uint64_t from = (mask >> i & 1) != 0 ? right++ : left++;
+      merges[mask] |= from << 8 * i;
+    }
+  }
+  return merges;
+}();
+
+void MergeSides(const byte_type* in, size_t bit, size_t count, Side left,
+                Side right, uint8_t* out) noexcept {
+  for (size_t i = 0; i < count; i += 32) {
+    auto word = static_cast<uint32_t>(BitsAt(in, bit + i));
+#pragma clang loop unroll(full)
+    for (size_t step = 0; step != 4; ++step) {
+      const size_t mask = word >> 8 * step & 0xFF;
+      const auto ones = static_cast<size_t>(std::popcount(mask));
+      const simd::U64x2 sides{ReadAs<uint64_t>(left.from),
+                              ReadAs<uint64_t>(right.from)};
+      const simd::U64x2 index{kMerges[mask], 0};
+      const auto merged = std::bit_cast<simd::U64x2>(simd::Lookup16(
+        std::bit_cast<simd::U8x16>(sides), std::bit_cast<simd::U8x16>(index)));
+      const uint64_t eight = merged[0];
+      std::memcpy(out + i + 8 * step, &eight, sizeof(eight));
+      left.from += (8 - ones) & left.moves;
+      right.from += ones & right.moves;
+    }
+  }
+}
+
+void BlendLeaves(const byte_type* in, size_t bit, size_t count, uint8_t left,
+                 uint8_t right, uint8_t* out) noexcept {
+  const simd::U8x32 bits = std::bit_cast<simd::U8x32>(simd::U64x4{
+    0x8040201008040201, 0x8040201008040201, 0x8040201008040201,
+    0x8040201008040201});
+  const simd::U8x32 spread = std::bit_cast<simd::U8x32>(simd::U64x4{
+    0x0000000000000000, 0x0101010101010101, 0x0202020202020202,
+    0x0303030303030303});
+  const simd::U8x32 lefts = simd::U8x32{} + left;
+  const simd::U8x32 rights = simd::U8x32{} + right;
+  for (size_t i = 0; i < count; i += 32) {
+    const auto word = static_cast<uint32_t>(BitsAt(in, bit + i));
+    const auto four = std::bit_cast<simd::U8x16>(
+      simd::U32x4{word, 0, 0, 0});
+    const simd::U8x32 picked = simd::Lookup16(four, spread) & bits;
+    simd::Store(out + i, picked == bits ? rights : lefts);
+  }
+}
+
+#if defined(__x86_64__)
+IRS_TARGET_AVX512_VBMI2 void MergeSidesWide(const byte_type* in, size_t bit,
+                                            size_t count, Side left, Side right,
+                                            uint8_t* out) noexcept {
+  for (size_t i = 0; i < count; i += 64) {
+    const uint64_t word = BitsAt(in, bit + i);
+    const auto ones = static_cast<size_t>(std::popcount(word));
+    const auto lefts =
+      _mm512_maskz_expand_epi8(~word, _mm512_loadu_si512(left.from));
+    const auto merged =
+      _mm512_mask_expand_epi8(lefts, word, _mm512_loadu_si512(right.from));
+    _mm512_storeu_si512(out + i, merged);
+    left.from += (64 - ones) & left.moves;
+    right.from += ones & right.moves;
+  }
+}
+
+IRS_TARGET_AVX512_VBMI2 void BlendLeavesWide(const byte_type* in, size_t bit,
+                                             size_t count, uint8_t left,
+                                             uint8_t right,
+                                             uint8_t* out) noexcept {
+  const auto lefts = _mm512_set1_epi8(static_cast<char>(left));
+  const auto rights = _mm512_set1_epi8(static_cast<char>(right));
+  for (size_t i = 0; i < count; i += 64) {
+    _mm512_storeu_si512(out + i, _mm512_mask_blend_epi8(BitsAt(in, bit + i),
+                                                        lefts, rights));
+  }
+}
+#endif
+
+inline constexpr auto kSame = [] {
+  std::array<std::array<uint8_t, kRoom>, kMostSymbols> same{};
+  for (size_t symbol = 0; symbol != same.size(); ++symbol) {
+    same[symbol].fill(static_cast<uint8_t>(symbol));
+  }
+  return same;
+}();
+
+}  // namespace
+
+SymbolDepths DepthsFor(std::span<const uint64_t> counts) noexcept {
+  SDB_ASSERT(counts.size() <= kMostSymbols);
+  SymbolDepths depths{};
+  std::array<uint64_t, 2 * kMostSymbols> weight{};
+  std::array<uint8_t, 2 * kMostSymbols> parent{};
+  std::array<bool, 2 * kMostSymbols> open{};
+  size_t nodes = counts.size();
+  size_t left = 0;
+  const uint64_t total = std::accumulate(counts.begin(), counts.end(),
+                                         uint64_t{0});
+  for (size_t i = 0; i != counts.size(); ++i) {
+    weight[i] = std::max(counts[i], total >> (kDeepestSymbol - 1));
+    open[i] = counts[i] != 0;
+    left += open[i] ? 1 : 0;
+  }
+  const auto take = [&] {
+    size_t least = nodes;
+    for (size_t i = 0; i != nodes; ++i) {
+      if (open[i] && (least == nodes || weight[i] < weight[least])) {
+        least = i;
+      }
+    }
+    open[least] = false;
+    return least;
+  };
+  for (; left > 1; --left) {
+    const size_t a = take();
+    const size_t b = take();
+    weight[nodes] = weight[a] + weight[b];
+    parent[a] = parent[b] = static_cast<uint8_t>(nodes);
+    open[nodes] = true;
+    ++nodes;
+  }
+  std::array<uint8_t, 2 * kMostSymbols> depth{};
+  for (size_t i = nodes; i-- != 0;) {
+    if (parent[i] != 0) {
+      depth[i] = static_cast<uint8_t>(depth[parent[i]] + 1);
+    }
+  }
+  std::copy_n(depth.begin(), counts.size(), depths.begin());
+  return depths;
+}
+
+void PivotTree::Build(const SymbolDepths& depths, size_t symbols) noexcept {
+  _depths = depths;
+  _symbols = symbols;
+  std::array<uint8_t, kMostSymbols> order;
+  size_t used = 0;
+  for (size_t symbol = 0; symbol != symbols; ++symbol) {
+    if (depths[symbol] != 0) {
+      order[used++] = static_cast<uint8_t>(symbol);
+    }
+  }
+  std::stable_sort(
+    order.begin(), order.begin() + used,
+    [&](uint8_t a, uint8_t b) { return depths[a] < depths[b]; });
+  _size = 0;
+  if (used == 0) {
+    return;
+  }
+  size_t level_begin = 0;
+  size_t level_end = 1;
+  _size = 1;
+  size_t next = 0;
+  for (uint8_t depth = 1; next != used; ++depth) {
+    size_t slots = 2 * (level_end - level_begin);
+    size_t slot = 0;
+    const auto put = [&](uint8_t child) {
+      _nodes[level_begin + slot / 2].child[slot % 2] = child;
+      ++slot;
+      --slots;
+    };
+    while (next != used && depths[order[next]] == depth) {
+      put(static_cast<uint8_t>(order[next++] | kLeaf));
+    }
+    level_begin = level_end;
+    while (slots != 0) {
+      const size_t at = slot;
+      _nodes[level_begin - (at + slots) / 2 + at / 2].child[at % 2] =
+        static_cast<uint8_t>(_size);
+      ++slot;
+      --slots;
+      ++_size;
+    }
+    level_end = _size;
+  }
+}
+
+const byte_type* PivotTree::Open(const byte_type* in, size_t symbols) noexcept {
+  SymbolDepths depths{};
+  for (size_t symbol = 0; symbol != symbols; ++symbol) {
+    depths[symbol] = in[symbol / 2] >> symbol % 2 * 4 & 0xF;
+  }
+  Build(depths, symbols);
+  return in + (symbols + 1) / 2;
+}
+
+void PivotTree::Write(Buffer& out) const {
+  auto* to = Grow(out, (_symbols + 1) / 2);
+  std::fill_n(to, (_symbols + 1) / 2, byte_type{0});
+  for (size_t symbol = 0; symbol != _symbols; ++symbol) {
+    to[symbol / 2] |=
+      static_cast<byte_type>(_depths[symbol] << symbol % 2 * 4);
+  }
+}
+
+size_t PivotTree::Unpack(const byte_type* in, size_t bit, size_t count,
+                         uint8_t* out) const noexcept {
+  std::array<uint16_t, kMostSymbols> counts;
+  std::array<size_t, kMostSymbols> starts;
+  counts[0] = static_cast<uint16_t>(count);
+  for (size_t i = 0; i != _size; ++i) {
+    starts[i] = bit;
+    const size_t size = counts[i];
+    const size_t ones = CountOnes(in, bit, size);
+    const auto [left, right] = _nodes[i].child;
+    if (left < kLeaf) {
+      counts[left] = static_cast<uint16_t>(size - ones);
+    }
+    if (right < kLeaf) {
+      counts[right] = static_cast<uint16_t>(ones);
+    }
+    bit += size;
+  }
+#if defined(__x86_64__)
+  const bool wide = HasAvx512Vbmi2();
+  const auto merge = wide ? &MergeSidesWide : &MergeSides;
+  const auto blend = wide ? &BlendLeavesWide : &BlendLeaves;
+#else
+  const auto merge = &MergeSides;
+  const auto blend = &BlendLeaves;
+#endif
+  alignas(64) uint8_t
+    room[kDeepestSymbol * bitpack::kBlockValues + kMostSymbols * 2 * kRoom];
+  std::array<const uint8_t*, kMostSymbols> made;
+  uint8_t* to = room;
+  for (size_t i = _size; i-- != 0;) {
+    const auto [left, right] = _nodes[i].child;
+    auto* target = i == 0 ? out : to;
+    if (left >= kLeaf && right >= kLeaf) {
+      blend(in, starts[i], counts[i], left - kLeaf, right - kLeaf, target);
+    } else {
+      const auto side = [&](uint8_t child) {
+        return child >= kLeaf ? Side{kSame[child - kLeaf].data(), 0}
+                              : Side{made[child], ~size_t{0}};
+      };
+      merge(in, starts[i], counts[i], side(left), side(right), target);
+    }
+    made[i] = target;
+    to += counts[i] + kRoom;
+  }
+  return bit;
+}
+
+size_t PivotTree::Pack(std::span<const uint8_t> symbols, byte_type* out,
+                       size_t bit) const noexcept {
+  std::array<std::array<uint8_t, kMostSymbols>, kMostSymbols> goes_right{};
+  std::array<std::array<uint8_t, kMostSymbols>, kMostSymbols> holds{};
+  for (size_t i = _size; i-- != 0;) {
+    for (size_t side = 0; side != 2; ++side) {
+      const uint8_t child = _nodes[i].child[side];
+      for (size_t symbol = 0; symbol != kMostSymbols; ++symbol) {
+        const bool here = child >= kLeaf ? symbol + kLeaf == child
+                                         : holds[child][symbol] != 0;
+        if (here) {
+          holds[i][symbol] = 1;
+          goes_right[i][symbol] = static_cast<uint8_t>(side);
+        }
+      }
+    }
+  }
+  constexpr size_t kLevel = bitpack::kBlockValues + kRoom;
+  alignas(64) uint8_t room[2][kLevel];
+  uint8_t spare[kLevel];
+  std::array<std::span<const uint8_t>, kMostSymbols> parts;
+  parts[0] = symbols;
+  uint8_t* next = room[0];
+  size_t level = 0;
+  size_t level_end = 1;
+  uint64_t held = bit % 8 == 0 ? 0 : uint64_t{out[bit / 8]};
+  unsigned held_bits = bit % 8;
+  auto* to = out + bit / 8;
+  for (size_t i = 0; i != _size; ++i) {
+    if (i == level_end) {
+      ++level;
+      next = room[level % 2];
+      level_end = i;
+      for (size_t j = i; j-- != 0;) {
+        for (const uint8_t child : _nodes[j].child) {
+          if (child < kLeaf) {
+            level_end = std::max<size_t>(level_end, child + 1);
+          }
+        }
+        if (level_end > i) {
+          break;
+        }
+      }
+    }
+    const auto part = parts[i];
+    const auto& right = goes_right[i];
+    const auto [left_child, right_child] = _nodes[i].child;
+    uint8_t* left_to = left_child < kLeaf ? next : spare;
+    uint8_t right_room[kLevel];
+    uint8_t* right_to = right_room;
+    size_t rights = 0;
+    size_t lefts = 0;
+    for (size_t at = 0; at < part.size(); at += 32) {
+      const size_t count = std::min<size_t>(32, part.size() - at);
+      uint64_t word = 0;
+      for (size_t j = 0; j != count; ++j) {
+        const uint8_t symbol = part[at + j];
+        const uint64_t side = right[symbol];
+        word |= side << j;
+        left_to[lefts] = symbol;
+        right_to[rights] = symbol;
+        rights += side;
+        lefts += 1 - side;
+      }
+      held |= word << held_bits;
+      std::memcpy(to, &held, sizeof(held));
+      held_bits += static_cast<unsigned>(count);
+      const unsigned whole = held_bits / 8;
+      to += whole;
+      held >>= 8 * whole;
+      held_bits %= 8;
+    }
+    if (left_child < kLeaf) {
+      parts[left_child] = {next, lefts};
+      next += lefts;
+    }
+    if (right_child < kLeaf) {
+      std::memcpy(next, right_room, rights);
+      parts[right_child] = {next, rights};
+      next += rights;
+    }
+    bit += part.size();
+  }
+  return bit;
+}
+
+}  // namespace irs::encoding

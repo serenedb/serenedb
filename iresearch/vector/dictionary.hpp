@@ -32,6 +32,7 @@ class DictionaryEntry {
   //! Set only via CreateReusableGlobalDictionary.
   bool global_dictionary = false;
   bool sorted = false;
+  bool kept = false;
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
@@ -120,6 +121,8 @@ class SelectionDataHolder : public AuxiliaryDataHolder {
 };
 
 struct DictionaryVector {
+  static constexpr idx_t MOST_REUSED_ENTRIES = 200000;
+
   static void VerifyDictionary(const Vector& vector) {
     if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -180,6 +183,8 @@ struct DictionaryVector {
            downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
   static const Vector& GetCachedHashes(const Vector& input);
+  static void SliceEntries(Vector& result, Vector& input,
+                           const SelectionVector& entries, idx_t count);
 };
 
 }  // namespace duckdb

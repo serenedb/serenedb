@@ -40,40 +40,20 @@
 namespace irs {
 namespace {
 
-uint64_t BlockRows(std::span<const ColumnBlockMeta> blocks) {
-  uint64_t rows = 0;
-  for (const auto& block : blocks) {
-    rows += block.tuple_count;
-  }
-  return rows;
-}
-
-uint64_t MetaRows(const ColumnMeta& meta) {
-  return BlockRows(meta.data.empty() ? meta.validity : meta.data);
-}
-
 void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
-  SDB_ASSERT(part.list_parts.empty() && part.variant_rgs.empty() &&
-             !part.distinct);
+  SDB_ASSERT(!part.distinct);
   if (meta.type.id() == duckdb::LogicalTypeId::INVALID) {
     meta.id = part.id;
     meta.type = std::move(part.type);
-    meta.compression_level = part.compression_level;
+    meta.compression = part.compression;
   }
   if (meta.children.empty()) {
     meta.children.resize(part.children.size());
   }
   SDB_ASSERT(meta.children.size() == part.children.size());
-  if (meta.type.InternalType() == duckdb::PhysicalType::LIST &&
-      !meta.data.empty()) {
-    meta.list_parts.push_back(ListPart{
-      .row = BlockRows(meta.data),
-      .code = MetaRows(meta.children[1]),
-      .elem = MetaRows(meta.children[0]),
-    });
-  }
   meta.data.append_range(std::views::as_rvalue(part.data));
   meta.validity.append_range(std::views::as_rvalue(part.validity));
+  meta.variant_rgs.append_range(std::views::as_rvalue(part.variant_rgs));
   for (size_t i = 0; i != part.children.size(); ++i) {
     AppendPart(meta.children[i], part.children[i]);
   }
@@ -81,9 +61,8 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
 
 }  // namespace
 
-ColWriter::ColWriter(FileTracker& tracker, WriteTier tier)
+ColWriter::ColWriter(FileTracker& tracker)
   : _tracker{tracker},
-    _tier{tier},
     _file{
       [&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
     _write_ctx{irs::Runtime::Get().Buffers(), _file} {}
@@ -109,7 +88,6 @@ ColumnWriter& ColWriter::Open(
   const auto make_options = [&] {
     auto options = declared();
     SDB_ASSERT(options.row_group_size != 0);
-    options.codec_params.tier = _tier;
     return options;
   };
   if (const auto it = _by_id.find(id); it != _by_id.end()) {
@@ -142,7 +120,6 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
         .row_group_size = _field_options->row_group_size,
         .compression = opts.compression,
         .distinct = opts.distinct,
-        .codec_params = _field_options->CodecParams(opts),
       };
     }
     return options;
@@ -188,10 +165,8 @@ ColumnWriter& ColWriter::OpenColumnPart(field_id id, uint32_t part,
              options.distinct == DistinctStats::None);
   auto& writer = PartOf(id, part).writer;
   SDB_ASSERT(!writer);
-  auto part_options = options;
-  part_options.codec_params.tier = _tier;
-  writer = std::make_unique<ColumnWriter>(*this, id, std::move(type),
-                                          part_options, false, first_row);
+  writer = std::make_unique<ColumnWriter>(*this, id, std::move(type), options,
+                                          false, first_row);
   return *writer;
 }
 

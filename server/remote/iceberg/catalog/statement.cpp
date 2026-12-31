@@ -108,7 +108,7 @@ void CheckColumn(const duckdb::ParsedColumn& column) {
   if (column.serial) {
     ThrowNotForTables("Serial columns are");
   }
-  if (column.compression != duckdb::CompressionType::COMPRESSION_AUTO) {
+  if (column.compression != irs::Compression::Default) {
     ThrowNotForTables("Column compression is");
   }
   if (duckdb::TypeVisitor::Contains(

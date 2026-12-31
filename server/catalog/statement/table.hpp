@@ -29,7 +29,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
@@ -49,8 +48,6 @@ const Constraint& RequireConstraint(const Object& table, std::string_view name,
 const Constraint& ConstraintOfIndex(const Object& table, Oid index);
 
 void CheckColumnIsNew(const Object& table, std::string_view name);
-void CheckCodec(std::string_view column, const duckdb::LogicalType& type,
-                duckdb::CompressionType codec, uint32_t level);
 
 template<typename Taken>
 std::string FirstFree(std::string_view stem, uint32_t& suffix, Taken&& taken) {

@@ -26,7 +26,7 @@ namespace duckdb {
 
 bool FindComparedEntries(TextLookup& lookup, ExpressionType comparison,
                          const Value& constant,
-                         irs::codecs::text::EntryRanges& out);
+                         irs::EntryRanges& out);
 
 class ComparisonFilterExecutor final : public FilterExecutor {
  public:
@@ -45,7 +45,7 @@ class ComparisonFilterExecutor final : public FilterExecutor {
                            })) {}
 
   bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
+                   irs::EntryRanges& out) final {
     return FindComparedEntries(lookup, comparison_type, constant, out);
   }
 

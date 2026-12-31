@@ -268,8 +268,7 @@ class RawVectorReader {
     const auto& m = blocks[w.block];
     const uint64_t span = _d * sizeof(float);
     SDB_ASSERT(elem >= w.begin && elem < w.end);
-    if (m.codec->type != duckdb::CompressionType::COMPRESSION_UNCOMPRESSED ||
-        elem + _d > w.end) {
+    if (m.codec->kind != codecs::Kind::Plain || elem + _d > w.end) {
       return nullptr;
     }
     const uint64_t off = m.file_offset + (elem - w.begin) * sizeof(float);
@@ -308,7 +307,7 @@ class RawVectorReader {
     }
     const auto& m = blocks[w.block];
     SDB_ASSERT(elem >= w.begin && elem < w.end && count != 0);
-    if (m.codec->type != duckdb::CompressionType::COMPRESSION_UNCOMPRESSED) {
+    if (m.codec->kind != codecs::Kind::Plain) {
       return;
     }
     const uint64_t end = std::min<uint64_t>(elem + count * _d, w.end);
@@ -330,7 +329,7 @@ class RawVectorReader {
     const auto& blocks = child->DataBlocks();
     const auto& meta = blocks[window.block];
     SDB_ASSERT(elem >= window.begin && elem < window.end);
-    if (meta.codec->type == duckdb::CompressionType::COMPRESSION_UNCOMPRESSED) {
+    if (meta.codec->kind == codecs::Kind::Plain) {
       const uint64_t want = elem + count * _d;
       uint64_t end = window.end;
       for (auto w = window; end < want;) {
@@ -339,8 +338,7 @@ class RawVectorReader {
           break;
         }
         const auto& m = blocks[next.block];
-        if (m.codec->type !=
-              duckdb::CompressionType::COMPRESSION_UNCOMPRESSED ||
+        if (m.codec->kind != codecs::Kind::Plain ||
             m.file_offset !=
               meta.file_offset + (next.begin - window.begin) * sizeof(float)) {
           break;

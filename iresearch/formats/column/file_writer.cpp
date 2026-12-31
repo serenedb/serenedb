@@ -38,7 +38,12 @@
 namespace irs {
 namespace {
 
-constexpr char kZeros[8]{};
+constexpr uint64_t kLargePart = 4096;
+constexpr char kZeros[64]{};
+
+constexpr uint64_t AlignmentOf(uint64_t size) noexcept {
+  return size < kLargePart ? 8 : sizeof(kZeros);
+}
 
 class WriteBytes {
  public:
@@ -221,8 +226,7 @@ uint64_t ColFileWriter::Write(bool align,
                                              _mutex) { return HasRoom(); });
       ThrowIfFailed();
       start = _end;
-      offset =
-        align ? duckdb::AlignValue<uint64_t, sizeof(kZeros)>(start) : start;
+      offset = align ? duckdb::AlignValue(start, AlignmentOf(size)) : start;
       end = offset + size;
       if (end == start) {
         return offset;

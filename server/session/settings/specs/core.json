@@ -112,16 +112,6 @@
         "is_debug": true
     },
     {
-        "name": "default_block_size",
-        "description": "The block size of new tables in databases created without BLOCK_SIZE.",
-        "type": "UBIGINT",
-        "scope": "global",
-        "default_value": "262144",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "default_collation",
         "description": "The collation setting used when none is specified.",
         "type": "VARCHAR",
@@ -188,12 +178,6 @@
         "default_scope": "local",
         "default_value": "false",
         "context": "user"
-    },
-    {
-        "name": "disabled_compression_methods",
-        "description": "Disable a specific, comma-separated set of compression methods.",
-        "type": "VARCHAR",
-        "scope": "global"
     },
     {
         "name": "disabled_log_types",

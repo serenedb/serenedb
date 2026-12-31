@@ -22,7 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/hot_reader.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -278,16 +278,12 @@ std::vector<ColumnBlockMeta> PatchedBlocks(const ColumnReader& base,
 
 std::vector<ColumnBlockMeta> NullBlocks(const duckdb::LogicalType& type,
                                         uint64_t rows) {
-  const auto* codec = codecs::GetCodec(
-    duckdb::CompressionType::COMPRESSION_UNCOMPRESSED, type.InternalType());
-  SDB_ASSERT(codec);
   auto stats = duckdb::BaseStatistics::CreateEmpty(type);
   stats.SetHasNull();
   std::vector<ColumnBlockMeta> blocks;
   blocks.push_back(ColumnBlockMeta{
     .statistics = std::move(stats),
     .tuple_count = rows,
-    .codec = codec,
   });
   return blocks;
 }

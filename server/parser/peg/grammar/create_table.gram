@@ -71,8 +71,10 @@ DefaultValue <- 'DEFAULT' ColumnDefaultExpr
 CheckConstraint <- 'CHECK' Parens(Expression)
 ForeignKeyConstraint <- 'REFERENCES' BaseTableName Parens(ColumnList)? KeyActions?
 ColumnCollation <- 'COLLATE' DottedIdentifier
-ColumnCompression <- 'USING' 'COMPRESSION' CompressionCodec
-CompressionCodec <- ColIdOrString Parens(List(Expression))?
+ColumnCompression <- 'USING' 'COMPRESSION' CompressionName
+CompressionName <- DefaultCompression / NamedCompression
+DefaultCompression <- 'DEFAULT'
+NamedCompression <- ColIdOrString
 
 KeyActions <- UpdateFirstKeyActions / DeleteFirstKeyActions
 UpdateFirstKeyActions <- UpdateAction DeleteAction?

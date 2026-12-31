@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/utils/bits/shuffle.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
@@ -35,7 +35,7 @@ class BssEncoder final : public WriteStream {
  protected:
   void Overflow(const_data_ptr_t values, idx_t size) override {
     const auto added = size / value_size;
-    irs::codecs::numeric::Shuffle(values, total_value_count, added,
+    irs::ShuffleBytes(values, total_value_count, added,
                                   static_cast<uint8_t>(value_size),
                                   buffer.get() + count);
     count += added;

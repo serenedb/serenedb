@@ -30,6 +30,7 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/compression.hpp"
 #include "server/catalog/statement/alter.hpp"
 #include "server/catalog/statement/create.hpp"
 #include "server/catalog/statement/table.hpp"
@@ -55,6 +56,7 @@ constexpr auto kIndexOptions = std::to_array<IndexOption>({
   {.name = kCompactionFloorSegmentBytesSetting,
    .alterable = true,
    .setting = true},
+  {.name = kCompressionOption, .alterable = true, .setting = true},
   {.name = kSegmentMemoryMaxSetting, .alterable = true, .setting = true},
   {.name = kSegmentDocsMaxSetting, .alterable = true, .setting = true},
   {.name = kRowGroupSizeSetting, .setting = true},

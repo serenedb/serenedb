@@ -64,27 +64,20 @@ struct AuxiliaryDataHolder {
 
   virtual idx_t GetAllocationSize() const { return 0; }
   virtual bool CertifiesImmutablePayloads() const { return false; }
-  virtual bool BorrowsPayloads() const { return false; }
 };
 
 struct AuxiliaryDataSet {
   void Add(std::unique_ptr<AuxiliaryDataHolder> holder) {
-    borrows |= holder->BorrowsPayloads();
     data.push_back(std::move(holder));
   }
 
   std::vector<std::unique_ptr<AuxiliaryDataHolder>> data;
-  bool borrows = false;
 };
 
 class AuxiliaryDataSetHolder : public AuxiliaryDataHolder {
  public:
   explicit AuxiliaryDataSetHolder(std::shared_ptr<AuxiliaryDataSet> buffer)
     : auxiliary_data(std::move(buffer)) {}
-
-  bool BorrowsPayloads() const override {
-    return auxiliary_data && auxiliary_data->borrows;
-  }
 
  private:
   std::shared_ptr<AuxiliaryDataSet> auxiliary_data;

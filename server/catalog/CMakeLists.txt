@@ -4,6 +4,7 @@ target_sources(
         builtin.cpp
         builtin_text.cpp
         commit.cpp
+        compression.cpp
         definition/current_names.cpp
         definition/dependents.cpp
         definition/place_script.cpp

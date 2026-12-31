@@ -1,0 +1,1186 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/utils/encoding/number_estimate.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <numeric>
+#include <utility>
+
+#include <absl/algorithm/container.h>
+
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/encoding/row_set.hpp"
+
+namespace irs::encoding {
+namespace {
+
+inline constexpr size_t kPicks = 512;
+inline constexpr size_t kCell = 8;
+inline constexpr size_t kMostCuts = 256;
+inline constexpr size_t kMostPicks = 4096 + 2;
+inline constexpr uint64_t kFlip = uint64_t{1} << 63;
+inline constexpr double kFar = std::numeric_limits<double>::max();
+
+constexpr unsigned WidthOf(uint64_t value) noexcept {
+  return static_cast<unsigned>(std::bit_width(value));
+}
+
+const auto kLog2 = [] {
+  std::array<float, kMostPicks + 1> logs{};
+  for (size_t i = 1; i != logs.size(); ++i) {
+    logs[i] = std::log2(static_cast<float>(i));
+  }
+  return logs;
+}();
+
+struct Leaf {
+  NumberKind kind = NumberKind::Packed;
+  double bits = kFar;
+  double nanos = 0;
+  bool based = false;
+
+  double Score(double price) const noexcept { return bits + nanos / price; }
+};
+
+struct PackedCost {
+  double bits = 0;
+  double outside = 0;
+};
+
+PackedCost CostOfWidths(const std::array<uint32_t, 65>& widths,
+                        size_t rows) noexcept {
+  unsigned top = 64;
+  while (top != 0 && widths[top] == 0) {
+    --top;
+  }
+  PackedCost best{static_cast<double>(rows) * top, 0};
+  size_t outside = 0;
+  for (unsigned bits = top; bits-- != 0;) {
+    outside += widths[bits + 1];
+    if (outside * 4 > rows) {
+      break;
+    }
+    const double cost =
+      static_cast<double>(rows) * bits +
+      PlacesBits(static_cast<double>(outside) / static_cast<double>(rows)) *
+        static_cast<double>(rows) +
+      static_cast<double>(outside) * (top - bits);
+    if (cost < best.bits) {
+      best = {cost, static_cast<double>(outside)};
+    }
+  }
+  return best;
+}
+
+struct Numbered {
+  std::vector<uint64_t> values;
+  std::vector<uint32_t> counts;
+  std::vector<uint32_t> places;
+  std::vector<uint32_t> in_piece;
+
+  explicit Numbered(const Sample& sample) : places(sample.Size()) {
+    const size_t slots = std::bit_ceil(2 * sample.Size() + 2);
+    const auto shift = 64 - static_cast<unsigned>(std::countr_zero(slots));
+    constexpr uint32_t kFree = ~uint32_t{0};
+    std::vector<uint32_t> table(slots, kFree);
+    std::vector<uint32_t> seen;
+    uint32_t piece = 1;
+    size_t row = 0;
+    sample.ForEachPiece([&](std::span<const uint64_t> part) {
+      uint32_t here = 0;
+      for (const uint64_t value : part) {
+        size_t slot = (value ^ value >> 32) * 0x9E3779B97F4A7C15 >> shift;
+        while (table[slot] != kFree && values[table[slot]] != value) {
+          slot = (slot + 1) & (slots - 1);
+        }
+        if (table[slot] == kFree) {
+          table[slot] = static_cast<uint32_t>(values.size());
+          values.push_back(value);
+          counts.push_back(0);
+          seen.push_back(0);
+        }
+        const uint32_t code = table[slot];
+        ++counts[code];
+        here += seen[code] != piece ? 1 : 0;
+        seen[code] = piece;
+        places[row++] = code;
+      }
+      in_piece.push_back(here);
+      ++piece;
+    });
+  }
+
+  void Order() {
+    const size_t size = values.size();
+    std::vector<uint32_t> order(size);
+    absl::c_iota(order, 0U);
+    absl::c_sort(order,
+                 [&](uint32_t a, uint32_t b) { return values[a] < values[b]; });
+    std::vector<uint32_t> rank(size);
+    std::vector<uint64_t> sorted(size);
+    std::vector<uint32_t> sorted_counts(size);
+    for (uint32_t i = 0; i != size; ++i) {
+      rank[order[i]] = i;
+      sorted[i] = values[order[i]];
+      sorted_counts[i] = counts[order[i]];
+    }
+    values = std::move(sorted);
+    counts = std::move(sorted_counts);
+    for (auto& place : places) {
+      place = rank[place];
+    }
+  }
+
+  double Growth() const noexcept {
+    if (in_piece.size() < 2) {
+      return 0;
+    }
+    double each = 0;
+    for (const uint32_t here : in_piece) {
+      each += here;
+    }
+    each /= static_cast<double>(in_piece.size());
+    return std::clamp(std::log(static_cast<double>(values.size()) / each) /
+                        std::log(static_cast<double>(in_piece.size())),
+                      0.0, 1.0);
+  }
+};
+
+class Estimator {
+ public:
+  Estimator(const NumberConfig& config, double directory)
+    : _config{config}, _price{config.bit_price}, _directory{directory} {}
+
+  Leaf BestLeaf(const Sample& sample) {
+    Leaf best;
+    const double n = static_cast<double>(sample.Size());
+    if (sample.Size() == 0) {
+      return {NumberKind::Line, 0, 0};
+    }
+    const auto offer = [&](const Leaf& leaf) {
+      if (leaf.Score(_price) < best.Score(_price)) {
+        best = leaf;
+      }
+    };
+    uint64_t least = std::numeric_limits<uint64_t>::max();
+    uint64_t most = 0;
+    PackedCost packed;
+    PackedCost delta;
+    double narrow = 0;
+    double narrow_steps = 0;
+    sample.ForEachPiece([&](std::span<const uint64_t> piece) {
+      uint64_t low = piece[0];
+      uint64_t high = piece[0];
+      int64_t low_step = std::numeric_limits<int64_t>::max();
+      int64_t high_step = std::numeric_limits<int64_t>::min();
+      for (size_t i = 1; i != piece.size(); ++i) {
+        low = std::min(low, piece[i]);
+        high = std::max(high, piece[i]);
+        const auto step = static_cast<int64_t>(piece[i] - piece[i - 1]);
+        low_step = std::min(low_step, step);
+        high_step = std::max(high_step, step);
+      }
+      least = std::min(least, low);
+      most = std::max(most, high);
+      narrow += static_cast<double>(piece.size()) * WidthOf(high - low);
+      std::array<uint32_t, 65> widths{};
+      for (const uint64_t value : piece) {
+        ++widths[WidthOf(value - low)];
+      }
+      const auto here = CostOfWidths(widths, piece.size());
+      packed.bits += here.bits;
+      packed.outside += here.outside;
+      if (piece.size() > 1) {
+        narrow_steps += static_cast<double>(piece.size()) *
+                        WidthOf(static_cast<uint64_t>(high_step - low_step));
+        widths.fill(0);
+        for (size_t i = 1; i != piece.size(); ++i) {
+          ++widths[WidthOf(piece[i] - piece[i - 1] -
+                           static_cast<uint64_t>(low_step))];
+        }
+        const auto steps = CostOfWidths(widths, piece.size());
+        delta.bits += steps.bits;
+        delta.outside += steps.outside;
+      }
+    });
+    offer({NumberKind::Packed, packed.bits / n + _directory,
+           0.06 + 1.5 * packed.outside / n});
+    if (least == most) {
+      return best;
+    }
+    if (_config.Allows(NumberKind::Delta)) {
+      offer({NumberKind::Delta, delta.bits / n + 1.5 * _directory,
+             0.15 + 2 * delta.outside / n});
+    }
+    if (_config.Allows(NumberKind::Bins) && packed.bits / n > 0.5) {
+      const bool based = narrow / n + 1 < WidthOf(most - least);
+      _picks.clear();
+      const size_t stride = std::max<size_t>(1, sample.Size() / kPicks);
+      size_t at = 0;
+      sample.ForEachPiece([&](std::span<const uint64_t> piece) {
+        const uint64_t low = based ? *absl::c_min_element(piece) : 0;
+        for (size_t i = at % stride; i < piece.size(); i += stride) {
+          _picks.push_back(piece[i] - low);
+        }
+        at += piece.size();
+      });
+      offer({NumberKind::Bins, BitsInBins() + _directory * 2, 0.5, based});
+      if (_config.Allows(NumberKind::DeltaBins) &&
+          narrow_steps / n < WidthOf(most - least) + 2 && sample.Size() > 64) {
+        _picks.clear();
+        sample.ForEachPiece([&](std::span<const uint64_t> piece) {
+          for (size_t i = 1; i < piece.size(); i += stride) {
+            _picks.push_back((piece[i] - piece[i - 1]) ^ kFlip);
+          }
+        });
+        if (!_picks.empty()) {
+          offer(
+            {NumberKind::DeltaBins, BitsInBins() + _directory * 2, 0.65});
+        }
+      }
+    }
+    return best;
+  }
+
+  void Options(const Sample& sample, const Outlook& outlook, unsigned depth,
+               std::vector<Option>& to) {
+    const auto leaf = BestLeaf(sample);
+    to.push_back({.kind = leaf.kind,
+                  .bits = leaf.bits,
+                  .nanos = leaf.nanos,
+                  .based = leaf.based});
+    if (depth == 0 || sample.Size() < 32) {
+      return;
+    }
+    if (leaf.bits < 0.05) {
+      return;
+    }
+    Numbered numbered{sample};
+    const double distinct =
+      sample.share == 1
+        ? static_cast<double>(numbered.values.size())
+        : std::min(static_cast<double>(numbered.values.size()) *
+                     std::pow(1 / sample.share, numbered.Growth()),
+                   static_cast<double>(outlook.size));
+    const auto size = static_cast<double>(outlook.size);
+    if (distinct <= size / 2 || numbered.values.size() * 10 < sample.Size() * 9) {
+      numbered.Order();
+      AddUsual(sample, numbered, outlook, depth, to);
+      AddDictionary(sample, numbered, distinct, outlook, depth, to);
+      AddLists(sample, numbered, outlook, depth, to);
+      AddTuples(sample, numbered, outlook, to);
+    }
+    AddRuns(sample, outlook, depth, to);
+    AddStride(sample, leaf, depth, to);
+    if (outlook.floats) {
+      AddDecimals(sample, outlook, depth, to);
+    }
+    AddCuts(sample, leaf, outlook, depth, to);
+  }
+
+  Option Best(const Sample& sample, const Outlook& outlook, unsigned depth) {
+    if (sample.Size() == 0) {
+      return {.kind = NumberKind::Line};
+    }
+    std::vector<Option> options;
+    Options(sample, outlook, depth, options);
+    return *absl::c_min_element(options, [&](const Option& a, const Option& b) {
+      return a.Score(_price) < b.Score(_price);
+    });
+  }
+
+ private:
+  double BitsInBins() {
+    absl::c_sort(_picks);
+    const std::span<const uint64_t> picks{_picks};
+    const size_t n = picks.size();
+    double bits = 0;
+    for (size_t at = 0; at != n;) {
+      size_t to = std::min(n, at + kCell);
+      const uint64_t last = picks[to - 1];
+      size_t low = to - 1;
+      while (low != at && picks[low - 1] == last) {
+        --low;
+      }
+      while (to != n && picks[to] == last) {
+        ++to;
+      }
+      if (low != at && to - low > kCell / 2) {
+        to = low;
+      }
+      const auto count = static_cast<double>(to - at);
+      const auto range = static_cast<double>(picks[to - 1] - picks[at]);
+      bits += count * (kLog2[n] - kLog2[to - at]);
+      if (range != 0) {
+        bits += count * std::log2(range * count / (count - 1) + 1);
+      }
+      at = to;
+    }
+    return bits / static_cast<double>(n) + 0.1;
+  }
+
+  static Outlook Child(const Outlook& outlook, double size) noexcept {
+    Outlook child;
+    child.size = static_cast<size_t>(size);
+    child.type_bits = outlook.type_bits;
+    return child;
+  }
+
+  void AddUsual(const Sample& sample, const Numbered& numbered,
+                const Outlook& outlook, unsigned depth,
+                std::vector<Option>& to) {
+    const auto most = absl::c_max_element(numbered.counts);
+    const uint64_t usual =
+      numbered.values[static_cast<size_t>(most - numbered.counts.begin())];
+    const auto n = static_cast<double>(sample.Size());
+    const double share = 1 - static_cast<double>(*most) / n;
+    if (share > 0.5 || !_config.Allows(NumberKind::Patch)) {
+      return;
+    }
+    Sample others;
+    sample.ForEachPiece([&](std::span<const uint64_t> piece) {
+      for (const uint64_t value : piece) {
+        if (value != usual) {
+          others.values.push_back(value);
+        }
+      }
+      others.ends.push_back(static_cast<uint32_t>(others.values.size()));
+    });
+    others.share = sample.share;
+    const auto child =
+      Best(others, Child(outlook, share * static_cast<double>(outlook.size)),
+           depth - 1);
+    to.push_back({.kind = NumberKind::Patch,
+                  .bits = PlacesBits(share) + share * child.bits,
+                  .nanos = 0.03 + 2 * share + share * child.nanos,
+                  .base = usual});
+  }
+
+  void AddRuns(const Sample& sample, const Outlook& outlook, unsigned depth,
+               std::vector<Option>& to) {
+    const double changes = outlook.changes == Outlook::kUnknown
+                             ? sample.Changes()
+                             : outlook.changes;
+    if (changes > 0.6 || !_config.Allows(NumberKind::Runs)) {
+      return;
+    }
+    Sample runs;
+    Sample lengths;
+    sample.ForEachPiece([&](std::span<const uint64_t> piece) {
+      size_t from = 0;
+      for (size_t i = 1; i <= piece.size(); ++i) {
+        if (i == piece.size() || piece[i] != piece[i - 1]) {
+          runs.values.push_back(piece[i - 1]);
+          if (from != 0 && i != piece.size()) {
+            lengths.values.push_back(i - from);
+          }
+          from = i;
+        }
+      }
+      runs.ends.push_back(static_cast<uint32_t>(runs.values.size()));
+      lengths.ends.push_back(static_cast<uint32_t>(lengths.values.size()));
+    });
+    runs.share = sample.share;
+    lengths.share = sample.share;
+    const double share = std::max(changes, 1e-6);
+    const auto child =
+      Best(runs, Child(outlook, share * static_cast<double>(outlook.size)),
+           depth - 1);
+    const Option set{.kind = NumberKind::Runs,
+                     .bits = PlacesBits(share) + share * child.bits,
+                     .nanos = 0.03 + 2.5 * share + share * child.nanos};
+    to.push_back(set);
+    if (_config.Allows(NumberKind::RunsAt) && lengths.Size() >= 8) {
+      const auto starts = BestLeaf(lengths);
+      to.push_back({.kind = NumberKind::RunsAt,
+                    .bits = share * (starts.bits + child.bits) + 0.02,
+                    .nanos = 0.05 + (2.5 + starts.nanos + child.nanos) * share});
+    }
+  }
+
+  void AddDictionary(const Sample& sample, const Numbered& numbered,
+                     double distinct, const Outlook& outlook, unsigned depth,
+                     std::vector<Option>& to) {
+    const auto size = static_cast<double>(outlook.size);
+    if (!_config.Allows(NumberKind::Dictionary) || distinct > size / 2) {
+      return;
+    }
+    const auto& counts = numbered.counts;
+    const auto& places = numbered.places;
+    const auto seen = static_cast<double>(counts.size());
+    const double scale = distinct / seen;
+    const double range =
+      static_cast<double>(numbered.values.back() - numbered.values.front()) + 1;
+    const double entry =
+      std::min<double>(outlook.floats ? outlook.type_bits : 64,
+                       std::log2(range / distinct + 1) + 2);
+    const double entries = distinct * entry / size + 0.01;
+    Sample codes;
+    codes.ends = sample.ends;
+    codes.share = sample.share;
+    codes.values.resize(sample.Size());
+    for (size_t i = 0; i != places.size(); ++i) {
+      codes.values[i] =
+        static_cast<uint64_t>(static_cast<double>(places[i]) * scale);
+    }
+    auto child_outlook = Child(outlook, size);
+    child_outlook.changes = outlook.changes;
+    NumberConfig inner = _config;
+    inner.off |= 1U << static_cast<unsigned>(NumberKind::Dictionary) |
+                 1U << static_cast<unsigned>(NumberKind::Cut) |
+                 1U << static_cast<unsigned>(NumberKind::Runs) |
+                 1U << static_cast<unsigned>(NumberKind::Patch);
+    Estimator deeper{inner, _directory};
+    const auto by_value = deeper.Best(codes, child_outlook, depth - 1);
+    to.push_back({.kind = NumberKind::Dictionary,
+                  .bits = entries + by_value.bits,
+                  .nanos = 0.15 + by_value.nanos});
+    std::vector<uint32_t> order(counts.size());
+    absl::c_iota(order, 0U);
+    absl::c_stable_sort(order, [&](uint32_t a, uint32_t b) {
+      return counts[a] > counts[b];
+    });
+    size_t often = 0;
+    while (often != order.size() && often < 64 &&
+           counts[order[often]] > 2) {
+      ++often;
+    }
+    if (often >= 2) {
+      std::vector<uint64_t> ranks(order.size());
+      for (size_t i = 0; i != order.size(); ++i) {
+        ranks[order[i]] =
+          i < often ? i
+                    : often + static_cast<uint64_t>(
+                                static_cast<double>(i - often) *
+                                (distinct - static_cast<double>(often)) /
+                                std::max(1.0, seen - static_cast<double>(often)));
+      }
+      for (size_t i = 0; i != places.size(); ++i) {
+        codes.values[i] = ranks[places[i]];
+      }
+      const auto by_count = deeper.BestLeaf(codes);
+      to.push_back({.kind = NumberKind::Dictionary,
+                    .bits = entries + by_count.bits,
+                    .nanos = 0.15 + by_count.nanos,
+                    .frequent = true});
+    }
+  }
+
+  void AddLists(const Sample& sample, const Numbered& numbered,
+                const Outlook& outlook, unsigned depth,
+                std::vector<Option>& to) {
+    if (!_config.Allows(NumberKind::Lists) || outlook.size <= 2 * kBlockRows ||
+        numbered.values.size() < 8) {
+      return;
+    }
+    Sample index;
+    Sample entries;
+    index.ends = sample.ends;
+    index.share = sample.share;
+    entries.share = sample.share;
+    index.values.resize(sample.Size());
+    const size_t words = numbered.values.size() / 64 + 1;
+    std::vector<uint64_t> mask(words);
+    std::vector<uint32_t> before(words);
+    double half = 0;
+    size_t from = 0;
+    for (const uint32_t end : sample.ends) {
+      absl::c_fill(mask, 0);
+      const auto mark = [&](size_t first, size_t last) {
+        for (size_t i = first; i != last; ++i) {
+          const uint32_t place = numbered.places[i];
+          mask[place / 64] |= uint64_t{1} << place % 64;
+        }
+      };
+      mark(from, from + (end - from + 1) / 2);
+      for (const uint64_t word : mask) {
+        half += std::popcount(word);
+      }
+      mark(from, end);
+      uint32_t rank = 0;
+      for (size_t w = 0; w != words; ++w) {
+        before[w] = rank;
+        for (uint64_t word = mask[w]; word != 0; word &= word - 1) {
+          entries.values.push_back(
+            numbered.values[w * 64 +
+                            static_cast<size_t>(std::countr_zero(word))]);
+          ++rank;
+        }
+      }
+      entries.ends.push_back(static_cast<uint32_t>(entries.values.size()));
+      for (size_t i = from; i != end; ++i) {
+        const uint32_t place = numbered.places[i];
+        const uint64_t below = (uint64_t{1} << place % 64) - 1;
+        index.values[i] = before[place / 64] +
+                          static_cast<uint32_t>(
+                            std::popcount(mask[place / 64] & below));
+      }
+      from = end;
+    }
+    double share = static_cast<double>(entries.Size()) /
+                   static_cast<double>(sample.Size());
+    const double times = static_cast<double>(kBlockRows * sample.ends.size()) /
+                         static_cast<double>(sample.Size());
+    if (sample.share < 1 && times > 1) {
+      const double growth = std::clamp(
+        std::log2(static_cast<double>(entries.Size()) / half), 0.0, 1.0);
+      share *= std::pow(times, growth - 1);
+    }
+    if (share > 0.9) {
+      return;
+    }
+    const auto values =
+      Best(entries, Child(outlook, share * static_cast<double>(outlook.size)),
+           std::min(depth - 1, 1U));
+    const auto places = BestLeaf(index);
+    to.push_back({.kind = NumberKind::Lists,
+                  .bits = share * values.bits + places.bits + 0.015,
+                  .nanos = 0.2 + share * values.nanos + places.nanos});
+  }
+
+  void AddTuples(const Sample& sample, const Numbered& numbered,
+                 const Outlook& outlook, std::vector<Option>& to) {
+    const auto& counts = numbered.counts;
+    const auto& codes = numbered.places;
+    if (counts.size() > 16 || counts.size() < 2 ||
+        !_config.Allows(NumberKind::Tuples)) {
+      return;
+    }
+    for (unsigned log2 = 1; log2 != 4; ++log2) {
+      const size_t arity = size_t{1} << log2;
+      const size_t count = codes.size() / arity;
+      std::vector<uint32_t> tuples(count);
+      for (size_t i = 0; i != count; ++i) {
+        for (size_t j = 0; j != arity; ++j) {
+          tuples[i] = tuples[i] << 4 | codes[i * arity + j];
+        }
+      }
+      absl::c_sort(tuples);
+      std::vector<uint32_t> times;
+      for (size_t i = 0; i != count;) {
+        size_t j = i;
+        while (j != count && tuples[j] == tuples[i]) {
+          ++j;
+        }
+        times.push_back(static_cast<uint32_t>(j - i));
+        i = j;
+      }
+      absl::c_sort(times, std::greater<>{});
+      const auto once = static_cast<double>(absl::c_count(times, 1U));
+      const double unseen =
+        sample.share < 1 ? once * (1 / sample.share - 1) * 0.5 : 0;
+      if (times.size() * 4 > count) {
+        break;
+      }
+      double bits = 0;
+      double least = 1;
+      for (size_t i = 0; i != times.size(); ++i) {
+        const double part =
+          static_cast<double>(times[i]) / static_cast<double>(count);
+        bits += part * std::max(least, std::log2(1 / part) + 0.05);
+      }
+      const double table =
+        (static_cast<double>(times.size()) + unseen) *
+        static_cast<double>(arity * (WidthOf(counts.size()) + 1));
+      to.push_back({.kind = NumberKind::Tuples,
+                    .bits = bits / static_cast<double>(arity) +
+                            table / static_cast<double>(outlook.size) + 0.01,
+                    .nanos = 0.08 + 0.6 / static_cast<double>(arity),
+                    .log2 = static_cast<uint8_t>(log2)});
+    }
+  }
+
+  void AddStride(const Sample& sample, const Leaf& leaf, unsigned depth,
+                 std::vector<Option>& to) {
+    if (leaf.bits < 0.3 || !_config.Allows(NumberKind::Stride)) {
+      return;
+    }
+    const auto piece = std::span{sample.values}.first(
+      std::min<size_t>(sample.ends[0], kPicks / 2));
+    const size_t n = piece.size();
+    size_t best = 0;
+    size_t most = n / 4;
+    for (size_t stride = 2; stride <= 64 && 4 * stride < n; ++stride) {
+      size_t equal = 0;
+      for (size_t i = 2 * stride; i != n; ++i) {
+        equal += piece[i] - piece[i - stride] ==
+                     piece[i - stride] - piece[i - 2 * stride]
+                   ? 1
+                   : 0;
+      }
+      if (equal > most + n / 64) {
+        most = equal;
+        best = stride;
+      }
+    }
+    if (best == 0) {
+      return;
+    }
+    Sample steps;
+    steps.share = sample.share;
+    int64_t least = std::numeric_limits<int64_t>::max();
+    sample.ForEachPiece([&](std::span<const uint64_t> from) {
+      for (size_t i = best; i < from.size(); ++i) {
+        const uint64_t step = from[i] - from[i - best];
+        least = std::min(least, static_cast<int64_t>(step));
+        steps.values.push_back(step);
+      }
+      steps.ends.push_back(static_cast<uint32_t>(steps.values.size()));
+    });
+    for (auto& value : steps.values) {
+      value -= static_cast<uint64_t>(least);
+    }
+    NumberConfig inner = _config;
+    inner.off |= 1U << static_cast<unsigned>(NumberKind::Stride);
+    Estimator deeper{inner, _directory};
+    const auto child =
+      deeper.Best(steps, {.size = steps.Size() * 8, .changes = 1}, depth - 1);
+    to.push_back({.kind = NumberKind::Stride,
+                  .bits = child.bits + static_cast<double>(best) * leaf.bits /
+                                         static_cast<double>(kBlockRows),
+                  .nanos = 0.25 + child.nanos,
+                  .stride = static_cast<uint32_t>(best)});
+  }
+
+  void AddCut(const Sample& sample, uint64_t base, uint64_t unit,
+              const Outlook& outlook, unsigned depth,
+              std::vector<Option>& to) {
+    Sample high;
+    Sample low;
+    high.ends = sample.ends;
+    high.share = sample.share;
+    low.ends = sample.ends;
+    low.share = sample.share;
+    high.values.reserve(sample.Size());
+    low.values.reserve(sample.Size());
+    uint64_t rest = 0;
+    for (const uint64_t value : sample.values) {
+      const uint64_t from = value - base;
+      const uint64_t part = from / unit;
+      high.values.push_back(part);
+      low.values.push_back(from - part * unit);
+      rest |= low.values.back();
+    }
+    NumberConfig inner = _config;
+    inner.off |= 1U << static_cast<unsigned>(NumberKind::Cut);
+    Estimator deeper{inner, _directory};
+    const auto child = Child(outlook, static_cast<double>(outlook.size));
+    const auto a = deeper.Best(high, child, depth - 1);
+    Option b;
+    if (rest != 0) {
+      b = deeper.Best(low, child, std::min(depth - 1, 1U));
+    }
+    to.push_back({.kind = NumberKind::Cut,
+                  .bits = a.bits + b.bits + 0.001,
+                  .nanos = 0.1 + a.nanos + b.nanos,
+                  .unit = unit,
+                  .base = base});
+  }
+
+  void AddCuts(const Sample& sample, const Leaf& leaf, const Outlook& outlook,
+               unsigned depth, std::vector<Option>& to) {
+    if (!_config.Allows(NumberKind::Cut) || leaf.bits < 2) {
+      return;
+    }
+    const auto [low, high] = absl::c_minmax_element(sample.values);
+    const uint64_t least = *low;
+    const uint64_t most = *high;
+    uint64_t tried = 0;
+    if (!outlook.floats) {
+      const auto [unit, base] = CommonUnit(sample.values);
+      if (unit > 1 && most / unit != least / unit) {
+        AddCut(sample, least - (least - base) % unit, unit, outlook, depth, to);
+        tried = unit;
+      }
+    }
+    if (outlook.type_bits < 32 || leaf.bits < 10) {
+      return;
+    }
+    if (outlook.type_bits == 64 && !outlook.floats) {
+      for (const uint64_t day :
+           {uint64_t{86400}, uint64_t{86400000}, uint64_t{86400000000}}) {
+        if (most / day != least / day && day != tried &&
+            (most - least) / day < 40000) {
+          AddCut(sample, 0, day, outlook, depth, to);
+          break;
+        }
+      }
+    }
+    std::array<uint32_t, 64> flips{};
+    for (size_t i = 1; i < sample.Size(); i += 4) {
+      uint64_t changed = sample.values[i] ^ sample.values[i - 1];
+      for (; changed != 0; changed &= changed - 1) {
+        ++flips[static_cast<size_t>(std::countr_zero(changed))];
+      }
+    }
+    const auto often = static_cast<uint32_t>(sample.Size() / 4 * 2 / 5);
+    unsigned shift = 0;
+    while (shift != 63 && flips[shift] < often &&
+           (shift == 0 || flips[shift] == 0)) {
+      ++shift;
+    }
+    while (shift != 63 && flips[shift] >= often) {
+      ++shift;
+    }
+    unsigned from_top = WidthOf(most ^ least);
+    while (from_top != 0 && flips[from_top - 1] < often) {
+      --from_top;
+    }
+    unsigned last = 0;
+    for (const unsigned at : {shift, from_top, outlook.type_bits / 2}) {
+      if (at >= 8 && at + 4 <= outlook.type_bits && at != last &&
+          most >> at != least >> at) {
+        AddCut(sample, 0, uint64_t{1} << at, outlook, depth, to);
+        last = at;
+      }
+    }
+  }
+
+  void AddDecimals(const Sample& sample, const Outlook& outlook, unsigned depth,
+                   std::vector<Option>& to);
+
+  static std::pair<uint64_t, uint64_t> CommonUnit(
+    std::span<const uint64_t> values) {
+    constexpr size_t kGaps = 256;
+    const size_t step = std::max<size_t>(1, values.size() / kGaps);
+    std::vector<uint64_t> found;
+    uint64_t last_gap = 0;
+    for (size_t i = step; i < values.size(); i += step) {
+      const uint64_t a = values[i];
+      const uint64_t b = values[i - step];
+      if (a == b) {
+        continue;
+      }
+      const uint64_t gap = a > b ? a - b : b - a;
+      if (last_gap != 0) {
+        found.push_back(std::gcd(gap, last_gap));
+      }
+      last_gap = gap;
+    }
+    if (found.size() < 16) {
+      return {0, 0};
+    }
+    absl::c_sort(found);
+    uint64_t unit = 0;
+    size_t most = found.size() / 3;
+    for (size_t i = 0; i != found.size();) {
+      size_t j = i;
+      while (j != found.size() && found[j] == found[i]) {
+        ++j;
+      }
+      if (found[i] > 1 && j - i > most) {
+        most = j - i;
+        unit = found[i];
+      }
+      i = j;
+    }
+    if (unit == 0) {
+      return {0, 0};
+    }
+    std::vector<uint64_t> rests;
+    for (size_t i = 0; i < values.size(); i += step) {
+      rests.push_back(values[i] % unit);
+    }
+    absl::c_sort(rests);
+    size_t longest = 0;
+    uint64_t usual = 0;
+    for (size_t i = 0; i != rests.size();) {
+      size_t j = i;
+      while (j != rests.size() && rests[j] == rests[i]) {
+        ++j;
+      }
+      if (j - i > longest) {
+        longest = j - i;
+        usual = rests[i];
+      }
+      i = j;
+    }
+    if (unit == 2 && longest * 10 < rests.size() * 9) {
+      return {0, 0};
+    }
+    return {unit, usual};
+  }
+
+  const NumberConfig& _config;
+  double _price;
+  double _directory;
+  std::vector<uint64_t> _picks;
+};
+
+template<typename F>
+bool IsWhole(const DecimalStep& step, F value, int64_t& n) noexcept {
+  const double scaled =
+    step.form == DecimalForm::Divisor
+      ? static_cast<double>(value) * step.divisor
+      : static_cast<double>(value) * kPowers[step.exponent] *
+          kInversePowers[step.factor];
+  if (!(std::fabs(scaled) < 0x1p51)) {
+    return false;
+  }
+  n = std::llround(scaled);
+  using Bits = std::conditional_t<sizeof(F) == 8, uint64_t, uint32_t>;
+  return std::bit_cast<Bits>(DecimalValue<F>(step, n)) ==
+         std::bit_cast<Bits>(value);
+}
+
+template<typename F>
+double SmallestDivisor(F value, double most) noexcept {
+  const double x = std::fabs(static_cast<double>(value));
+  if (!(x < 1e15)) {
+    return 0;
+  }
+  const auto target = static_cast<F>(x);
+  double h0 = 0;
+  double h1 = 1;
+  double k0 = 1;
+  double k1 = 0;
+  double rest = x;
+  for (int i = 0; i != 48; ++i) {
+    const double whole = std::floor(rest);
+    const double h2 = whole * h1 + h0;
+    const double k2 = whole * k1 + k0;
+    if (k2 > most || h2 > 0x1p51) {
+      return 0;
+    }
+    h0 = std::exchange(h1, h2);
+    k0 = std::exchange(k1, k2);
+    if (static_cast<F>(h1 / k1) == target) {
+      return k1;
+    }
+    const double part = rest - whole;
+    if (part < 1e-300) {
+      return 0;
+    }
+    rest = 1 / part;
+  }
+  return 0;
+}
+
+template<typename F>
+std::vector<DecimalStep> StepsFor(const std::vector<F>& picks) {
+  std::vector<DecimalStep> steps;
+  const auto failures = [&](const DecimalStep& step) {
+    size_t failed = 0;
+    int64_t n = 0;
+    for (const F value : picks) {
+      failed += IsWhole(step, value, n) ? 0 : 1;
+    }
+    return failed;
+  };
+  const unsigned highest = sizeof(F) == 8 ? 18 : 10;
+  std::array<uint32_t, 20> digits{};
+  for (const F value : picks) {
+    unsigned places = 0;
+    int64_t n = 0;
+    while (places <= highest &&
+           !IsWhole({DecimalForm::Divisor, 0, 0, kPowers[places]}, value, n)) {
+      ++places;
+    }
+    ++digits[places];
+  }
+  size_t above = picks.size();
+  unsigned places = 0;
+  for (; places <= highest; ++places) {
+    above -= digits[places];
+    if (above * 20 <= picks.size()) {
+      break;
+    }
+  }
+  if (places <= highest) {
+    DecimalStep best;
+    size_t least = picks.size();
+    for (unsigned factor = 0; places + factor <= highest + 4; ++factor) {
+      const DecimalStep step{DecimalForm::Powers,
+                             static_cast<uint8_t>(places + factor),
+                             static_cast<uint8_t>(factor), 1};
+      const size_t failed = failures(step);
+      if (failed < least) {
+        least = failed;
+        best = step;
+        if (failed <= above) {
+          break;
+        }
+      }
+    }
+    if (least * 5 < picks.size()) {
+      steps.push_back(best);
+    }
+    if (least * 50 > picks.size()) {
+      steps.push_back({DecimalForm::Divisor, 0, 0, kPowers[places]});
+    }
+    return steps;
+  }
+  std::vector<double> divisors;
+  for (const F value : picks) {
+    const double divisor = SmallestDivisor(value, sizeof(F) == 8 ? 1e12 : 1e6);
+    if (divisor >= 1) {
+      divisors.push_back(divisor);
+    }
+  }
+  if (divisors.size() * 2 < picks.size()) {
+    return steps;
+  }
+  absl::c_sort(divisors);
+  uint64_t common = 1;
+  for (size_t i = 0; i != divisors.size();) {
+    size_t j = i;
+    while (j != divisors.size() && divisors[j] == divisors[i]) {
+      ++j;
+    }
+    if (j - i >= 2) {
+      const auto divisor = static_cast<uint64_t>(divisors[i]);
+      const uint64_t joined = common / std::gcd(common, divisor);
+      if (static_cast<double>(joined) * divisors[i] > 1e12) {
+        break;
+      }
+      common = joined * divisor;
+    }
+    i = j;
+  }
+  if (common > 1) {
+    const DecimalStep step{DecimalForm::Divisor, 0, 0,
+                           static_cast<double>(common)};
+    if (failures(step) * 5 < picks.size()) {
+      steps.push_back(step);
+    }
+  }
+  return steps;
+}
+
+void Estimator::AddDecimals(const Sample& sample, const Outlook& outlook,
+                            unsigned depth, std::vector<Option>& to) {
+  if (!_config.Allows(NumberKind::Decimal)) {
+    return;
+  }
+  const auto add = [&]<typename F, typename Bits> {
+    std::vector<F> picks;
+    const size_t step = std::max<size_t>(1, sample.Size() / 256);
+    for (size_t i = 0; i < sample.Size(); i += step) {
+      const auto value =
+        std::bit_cast<F>(static_cast<Bits>(sample.values[i]));
+      if (std::isfinite(value) && value != 0) {
+        picks.push_back(value);
+      }
+    }
+    if (picks.empty()) {
+      return;
+    }
+    for (const auto& way : StepsFor(picks)) {
+      Sample whole;
+      whole.ends = sample.ends;
+      whole.share = sample.share;
+      std::vector<int64_t> numbers(sample.Size());
+      int64_t least = std::numeric_limits<int64_t>::max();
+      size_t failed = 0;
+      int64_t last = 0;
+      for (size_t i = 0; i != numbers.size(); ++i) {
+        int64_t n = 0;
+        if (!IsWhole(way, std::bit_cast<F>(static_cast<Bits>(sample.values[i])),
+                     n)) {
+          ++failed;
+          n = last;
+        }
+        numbers[i] = n;
+        last = n;
+        least = std::min(least, n);
+      }
+      whole.values.resize(numbers.size());
+      for (size_t i = 0; i != numbers.size(); ++i) {
+        whole.values[i] = static_cast<uint64_t>(numbers[i] - least);
+      }
+      const double share =
+        static_cast<double>(failed) / static_cast<double>(sample.Size());
+      const auto child = Best(
+        whole,
+        {.size = outlook.size,
+         .changes = outlook.changes == Outlook::kUnknown || failed != 0
+                      ? Outlook::kUnknown
+                      : outlook.changes,
+         .type_bits = 64},
+        depth);
+      to.push_back(
+        {.kind = NumberKind::Decimal,
+         .bits = child.bits + PlacesBits(share) + share * outlook.type_bits,
+         .nanos = child.nanos + 2 * share +
+                  (way.form == DecimalForm::Divisor ? 0.5 : 0.1),
+         .step = way});
+    }
+  };
+  if (outlook.type_bits == 64) {
+    add.template operator()<double, uint64_t>();
+  } else if (outlook.type_bits == 32) {
+    add.template operator()<float, uint32_t>();
+  }
+}
+
+}  // namespace
+
+double Sample::Changes() const noexcept {
+  size_t changes = 0;
+  size_t pairs = 0;
+  ForEachPiece([&](std::span<const uint64_t> piece) {
+    pairs += piece.size() - 1;
+    for (size_t i = 1; i != piece.size(); ++i) {
+      changes += piece[i] != piece[i - 1] ? 1 : 0;
+    }
+  });
+  return pairs == 0 ? 1
+                    : static_cast<double>(changes) / static_cast<double>(pairs);
+}
+
+double PlacesBits(double share) noexcept {
+  const auto count = static_cast<size_t>(share * kBlockRows);
+  const size_t next = std::min<size_t>(count + 1, kBlockRows);
+  const double part = share * kBlockRows - static_cast<double>(count);
+  const auto bits = [](size_t at) {
+    return 8.0 * kFullShapes[at].bytes / static_cast<double>(kBlockRows);
+  };
+  return bits(count) * (1 - part) + bits(next) * part + 0.012;
+}
+
+BinChoice SplitBins(std::span<const uint64_t> sorted, size_t room,
+                    size_t most_cuts, double price) {
+  const size_t n = sorted.size();
+  SDB_ASSERT(n <= kMostPicks && most_cuts <= kMostCuts);
+  std::array<uint32_t, kMostCuts + 1> cuts;
+  size_t m = 0;
+  cuts[0] = 0;
+  for (size_t at = 0; at != n;) {
+    const size_t left = most_cuts - m;
+    const size_t step = std::max<size_t>(1, (n - at + left - 1) / left);
+    size_t to = std::min(n, at + step);
+    const uint64_t value = sorted[to - 1];
+    size_t low = to - 1;
+    while (low != at && sorted[low - 1] == value) {
+      --low;
+    }
+    while (to != n && sorted[to] == value) {
+      ++to;
+    }
+    if (low != at && (to - low) * 2 >= step && m + 2 <= most_cuts) {
+      to = low;
+    }
+    cuts[++m] = static_cast<uint32_t>(to);
+    at = to;
+  }
+  const auto penalty = static_cast<float>(price);
+  const auto cost = [&](size_t from, size_t to) IRS_FORCE_INLINE {
+    const size_t count = cuts[to] - cuts[from];
+    const unsigned width = WidthOf(sorted[cuts[to] - 1] - sorted[cuts[from]]);
+    return static_cast<float>(count) *
+             (static_cast<float>(width) + kLog2[n] - kLog2[count]) +
+           penalty;
+  };
+  std::array<float, kMostCuts + 1> best;
+  std::array<uint16_t, kMostCuts + 1> from;
+  best[0] = 0;
+  for (size_t to = 1; to <= m; ++to) {
+    float least = std::numeric_limits<float>::max();
+    size_t taken = 0;
+    for (size_t at = 0; at != to; ++at) {
+      const float total = best[at] + cost(at, to);
+      taken = total < least ? at : taken;
+      least = std::min(total, least);
+    }
+    best[to] = least;
+    from[to] = static_cast<uint16_t>(taken);
+  }
+  std::vector<uint16_t> edges;
+  for (size_t to = m; to != 0; to = from[to]) {
+    edges.push_back(static_cast<uint16_t>(to));
+  }
+  edges.push_back(0);
+  absl::c_reverse(edges);
+  float bits = best[m];
+  const size_t k = edges.size() - 1;
+  if (k > room) {
+    constexpr float kNever = std::numeric_limits<float>::max();
+    std::vector<float> last(k + 1, kNever);
+    std::vector<std::vector<uint16_t>> ways;
+    last[0] = 0;
+    for (size_t bins = 1; bins <= room; ++bins) {
+      std::vector<float> next(k + 1, kNever);
+      auto& way = ways.emplace_back(k + 1);
+      for (size_t to = bins; to <= k; ++to) {
+        for (size_t at = bins - 1; at != to; ++at) {
+          if (last[at] == kNever) {
+            continue;
+          }
+          const float total = last[at] + cost(edges[at], edges[to]);
+          if (total < next[to]) {
+            next[to] = total;
+            way[to] = static_cast<uint16_t>(at);
+          }
+        }
+      }
+      last = std::move(next);
+    }
+    bits = last[k];
+    std::vector<uint16_t> kept{edges[k]};
+    size_t to = k;
+    for (size_t bins = room; bins-- != 0;) {
+      to = ways[bins][to];
+      kept.push_back(edges[to]);
+    }
+    absl::c_reverse(kept);
+    edges = std::move(kept);
+  }
+  BinChoice choice;
+  choice.lows.push_back(sorted[0]);
+  for (size_t i = 1; i + 1 != edges.size(); ++i) {
+    const size_t at = cuts[edges[i]];
+    const uint64_t low = sorted[at];
+    const uint64_t top = sorted[at - 1];
+    const uint64_t end = sorted[cuts[edges[i + 1]] - 1];
+    const auto before = static_cast<double>(at - cuts[edges[i - 1]]);
+    const auto after = static_cast<double>(cuts[edges[i + 1]] - at);
+    const uint64_t from = choice.lows.back();
+    const double stretch_before =
+      before * (WidthOf(low - 1 - from) - WidthOf(top - from));
+    const double stretch_after =
+      after * (WidthOf(end - top - 1) - WidthOf(end - low));
+    choice.lows.push_back(stretch_after <= stretch_before ? top + 1 : low);
+  }
+  choice.bits = (bits - penalty * static_cast<float>(choice.lows.size())) /
+                  static_cast<float>(n) + 0.03;
+  return choice;
+}
+
+std::vector<Option> Estimate(const Sample& sample, const Outlook& outlook,
+                             const NumberConfig& config, unsigned depth) {
+  const double directory =
+    16.0 / static_cast<double>(std::min<size_t>(outlook.size, kBlockRows)) +
+    64.0 / static_cast<double>(std::max<size_t>(outlook.size, 1));
+  Estimator estimator{config, directory};
+  std::vector<Option> options;
+  estimator.Options(sample, outlook, std::min(depth, 2U), options);
+  absl::c_stable_sort(options, [&](const Option& a, const Option& b) {
+    return a.Score(config.bit_price) < b.Score(config.bit_price);
+  });
+  return options;
+}
+
+}  // namespace irs::encoding

@@ -346,18 +346,6 @@ std::string RuntimeConfig::UserAgent() const {
                       irs::build::Platform(), ") ", options.client_name);
 }
 
-std::vector<CompressionType> RuntimeConfig::GetDisabledCompressionMethods()
-  const {
-  absl::MutexLock lock{_mutex};
-  return _disabled_compression;
-}
-
-void RuntimeConfig::SetDisabledCompressionMethods(
-  std::vector<CompressionType> methods) {
-  absl::MutexLock lock{_mutex};
-  _disabled_compression = std::move(methods);
-}
-
 std::string RuntimeConfig::AllowedDirectory(const std::string& path) const {
   auto directory = SanitizeAllowedPath(path);
   if (directory.empty()) {

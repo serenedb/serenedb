@@ -50,11 +50,11 @@ class NullFilterExecutor final : public FilterExecutor {
   }
 
   bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
+                   irs::EntryRanges& out) final {
     if constexpr (IS_NULL) {
-      out = irs::codecs::text::EntryRanges{{0, 1}};
+      out = irs::EntryRanges{{0, 1}};
     } else {
-      out = irs::codecs::text::Normalize({{1, lookup.lookup_size}});
+      out = irs::Normalize({{1, lookup.lookup_size}});
     }
     return true;
   }

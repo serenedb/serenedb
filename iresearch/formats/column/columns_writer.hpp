@@ -51,7 +51,7 @@ namespace irs {
 
 class ColWriter final {
  public:
-  ColWriter(FileTracker& tracker, WriteTier tier = WriteTier::Flush);
+  explicit ColWriter(FileTracker& tracker);
 
   ColWriter(const ColWriter&) = delete;
   ColWriter& operator=(const ColWriter&) = delete;
@@ -140,7 +140,6 @@ class ColWriter final {
   static ColumnMeta Assemble(Column& column);
 
   FileTracker& _tracker;
-  WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
   bool _committed = false;
   bool _deferred = false;

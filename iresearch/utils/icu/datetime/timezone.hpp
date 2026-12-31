@@ -22,14 +22,6 @@
 
 namespace duckdb::datetime {
 
-//! How a local time that either does not exist or occurs twice is resolved.
-//! FORMER picks the offset that was in effect before the transition, LATTER the
-//! one after it.
-enum class LocalOption : uint8_t {
-  FORMER,
-  LATTER,
-};
-
 struct TimeZoneTransition {
   int64_t time;
   int32_t raw_offset;
@@ -64,9 +56,10 @@ class TimeZone {
   //! The offsets that apply at an instant
   virtual void GetOffset(int64_t millis, int32_t& raw_offset,
                          int32_t& dst_offset) const = 0;
-  //! The offsets that apply at a local (wall clock) time
-  virtual void GetOffsetFromLocal(int64_t millis, LocalOption non_existing,
-                                  LocalOption duplicated, int32_t& raw_offset,
+  //! The offsets that apply at a local (wall clock) time. A local time that
+  //! occurs twice is the latter of the two, and a local time that does not
+  //! exist is interpreted with the offsets from before the transition
+  virtual void GetOffsetFromLocal(int64_t millis, int32_t& raw_offset,
                                   int32_t& dst_offset) const = 0;
   virtual bool GetNextTransition(int64_t millis, bool inclusive,
                                  TimeZoneTransition& transition) const = 0;
@@ -98,8 +91,7 @@ class SimpleTimeZone : public TimeZone {
 
   void GetOffset(int64_t millis, int32_t& raw_offset,
                  int32_t& dst_offset) const override;
-  void GetOffsetFromLocal(int64_t millis, LocalOption non_existing,
-                          LocalOption duplicated, int32_t& raw_offset,
+  void GetOffsetFromLocal(int64_t millis, int32_t& raw_offset,
                           int32_t& dst_offset) const override;
   bool GetNextTransition(int64_t millis, bool inclusive,
                          TimeZoneTransition& transition) const override;
@@ -165,8 +157,7 @@ class OlsonTimeZone : public TimeZone {
 
   void GetOffset(int64_t millis, int32_t& raw_offset,
                  int32_t& dst_offset) const override;
-  void GetOffsetFromLocal(int64_t millis, LocalOption non_existing,
-                          LocalOption duplicated, int32_t& raw_offset,
+  void GetOffsetFromLocal(int64_t millis, int32_t& raw_offset,
                           int32_t& dst_offset) const override;
   bool GetNextTransition(int64_t millis, bool inclusive,
                          TimeZoneTransition& transition) const override;
@@ -179,8 +170,7 @@ class OlsonTimeZone : public TimeZone {
   //! first transition.
   const TZTypeOffset& OffsetsAt(int32_t transition_index) const;
   //! The offsets at an instant (local == false) or a local time (local == true)
-  void GetHistoricalOffset(int64_t millis, bool local, LocalOption non_existing,
-                           LocalOption duplicated, int32_t& raw_offset,
+  void GetHistoricalOffset(int64_t millis, bool local, int32_t& raw_offset,
                            int32_t& dst_offset) const;
 
   const TZZoneData& data;

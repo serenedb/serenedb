@@ -110,6 +110,16 @@ TEST(HttpClientTest, RefusesAHostWithALineBreak) {
   EXPECT_EQ(server.Requests(), 0);
 }
 
+TEST(HttpClientTest, HidesTheSignaturesOfAUrlItRefuses) {
+  const auto response = Fetch(
+    {.url = "http://local host/a?part=1&X-Amz-Signature=secret&SIG=secret&"
+            "WebIdentityToken=secret&last"},
+    Fast());
+  EXPECT_EQ(response.error,
+            "URL rejected: http://local host/a?part=1&X-Amz-Signature=REDACTED&"
+            "SIG=REDACTED&WebIdentityToken=REDACTED&last");
+}
+
 TEST(HttpClientTest, KeepsAtMostThePoolCapacityOfIdleConnections) {
   const auto capacity = PoolCapacity();
   SetPoolCapacity(2);

@@ -194,7 +194,7 @@ struct QuantileScalarOperation : public QuantileOperation {
     auto& data = state.GetOrCreateWindowCursor(partition);
     const auto& fmask = partition.filter_mask;
 
-    QuantileIncluded<INPUT_TYPE> included(fmask, data);
+    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
 
     D_ASSERT(aggr_input_data.bind_data);
     auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
@@ -372,7 +372,7 @@ struct QuantileListOperation : QuantileOperation {
     D_ASSERT(aggr_input_data.bind_data);
     auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
 
-    QuantileIncluded<INPUT_TYPE> included(fmask, data);
+    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
 
     // Result is a constant LIST<RESULT_TYPE> with a fixed length
     auto& lmask = FlatVector::ValidityMutable(list);

@@ -868,8 +868,8 @@ void RegisterTSQueryListCast(duckdb::BuiltinFunctions& loader) {
         const duckdb::LogicalType& target) -> duckdb::BoundCastInfo {
       return duckdb::BoundCastInfo(
         duckdb::ListCast::ListToListCast,
-        duckdb::ListBoundCastData::BindListToListCast(input, source, target),
-        duckdb::ListBoundCastData::InitListLocalState);
+        duckdb::ChildCastData::Bind(input, source, target),
+        duckdb::ChildCastData::InitLocalState);
     },
     /*implicit_cast_cost=*/0);
 }

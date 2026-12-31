@@ -58,8 +58,10 @@ IRS_FORCE_INLINE uint64_t CountSetBits(size_t size, Combine&& combine,
   for (; at + kStep <= size; at += kStep) {
     total += std::popcount(combine(absl::little_endian::Load64(bytes + at)...));
   }
-  return total +
-         std::popcount(combine(LoadPartial64(bytes + at, size - at)...));
+  if (at != size) {
+    total += std::popcount(combine(LoadPartial64(bytes + at, size - at)...));
+  }
+  return total;
 }
 
 template<typename T>

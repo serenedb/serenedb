@@ -38,11 +38,10 @@
 #include "iresearch/vector/type.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
-#include "server/execution/expression/state.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar/tablefilter/helpers.hpp"
+#include "server/function/scalar/tablefilter/runtime_filter.hpp"
 #include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/function.hpp"
 #include "server/planner/filter/state.hpp"
 
 namespace duckdb {
@@ -548,136 +547,8 @@ bool PrefixRangeFilter::TryComputeSpan(const Value& lower_bound,
     [] { return false; });
 }
 
-std::unique_ptr<FunctionData> PrefixRangeFunctionData::Copy() const {
-  return std::make_unique<PrefixRangeFunctionData>(
-    filter, filters_null_values, key_column_name, key_type,
-    selectivity_threshold, n_vectors_to_check);
-}
-
-bool PrefixRangeFunctionData::Equals(const FunctionData& other_p) const {
-  auto& other = downCast<PrefixRangeFunctionData>(other_p);
-  return filter.get() == other.filter.get() &&
-         filters_null_values == other.filters_null_values &&
-         key_column_name == other.key_column_name && key_type == other.key_type;
-}
-
-struct PrefixRangeLocalState : public SelectivityTrackingLocalState {
-  using SelectivityTrackingLocalState::SelectivityTrackingLocalState;
-
-  SelectionVector filter_sel;
-  SelectionVector result_sel;
-};
-
-static idx_t SelectPrefixRange(Vector& input,
-                               const PrefixRangeFunctionData& func_data,
-                               SelectionVector& filter_sel,
-                               SelectionVector& result_sel, idx_t count) {
-  D_ASSERT(func_data.filter);
-  const auto filter_count =
-    func_data.filter->LookupKeys(input, nullptr, result_sel, count);
-  if (func_data.filters_null_values || filter_count == count) {
-    return filter_count;
-  }
-
-  UnifiedVectorFormat input_data;
-  input.ToUnifiedFormat(input_data);
-  if (input_data.validity.CannotHaveNull()) {
-    return filter_count;
-  }
-
-  if (filter_sel.Capacity() < count) {
-    filter_sel.Initialize(count);
-  }
-  std::copy_n(result_sel.data(), filter_count, filter_sel.data());
-  idx_t result_count = 0;
-  idx_t filter_idx = 0;
-  for (idx_t i = 0; i < count; i++) {
-    const auto matched =
-      filter_idx < filter_count && filter_sel.get_index_unsafe(filter_idx) == i;
-    filter_idx += matched;
-    const auto input_idx = input_data.sel->get_index(i);
-    if (matched || !input_data.validity.RowIsValid(input_idx)) {
-      result_sel.set_index(result_count++, i);
-    }
-  }
-  return result_count;
-}
-
-static std::unique_ptr<FunctionLocalState> PrefixRangeInitLocalState(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  auto& data = downCast<PrefixRangeFunctionData>(*bind_data);
-  if (!data.filter) {
-    return nullptr;
-  }
-  return std::make_unique<PrefixRangeLocalState>(data.n_vectors_to_check,
-                                                 data.selectivity_threshold);
-}
-
-static idx_t PrefixRangeSelect(DataChunk& args, ExpressionState& state,
-                               optional_ptr<const SelectionVector> sel,
-                               optional_ptr<SelectionVector> true_sel,
-                               optional_ptr<SelectionVector> false_sel) {
-  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-  auto& func_data = downCast<PrefixRangeFunctionData>(*func_expr.BindInfo());
-  auto count = args.size();
-  if (!func_data.filter || !func_data.filter->IsInitialized()) {
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
-  }
-  auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
-  D_ASSERT(local_state_ptr);
-  auto& local_state = downCast<PrefixRangeLocalState>(*local_state_ptr);
-  if (func_data.n_vectors_to_check != 0 && !local_state.IsActive()) {
-    local_state.Update(0, 0);
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
-  }
-
-  auto& result_true_sel =
-    GetFilterResultSelection(count, sel, true_sel, local_state.result_sel);
-  auto approved_count = SelectPrefixRange(
-    args.data[0], func_data, local_state.filter_sel, result_true_sel, count);
-  approved_count = TranslateSelection(count, sel, result_true_sel,
-                                      approved_count, true_sel, false_sel);
-  if (func_data.n_vectors_to_check != 0) {
-    local_state.Update(approved_count, count);
-  }
-  return approved_count;
-}
-
-ScalarFunction PrefixRangeScalarFun::GetFunction(
-  const LogicalType& input_type) {
-  ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN, nullptr,
-                      TableFilterFunctions::Bind);
-  func.GetSignature().GetParameter(0).SetName("col");
-  func.SetInitStateCallback(PrefixRangeInitLocalState);
-  func.SetSelectCallback(PrefixRangeSelect);
-  func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  func.SetFilterPruneCallback(PrefixRangeScalarFun::FilterPrune);
-  func.SetSerializeCallback(TableFilterFunctionSerialize);
-  func.SetToStringCallback(TableFilterFunctionToString);
-  return func;
-}
-
-FilterPropagateResult PrefixRangeScalarFun::FilterPrune(
-  const FunctionStatisticsPruneInput& input) {
-  if (!input.bind_data) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& data = downCast<PrefixRangeFunctionData>(*input.bind_data);
-  if (!data.filter || !data.filter->IsInitialized()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (!data.filters_null_values) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto column_stats = input.ChildStats(0);
-  if (!column_stats) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& stats = *column_stats;
-  if (!stats.CanHaveNoNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
+FilterPropagateResult PrefixRangeLookup::Prune(const Data& data,
+                                               const BaseStatistics& stats) {
   switch (stats.GetStatsType()) {
     case StatisticsType::NUMERIC_STATS: {
       if (!NumericStats::HasMinMax(stats)) {
@@ -699,6 +570,14 @@ FilterPropagateResult PrefixRangeScalarFun::FilterPrune(
     default:
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
+}
+
+ScalarFunction PrefixRangeScalarFun::GetFunction(
+  const LogicalType& input_type) {
+  return MakeTableFilterFunction(NAME, input_type,
+                                 InitRuntimeFilter<PrefixRangeLookup>,
+                                 SelectRuntimeFilter<PrefixRangeLookup>,
+                                 PruneRuntimeFilter<PrefixRangeLookup>);
 }
 
 ScalarFunction TableFilterPrefixRangeFun::GetFunction() {

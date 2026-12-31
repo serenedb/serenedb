@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/base/optimization.h>
+#include <roaring/bitset_util.h>
 
 #include <algorithm>
 #include <bit>
@@ -114,6 +115,45 @@ inline IRS_FORCE_INLINE void Clear(uint64_t* IRS_RESTRICT dst,
                                    size_t words) noexcept {
   for (size_t w = 0; w != words; ++w) {
     dst[w] = 0;
+  }
+}
+
+template<bool kAndNot>
+IRS_FORCE_INLINE void ApplyWord(uint64_t& word, uint64_t bits) noexcept {
+  if constexpr (kAndNot) {
+    word &= ~bits;
+  } else {
+    word |= bits;
+  }
+}
+
+template<bool kAndNot>
+IRS_FORCE_INLINE void ApplyBit(uint64_t* words, uint32_t at) noexcept {
+  if constexpr (kAndNot) {
+    UnsetBit(words[at / kWindowBits], at % kWindowBits);
+  } else {
+    SetBit(words[at / kWindowBits], at % kWindowBits);
+  }
+}
+
+template<bool kAndNot>
+IRS_FORCE_INLINE void ApplyRange(uint64_t* IRS_RESTRICT words, uint32_t first,
+                                 uint32_t last) noexcept {
+  if constexpr (kAndNot) {
+    roaring::internal::bitset_reset_range(words, first, last);
+  } else {
+    roaring::internal::bitset_set_range(words, first, last);
+  }
+}
+
+template<bool kAndNot>
+IRS_FORCE_INLINE void ApplyBlock(uint64_t* IRS_RESTRICT dst, uint32_t begin,
+                                 const UnalignedWord* IRS_RESTRICT src,
+                                 uint32_t words) noexcept {
+  if constexpr (kAndNot) {
+    ClearBlock(dst, begin, src, words);
+  } else {
+    OrBlock(dst, begin, src, words);
   }
 }
 

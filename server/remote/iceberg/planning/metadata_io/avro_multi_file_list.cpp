@@ -44,6 +44,7 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
     manifest_locks.push_back(std::make_unique<absl::Mutex>());
   }
   irs::containers::FlatHashSet<int32_t> partition_spec_ids;
+  std::vector<const IcebergPartitionSpec*> partition_specs;
   for (auto manifest_idx : manifest_indexes) {
     if (manifest_idx >= manifest_files.size()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -52,7 +53,9 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
     }
     auto& manifest_list_entry = manifest_files[manifest_idx];
     auto& manifest = manifest_list_entry.file;
-    partition_spec_ids.insert(manifest.partition_spec_id);
+    if (partition_spec_ids.insert(manifest.partition_spec_id).second) {
+      partition_specs.push_back(&manifest.GetPartitionSpec(metadata));
+    }
   }
   //! The schema of a manifest is affected by the 'partition_spec_id' of the
   //! 'manifest_file', because the 'partition' struct has a field for every
@@ -62,7 +65,7 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
   //! these schemas, and to do that we create a map of all relevant partition
   //! fields
   partition_field_id_to_type = IcebergDataFile::GetFieldIdToTypeMapping(
-    snapshot_info, metadata, partition_spec_ids);
+    snapshot_info, metadata, partition_specs);
 }
 
 idx_t IcebergManifestFileScanInfo::GetManifestIndex(idx_t scan_index) const {

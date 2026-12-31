@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <memory>
+#include <stdint.h>
 
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/parquet/encoding/bss_decoder.hpp"
@@ -28,7 +28,6 @@ class BufferedDecoder {
  public:
   explicit BufferedDecoder(ColumnReader& reader);
 
-  void InitializePage();
   void Read(uint8_t* defines, idx_t read_count, Vector& result,
             idx_t result_offset);
   void Skip(uint8_t* defines, idx_t skip_count);
@@ -39,7 +38,7 @@ class BufferedDecoder {
 
   ColumnReader& reader;
   ResizeableBuffer& decoded_data_buffer;
-  std::unique_ptr<DECODER> decoder;
+  DECODER decoder;
 };
 
 using ByteStreamSplitDecoder = BufferedDecoder<BssDecoder>;

@@ -37,6 +37,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/function/scalar_function.hpp"
@@ -419,11 +420,6 @@ void RegisterFunctions(Functions& functions) {
 
 std::optional<irs::pg::SqlErrorData> TryParseMoney(std::string_view text,
                                                    duckdb::hugeint_t& money) {
-  const auto out_of_range = [&] {
-    return SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("value \"", text, "\" is out of range for type money"));
-  };
   size_t i = 0;
   const auto skip_spaces = [&] {
     while (i < text.size() &&
@@ -455,7 +451,7 @@ std::optional<irs::pg::SqlErrorData> TryParseMoney(std::string_view text,
         (!seen_dot || decimals < kFractionDigits)) {
       if (__builtin_mul_overflow(value, 10, &value) ||
           __builtin_sub_overflow(value, c - '0', &value)) {
-        return out_of_range();
+        return OutOfRange("money", text);
       }
       decimals += seen_dot;
     } else if (c == '.' && !seen_dot) {
@@ -466,11 +462,11 @@ std::optional<irs::pg::SqlErrorData> TryParseMoney(std::string_view text,
   }
   if (i < text.size() && text[i] >= '5' && text[i] <= '9' &&
       __builtin_sub_overflow(value, 1, &value)) {
-    return out_of_range();
+    return OutOfRange("money", text);
   }
   for (; decimals < kFractionDigits; ++decimals) {
     if (__builtin_mul_overflow(value, 10, &value)) {
-      return out_of_range();
+      return OutOfRange("money", text);
     }
   }
   while (i < text.size() &&
@@ -483,14 +479,12 @@ std::optional<irs::pg::SqlErrorData> TryParseMoney(std::string_view text,
       negative = true;
     } else if (!absl::ascii_isspace(static_cast<unsigned char>(c)) &&
                c != ')' && c != '+' && c != '$') {
-      return SQL_ERROR_DATA(
-        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-        ERR_MSG("invalid input syntax for type money: \"", text, "\""));
+      return InvalidSyntax("money", text);
     }
   }
   if (!negative) {
     if (value == std::numeric_limits<int64_t>::min()) {
-      return out_of_range();
+      return OutOfRange("money", text);
     }
     value = -value;
   }

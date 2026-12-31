@@ -209,29 +209,13 @@ static std::unique_ptr<BoundCastData> BindUnionToUnionCast(
 
 static std::unique_ptr<FunctionLocalState> InitToUnionLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
-
+  const auto& cast_data =
+    downCast<UnionMemberBoundCastData>(*parameters.cast_data);
   if (cast_data.is_member_to_member) {
-    auto result = std::make_unique<StructCastLocalState>();
-
-    for (auto& entry : cast_data.member_casts) {
-      std::unique_ptr<FunctionLocalState> child_state;
-      if (entry.HasInitLocalState()) {
-        CastLocalStateParameters child_params(parameters, entry.GetCastData());
-        child_state = entry.InitLocalState(child_params);
-      }
-      result->local_states.push_back(std::move(child_state));
-    }
-    return std::move(result);
-  } else {
-    const auto& member_cast_info = cast_data.member_casts[0];
-    if (!member_cast_info.HasInitLocalState()) {
-      return nullptr;
-    }
-    CastLocalStateParameters child_parameters(parameters,
-                                              member_cast_info.GetCastData());
-    return member_cast_info.InitLocalState(child_parameters);
+    return std::make_unique<StructCastLocalState>(parameters,
+                                                  cast_data.member_casts);
   }
+  return cast_data.member_casts[0].InitChildState(parameters);
 }
 
 static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,

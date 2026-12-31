@@ -38,7 +38,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/options.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
-#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
 #include "server/remote/iceberg/planning/snapshot_scan_info.hpp"
 
 namespace sdb::remote {
@@ -211,14 +210,10 @@ void LoadEntries(duckdb::ClientContext& context,
     }
     std::vector<IcebergManifestListEntry> scanned;
     scanned.push_back(std::move(manifest));
-    const auto scan = duckdb::AvroScan::ScanManifest(snapshot, scanned, {}, "",
-                                                     metadata, context);
-    duckdb::manifest_file::ManifestReader reader{*scan};
-    while (!reader.Finished()) {
-      reader.Read();
-    }
+    duckdb::AvroScan::ScanManifest(snapshot, scanned, {}, "", metadata, context)
+      ->ReadAll();
     manifest = std::move(scanned.front());
-    manifest.file.SetCountsFromEntries(manifest.GetOrCreateManifestEntries());
+    manifest.file.SetCountsFromEntries(manifest.GetManifestEntries());
   });
 }
 
@@ -229,8 +224,8 @@ IcebergManifests LoadManifests(duckdb::ClientContext& context,
   if (!snapshot.snapshot) {
     return manifests;
   }
-  duckdb::IcebergManifestList::LoadManifestFiles(snapshot, metadata, context,
-                                                 manifests.entries);
+  duckdb::IcebergManifestList::LoadManifestFiles(
+    "", metadata, snapshot, context, {}, manifests.entries);
   std::vector<IcebergManifestListEntry*> without_counts;
   for (auto& manifest : manifests.entries) {
     if (!manifest.file.counts.Complete()) {

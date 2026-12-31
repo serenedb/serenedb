@@ -342,16 +342,6 @@ FunctionClause PEGTransformerFactory::TransformVolatilityClause(
                            KeywordsOf(parse_result))}};
 }
 
-FunctionClause PEGTransformerFactory::TransformStrictClause(
-  PEGTransformer& transformer) {
-  return {.attributes = {.strict = true}};
-}
-
-FunctionClause PEGTransformerFactory::TransformNotStrictClause(
-  PEGTransformer& transformer) {
-  return {.attributes = {.strict = false}};
-}
-
 FunctionClause PEGTransformerFactory::TransformLanguageClause(
   PEGTransformer& transformer, const Identifier& name) {
   if (name != "sql") {

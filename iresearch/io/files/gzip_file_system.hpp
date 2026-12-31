@@ -19,10 +19,6 @@ class GZipFileSystem : public CompressedFileSystem {
   static constexpr const idx_t BUFFER_SIZE = 1u << 18;
 
  public:
-  std::unique_ptr<FileHandle> OpenCompressedFile(
-    QueryContext context, std::unique_ptr<FileHandle> handle,
-    bool write) override;
-
   std::string GetName() const override { return "GZipFileSystem"; }
 
   FileCompressionType GetCompressionType() override {

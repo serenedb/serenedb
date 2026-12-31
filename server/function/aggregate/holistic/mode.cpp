@@ -21,7 +21,6 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
-#include "server/execution/collection/column_data_collection.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
@@ -29,6 +28,7 @@
 #include "server/function/aggregate/sql_value_map.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
+#include "server/function/window/column_cursor.hpp"
 #include "server/optimizer/aggregate_rewrite.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -162,67 +162,23 @@ struct ModeState {
   bool valid = false;
   size_t count = 0;
 
-  //! The collection being read
-  const ColumnDataCollection* inputs;
-  //! The state used for reading the collection on this thread
-  ColumnDataScanState* scan = nullptr;
-  //! The data chunk paged into into
-  DataChunk page;
-  //! The data pointer
-  const KEY_TYPE* data = nullptr;
-  //! The validity mask
-  const ValidityMask* validity = nullptr;
+  //! The cursor used for reading the collection on this thread
+  std::unique_ptr<WindowColumnCursor<KEY_TYPE>> cursor;
 
   ~ModeState() {
     if (frequency_map) {
       delete frequency_map;
     }
-    if (scan) {
-      delete scan;
-    }
   }
 
-  void InitializePage(const WindowPartitionInput& partition) {
-    if (!scan) {
-      scan = new ColumnDataScanState();
-    }
-    if (page.ColumnCount() == 0) {
+  WindowColumnCursor<KEY_TYPE>& GetOrCreateCursor(
+    const WindowPartitionInput& partition) {
+    if (!cursor) {
       D_ASSERT(partition.inputs);
-      inputs = partition.inputs;
       D_ASSERT(partition.column_ids.size() == 1);
-      inputs->InitializeScan(*scan, partition.column_ids);
-      inputs->InitializeScanChunk(*scan, page);
+      cursor = std::make_unique<WindowColumnCursor<KEY_TYPE>>(partition);
     }
-  }
-
-  sel_t RowOffset(idx_t row_idx) const {
-    D_ASSERT(RowIsVisible(row_idx));
-    return UnsafeNumericCast<sel_t>(row_idx - scan->current_row_index);
-  }
-
-  bool RowIsVisible(idx_t row_idx) const {
-    return (row_idx < scan->next_row_index &&
-            scan->current_row_index <= row_idx);
-  }
-
-  inline idx_t Seek(idx_t row_idx) {
-    if (!RowIsVisible(row_idx)) {
-      D_ASSERT(inputs);
-      inputs->Seek(row_idx, *scan, page);
-      data = FlatVector::GetData<KEY_TYPE>(page.data[0]);
-      validity = &FlatVector::ValidityMutable(page.data[0]);
-    }
-    return RowOffset(row_idx);
-  }
-
-  const KEY_TYPE& GetCell(idx_t row_idx) {
-    const auto offset = Seek(row_idx);
-    return data[offset];
-  }
-
-  bool RowIsValid(idx_t row_idx) {
-    const auto offset = Seek(row_idx);
-    return validity->RowIsValid(offset);
+    return *cursor;
   }
 
   void Reset() {
@@ -235,7 +191,7 @@ struct ModeState {
   }
 
   void ModeAdd(idx_t row, AggregateInputData& aggr_input_data) {
-    const auto& key = GetCell(row);
+    const auto& key = (*cursor)[row];
     auto& attr = (*frequency_map)[key];
     auto new_count = (attr.count += 1);
     nonzero += size_t(new_count == 1);
@@ -250,7 +206,7 @@ struct ModeState {
   }
 
   void ModeRm(idx_t frame) {
-    const auto& key = GetCell(frame);
+    const auto& key = (*cursor)[frame];
     auto& attr = (*frequency_map)[key];
     auto old_count = attr.count;
     nonzero -= size_t(old_count == 1);
@@ -297,7 +253,7 @@ struct ModeState {
         if (!included(i)) {
           continue;
         }
-        const auto& key = GetCell(i);
+        const auto& key = (*cursor)[i];
         const auto attr = frequency_map->find(key);
         if (attr != frequency_map->end() && attr->second.count == count) {
           Update(key, aggr_input_data);
@@ -320,18 +276,6 @@ struct ModeState {
     }
     return highest_frequency;
   }
-};
-
-template<typename STATE>
-struct ModeIncluded {
-  explicit ModeIncluded(const ValidityMask& fmask_p, STATE& state)
-    : fmask(fmask_p), state(state) {}
-
-  bool operator()(const idx_t& idx) const {
-    return fmask.RowIsValid(idx) && state.RowIsValid(idx);
-  }
-  const ValidityMask& fmask;
-  STATE& state;
 };
 
 template<typename TYPE_OP>
@@ -423,10 +367,10 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
   template<typename STATE, typename INPUT_TYPE>
   struct UpdateWindowState {
     STATE& state;
-    ModeIncluded<STATE>& included;
+    WindowIncludedRows<INPUT_TYPE>& included;
     AggregateInputData& aggr_input_data;
 
-    UpdateWindowState(STATE& state, ModeIncluded<STATE>& included,
+    UpdateWindowState(STATE& state, WindowIncludedRows<INPUT_TYPE>& included,
                       AggregateInputData& aggr_input_data)
       : state(state), included(included), aggr_input_data(aggr_input_data) {}
 
@@ -459,7 +403,7 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
                      Vector& result, idx_t row_idx) {
     auto& state = *reinterpret_cast<STATE*>(l_state);
 
-    state.InitializePage(partition);
+    auto& cursor = state.GetOrCreateCursor(partition);
     const auto& fmask = partition.filter_mask;
 
     auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
@@ -469,7 +413,7 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
       prevs.resize(1);
     }
 
-    ModeIncluded<STATE> included(fmask, state);
+    WindowIncludedRows<INPUT_TYPE> included{fmask, cursor};
 
     using Updater = UpdateWindowState<STATE, INPUT_TYPE>;
     Updater updater(state, included, aggr_input_data);

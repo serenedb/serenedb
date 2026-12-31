@@ -121,14 +121,9 @@ struct IcebergSnapshotMetrics {
   irs::containers::FlatHashMap<std::string, std::string> ToString() const;
 
  private:
-  void AddSizeMetric(IcebergSnapshotMetricType type, int64_t value);
   void AddMetric(IcebergSnapshotMetricType type, int64_t value);
   void UpdateTotalMetric(IcebergSnapshotMetricType type, int64_t added,
                          int64_t removed);
-  void UpdateTotalFilesSize(int64_t added, int64_t removed);
-  void InheritMetric(const IcebergSnapshotMetrics& parent,
-                     IcebergSnapshotMetricType metric);
-  static metrics_map_t EmptyMetrics();
 
  private:
   metrics_map_t metrics;

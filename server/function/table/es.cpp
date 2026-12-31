@@ -43,6 +43,7 @@
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -611,6 +612,18 @@ std::unique_ptr<EsWriteBindData> BindWriteTarget(
                          names);
 }
 
+void SetBody(EsWriteBindData& data, const duckdb::Value& value,
+             std::string_view missing) {
+  const std::string_view body = duckdb::StringValue::Get(value);
+  if (body.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(missing));
+  }
+  data.body_size = body.size();
+  data.body.reserve(body.size() + simdjson::SIMDJSON_PADDING);
+  data.body.append(body).append(simdjson::SIMDJSON_PADDING, '\0');
+}
+
 [[noreturn]] void ThrowFieldParseError(std::string_view index,
                                        std::string_view field,
                                        std::string_view expected) {
@@ -959,14 +972,8 @@ std::unique_ptr<duckdb::FunctionData> EsDocBind(
                     ERR_MSG("es_doc id and body cannot be NULL"));
   }
   data->id = input.inputs[1].GetValue<std::string>();
-  data->body = input.inputs[2].GetValue<std::string>();
   ValidateDocId(data->id);
-  if (data->body.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("request body is required"));
-  }
-  data->body_size = data->body.size();
-  data->body.resize(data->body_size + simdjson::SIMDJSON_PADDING);
+  SetBody(*data, input.inputs[2], "request body is required");
   return data;
 }
 
@@ -1236,13 +1243,7 @@ std::unique_ptr<duckdb::FunctionData> EsBulkBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("es_bulk body cannot be NULL"));
   }
-  data->body = input.inputs[1].GetValue<std::string>();
-  if (data->body.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("no requests added"));
-  }
-  data->body_size = data->body.size();
-  data->body.resize(data->body_size + simdjson::SIMDJSON_PADDING);
+  SetBody(*data, input.inputs[1], "no requests added");
   if (EsBulkIsParallel(data->body_size)) {
     input.table_function.get_partition_data = EsBulkPartitionData;
   }

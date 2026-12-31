@@ -166,9 +166,7 @@ void ValidityMask::CopySel(const ValidityMask& other,
     const idx_t row = target_offset + i;
     const idx_t shift = row % BITS_PER_VALUE;
     const idx_t take = std::min<idx_t>(BITS_PER_VALUE - shift, copy_count - i);
-    const validity_t span = take == BITS_PER_VALUE
-                              ? ValidityBuffer::MAX_ENTRY
-                              : (validity_t(1) << take) - validity_t(1);
+    const validity_t span = EntryWithValidBits(take);
     validity_t bits = span;
     if (source) {
       bits = 0;
@@ -280,9 +278,7 @@ void ValidityMask::SliceInPlace(const ValidityMask& other, idx_t target_offset,
         bits |= source_validity[src_entry + 1] << (BITS_PER_VALUE - src_shift);
       }
     }
-    const validity_t n_mask = n == BITS_PER_VALUE
-                                ? ValidityBuffer::MAX_ENTRY
-                                : ((static_cast<validity_t>(1) << n) - 1);
+    const validity_t n_mask = EntryWithValidBits(n);
     auto& tgt = target_validity[tgt_bit / BITS_PER_VALUE];
     tgt = (tgt & ~(n_mask << tgt_shift)) | ((bits & n_mask) << tgt_shift);
     done += n;

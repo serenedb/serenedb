@@ -27,6 +27,7 @@
 
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
 #include "server/remote/clickhouse/types.hpp"
 #include "server/remote/sql/writer.hpp"
 #include "server/session/settings/settings.hpp"
@@ -104,13 +105,14 @@ void AppendField(std::string& out, std::string_view parent,
 bool AppendOrder(std::string& out, const SqlOrder& order) {
   const auto append = [&](std::string_view before, std::string_view after) {
     absl::StrAppend(&out, before, order.column, after,
-                    order.descending ? " DESC" : " ASC",
-                    order.nulls_first ? " NULLS FIRST" : " NULLS LAST");
+                    duckdb::OrderSuffix(order.direction),
+                    duckdb::OrderSuffix(order.nulls));
   };
   switch (order.type.id()) {
     case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
-      if (order.descending != order.nulls_first) {
+      if ((order.direction == duckdb::OrderType::DESCENDING) !=
+          (order.nulls == duckdb::OrderByNullType::NULLS_FIRST)) {
         append("isNaN(", ")");
         out += ", ";
       }

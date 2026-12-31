@@ -58,13 +58,6 @@ Identifier PEGTransformerFactory::TransformTargetAlias(
   return col_id;
 }
 
-std::vector<std::unique_ptr<TableRef>>
-PEGTransformerFactory::TransformDeleteUsingClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<TableRef>> table_ref) {
-  return table_ref;
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTruncateStatement(
   PEGTransformer& transformer, const bool& table_keyword,
   std::vector<std::unique_ptr<BaseTableRef>> tables,
@@ -84,20 +77,6 @@ std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformTruncateTarget(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> base_table_name,
   const std::optional<bool>& truncate_star) {
   return base_table_name;
-}
-
-bool PEGTransformerFactory::TransformTruncateStar(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformTruncateRestart(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformTruncateContinue(
-  PEGTransformer& transformer) {
-  return false;
 }
 
 }  // namespace duckdb

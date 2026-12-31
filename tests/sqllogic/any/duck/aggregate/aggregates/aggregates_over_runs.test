@@ -209,6 +209,35 @@ rows	spreads	wrong
 statement ok
 DROP TABLE spreads;
 
+# runs of 150 rows, up to 96% of them NULL, against the same rows without the NULLs
+
+statement ok
+CREATE TABLE gaps AS SELECT id, id // 150 AS part, id * 7919 % 50 AS k, CASE WHEN id * 104729 % 1009 % 100 >= id // 150 % 7 * 16 THEN id * 7919 % 2000003 - 1000000 END AS v FROM range(63000) t(id);
+
+query
+SELECT count(*) AS parts, count(*) FILTER (WHERE a.r IS DISTINCT FROM b.r) AS wrong, sum(n) AS filled, sum(low) AS low, sum(high) AS high, sum(ones) AS ones, sum(bits) AS bits FROM (SELECT part, count(v) AS n, min(v) AS low, max(v) AS high, count_if(v > 0) AS ones, bit_xor(v) AS bits, concat_ws(',', count(v), min(v), max(v), min(v::HUGEINT), max(v::HUGEINT), min(v::DOUBLE), max(v::DOUBLE), max(v::FLOAT), min((v % 100)::TINYINT), max((v % 30000)::SMALLINT), count_if(v > 0), bit_xor(v), bit_or(v), bit_and(v), bit_and(v::HUGEINT), any_value(v), sum(v)) AS r FROM gaps GROUP BY part) a LEFT JOIN (SELECT part, concat_ws(',', count(v), min(v), max(v), min(v::HUGEINT), max(v::HUGEINT), min(v::DOUBLE), max(v::DOUBLE), max(v::FLOAT), min((v % 100)::TINYINT), max((v % 30000)::SMALLINT), count_if(v > 0), bit_xor(v), bit_or(v), bit_and(v), bit_and(v::HUGEINT), any_value(v), sum(v)) AS r FROM gaps WHERE v IS NOT NULL GROUP BY part) b USING (part);
+----
+parts	wrong	filled	low	high	ones	bits
+420	0	32564	-327451894	327634272	16276	-15309726
+
+query
+SELECT id * 104729 % 1009 % 4 AS mixed, min(t) AS low, max(t) AS high, min(t) FILTER (WHERE v IS NOT NULL AND v % 13 = 5) AS some, count(DISTINCT t) AS texts FROM gaps JOIN (SELECT k, CASE WHEN k % 6 <> 1 THEN 'a name of more than twelve letters ' || k * 37 % 50 END AS t FROM range(50) r(k)) names USING (k) GROUP BY mixed ORDER BY mixed;
+----
+mixed	low	high	some	texts
+0	a name of more than twelve letters 0	a name of more than twelve letters 8	a name of more than twelve letters 0	41
+1	a name of more than twelve letters 0	a name of more than twelve letters 8	a name of more than twelve letters 0	41
+2	a name of more than twelve letters 0	a name of more than twelve letters 8	a name of more than twelve letters 0	41
+3	a name of more than twelve letters 0	a name of more than twelve letters 8	a name of more than twelve letters 0	41
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE first_id % 4 = g AND last_id % 4 = g AND last_id - first_id = 62996) AS right FROM (SELECT id % 4 AS g, first(id ORDER BY id) AS first_id, last(id ORDER BY id) AS last_id FROM gaps GROUP BY g) q;
+----
+groups	right
+4	4
+
+statement ok
+DROP TABLE gaps;
+
 # a list whose sum overflows leaves nothing behind for the next ones
 
 query

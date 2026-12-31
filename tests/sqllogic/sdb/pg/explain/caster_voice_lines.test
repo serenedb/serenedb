@@ -1,0 +1,42 @@
+statement ok
+SET SESSION explain_output_format = 'CLI';
+
+statement ok
+SET SESSION profiling_renderer_settings = {'operator_casing':'upper', 'thousand_separator':'_', 'expand_all':'false'};
+
+query
+EXPLAIN (FORMAT text)
+SELECT n + 1 AS "ПуджПуджПуджПуджПуджПуджПуджПуджПуджПуджПуджПуджПуджПуджПудж",
+       n * 2 AS "Pudge misses the hook and still blames Chinchopa for the pord weather"
+FROM range(32222) AS replay(n);
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*PROJECTION.*Пудж.*….*Pudge misses.*weather.*RANGE.*
+
+statement ok
+SET SESSION profiling_renderer_settings = {'operator_casing':'title', 'expand_all':'true'};
+
+query
+EXPLAIN (FORMAT text)
+SELECT n + 1 AS "Pudge misses the hook and still blames Chinchopa for the pord weather"
+FROM range(32222) AS replay(n);
+----
+explain_key	explain_value
+physical_plan	<REGEX>:(?s).*Projection.*Pudge misses the hook and still blames Chinchopa for the pord weather.*Range.*
+
+statement error
+SET SESSION profiling_renderer_settings = {'thousand_separator':'GG'};
+----
+db error: ERROR: Renderer setting "thousand_separator" must be a single character, got "GG"
+
+
+statement error
+SET SESSION profiling_renderer_settings = {'decimal_separator':''};
+----
+db error: ERROR: Renderer setting "decimal_separator" must be a single character, got ""
+
+
+statement error
+SET SESSION profiling_renderer_settings = {'operator_casing':'carry'};
+----
+db error: ERROR: Renderer setting "operator_casing" must be either 'title' or 'upper', got "carry"

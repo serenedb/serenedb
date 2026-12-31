@@ -1,0 +1,53 @@
+statement ok
+SET VARIABLE replay_dsn = 'host=127.0.0.1 port=' || inet_server_port() || ' user=' || current_user || ' dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('replay_dsn') AS spectator (TYPE POSTGRES, use_text_protocol true);
+
+statement ok
+CREATE TABLE buyback (hero TEXT PRIMARY KEY, gold INT, alive BOOLEAN, lane TEXT DEFAULT 'fountain');
+
+statement count 3
+INSERT INTO buyback VALUES ('Pudge', 322, false, 'mid'), ('Lion', 0, true, 'bot'), ('Chinchopa', NULL, false, 'top');
+
+statement ok
+INSERT INTO spectator.public.buyback VALUES
+  ('Pudge', 17, true, 'mid'), ('Lion', 1, true, NULL), ('Chinchopa', 42, true, 'top'), ('Roshan', 0, true, 'pit')
+ON CONFLICT (hero) DO UPDATE SET
+  gold = CASE WHEN buyback.gold IS NULL THEN excluded.gold
+              WHEN excluded.lane IN ('top', 'mid') THEN buyback.gold - excluded.gold ELSE NULL END,
+  alive = true,
+  lane = DEFAULT
+WHERE NOT buyback.alive AND (excluded.lane IS NOT NULL OR buyback.gold > 0);
+
+query
+SELECT hero, gold, alive, lane FROM buyback ORDER BY hero;
+----
+hero	gold	alive	lane
+Chinchopa	42	t	fountain
+Lion	0	t	bot
+Pudge	305	t	fountain
+Roshan	0	t	pit
+
+statement ok
+CREATE TABLE aegis (hero TEXT, active BOOLEAN, charges INT);
+
+statement ok
+CREATE UNIQUE INDEX one_aegis ON aegis (hero) WHERE active;
+
+statement ok
+INSERT INTO aegis VALUES ('Pudge', false, 0), ('Pudge', true, 1);
+
+statement ok
+INSERT INTO spectator.public.aegis VALUES ('Pudge', true, 1), ('Lion', true, 1)
+ON CONFLICT (hero) WHERE active DO UPDATE SET
+  charges = CASE excluded.hero WHEN 'Pudge' THEN aegis.charges + 1 ELSE 0 END
+WHERE excluded.hero NOT IN ('Lion', 'Roshan');
+
+query
+SELECT hero, active, charges FROM aegis ORDER BY hero, active;
+----
+hero	active	charges
+Lion	t	1
+Pudge	f	0
+Pudge	t	2

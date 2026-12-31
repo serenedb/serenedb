@@ -179,7 +179,7 @@ An error that an [attached](./sql/statements/attach.md) PostgreSQL or ClickHouse
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `34000` | `invalid_cursor_name` | A client runs or describes a portal that does not exist: `portal "p" does not exist` |
+| `34000` | `invalid_cursor_name` | A statement names a cursor that isn't open: `cursor "c" does not exist`. Also a client that runs or describes a portal that does not exist |
 
 ### Class 38: External routine exception
 
@@ -237,13 +237,14 @@ An error that an [attached](./sql/statements/attach.md) PostgreSQL or ClickHouse
 | `42939` | `reserved_name` | A name uses a reserved prefix: `unacceptable schema name "pg_mine"` |
 | `42P01` | `undefined_table` | A table, view or sequence does not exist, or the role cannot see it: `relation "t" does not exist`. Also a column of a table that the `FROM` clause does not name: `Referenced table "u" not found!` |
 | `42P02` | `undefined_parameter` | A statement with a parameter runs without a value for it: `Values were not provided for the following parameters: 1`. Also an operator signature in a `regoperator` cast that leaves out an argument type: `missing argument` |
-| `42P03` | `duplicate_cursor` | A client binds a portal under a name in use: `portal "p" already exists` |
+| `42P03` | `duplicate_cursor` | `DECLARE` takes a name in use: `cursor "c" already exists`. Also a client that binds a portal under such a name |
 | `42P04` | `duplicate_database` | `CREATE DATABASE` names a database that exists: `database "postgres" already exists` |
 | `42P05` | `duplicate_prepared_statement` | A prepared statement gets a name in use: `prepared statement "p" already exists` |
 | `42P06` | `duplicate_schema` | `CREATE SCHEMA` names a schema that exists: `schema "public" already exists` |
 | `42P07` | `duplicate_table` | `CREATE TABLE` names a table that exists: `relation "t" already exists` |
 | `42P09` | `ambiguous_alias` | A table name matches tables of several schemas: `Ambiguous reference to table "t" (use: a.t or b.t)` |
 | `42P10` | `invalid_column_reference` | The target of `ON CONFLICT` has no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX` |
+| `42P11` | `invalid_cursor_definition` | The options of `DECLARE` contradict each other: `cannot specify both SCROLL and NO SCROLL` |
 | `42P13` | `invalid_function_definition` | The parameters of a function or macro do not fit together: `Duplicate parameter 'a' in macro definition` |
 | `42P16` | `invalid_table_definition` | A definition of a table is not valid, such as a second primary key: `multiple primary keys for table "t" are not allowed`. Also a change that would break it, such as `DROP NOT NULL` on a key column: `column "a" is in a primary key` |
 | `42P17` | `invalid_object_definition` | The definition of an object is not valid: `tablespace location cannot be in memory` |

@@ -75,6 +75,15 @@ def test_empty_result(shell):
     result = test.run()
     result.check_stdout("| a:INTEGER |\n|---|\n0 rows")
 
+def test_pivot_whose_columns_come_from_the_data(shell):
+    test = (
+        agent_shell(shell)
+        .statement("CREATE TABLE sold AS SELECT 'k' || i % 2 AS kind, i FROM range(4) t(i)")
+        .statement("PIVOT sold ON kind USING sum(i)")
+    )
+    result = test.run()
+    result.check_stdout("| k0:HUGEINT | k1:HUGEINT |\n|---|---|\n| 2 | 4 |")
+
 def test_no_agent_flag(shell):
     test = agent_shell(shell).add_argument("-no-agent").statement(FIFTY_ROWS)
     result = test.run()

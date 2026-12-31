@@ -1,0 +1,37 @@
+# ST_AsMVT takes a geometry with a reference system, and ids beyond 32 bits.
+statement ok
+CREATE TABLE mvt_crs (geom GEOMETRY('OGC:CRS84'), name TEXT, id BIGINT, small INTEGER);
+
+
+statement ok
+INSERT INTO mvt_crs VALUES ('POINT(1 2)', 'a', 3000000000, 7);
+
+
+query
+SELECT length(ST_AsMVT(t, 'layer', 4096, 'geom')) > 0 AS encoded, length(ST_AsMVT({'geom': ST_SetCRS(ST_Point(1, 2), 'EPSG:4326')})) = length(ST_AsMVT({'geom': ST_Point(1, 2)})) AS same_with_crs FROM mvt_crs AS t;
+----
+encoded	same_with_crs
+t	t
+
+
+query
+SELECT id, encode(ST_AsMVT({'geom': ST_Point(1, 2), 'id': id}, 'l', 4096, 'geom', 'id'), 'hex') AS tile FROM (VALUES (1::BIGINT), (2147483647), (2147483648), (3000000000), (9223372036854775807), (-1)) AS v(id) GROUP BY id ORDER BY id;
+----
+id	tile
+-1	1a1178020a016c120718012203090204288020
+1	1a1378020a016c1209080118012203090204288020
+2147483647	1a1778020a016c120d08ffffffff0718012203090204288020
+2147483648	1a1778020a016c120d08808080800818012203090204288020
+3000000000	1a1778020a016c120d0880bcc1960b18012203090204288020
+9223372036854775807	1a1b78020a016c121108ffffffffffffffff7f18012203090204288020
+
+
+query
+SELECT encode(ST_AsMVT({'geom': geom, 'small': small}, 'l', 4096, 'geom', 'small'), 'hex') = encode(ST_AsMVT({'geom': geom, 'small': small::BIGINT}, 'l', 4096, 'geom', 'small'), 'hex') AS integer_as_bigint FROM mvt_crs GROUP BY ALL;
+----
+integer_as_bigint
+t
+
+
+statement ok
+DROP TABLE mvt_crs;

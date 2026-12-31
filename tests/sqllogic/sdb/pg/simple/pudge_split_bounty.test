@@ -1,0 +1,42 @@
+control substitution on
+
+statement count 1
+COPY (SELECT from_base64(
+  'UEFSMRUAFa6AAhX8DCwViEAVABUGFQYcAAAAKLUv/WAXP6UZAOoAYQwMwCUd//+u/98AIncKwgDBAMEAbdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2' ||
+  'bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2' ||
+  'bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdsH' ||
+  'hEdt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt' ||
+  '27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt' ||
+  '27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Zt27Ztbdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2' ||
+  'bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2' ||
+  'bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bdu2bXnbtm3btm3btm3btm3btm3btm3btm3btm3btm3btm3b' ||
+  'tm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3b' ||
+  'tm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btm3btg2IAKgT0L+i' ||
+  'B+M/ABOg/z4/AAAAQMPAwD8VABW0yAEVuAEsFYhAFRIVBhUGHAAAACi1L/1gGjGVAgCUAgoCAAB/7n/uf+5/7n/uf+5/7n/uE+4L/0IAAAD//wEA' ||
+  'AAD//wAAgAB/DQAANCD0gf6AX/QH/KI/nSfAxQMSHpDwgIQHJDwg4QEJD0h4EigCFQAVzIgDFcgBLBWIQBUSFQYVBhwAAAAotS/9YCZh1QIAdAIK' ||
+  'AgAAf91/3X/df91/3X/df91/3RPdDgEACgAA/wAAABpxGAIAgH8QAAMIevkf8O9/wGf/A778z4DQv/oDftGfzhPg4gEJD0h4QMIDEh6Q8ICEByQ8' ||
+  'CRQBFQQZTDUAGAZzY2hlbWEVBgAVAiUCGAR3YXJkABUCJQIYBGhpdHMAFQQlAhgEZ29sZAAWiEAZHBk8JgAcFQIZJQYAGRgEd2FyZBUMFohAFtyA' ||
+  'AhaqDSYISRwVABUAFQIAPCkGGSYAiEAAAAAmABwVAhklBhIZGARoaXRzFQwWiEAW4sgBFuYBJrINSRwVABUSFQIAPCkGGSaCEIYwAAAAJgAcFQQZ' ||
+  'JQYSGRgEZ29sZBUMFohAFvqIAxb2ASaYD0kcFQAVEhUCADwpBhkmghCGMAAAABa40gYWiEAmCBaGEQAoIHBhcnF1ZXQtY3BwLWFycm93IHZlcnNp' ||
+  'b24gMjMuMC4xGTwcAAAcAAAcAAAADgEAAFBBUjE='))
+TO '${__TEST_DIR__}/bounty.parquet' (FORMAT blob);
+
+query
+SELECT path_in_schema AS stat, contains(encodings, 'BYTE_STREAM_SPLIT') AS split
+FROM parquet_metadata('${__TEST_DIR__}/bounty.parquet')
+WHERE path_in_schema IN ('hits', 'gold')
+ORDER BY stat;
+----
+stat	split
+gold	t
+hits	t
+
+query
+SELECT hits, gold FROM read_parquet('${__TEST_DIR__}/bounty.parquet')
+WHERE ward = 1 ORDER BY hits NULLS LAST;
+----
+hits	gold
+-2147483648	NULL
+0	9000000000
+2147483647	9223372036854775807
+NULL	-9223372036854775808

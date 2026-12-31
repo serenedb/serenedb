@@ -1,0 +1,134 @@
+control substitution on
+
+statement ok
+CREATE TABLE matchmaking (
+    id INTEGER, hero VARCHAR, mmr INTEGER, patch_day DATE, queue_time TIMESTAMP,
+    server_time TIMESTAMPTZ, hook_ns TIMESTAMP_NS, dodge_ns TIMESTAMPTZ_NS
+);
+
+statement ok
+INSERT INTO matchmaking VALUES
+    (1, 'Pudge', -3, '1969-12-31', '1969-12-31 23:59:59.999999', '1969-12-31 23:59:59.999999+00',
+     '1969-12-31 23:59:59.999999999', '1969-12-31 23:59:59.999999999+00'),
+    (2, 'Chinchopa', 4, '1970-01-01', '1970-01-01 00:00:00', '1970-01-01 00:00:00+00',
+     '1970-01-01 00:00:00', '1970-01-01 00:00:00+00');
+
+foreach id 1 2
+
+statement ok
+COPY (SELECT * FROM matchmaking WHERE id = ${id}) TO '${__TEST_DIR__}/draft_${id}.parquet' (
+    FORMAT parquet,
+    FIELD_IDS {id: 1, hero: 2, mmr: 3, patch_day: 4, queue_time: 5, server_time: 6, hook_ns: 7, dodge_ns: 8}
+);
+
+endloop
+
+statement ok
+COPY (
+    SELECT 1 AS status, 1::BIGINT AS snapshot_id, 1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number,
+           {content: 0, file_path: '${__TEST_DIR__}/draft_' || id || '.parquet', file_format: 'PARQUET',
+            partition: {lobby: iceberg_bucket(8, id), bracket: CASE id WHEN 1 THEN -10 ELSE 0 END,
+                        patch: id - 2, queue: id - 2, clock_tick: id - 2, hook: id - 2, dodge: id - 2},
+            record_count: 1::BIGINT, file_size_in_bytes: 1000::BIGINT, first_row_id: (id - 1)::BIGINT} AS data_file
+    FROM matchmaking ORDER BY id
+) TO '${__TEST_DIR__}/draft.avro' (
+    FORMAT avro,
+    METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '3', 'content': 'data'},
+    FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+               data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                           partition: {__duckdb_field_id: 102, lobby: 1000, bracket: 1001, patch: 1002,
+                                       queue: 1003, clock_tick: 1004, hook: 1005, dodge: 1006},
+                           record_count: 103, file_size_in_bytes: 104, first_row_id: 142}}
+);
+
+statement ok
+COPY (
+    SELECT '${__TEST_DIR__}/draft.avro' AS manifest_path, 1000::BIGINT AS manifest_length,
+           0 AS partition_spec_id, 0 AS content, 1::BIGINT AS sequence_number,
+           1::BIGINT AS min_sequence_number, 1::BIGINT AS added_snapshot_id, 0::BIGINT AS first_row_id
+) TO '${__TEST_DIR__}/list.avro' (
+    FORMAT avro,
+    FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517,
+               sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503, first_row_id: 520}
+);
+
+foreach unit,calendar year,year month,month day,day hour,day
+
+statement ok
+COPY (
+    SELECT to_json({
+        'format-version': 3, 'table-uuid': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'location': '${__TEST_DIR__}',
+        'last-sequence-number': 1, 'last-updated-ms': 1700000000000, 'last-column-id': 8, 'current-schema-id': 0,
+        'schemas': [{'type': 'struct', 'schema-id': 0, 'fields': [
+            {'id': 1, 'name': 'id', 'required': true, 'type': 'int'},
+            {'id': 2, 'name': 'hero', 'required': true, 'type': 'string'},
+            {'id': 3, 'name': 'mmr', 'required': true, 'type': 'int'},
+            {'id': 4, 'name': 'patch_day', 'required': true, 'type': 'date'},
+            {'id': 5, 'name': 'queue_time', 'required': true, 'type': 'timestamp'},
+            {'id': 6, 'name': 'server_time', 'required': true, 'type': 'timestamptz'},
+            {'id': 7, 'name': 'hook_ns', 'required': true, 'type': 'timestamp_ns'},
+            {'id': 8, 'name': 'dodge_ns', 'required': true, 'type': 'timestamptz_ns'}]}],
+        'default-spec-id': 0, 'last-partition-id': 1006,
+        'partition-specs': [{'spec-id': 0, 'fields': [
+            {'source-id': 1, 'field-id': 1000, 'name': 'lobby', 'transform': 'bucket[8]'},
+            {'source-id': 3, 'field-id': 1001, 'name': 'bracket', 'transform': 'truncate[10]'},
+            {'source-id': 4, 'field-id': 1002, 'name': 'patch', 'transform': '${calendar}'},
+            {'source-id': 5, 'field-id': 1003, 'name': 'queue', 'transform': '${unit}'},
+            {'source-id': 6, 'field-id': 1004, 'name': 'clock_tick', 'transform': '${unit}'},
+            {'source-id': 7, 'field-id': 1005, 'name': 'hook', 'transform': '${unit}'},
+            {'source-id': 8, 'field-id': 1006, 'name': 'dodge', 'transform': '${unit}'}]}],
+        'default-sort-order-id': 0, 'sort-orders': [{'order-id': 0, 'fields': []}],
+        'current-snapshot-id': 1, 'next-row-id': 2,
+        'snapshots': [{'snapshot-id': 1, 'sequence-number': 1, 'timestamp-ms': 1700000000000, 'schema-id': 0,
+                       'manifest-list': '${__TEST_DIR__}/list.avro', 'first-row-id': 0, 'added-rows': 2,
+                       'summary': {'operation': 'append'}}]
+    })::VARCHAR::BLOB
+) TO '${__TEST_DIR__}/${unit}.metadata.json' (FORMAT blob);
+
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/${unit}.metadata.json')
+WHERE patch_day < DATE '1970-01-01' AND queue_time < TIMESTAMP '1970-01-01'
+  AND server_time <= TIMESTAMPTZ '1969-12-31 23:59:59.999999+00'
+  AND hook_ns = TIMESTAMP_NS '1969-12-31 23:59:59.999999999'
+  AND dodge_ns = TIMESTAMPTZ_NS '1969-12-31 23:59:59.999999999+00'
+ORDER BY hero;
+----
+hero
+Pudge
+
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/${unit}.metadata.json')
+WHERE hook_ns > TIMESTAMP_NS '1969-12-31 23:59:59.999999999'
+  AND dodge_ns >= TIMESTAMPTZ_NS '1970-01-01 00:00:00+00'
+ORDER BY hero;
+----
+hero
+Chinchopa
+
+endloop
+
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/day.metadata.json') WHERE id < 2 AND mmr <= -3 ORDER BY hero;
+----
+hero
+Pudge
+
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/day.metadata.json') WHERE id <= 2 AND mmr > 0 ORDER BY hero;
+----
+hero
+Chinchopa
+
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/day.metadata.json') WHERE id > 0 AND mmr < 5 ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/day.metadata.json') WHERE id >= 1 AND mmr >= -3 ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge

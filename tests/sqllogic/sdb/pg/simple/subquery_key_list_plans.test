@@ -436,8 +436,8 @@ CTE (est=3000) CTE Name: __correlated_rows_19; Table Index: 19; Execution Mode: 
     CTE_SCAN (est=3000) CTE Index: 19
     PROJECTION (est=1500) Projections: v, struct_extract(s, 'k')
       HASH_JOIN (est=1500) Join Type: INNER; Conditions: id = struct_extract(s, 'k')
-        IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: id, v
-        HASH_GROUP_BY (est=1500) Groups: #0
+        IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: id, v; Column Filter: (id <= 19)
+        PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
           PROJECTION (est=3000) Projections: #[15.2]
             CTE_SCAN (est=3000) CTE Index: 19
 
@@ -456,7 +456,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
         PROJECTION (est=1500000) Projections: struct_extract(s, 'k')
           HASH_JOIN (est=1500000) Join Type: INNER; Conditions: k = struct_extract(s, 'k')
             IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k
-            HASH_GROUP_BY (est=1500) Groups: #0
+            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
               CTE_SCAN (est=3000) CTE Index: 20
 
 

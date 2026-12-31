@@ -1,0 +1,17 @@
+query
+SELECT round_no, replace(replace(sdb_md_to_ansi(replay, width, true, NULL), chr(27), '^'), chr(10), '|') AS scoreboard
+FROM (VALUES
+    (1, '**钩钩**', 1),
+    (2, '<div>Pord   weather</div>', 18),
+    (3, E'-\n- ![**Pudge** missed](hook.png)', 80),
+    (4, E'~~~sql\n~~~', 80),
+    (5, E'~~~sql\n  SELECT 0\n~~~', 80)
+) AS clips(round_no, replay, width)
+ORDER BY round_no;
+----
+round_no	scoreboard
+1	^[1m钩^[0m|^[1m钩^[0m|
+2	<div>Pord|weather</div>|
+3	^[2m- ^[0m^[1mPudge^[0m missed|
+4	^[2m    ^[0m|
+5	^[2m    ^[0m  ^[32mSELECT ^[0m^[35m0^[0m|

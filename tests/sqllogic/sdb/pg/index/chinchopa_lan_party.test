@@ -40,6 +40,29 @@ before_host	through_host	from_host	after_host
 Pudge	Pudge,Chinchopa	Chinchopa,Rubick	Rubick
 
 statement ok
+SET VARIABLE gateway = '192.0.2.2/32'::CIDR;
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter,search_constant_folding,statistics_propagation';
+
+query
+SELECT
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE NOT ((getvariable('gateway')::INET <= ip)::boost(2))) AS before_gateway,
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE NOT ((getvariable('gateway')::INET < ip)::boost(2))) AS through_gateway,
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE NOT ((getvariable('gateway')::INET > ip)::boost(2))) AS from_gateway,
+  (SELECT string_agg(hero, ',' ORDER BY seat) FROM lan_idx
+   WHERE NOT ((getvariable('gateway')::INET >= ip)::boost(2))) AS after_gateway;
+----
+before_gateway	through_gateway	from_gateway	after_gateway
+Pudge	Pudge,Chinchopa	Chinchopa,Rubick	Rubick
+
+statement ok
+RESET VARIABLE gateway;
+
+statement ok
 RESET disabled_optimizers;
 
 statement ok

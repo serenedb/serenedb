@@ -262,8 +262,8 @@ class PrimitiveDictionary {
   }
 
   void Grow() {
-    const idx_t grown_capacity = capacity * 2;
-    D_ASSERT(grown_capacity <= maximum_capacity);
+    D_ASSERT(capacity < maximum_capacity);
+    const idx_t grown_capacity = std::min(capacity * 4, maximum_capacity);
     auto grown =
       allocator.Allocate(grown_capacity * sizeof(primitive_dictionary_entry_t));
     auto grown_dictionary =

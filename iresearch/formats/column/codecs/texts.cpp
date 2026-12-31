@@ -21,6 +21,7 @@
 #include "iresearch/utils/encoding/texts.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <re2/literal_finder.h>
 
 #include <algorithm>
 #include <array>

@@ -57,6 +57,7 @@
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/formats/column/text_values.hpp"
 #include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {

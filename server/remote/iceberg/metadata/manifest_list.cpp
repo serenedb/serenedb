@@ -69,16 +69,11 @@ child_list_t<Value> GetManifestMetadata(
   writer.SetRoot(
     table_metadata.GetSchemaFromId(schema_id).ToRESTObject().ToJSON(writer));
 
-  auto partition_spec = table_metadata.FindPartitionSpecById(partition_spec_id);
-  if (!partition_spec) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-      ERR_MSG("Cannot find partition spec with id ", partition_spec_id));
-  }
+  auto& partition_spec = table_metadata.GetPartitionSpecById(partition_spec_id);
   return {
     {"schema", writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN)},
     {"schema-id", absl::StrCat(schema_id)},
-    {"partition-spec", partition_spec->FieldsToJSONString()},
+    {"partition-spec", partition_spec.FieldsToJSONString()},
     {"partition-spec-id", absl::StrCat(partition_spec_id)},
     {"format-version", absl::StrCat(manifest_metadata.format_version)},
     {"content", manifest_metadata.content == IcebergManifestContentType::DATA
@@ -105,6 +100,24 @@ void IcebergManifestCounts::Add(const IcebergManifestEntry& entry) {
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Invalid manifest entry status"));
+  }
+}
+
+void IcebergManifestFile::ThrowUnknownPartitionSpec() const {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("Manifest ", manifest_path, " references 'partition_spec_id' ",
+            partition_spec_id, " which doesn't exist"));
+}
+
+void IcebergManifestFile::CheckPartitions(
+  const IcebergPartitionSpec& partition_spec) const {
+  if (partition_spec.fields.size() != partitions.size()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Manifest has ", partitions.size(),
+              " 'field_summary' entries but the referenced partition spec has ",
+              partition_spec.fields.size(), " fields"));
   }
 }
 
@@ -176,14 +189,8 @@ static IcebergManifestListEntry CreateManifestListEntry(
   // Compute partition field summaries (upper/lower bounds) for the manifest
   // list entry Rewrites can use a historical spec even when the table's current
   // spec is unpartitioned.
-  auto partition_spec_it =
-    table_metadata.partition_specs.find(manifest_partition_spec_id);
-  if (partition_spec_it == table_metadata.partition_specs.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                    ERR_MSG("Cannot find partition spec with id ",
-                            manifest_partition_spec_id));
-  }
-  auto& partition_spec = partition_spec_it->second;
+  auto& partition_spec =
+    table_metadata.GetPartitionSpecById(manifest_partition_spec_id);
   if (partition_spec.IsPartitioned()) {
     auto& target_schema =
       table_metadata.GetSchemaFromId(manifest_metadata.schema_id);

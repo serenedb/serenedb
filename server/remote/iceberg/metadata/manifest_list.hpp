@@ -19,15 +19,16 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/partition_spec.hpp"
 #include "server/remote/iceberg/metadata/record_columns.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
 
 namespace duckdb {
-
-struct IcebergPartitionSpec;
 
 using sequence_number_t = int64_t;
 
@@ -179,6 +180,16 @@ struct IcebergManifestFile {
   std::vector<FieldSummary> partitions;
 
  public:
+  const IcebergPartitionSpec& GetPartitionSpec(
+    const IcebergTableMetadata& metadata) const {
+    const auto* spec = irs::FindIn(metadata.partition_specs, partition_spec_id);
+    if (!spec) [[unlikely]] {
+      ThrowUnknownPartitionSpec();
+    }
+    return *spec;
+  }
+  [[noreturn]] void ThrowUnknownPartitionSpec() const;
+  void CheckPartitions(const IcebergPartitionSpec& partition_spec) const;
   void SetCountsFromEntries(std::span<const IcebergManifestEntry> entries);
   void SetPartitionsFromEntries(const IcebergTableMetadata& metadata,
                                 const IcebergTableSchema& target_schema,

@@ -158,10 +158,19 @@ bool IsPlannerOnly(const Expression& expr) {
          downCast<BoundFunctionExpression>(expr).Function().IsPlannerOnly();
 }
 
-bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
-  bool folded = true;
+enum class Inputs : uint8_t {
+  Foldable,
+  Failing,
+  PlannerOnly,
+};
+
+Inputs FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
+  auto inputs = Inputs::Foldable;
+  idx_t input_no = 0;
   ExpressionIterator::EnumerateChildren(
     expr, [&](std::unique_ptr<Expression>& input) {
+      const bool is_guarded =
+        ExpressionIterator::IsGuarded(expr, *input, input_no++);
       if (BoundConstantExpression::TryGet(*input) ||
           input->GetReturnType().id() == LogicalTypeId::LAMBDA ||
           (BoundCastExpression::IsCast(*input) &&
@@ -169,11 +178,22 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
              downCast<BoundFunctionExpression>(*input))))) {
         return;
       }
+      auto own = Inputs::Failing;
+      if (IsPlannerOnly(*input)) {
+        own = Inputs::PlannerOnly;
+      } else if (foldable || input->IsFoldable()) {
+        own = FoldInputs(context, *input, true);
+      }
       Value value;
-      if (IsPlannerOnly(*input) || !(foldable || input->IsFoldable()) ||
-          !FoldInputs(context, *input, true) ||
+      if (own == Inputs::Foldable &&
           !ExpressionExecutor::TryEvaluateFoldable(context, *input, value)) {
-        folded = false;
+        own = Inputs::Failing;
+      }
+      if (own != Inputs::Foldable) {
+        // the expression may have a value without a guarded input
+        if (own == Inputs::PlannerOnly || !is_guarded) {
+          inputs = std::max(inputs, own);
+        }
         return;
       }
       auto constant =
@@ -182,7 +202,7 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
       constant->SetQueryLocation(input->GetQueryLocation());
       input = std::move(constant);
     });
-  return folded;
+  return inputs;
 }
 
 bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
@@ -199,7 +219,8 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
   const auto copy = keep ? argument.Copy() : nullptr;
   auto& probe = copy ? *copy : argument;
   Value value;
-  return FoldInputs(context, probe, true) && !IsPlannerOnly(probe) &&
+  return FoldInputs(context, probe, true) == Inputs::Foldable &&
+         !IsPlannerOnly(probe) &&
          ExpressionExecutor::TryEvaluateFoldable(context, probe, value) &&
          value.IsNull();
 }

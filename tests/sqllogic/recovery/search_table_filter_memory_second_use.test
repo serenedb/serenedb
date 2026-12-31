@@ -148,7 +148,7 @@ SELECT count(*) AS n FROM fms WHERE k >= 200000 AND k < 200400;
 n
 400
 
-# A value that is rare leaves the bound of a top-N open. The bound drops no row then, and the scan learns as it does without one.
+# A value that is rare leaves the bound of a top-N open. The bound drops no row then, and the scan learns as it does without one. A condition that comes beside a known one finds out nothing new, and what is known still counts.
 
 statement ok
 SET enable_profiling = 'json';
@@ -166,6 +166,19 @@ id
 
 endloop
 
+foreach run 1 2 3 4
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fmt_beside_${run}.json';
+
+query
+SELECT sum(id) AS ids FROM fms WHERE k = 39595 AND gaps <> 6;
+----
+ids
+5
+
+endloop
+
 statement ok
 RESET enable_profiling;
 
@@ -174,6 +187,10 @@ SELECT parse_filename(filename, true) AS run, json_extract(content, '$.operator[
 FROM read_text('${__TEST_DIR__}/fmt_*.json') ORDER BY 1;
 ----
 run	row_groups_scanned
+fmt_beside_1	1
+fmt_beside_2	1
+fmt_beside_3	1
+fmt_beside_4	1
 fmt_rare_1	64
 fmt_rare_2	64
 fmt_rare_3	1

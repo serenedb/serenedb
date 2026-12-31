@@ -13,8 +13,11 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -73,9 +76,17 @@ constexpr bool IS_NUMBER =
   std::is_arithmetic_v<V> || std::is_same_v<V, hugeint_t> ||
   std::is_same_v<V, uhugeint_t>;
 
+constexpr std::string_view NULL_TEXT = "NULL";
+
+IRS_FORCE_INLINE char* WriteNullText(char* out) {
+  memcpy(out, NULL_TEXT.data(), NULL_TEXT.size());
+  return out + NULL_TEXT.size();
+}
+
 template<typename CORE>
 struct QuotedWhereNeeded : CORE {
   using Value = CORE::Value;
+  static constexpr bool EXACT = false;
   static constexpr idx_t MAX_BYTES = CORE::MAX_BYTES + 2;
   template<typename FN>
   IRS_FORCE_INLINE static void With(const value_text::State& state, FN&& fn) {
@@ -122,6 +133,17 @@ void VisitNestedWriter(const LogicalType& type, const NestedChildText& child,
                  value_text::Alphabet<TextForm::DuckDB>(type.id())));
     fn.template operator()<NestedWriter<CORE>>();
   });
+}
+
+template<typename WRITER>
+void ChooseNestedWriter(value_text::State& state,
+                        const UnifiedVectorFormat& values, idx_t begin,
+                        idx_t count) {
+  WRITER::Prepare(state,
+                  UnifiedVectorFormat::GetData<typename WRITER::Value>(values),
+                  VectorRows(values), begin,
+                  std::min<idx_t>(count, NumberText::SHAPE_SAMPLE));
+  state.choice.non_negative = false;
 }
 
 struct ListEntries {
@@ -220,9 +242,7 @@ IRS_NO_INLINE void WriteValueLists(const NestedLists& lists,
   UnifiedVectorFormat format;
   lists.Elements().ToUnifiedFormat(format);
   const auto sample = lists.Sample(count, NumberText::SHAPE_SAMPLE);
-  WRITER::Prepare(state, UnifiedVectorFormat::GetData<Value>(format),
-                  VectorRows(format), sample.offset, sample.length);
-  state.choice.non_negative = false;
+  ChooseNestedWriter<WRITER>(state, format, sample.offset, sample.length);
   NestedTextRows rows(result, count);
   WRITER::With(state, [&](auto write) IRS_FORCE_INLINE {
     const VectorRows elements(format);
@@ -230,17 +250,13 @@ IRS_NO_INLINE void WriteValueLists(const NestedLists& lists,
     lists.ForEach(rows, count, [&](list_entry_t list) IRS_FORCE_INLINE {
       const auto max_length = 2 + list.length * (WRITER::MAX_BYTES + 2);
       rows.WriteUpTo(max_length, [&](char* out) IRS_FORCE_INLINE {
-        static_assert(WRITER::MAX_BYTES >= 4);
+        static_assert(WRITER::MAX_BYTES >= NULL_TEXT.size());
         *out++ = '[';
         const auto end = list.offset + list.length;
         for (auto i = list.offset; i < end; i++) {
           const auto idx = elements.Index(i);
-          if (elements.Valid(idx)) {
-            out = write(out, values[idx]);
-          } else {
-            memcpy(out, "NULL", 4);
-            out += 4;
-          }
+          out =
+            elements.Valid(idx) ? write(out, values[idx]) : WriteNullText(out);
           memcpy(out, ", ", 2);
           out += 2;
         }
@@ -251,6 +267,160 @@ IRS_NO_INLINE void WriteValueLists(const NestedLists& lists,
     });
   });
 }
+
+struct RowGroup {
+  static constexpr idx_t MAX_ROWS = 256;
+
+  idx_t count = 0;
+  sel_t rows[MAX_ROWS];
+  idx_t sizes[MAX_ROWS];
+  char* cursors[MAX_ROWS];
+};
+
+class FieldTexts {
+ public:
+  FieldTexts(const NestedField& field, idx_t count)
+    : _field(field), _max_rows(std::min<idx_t>(count, RowGroup::MAX_ROWS)) {
+    _field.values->ToUnifiedFormat(_values);
+    if (!_field.text.is_string) {
+      Visit([&]<typename WRITER> {
+        ChooseNestedWriter<WRITER>(_state, _values, 0, count);
+      });
+    }
+  }
+
+  void AddSizes(RowGroup& group) {
+    if (_field.text.is_string) {
+      AddStringSizes(group);
+      return;
+    }
+    Visit([&]<typename WRITER> {
+      if constexpr (WRITER::EXACT) {
+        AddValueSizes<WRITER>(group);
+      } else {
+        Render<WRITER>(group);
+      }
+    });
+  }
+
+  void Write(RowGroup& group) {
+    if (_field.text.is_string) {
+      WriteStrings(group);
+      return;
+    }
+    Visit([&]<typename WRITER> {
+      if constexpr (WRITER::EXACT) {
+        WriteValues<WRITER>(group);
+      } else {
+        WriteRendered(group);
+      }
+    });
+  }
+
+ private:
+  template<typename FN>
+  void Visit(FN&& fn) {
+    VisitNestedWriter(_field.values->GetType(), _field.text, _state, fn);
+  }
+
+  template<typename V, typename FN>
+  IRS_FORCE_INLINE void ForEachValue(const RowGroup& group, FN&& fn) const {
+    const VectorRows rows(_values);
+    const auto* const values = UnifiedVectorFormat::GetData<V>(_values);
+    const auto* const selected = group.rows;
+    const auto count = group.count;
+    for (idx_t i = 0; i < count; i++) {
+      const auto idx = rows.Index(selected[i]);
+      fn(i, rows.Valid(idx), values[idx]);
+    }
+  }
+
+  void AddStringSizes(RowGroup& group) {
+    auto* const sizes = group.sizes;
+    auto* const marks = _marks;
+    const auto* const quote_bytes = _field.text.quote_bytes;
+    ForEachValue<string_t>(
+      group, [&](idx_t i, bool valid, const string_t& string) IRS_FORCE_INLINE {
+        bool needs_quotes = false;
+        sizes[i] += valid ? NestedToVarcharCast::StringLength(
+                              string.AsView(), quote_bytes, needs_quotes)
+                          : NULL_TEXT.size();
+        marks[i] = needs_quotes;
+      });
+  }
+
+  void WriteStrings(RowGroup& group) const {
+    auto* const cursors = group.cursors;
+    const auto* const marks = _marks;
+    ForEachValue<string_t>(
+      group, [&](idx_t i, bool valid, const string_t& string) IRS_FORCE_INLINE {
+        cursors[i] = valid ? NestedToVarcharCast::WriteString(
+                               cursors[i], string.AsView(), marks[i])
+                           : WriteNullText(cursors[i]);
+      });
+  }
+
+  template<typename WRITER>
+  IRS_NO_INLINE void AddValueSizes(RowGroup& group) const {
+    auto* const sizes = group.sizes;
+    ForEachValue<typename WRITER::Value>(
+      group, [&](idx_t i, bool valid, const auto& value) IRS_FORCE_INLINE {
+        sizes[i] += valid ? WRITER::Size(_state, value) : NULL_TEXT.size();
+      });
+  }
+
+  template<typename WRITER>
+  IRS_NO_INLINE void WriteValues(RowGroup& group) const {
+    WRITER::With(_state, [&](auto write) IRS_FORCE_INLINE {
+      auto* const cursors = group.cursors;
+      ForEachValue<typename WRITER::Value>(
+        group, [&](idx_t i, bool valid, const auto& value) IRS_FORCE_INLINE {
+          cursors[i] =
+            valid ? write(cursors[i], value) : WriteNullText(cursors[i]);
+        });
+    });
+  }
+
+  template<typename WRITER>
+  IRS_NO_INLINE void Render(RowGroup& group) {
+    static_assert(WRITER::MAX_BYTES >= NULL_TEXT.size());
+    static_assert(WRITER::MAX_BYTES <= std::numeric_limits<uint8_t>::max());
+    char* const room = irs::RoomFor(_rendered, _max_rows * WRITER::MAX_BYTES);
+    WRITER::With(_state, [&](auto write) IRS_FORCE_INLINE {
+      auto* const sizes = group.sizes;
+      auto* const marks = _marks;
+      char* out = room;
+      ForEachValue<typename WRITER::Value>(
+        group, [&](idx_t i, bool valid, const auto& value) IRS_FORCE_INLINE {
+          char* const end = valid ? write(out, value) : WriteNullText(out);
+          const auto size = static_cast<uint8_t>(end - out);
+          marks[i] = size;
+          sizes[i] += size;
+          out = end;
+        });
+    });
+  }
+
+  void WriteRendered(RowGroup& group) const {
+    auto* const cursors = group.cursors;
+    const auto count = group.count;
+    const char* text = _rendered.data();
+    for (idx_t i = 0; i < count; i++) {
+      const idx_t size = _marks[i];
+      char* const out = cursors[i];
+      memcpy(out, text, size);
+      cursors[i] = out + size;
+      text += size;
+    }
+  }
+
+  const NestedField& _field;
+  const idx_t _max_rows;
+  UnifiedVectorFormat _values;
+  value_text::State _state;
+  irs::ScratchVector<char> _rendered;
+  uint8_t _marks[RowGroup::MAX_ROWS];
+};
 
 struct ChildTextRule {
   LogicalTypeId type = LogicalTypeId::VARCHAR;
@@ -401,6 +571,57 @@ void NestedToVarcharCast::WriteLists(const Vector& vector,
                     [&]<typename WRITER> {
                       WriteValueLists<WRITER>(lists, state, result, count);
                     });
+}
+
+void NestedToVarcharCast::WriteStructs(const Vector& vector,
+                                       std::span<const NestedField> fields,
+                                       std::span<const std::string> frame,
+                                       Vector& result, idx_t count) {
+  SDB_ASSERT(frame.size() == fields.size() + 1);
+  UnifiedVectorFormat format;
+  vector.ToUnifiedFormat(format);
+  const VectorRows structs(format);
+  std::vector<FieldTexts> columns;
+  columns.reserve(fields.size());
+  for (const auto& field : fields) {
+    columns.emplace_back(field, count);
+  }
+  idx_t frame_size = 0;
+  for (const auto& text : frame) {
+    frame_size += text.size();
+  }
+  FlatVector::SetSize(result, count);
+  auto texts = FlatVector::ScatterWriter<string_t>(result);
+  RowGroup group;
+  for (idx_t begin = 0; begin < count; begin += RowGroup::MAX_ROWS) {
+    const auto end = std::min(begin + RowGroup::MAX_ROWS, count);
+    group.count = 0;
+    for (auto row = begin; row < end; row++) {
+      if (!structs.Valid(structs.Index(row))) {
+        texts.SetInvalid(row);
+        continue;
+      }
+      group.rows[group.count] = static_cast<sel_t>(row);
+      group.sizes[group.count++] = frame_size;
+    }
+    for (auto& column : columns) {
+      column.AddSizes(group);
+    }
+    for (idx_t i = 0; i < group.count; i++) {
+      group.cursors[i] =
+        texts[group.rows[i]].EmptyString(group.sizes[i]).GetDataWriteable();
+    }
+    for (idx_t column = 0; column < columns.size(); column++) {
+      value_text::WriteAffix(group.cursors, group.count, frame[column]);
+      columns[column].Write(group);
+    }
+    value_text::WriteAffix(group.cursors, group.count, frame.back());
+    for (idx_t i = 0; i < group.count; i++) {
+      auto text = texts[group.rows[i]];
+      SDB_ASSERT(group.cursors[i] == text.GetDataWriteable() + group.sizes[i]);
+      text.Finalize();
+    }
+  }
 }
 
 }  // namespace duckdb

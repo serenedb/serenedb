@@ -536,4 +536,32 @@ constexpr std::string_view Alphabet(LogicalTypeId id) {
   }
 }
 
+inline void WriteAffix(char** cursors, idx_t rows, std::string_view text) {
+  switch (text.size()) {
+    case 0:
+      return;
+    case 1: {
+      const char byte = text[0];
+      for (idx_t i = 0; i < rows; i++) {
+        *cursors[i]++ = byte;
+      }
+      return;
+    }
+    case 2: {
+      char pair[2];
+      memcpy(pair, text.data(), 2);
+      for (idx_t i = 0; i < rows; i++) {
+        memcpy(cursors[i], pair, 2);
+        cursors[i] += 2;
+      }
+      return;
+    }
+    default:
+      for (idx_t i = 0; i < rows; i++) {
+        memcpy(cursors[i], text.data(), text.size());
+        cursors[i] += text.size();
+      }
+  }
+}
+
 }  // namespace duckdb::value_text

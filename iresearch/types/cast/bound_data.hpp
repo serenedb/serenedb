@@ -12,6 +12,8 @@
 #pragma once
 
 #include <span>
+#include <string>
+#include <vector>
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/nested_to_varchar.hpp"
@@ -100,11 +102,12 @@ struct StructBoundCastData : public BoundCastData {
   std::vector<idx_t> target_indexes;
   std::vector<idx_t> target_null_indexes;
   std::vector<NestedChildText> child_texts;
+  std::vector<std::string> text_frame;
 
   static std::unique_ptr<BoundCastData> BindStructToStructCast(
     BindCastInput& input, const LogicalType& source, const LogicalType& target);
-  static std::unique_ptr<BoundCastData> BindChildTexts(
-    BindCastInput& input, const LogicalType& source);
+  static std::unique_ptr<BoundCastData> BindText(BindCastInput& input,
+                                                 const LogicalType& source);
   static std::unique_ptr<FunctionLocalState> InitStructCastLocalState(
     CastLocalStateParameters& parameters);
   //! The shared (positional/by-name) value cast - used by both the STRUCT and
@@ -123,6 +126,7 @@ struct StructBoundCastData : public BoundCastData {
       std::move(copy_info), target, source_indexes, target_indexes,
       target_null_indexes);
     copy->child_texts = child_texts;
+    copy->text_frame = text_frame;
     return std::move(copy);
   }
 };

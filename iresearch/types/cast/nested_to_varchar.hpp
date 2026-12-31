@@ -19,6 +19,7 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -42,6 +43,11 @@ struct NestedChildText {
   int8_t extra_float_digits = 1;
 
   bool NeedsCast() const { return !is_string && form == CastTextForm::OTHER; }
+};
+
+struct NestedField {
+  const Vector* values;
+  NestedChildText text;
 };
 
 struct StructBoundCastData;
@@ -117,6 +123,10 @@ struct NestedToVarcharCast {
 
   static void WriteLists(const Vector& vector, const NestedChildText& child,
                          Vector& result, idx_t count);
+  static void WriteStructs(const Vector& vector,
+                           std::span<const NestedField> fields,
+                           std::span<const std::string> frame, Vector& result,
+                           idx_t count);
 };
 
 class NestedTextLength {

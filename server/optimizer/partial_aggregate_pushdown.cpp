@@ -188,11 +188,12 @@ static idx_t CollectLowerSideGroups(
   column_binding_map_t<ColumnBinding>& out_map,
   column_binding_map_t<LogicalType>& out_types) {
   auto add = [&](ColumnBinding binding, const LogicalType& type) {
-    if (out_map.find(binding) != out_map.end()) {
+    if (!out_map
+           .try_emplace(binding, group_index,
+                        ProjectionIndex(out_groups.size()))
+           .second) {
       return;
     }
-    out_map[binding] =
-      ColumnBinding(group_index, ProjectionIndex(out_groups.size()));
     out_types[binding] = type;
     out_groups.push_back(
       std::make_unique<BoundColumnRefExpression>(type, binding));

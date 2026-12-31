@@ -21,13 +21,11 @@
 #include "server/function/search/minhash.hpp"
 
 #include <absl/base/internal/endian.h>
-
-#include <iterator>
+#include <absl/hash/stable_hash.h>
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/hash/wyhash.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -40,8 +38,6 @@
 
 namespace sdb::connector {
 namespace {
-
-constexpr uint64_t kHashSeed = 0xdeadbeef;
 
 struct MinHashBindData final : public duckdb::FunctionData {
   uint32_t num_hashes = 1;
@@ -110,16 +106,15 @@ void MinHashFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
         continue;
       }
       const auto& token = element.GetValue();
-      sketch.Insert(utils::WyHash(token.GetData(), token.GetSize(), kHashSeed));
+      sketch.Insert(absl::StableHash(token));
     }
     const auto row_offset = offset;
-    const auto produced =
-      static_cast<duckdb::idx_t>(std::distance(sketch.begin(), sketch.end()));
+    const auto signature = sketch.Signature();
     duckdb::ListVector::SetListSize(result, offset);
-    duckdb::ListVector::Reserve(result, offset + produced);
+    duckdb::ListVector::Reserve(result, offset + signature.size());
     auto* data =
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(signatures);
-    for (const auto hash : sketch) {
+    for (const auto hash : signature) {
       const auto value = absl::little_endian::FromHost(hash);
       data[offset++] = duckdb::StringVector::AddStringOrBlob(
         signatures, reinterpret_cast<const char*>(&value), sizeof value);

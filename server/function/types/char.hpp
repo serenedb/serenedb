@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "iresearch/types/cast/function_set.hpp"
+#include "server/function/types/function.hpp"
 
 namespace irs::pg {
 
@@ -33,6 +34,6 @@ inline constexpr size_t kCharText = sizeof("\\377") - 1;
 uint8_t CharIn(std::string_view text);
 size_t WriteChar(uint8_t value, char* buffer);
 
-void RegisterChar(duckdb::CastFunctionSet& casts);
+void RegisterChar(duckdb::CastFunctionSet& casts, Functions& functions);
 
 }  // namespace irs::pg

@@ -59,6 +59,8 @@ A `WHEN` clause can have a condition of its own after `AND`. Of the rows in this
 
 <SqlLogicTest id="reference/sql/statements/merge-into/example_007" />
 
+A `MERGE INTO` that deletes rows checks primary keys and unique constraints once, when all of its clauses have run. So another clause can give a row the key of a deleted one.
+
 ## MERGE or INSERT ... ON CONFLICT?
 
 [`INSERT INTO ... ON CONFLICT`](insert.md#on-conflict-clause) finds the conflicting rows through a primary key or a unique constraint, so on a table without one it can't update them. `stock` has no key on `sku`:

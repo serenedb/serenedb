@@ -135,6 +135,7 @@ class PhysicalPlanGenerator {
   std::vector<std::reference_wrapper<PhysicalCTE>> insertion_ordered_ctes;
   struct MaterializedCTEShape {
     bool definition_has_side_effects;
+    bool definition_shares_rows;
     bool contains_recursive_cte;
   };
   irs::containers::FlatHashMap<TableIndex, MaterializedCTEShape>
@@ -177,6 +178,7 @@ class PhysicalPlanGenerator {
  protected:
   PhysicalOperator& CreatePlan(LogicalAggregate& op);
   PhysicalOperator& CreatePlan(LogicalAnyJoin& op);
+  PhysicalOperator& CreatePlan(LogicalSpatialJoin& op);
   PhysicalOperator& CreatePlan(LogicalBuildIndex& op);
   PhysicalOperator& CreatePlan(LogicalColumnDataGet& op);
   PhysicalOperator& CreatePlan(LogicalCommand& op);

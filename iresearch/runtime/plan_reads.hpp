@@ -36,6 +36,7 @@ struct PlanReads {
 
   std::array<uint64_t, kMaxSettings / kBits> settings{};
   bool elsewhere = false;
+  bool files = false;
 };
 
 }  // namespace duckdb

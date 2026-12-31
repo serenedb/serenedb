@@ -176,7 +176,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::FinishPullup(
   std::unique_ptr<LogicalOperator> op) {
   // unhandled type, first perform filter pushdown in its children
   for (idx_t i = 0; i < op->children.size(); i++) {
-    FilterPullup pullup;
+    FilterPullup pullup(context);
     pullup.RewriteChild(*op, i);
   }
   // now pull up any existing filters

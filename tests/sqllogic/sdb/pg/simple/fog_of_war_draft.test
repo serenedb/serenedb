@@ -1,0 +1,56 @@
+statement ok
+CREATE TABLE draft(id INT, picks JSON, team TEXT, slot TEXT, hero TEXT);
+
+statement count 5
+INSERT INTO draft VALUES
+    (1, '{"radiant": ["Pudge", "Invoker"]}', 'radiant', '0', 'Pudge'),
+    (2, '{"dire": ["Mirana", "Chinchopa"]}', 'dire', '-1', 'Axe'),
+    (3, '{"0": {"-1": "Rubick"}}', '0', '-1', 'Rubick'),
+    (4, '{"dire": ["Pudge"]}', 'dire', NULL, 'Pudge'),
+    (5, '{"dire": ["Pudge"]}', NULL, '0', 'Pudge');
+
+query
+SELECT id, json_extract_path(picks, team, slot) AS pick,
+       json_extract_path_text(picks, team, slot) AS label,
+       pg_json_extract_path_text(picks, [team, slot]) AS by_list
+FROM draft ORDER BY id;
+----
+id	pick	label	by_list
+1	"Pudge"	Pudge	Pudge
+2	"Chinchopa"	Chinchopa	Chinchopa
+3	"Rubick"	Rubick	Rubick
+4	NULL	NULL	NULL
+5	NULL	NULL	NULL
+
+query
+SELECT count(pg_json_extract_path(picks, ['dire', NULL])) AS unknown_slots FROM draft;
+----
+unknown_slots
+0
+
+statement ok
+SET VARIABLE reveal = false;
+
+query
+SELECT id, list_contains(CASE WHEN getvariable('reveal') THEN
+    json_extract_path(picks, team)::TEXT[] END, hero) AS drafted
+FROM draft WHERE id <= 2 ORDER BY id;
+----
+id	drafted
+1	NULL
+2	NULL
+
+statement ok
+SET VARIABLE reveal = true;
+
+query
+SELECT id, list_contains(CASE WHEN getvariable('reveal') THEN
+    json_extract_path(picks, team)::TEXT[] END, hero) AS drafted
+FROM draft WHERE id <= 2 ORDER BY id;
+----
+id	drafted
+1	t
+2	f
+
+statement ok
+RESET VARIABLE reveal;

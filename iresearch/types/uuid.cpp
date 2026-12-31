@@ -12,6 +12,7 @@
 #include "iresearch/types/uuid.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/strip.h>
 
@@ -68,7 +69,7 @@ bool BaseUUID::FromString(std::string_view str, hugeint_t& result,
     if (c == '-') {
       continue;
     }
-    if (count == digits.size()) {
+    if (count == digits.size() || !absl::ascii_isxdigit(c)) {
       return false;
     }
     digits[count++] = c;

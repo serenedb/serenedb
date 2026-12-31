@@ -23,8 +23,13 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <span>
 #include <utility>
+
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 
 #ifndef _WIN32
 #include <sys/mman.h>
@@ -33,6 +38,27 @@
 #endif
 
 namespace duckdb {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+constexpr Clock::duration kRecently = std::chrono::seconds{1};
+
+constinit std::atomic<Clock::time_point> gLastRead;
+
+bool ReadWithin(Clock::duration time) noexcept {
+  return Clock::now() - gLastRead.load(std::memory_order_relaxed) < time;
+}
+
+bool CountsAsRead() noexcept {
+  return !ReadWithin(kRecently / 10) && !TaskScheduler::YieldsDisk();
+}
+
+void MarkRead() noexcept {
+  gLastRead.store(Clock::now(), std::memory_order_relaxed);
+}
+
+}  // namespace
 
 #ifndef _WIN32
 
@@ -107,6 +133,18 @@ idx_t PageResidency::Query(const void* addr, idx_t size,
 #endif
 }
 
+void PageResidency::NoteRead(const void* addr, idx_t size) noexcept {
+  if (CountsAsRead() &&
+      !IsResident(addr, std::min(size, PollState::MIN_BYTES))) {
+    MarkRead();
+  }
+}
+
+bool PageResidency::ReadRecently() noexcept {
+  SDB_IF_FAILURE("queries_read_from_disk") { return true; }
+  return ReadWithin(kRecently);
+}
+
 void PageResidency::Invalidate() noexcept {
 #ifndef _WIN32
   epoch.fetch_add(1, std::memory_order_relaxed);
@@ -124,6 +162,9 @@ bool PageResidency::PollNow() noexcept {
   } else if (usage.ru_majflt != state.faults) {
     state.faults = usage.ru_majflt;
     Invalidate();
+    if (CountsAsRead()) {
+      MarkRead();
+    }
   }
 #else
   Invalidate();

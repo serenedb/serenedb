@@ -23,6 +23,7 @@
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 
@@ -48,12 +49,15 @@ class MergeWaker {
 
 class MergeAdmission final : public duckdb::ObjectCacheEntry {
  public:
+  static constexpr std::chrono::milliseconds kParked{100};
+
   static std::shared_ptr<MergeAdmission> Get();
+  static void WakeParked();
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return 0u; }
 
   [[nodiscard]] bool Admit(const std::shared_ptr<MergeWaker>& waker, bool fits);
-  void Park(const std::shared_ptr<MergeWaker>& waker);
+  bool Park(const std::shared_ptr<MergeWaker>& waker);
   void Close();
   void Leave(const MergeWaker& waker, bool open);
   void Wake();

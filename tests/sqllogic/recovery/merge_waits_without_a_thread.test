@@ -1,0 +1,69 @@
+# A merge that waits for the disk takes no thread: a server with one thread answers queries meanwhile.
+
+statement ok
+SET GLOBAL threads = 1;
+
+
+statement ok
+CREATE TABLE mwt_docs (id INTEGER, body VARCHAR)
+WITH (compaction_interval = 0, compaction_max_segments = 2, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO mwt_docs SELECT i, 'w' || (i % 13) FROM range(0, 20480) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mwt_docs;
+
+
+statement ok
+INSERT INTO mwt_docs SELECT i, 'w' || (i % 13) FROM range(20480, 40960) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mwt_docs;
+
+
+statement ok
+SET sdb_faults = 'pages_stay_on_the_disk';
+
+
+statement ok
+ALTER TABLE mwt_docs SET (compaction_interval = 10);
+
+
+query ok retry 40 backoff 250ms
+SELECT value FROM sdb_metrics WHERE metric = 'compaction_active';
+----
+value
+1
+
+
+sleep 1s
+
+
+query
+SELECT count(*) AS docs, sum(id) AS total, count(DISTINCT body) AS words, count(DISTINCT rowid >> 32) AS segments FROM mwt_docs;
+----
+docs	total	words	segments
+40960	838840320	13	2
+
+
+statement ok
+SET sdb_faults = '-pages_stay_on_the_disk';
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS docs, sum(id) AS total, count(DISTINCT body) AS words, count(DISTINCT rowid >> 32) AS segments FROM mwt_docs;
+----
+docs	total	words	segments
+40960	838840320	13	1
+
+
+statement ok
+DROP TABLE mwt_docs;
+
+
+statement ok
+RESET GLOBAL threads;

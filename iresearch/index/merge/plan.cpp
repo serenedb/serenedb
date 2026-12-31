@@ -255,7 +255,8 @@ std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs) {
 MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
                      FileTracker& tracker, MergeDocMap& doc_map,
                      const SegmentWriterOptions& options,
-                     const MergeProgress& progress, bool presorted)
+                     const MergeProgress& progress, bool presorted,
+                     MergeProgress makes_way)
   : _directory{std::move(directory)},
     _tracker{tracker},
     _doc_map{doc_map},
@@ -276,6 +277,7 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
       }
       return true;
     }},
+    _makes_way{std::move(makes_way)},
     _key_order{options.sort ? std::make_unique<KeyOrder>(doc_map, *options.sort,
                                                          &_cache, presorted)
                             : nullptr} {

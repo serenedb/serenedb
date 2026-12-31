@@ -556,19 +556,6 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
   return std::make_unique<Scan>(segment, segment.Pin());
 }
 
-inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,
-                            uint64_t size) noexcept {
-  if (size < kHeaderSize) {
-    return size;
-  }
-  const auto h = duckdb::Load<Header>(base);
-  if (h.version != kSegmentVersion || h.off_symtab > h.off_data ||
-      h.off_data > size) {
-    return size;
-  }
-  return h.off_symtab;
-}
-
 inline duckdb::FileRange CodesRange(duckdb::const_data_ptr_t base,
                                     uint64_t size, uint64_t,
                                     duckdb::CompressionType) {
@@ -796,7 +783,8 @@ inline constexpr DecompressionFunction kCommonOutput = [] consteval {
     f.fetch_rows = FetchLengths<Scan, O>;
   }
   if constexpr (kFromSizes<Leaf, O>) {
-    f.prefix_bytes = PrefixBytes;
+    f.codes_range = CodesRange;
+    f.ends_with_codes = true;
   }
   return f;
 }();

@@ -51,8 +51,6 @@ struct ColumnRuns : codecs::FrameRuns {
 
 struct DistinctState {
   codecs::CodesPlace* unread_codes = nullptr;
-  size_t newest_part = 0;
-  size_t unseen_block = 0;
   std::unique_ptr<ColumnRuns> runs;
 };
 

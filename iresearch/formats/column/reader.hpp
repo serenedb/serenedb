@@ -162,8 +162,10 @@ class ColumnReader {
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
     double read_share = 0;
-    double prefix_row_bytes = 0;
+    codecs::CodesPlace codes_place;
     size_t advised_end = 0;
+    size_t ask_at = 0;
+    size_t unseen_block = 0;
     DistinctState* distinct = nullptr;
     std::optional<ScanColumn> projected;
     duckdb::SelectionVector sel;
@@ -509,29 +511,32 @@ class ColumnReader {
   }
   void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
                  ScanState* s) const noexcept;
-  void PrefetchPrefix(size_t block, const codecs::ColumnSegment& segment,
-                      ScanState* s) const;
+  void ReadaheadWhole(size_t block, const duckdb::InputFile& file,
+                      ScanState* s) const noexcept;
+  struct BlockReads {
+    bool codes = true;
+    bool texts = true;
+  };
+
   struct BlockNote {
     std::atomic<uint32_t> different_rows{0};
     std::atomic<uint64_t> codes{0};
   };
 
   BlockNote& NoteOf(size_t block) const;
-  std::optional<duckdb::FileRange> KnownCodes(
-    size_t block, const ScanColumn& column) const noexcept;
-  duckdb::FileRange CodesOf(size_t block, const duckdb::InputFile& file,
-                            const ScanColumn& column) const;
-  duckdb::FileRange LeaveOut(size_t block,
-                             const duckdb::FileRange& codes) const noexcept;
-  duckdb::FileRange GuessCodes(size_t block, const ScanState& s) const noexcept;
-  bool ReadaheadValues(size_t block, const duckdb::InputFile& file,
-                       ScanState& s) const noexcept;
-  void PrefetchValues(size_t block, const ReadContext& ctx, ScanState& s) const;
-  uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
-  bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
-  bool ReadsShared(size_t block, const ScanState& s) const noexcept {
-    return _segments[block].shared_size != 0 && !ReadsPrefix(block, s);
-  }
+  std::optional<duckdb::FileRange> KnownCodes(size_t block) const noexcept;
+  BlockReads ReadsOf(size_t block, const ScanColumn& column,
+                     const ScanState* s) const noexcept;
+  duckdb::FileRange Unread(size_t block, BlockReads reads,
+                           const duckdb::FileRange& codes) const noexcept;
+  duckdb::FileRange GuessUnread(size_t block, BlockReads reads,
+                                const ScanState& s) const noexcept;
+  bool AskAhead(size_t last, uint64_t most, const duckdb::InputFile& file,
+                ScanState& s) const noexcept;
+  bool ReadaheadParts(size_t block, const duckdb::InputFile& file,
+                      const ScanColumn& column, ScanState* s) const noexcept;
+  void PrefetchParts(size_t block, const ReadContext& ctx,
+                     const ScanColumn& column, ScanState* s) const;
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
                                               const ScanColumn& column = {},
                                               ScanState* s = nullptr) const;

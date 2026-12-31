@@ -19,6 +19,7 @@
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/formats/copy/from.hpp"
 #include "server/formats/multi_file/adaptive_filter_cache.hpp"
@@ -82,6 +83,7 @@ struct TableFunctionFileBindInput {
   //! when it is part of one, the path it was given otherwise
   static OpenFileInfo GetFile(ClientContext& context,
                               const TableFunctionBindInput& input);
+  static Utf8Validation GetUtf8Validation(const TableFunctionBindInput& input);
 };
 
 //! What the multi-file scan tells the initialization of the single-file

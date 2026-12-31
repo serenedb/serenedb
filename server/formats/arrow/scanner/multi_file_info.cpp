@@ -61,12 +61,8 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(
   auto& file_input = TableFunctionFileBindInput::Get(input);
   auto result = std::make_unique<ReadArrowFileData>();
   result->path = TableFunctionFileBindInput::GetFile(context, input);
-  auto utf8_validation = input.named_parameters.find("utf8_validation");
-  if (utf8_validation != input.named_parameters.end() &&
-      !utf8_validation->second.IsNull()) {
-    result->utf8_validation =
-      ParseUtf8Validation(StringValue::Get(utf8_validation->second));
-  }
+  result->utf8_validation =
+    TableFunctionFileBindInput::GetUtf8Validation(input);
   std::shared_ptr<ArrowFile> file;
   if (file_input.file_bind_data) {
     file = downCast<ReadArrowFileData>(*file_input.file_bind_data).TakeFile();

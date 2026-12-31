@@ -85,6 +85,15 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(
   return file;
 }
 
+Utf8Validation TableFunctionFileBindInput::GetUtf8Validation(
+  const TableFunctionBindInput& input) {
+  const auto option = input.named_parameters.find("utf8_validation");
+  if (option == input.named_parameters.end() || option->second.IsNull()) {
+    return Utf8Validation::STRICT_UTF8;
+  }
+  return ParseUtf8Validation(StringValue::Get(option->second));
+}
+
 //===--------------------------------------------------------------------===//
 // Reader
 //===--------------------------------------------------------------------===//

@@ -143,9 +143,7 @@ void WindowValueLocalState::Finalizer(ExecutionContext& context,
   }
 
   // Prepare to scan
-  if (!lvstate.cursor) {
-    lvstate.cursor = std::make_unique<WindowCursor>(*collection, value_idx);
-  }
+  lvstate.cursor = std::make_unique<WindowCursor>(*collection, value_idx);
 }
 
 //===--------------------------------------------------------------------===//

@@ -144,7 +144,7 @@ statement ok
 SELECT 1;
 
 
-statement error (53200)
+statement error (53400)
 MOVE LAST FROM ckm_no_room;
 
 

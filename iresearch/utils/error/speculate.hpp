@@ -21,6 +21,8 @@ bool Speculate(auto&& evaluate) {
   try {
     evaluate();
     return true;
+  } catch (const irs::InternalError&) {
+    return false;
   } catch (const irs::StatementAborted&) {
     throw;
   } catch (const std::bad_alloc&) {

@@ -12,6 +12,13 @@ statement ok
 SET sdb_faults = 'session_transaction_before_snapshot';
 
 
+connection other
+statement error
+SET sdb_faults = '-session_transaction_before_snapshot:parked';
+----
+db error: ERROR: failure point '-session_transaction_before_snapshot:parked' not set
+
+
 connection executor
 statement async error
 EXECUTE ppa_insert;
@@ -22,6 +29,13 @@ db error: ERROR: table "ppa_rows" has 1 columns but 2 values were supplied
 connection other
 statement ok retry 40 backoff 250ms
 SET sdb_faults = '-session_transaction_before_snapshot:parked';
+
+
+connection other
+statement error
+SET sdb_faults = '-session_transaction_before_snapshot:parked';
+----
+db error: ERROR: failure point '-session_transaction_before_snapshot:parked' not set
 
 
 connection other

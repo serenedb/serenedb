@@ -2186,7 +2186,8 @@ TEST_P(CsvSplitterTest, BlockBoundaryCounts) {
                     rng, dialect, blocks * CSV_BLOCK_BYTES, ending);
                   const auto expected =
                     CountReference(FixedGrammar(grammar), input);
-                  for (const idx_t piece : {CSV_BLOCK_BYTES, input.size()}) {
+                  for (const idx_t piece :
+                       {CSV_BLOCK_BYTES, idx_t{input.size()}}) {
                     RowLexer lexer(RowDialect::DuckDB(grammar), 1,
                                    idx_t(1) << 20, false);
                     RowCursor cursor;
@@ -2194,7 +2195,7 @@ TEST_P(CsvSplitterTest, BlockBoundaryCounts) {
                     cursor.file_start = true;
                     std::vector<RowCount> rows;
                     for (idx_t end = piece; !cursor.invalid;
-                         end = std::min(end + piece, input.size())) {
+                         end = std::min<idx_t>(end + piece, input.size())) {
                       RowShapes shapes{rows, std::numeric_limits<idx_t>::max()};
                       lexer.CountRows(cursor, input.data(), 0, end,
                                       end == input.size(), shapes);

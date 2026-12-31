@@ -4763,8 +4763,8 @@ TEST_F(ColumnReaderTest, ListsAddedTogetherGetTheCodesOfListsAddedOneByOne) {
       while (rows.size() < round * kRows) {
         const auto kind = pick(3);
         const auto list = pick(kLongList);
-        const auto run =
-          std::min(kRuns[pick(kRuns.size())], round * kRows - rows.size());
+        const auto run = std::min<size_t>(kRuns[pick(kRuns.size())],
+                                          round * kRows - rows.size());
         for (size_t i = 0; i < run; ++i) {
           rows.push_back(kind == 0   ? kNullList
                          : kind == 1 ? list

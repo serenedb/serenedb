@@ -64,7 +64,8 @@ class Padding {
 
  private:
   [[gnu::always_inline]] void Repeat(ExpressionState& state, idx_t bytes) {
-    if (_repeated_size < std::min(bytes, _repeated.size())) [[unlikely]] {
+    if (_repeated_size < std::min<idx_t>(bytes, _repeated.size()))
+      [[unlikely]] {
       _repeated_size =
         bytes <= STRING_COPY_SLACK ? STRING_COPY_SLACK : _repeated.size();
       Fill(state, _repeated.data(), _repeated_size);

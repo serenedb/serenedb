@@ -1184,10 +1184,9 @@ struct DatePart {
       }
     }
 
-    template<typename TA>
     static inline void Operation(std::span<int64_t* const> bigint_values,
                                  std::span<double* const> double_values,
-                                 const TA& input, const idx_t idx,
+                                 const date_t& input, const idx_t idx,
                                  const part_mask_t mask) {
       int64_t* bigint_data;
       // YMD calculations
@@ -1291,6 +1290,142 @@ struct DatePart {
         Operation(bigint_values, double_values, zero, idx, time_mask);
       }
     }
+
+    template<typename TA>
+    static inline void Operation(std::span<int64_t* const> bigint_values,
+                                 std::span<double* const> double_values,
+                                 const TA& input, const idx_t idx,
+                                 const part_mask_t mask) {
+      static_assert(TemporalCast::IS_TIME<TA>);
+      int64_t* part_data;
+      if (mask & TIME) {
+        const auto micros = Extract<MicrosecondsOperator, int64_t>(input);
+        part_data =
+          HasPartValue(bigint_values, DatePartSpecifier::MICROSECONDS);
+        if (part_data) {
+          part_data[idx] = micros;
+        }
+        part_data =
+          HasPartValue(bigint_values, DatePartSpecifier::MILLISECONDS);
+        if (part_data) {
+          part_data[idx] = micros / Interval::MICROS_PER_MSEC;
+        }
+        part_data = HasPartValue(bigint_values, DatePartSpecifier::SECOND);
+        if (part_data) {
+          part_data[idx] = micros / Interval::MICROS_PER_SEC;
+        }
+        part_data = HasPartValue(bigint_values, DatePartSpecifier::MINUTE);
+        if (part_data) {
+          part_data[idx] = Extract<MinutesOperator, int64_t>(input);
+        }
+        part_data = HasPartValue(bigint_values, DatePartSpecifier::HOUR);
+        if (part_data) {
+          part_data[idx] = Extract<HoursOperator, int64_t>(input);
+        }
+      }
+
+      if (mask & EPOCH) {
+        auto part_data = HasPartValue(double_values, DatePartSpecifier::EPOCH);
+        if (part_data) {
+          part_data[idx] = Extract<EpochOperator, double>(input);
+        }
+      }
+
+      if (mask & ZONE) {
+        part_data = HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE);
+        if (part_data) {
+          part_data[idx] = Extract<TimezoneOperator, int64_t>(input);
+        }
+        part_data =
+          HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE_HOUR);
+        if (part_data) {
+          part_data[idx] = Extract<TimezoneHourOperator, int64_t>(input);
+        }
+        part_data =
+          HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE_MINUTE);
+        if (part_data) {
+          part_data[idx] = Extract<TimezoneMinuteOperator, int64_t>(input);
+        }
+      }
+    }
+
+    static inline void Operation(std::span<int64_t* const> bigint_values,
+                                 std::span<double* const> double_values,
+                                 const timestamp_t& input, const idx_t idx,
+                                 const part_mask_t mask) {
+      D_ASSERT(input.IsFinite());
+      date_t d;
+      dtime_t t;
+      Timestamp::Convert(input, d, t);
+
+      // Both define epoch and the Julian day, and the correct value is the sum.
+      // So mask them out and compute them separately.
+      Operation(bigint_values, double_values, d, idx,
+                mask & (YMD | DOW | DOY | ISO));
+      Operation(bigint_values, double_values, t, idx, mask & (TIME | ZONE));
+
+      if (mask & EPOCH) {
+        auto part_data = HasPartValue(double_values, DatePartSpecifier::EPOCH);
+        if (part_data) {
+          part_data[idx] = Extract<EpochOperator, double>(input);
+        }
+      }
+
+      if (mask & JD) {
+        auto part_data =
+          HasPartValue(double_values, DatePartSpecifier::JULIAN_DAY);
+        if (part_data) {
+          part_data[idx] = Extract<JulianDayOperator, double>(input);
+        }
+      }
+    }
+
+    static inline void Operation(std::span<int64_t* const> bigint_values,
+                                 std::span<double* const> double_values,
+                                 const interval_t& input, const idx_t idx,
+                                 const part_mask_t mask) {
+      if (mask & YMD) {
+        const auto mm = input.months % Interval::MONTHS_PER_YEAR;
+        auto part_data = HasPartValue(bigint_values, DatePartSpecifier::YEAR);
+        if (part_data) {
+          part_data[idx] = input.months / Interval::MONTHS_PER_YEAR;
+        }
+        part_data = HasPartValue(bigint_values, DatePartSpecifier::MONTH);
+        if (part_data) {
+          part_data[idx] = mm;
+        }
+        part_data = HasPartValue(bigint_values, DatePartSpecifier::DAY);
+        if (part_data) {
+          part_data[idx] = input.days;
+        }
+        part_data = HasPartValue(bigint_values, DatePartSpecifier::DECADE);
+        if (part_data) {
+          part_data[idx] = input.months / Interval::MONTHS_PER_DECADE;
+        }
+        part_data = HasPartValue(bigint_values, DatePartSpecifier::CENTURY);
+        if (part_data) {
+          part_data[idx] = input.months / Interval::MONTHS_PER_CENTURY;
+        }
+        part_data = HasPartValue(bigint_values, DatePartSpecifier::MILLENNIUM);
+        if (part_data) {
+          part_data[idx] = input.months / Interval::MONTHS_PER_MILLENIUM;
+        }
+        part_data = HasPartValue(bigint_values, DatePartSpecifier::QUARTER);
+        if (part_data) {
+          part_data[idx] = mm / Interval::MONTHS_PER_QUARTER + 1;
+        }
+      }
+
+      Operation(bigint_values, double_values, dtime_t(input.micros), idx,
+                mask & TIME);
+
+      if (mask & EPOCH) {
+        auto part_data = HasPartValue(double_values, DatePartSpecifier::EPOCH);
+        if (part_data) {
+          part_data[idx] = Extract<EpochOperator, double>(input);
+        }
+      }
+    }
   };
 };
 
@@ -1376,268 +1511,6 @@ DatePart::PropagateZonedStatistics<DatePart::TimezoneMinuteOperator>(
   return PropagateSimpleDatePartStatistics<
     -Interval::MINS_PER_HOUR, Interval::MINS_PER_HOUR, timestamp_tz_t>(
     input.child_stats);
-}
-
-template<>
-void DatePart::StructOperator::Operation(
-  std::span<int64_t* const> bigint_values,
-  std::span<double* const> double_values, const dtime_t& input, const idx_t idx,
-  const part_mask_t mask) {
-  int64_t* part_data;
-  if (mask & TIME) {
-    const auto micros = Extract<MicrosecondsOperator, int64_t>(input);
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MICROSECONDS);
-    if (part_data) {
-      part_data[idx] = micros;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MILLISECONDS);
-    if (part_data) {
-      part_data[idx] = micros / Interval::MICROS_PER_MSEC;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::SECOND);
-    if (part_data) {
-      part_data[idx] = micros / Interval::MICROS_PER_SEC;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MINUTE);
-    if (part_data) {
-      part_data[idx] = Extract<MinutesOperator, int64_t>(input);
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::HOUR);
-    if (part_data) {
-      part_data[idx] = Extract<HoursOperator, int64_t>(input);
-    }
-  }
-
-  if (mask & EPOCH) {
-    auto part_data = HasPartValue(double_values, DatePartSpecifier::EPOCH);
-    if (part_data) {
-      part_data[idx] = Extract<EpochOperator, double>(input);
-    }
-  }
-
-  if (mask & ZONE) {
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE);
-    if (part_data) {
-      part_data[idx] = 0;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE_HOUR);
-    if (part_data) {
-      part_data[idx] = 0;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE_MINUTE);
-    if (part_data) {
-      part_data[idx] = 0;
-    }
-  }
-}
-
-template<>
-void DatePart::StructOperator::Operation(
-  std::span<int64_t* const> bigint_values,
-  std::span<double* const> double_values, const dtime_ns_t& input,
-  const idx_t idx, const part_mask_t mask) {
-  int64_t* part_data;
-  if (mask & TIME) {
-    const auto micros = Extract<MicrosecondsOperator, int64_t>(input);
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MICROSECONDS);
-    if (part_data) {
-      part_data[idx] = micros;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MILLISECONDS);
-    if (part_data) {
-      part_data[idx] = micros / Interval::MICROS_PER_MSEC;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::SECOND);
-    if (part_data) {
-      part_data[idx] = micros / Interval::MICROS_PER_SEC;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MINUTE);
-    if (part_data) {
-      part_data[idx] = Extract<MinutesOperator, int64_t>(input);
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::HOUR);
-    if (part_data) {
-      part_data[idx] = Extract<HoursOperator, int64_t>(input);
-    }
-  }
-
-  if (mask & EPOCH) {
-    auto part_data = HasPartValue(double_values, DatePartSpecifier::EPOCH);
-    if (part_data) {
-      part_data[idx] = Extract<EpochOperator, double>(input);
-    }
-  }
-
-  if (mask & ZONE) {
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE);
-    if (part_data) {
-      part_data[idx] = 0;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE_HOUR);
-    if (part_data) {
-      part_data[idx] = 0;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE_MINUTE);
-    if (part_data) {
-      part_data[idx] = 0;
-    }
-  }
-}
-
-template<>
-void DatePart::StructOperator::Operation(
-  std::span<int64_t* const> bigint_values,
-  std::span<double* const> double_values, const dtime_tz_t& input,
-  const idx_t idx, const part_mask_t mask) {
-  int64_t* part_data;
-  if (mask & TIME) {
-    const auto micros = Extract<MicrosecondsOperator, int64_t>(input);
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MICROSECONDS);
-    if (part_data) {
-      part_data[idx] = micros;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MILLISECONDS);
-    if (part_data) {
-      part_data[idx] = micros / Interval::MICROS_PER_MSEC;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::SECOND);
-    if (part_data) {
-      part_data[idx] = micros / Interval::MICROS_PER_SEC;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MINUTE);
-    if (part_data) {
-      part_data[idx] = Extract<MinutesOperator, int64_t>(input);
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::HOUR);
-    if (part_data) {
-      part_data[idx] = Extract<HoursOperator, int64_t>(input);
-    }
-  }
-
-  if (mask & EPOCH) {
-    auto part_data = HasPartValue(double_values, DatePartSpecifier::EPOCH);
-    if (part_data) {
-      part_data[idx] = Extract<EpochOperator, double>(input);
-    }
-  }
-
-  if (mask & ZONE) {
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE);
-    if (part_data) {
-      part_data[idx] = Extract<TimezoneOperator, int64_t>(input);
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE_HOUR);
-    if (part_data) {
-      part_data[idx] = Extract<TimezoneHourOperator, int64_t>(input);
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::TIMEZONE_MINUTE);
-    if (part_data) {
-      part_data[idx] = Extract<TimezoneMinuteOperator, int64_t>(input);
-    }
-    return;
-  }
-}
-
-template<>
-void DatePart::StructOperator::Operation(
-  std::span<int64_t* const> bigint_values,
-  std::span<double* const> double_values, const timestamp_t& input,
-  const idx_t idx, const part_mask_t mask) {
-  D_ASSERT(input.IsFinite());
-  date_t d;
-  dtime_t t;
-  Timestamp::Convert(input, d, t);
-
-  // Both define epoch, and the correct value is the sum.
-  // So mask it out and compute it separately.
-  Operation(bigint_values, double_values, d, idx,
-            mask & ~UnsafeNumericCast<part_mask_t>(EPOCH));
-  Operation(bigint_values, double_values, t, idx,
-            mask & ~UnsafeNumericCast<part_mask_t>(EPOCH));
-
-  if (mask & EPOCH) {
-    auto part_data = HasPartValue(double_values, DatePartSpecifier::EPOCH);
-    if (part_data) {
-      part_data[idx] = Extract<EpochOperator, double>(input);
-    }
-  }
-
-  if (mask & JD) {
-    auto part_data = HasPartValue(double_values, DatePartSpecifier::JULIAN_DAY);
-    if (part_data) {
-      part_data[idx] = Extract<JulianDayOperator, double>(input);
-    }
-  }
-}
-
-template<>
-void DatePart::StructOperator::Operation(
-  std::span<int64_t* const> bigint_values,
-  std::span<double* const> double_values, const interval_t& input,
-  const idx_t idx, const part_mask_t mask) {
-  int64_t* part_data;
-  if (mask & YMD) {
-    const auto mm = input.months % Interval::MONTHS_PER_YEAR;
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::YEAR);
-    if (part_data) {
-      part_data[idx] = input.months / Interval::MONTHS_PER_YEAR;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MONTH);
-    if (part_data) {
-      part_data[idx] = mm;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::DAY);
-    if (part_data) {
-      part_data[idx] = input.days;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::DECADE);
-    if (part_data) {
-      part_data[idx] = input.months / Interval::MONTHS_PER_DECADE;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::CENTURY);
-    if (part_data) {
-      part_data[idx] = input.months / Interval::MONTHS_PER_CENTURY;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MILLENNIUM);
-    if (part_data) {
-      part_data[idx] = input.months / Interval::MONTHS_PER_MILLENIUM;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::QUARTER);
-    if (part_data) {
-      part_data[idx] = mm / Interval::MONTHS_PER_QUARTER + 1;
-    }
-  }
-
-  if (mask & TIME) {
-    const auto micros = Extract<MicrosecondsOperator, int64_t>(input);
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MICROSECONDS);
-    if (part_data) {
-      part_data[idx] = micros;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MILLISECONDS);
-    if (part_data) {
-      part_data[idx] = micros / Interval::MICROS_PER_MSEC;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::SECOND);
-    if (part_data) {
-      part_data[idx] = micros / Interval::MICROS_PER_SEC;
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::MINUTE);
-    if (part_data) {
-      part_data[idx] = Extract<MinutesOperator, int64_t>(input);
-    }
-    part_data = HasPartValue(bigint_values, DatePartSpecifier::HOUR);
-    if (part_data) {
-      part_data[idx] = Extract<HoursOperator, int64_t>(input);
-    }
-  }
-
-  if (mask & EPOCH) {
-    auto part_data = HasPartValue(double_values, DatePartSpecifier::EPOCH);
-    if (part_data) {
-      part_data[idx] = Extract<EpochOperator, double>(input);
-    }
-  }
 }
 
 using DatePartOperators = irs::TypeAxis<

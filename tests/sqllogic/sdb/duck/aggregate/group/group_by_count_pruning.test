@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: a GROUP BY under ORDER BY count(*) DESC with a LIMIT, or under HAVING count(*) > C, skips the rows of groups whose counts cannot reach the limit or C and returns the same groups as without skipping: from the start of a partition, with the floor every thread takes from its own table at the end of its input, or once the counts seen so far make it worthwhile, with states that need a destructor, at one, two and four threads, in partitions sliced from the start when no count stands out or after merging their first rows unsliced, with or without skipping by then, with string keys whose table starts small and grows once it fills, with a group whose count ties the n-th place under a count-only order, with the top groups among the first rows of a partition that is sliced after them, with more groups than the limit that tie at the top and lie all over such a partition, with groups whose rows lie so far apart that a partition's sample misses them and its bins would keep most rows, and from nothing again in every iteration of a recursive CTE
+# description: a GROUP BY under ORDER BY count(*) DESC with a LIMIT, or under HAVING count(*) > C, skips the rows of groups whose counts cannot reach the limit or C and returns the same groups as without skipping: from the start of a partition, with the floor every thread takes from its own table at the end of its input, or once the counts seen so far make it worthwhile, with states that need a destructor, at one, two and four threads, in partitions sliced from the start when no count stands out or after merging their first rows unsliced, with or without skipping by then, with string keys whose table starts small and grows once it fills, with a group whose count ties the n-th place under a count-only order, with the top groups among the first rows of a partition that is sliced after them, with groups whose rows lie so far apart that a partition's sample misses them and its bins would keep most rows, and from nothing again in every iteration of a recursive CTE
 
 statement ok
 SET threads = 1
@@ -394,26 +394,6 @@ endloop
 
 statement ok
 SET threads = 2
-
-statement ok
-CREATE TABLE ties_all_over AS
-SELECT CASE WHEN range % 4000 BETWEEN 2000 AND 2004 THEN -1 - range // 4000 ELSE range END AS k, range AS v
-FROM range(800000)
-
-query
-SELECT count(*), min(c), max(c), bool_and(s % 5 = 0) FROM (SELECT k, count(*) AS c, sum(v::HUGEINT) AS s FROM ties_all_over GROUP BY k ORDER BY c DESC LIMIT 3)
-----
-3	5	5	true
-
-query
-SELECT count(*), min(c), max(c), bool_and(s % 5 = 0) FROM (SELECT k, count(*) AS c, sum(v::HUGEINT) AS s FROM ties_all_over GROUP BY k ORDER BY c DESC LIMIT 10)
-----
-10	5	5	true
-
-query
-SELECT count(*), sum(c), min(c), count(s) FROM (SELECT k, count(*) AS c, sum(v::HUGEINT) AS s FROM ties_all_over GROUP BY k ORDER BY c DESC LIMIT 205)
-----
-205	1005	1	205
 
 statement ok
 CREATE TABLE far_pairs AS

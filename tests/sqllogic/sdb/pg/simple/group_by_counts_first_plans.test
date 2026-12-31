@@ -190,16 +190,13 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
             REC_CTE_SCAN (est=1) CTE Index: 1
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-statement ok
 SET threads = 1;
 
 statement ok
 CREATE TABLE clicks WITH (row_group_size = 8192) AS SELECT CASE WHEN i % 4 = 0 THEN i % 2000 ELSE i END::BIGINT AS visitor, 'https://example.com/' || i % 100 AS url, i % 1000 AS duration FROM range(500000) r(i);
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT visitor, count(*), sum(duration) FROM clicks GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT visitor, count(*), sum(duration) FROM clicks GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
@@ -213,7 +210,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT url, count(*), sum(duration) FROM clicks GROUP BY url ORDER BY count(*) DESC LIMIT 10;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT url, count(*), sum(duration) FROM clicks GROUP BY url ORDER BY count(*) DESC LIMIT 10;
 ----
 QUERY PLAN
 QUERY (time=0.0000s)

@@ -71,7 +71,8 @@ class TopGroups {
   bool Look(size_t place, duckdb::DataChunk& rows) {
     return _sampler->Look(place, rows);
   }
-  void Leave(duckdb::ClientContext& context, size_t place, size_t read_rows);
+  void Leave(duckdb::ClientContext& context, size_t place, size_t read_rows,
+             double unread_share);
   bool EndsTrial() const {
     return IsTrial() && _counts_first.load(std::memory_order_relaxed);
   }
@@ -94,7 +95,8 @@ class TopGroups {
     Everything,
   };
 
-  bool PaysToCount(const KeySample& sample, size_t threads) const;
+  bool PaysToCount(const KeySample& sample, double unread_share,
+                   size_t threads) const;
 
   const GroupKeys _keys;
   const size_t _limit;

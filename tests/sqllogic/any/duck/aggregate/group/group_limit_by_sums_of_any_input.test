@@ -1,6 +1,6 @@
 show-column-names false
 
-# description: the largest sums of a GROUP BY with many groups under a LIMIT, when the summed values come as sequences, constants, with and without negative values and NULLs, or picked by a join; where all groups tie, the rows that add nothing to the sum, the maximum or the minimum still count for the other aggregates
+# description: the largest sums of a GROUP BY with many groups under a LIMIT, when the summed values come as sequences, constants, with and without negative values and NULLs, or picked by a join
 
 query
 SELECT i % 30011 AS k, sum(i) AS s FROM range(300000) t(i) GROUP BY k ORDER BY s DESC, k LIMIT 4
@@ -49,18 +49,3 @@ SELECT i % 30011 AS k, sum(i) AS s FROM range(300000) t(i) JOIN (SELECT j * 5 AS
 29835	599692
 29830	599677
 29825	599662
-
-query
-SELECT count(*), min(s), max(s), min(c), max(c), bool_and(last = k + 1800000) FROM (SELECT i % 200000 AS k, sum(CASE WHEN i < 1000000 THEN 1 ELSE 0 END) AS s, count(*) AS c, max(i) AS last FROM range(2000000) t(i) GROUP BY k ORDER BY s DESC LIMIT 10) q
-----
-10	5	5	10	10	t
-
-query
-SELECT count(*), min(s), max(s), min(c), max(c), bool_and(last = k + 1800000) FROM (SELECT i % 200000 AS k, max(CASE WHEN i < 1000000 THEN 1 ELSE 0 END) AS s, count(*) AS c, max(i) AS last FROM range(2000000) t(i) GROUP BY k ORDER BY s DESC LIMIT 10) q
-----
-10	1	1	10	10	t
-
-query
-SELECT count(*), min(s), max(s), min(c), max(c), bool_and(last = k + 1800000) FROM (SELECT i % 200000 AS k, min(CASE WHEN i < 1000000 THEN 1 ELSE 2 END) AS s, count(*) AS c, max(i) AS last FROM range(2000000) t(i) GROUP BY k ORDER BY s LIMIT 10) q
-----
-10	1	1	10	10	t

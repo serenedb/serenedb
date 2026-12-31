@@ -228,6 +228,7 @@ class ScanUnits {
     auto operator<=>(const OrderEntry&) const = default;
   };
   struct OrderCursor {
+    uint32_t place = 0;
     std::priority_queue<OrderEntry, std::vector<OrderEntry>, std::greater<>>
       runs;
     size_t next_run = 0;
@@ -235,7 +236,8 @@ class ScanUnits {
   template<typename KeysOf, typename Pruned>
   bool ClaimOrdered(OrderCursor& cursor, Range& range, uint32_t& run,
                     KeysOf&& keys_of, Pruned&& pruned) {
-    auto& [runs, next_run] = cursor;
+    auto& runs = cursor.runs;
+    auto& next_run = cursor.next_run;
     std::vector<OrderEntry> busy;
     const auto return_busy = [&] {
       for (const auto& entry : busy) {
@@ -291,6 +293,19 @@ class ScanUnits {
   }
   bool Done() const noexcept {
     return _done.load(std::memory_order_acquire) == Size();
+  }
+  bool BetterDone(uint32_t place) const noexcept {
+    return _done_until.load(std::memory_order_acquire) >= place;
+  }
+  void MarkDone(uint32_t place) noexcept {
+    _is_done[place].store(true, std::memory_order_seq_cst);
+    auto until = _done_until.load(std::memory_order_seq_cst);
+    while (until < Size() && _is_done[until].load(std::memory_order_seq_cst)) {
+      if (_done_until.compare_exchange_weak(until, until + 1,
+                                            std::memory_order_seq_cst)) {
+        ++until;
+      }
+    }
   }
   double Progress() const noexcept;
 
@@ -371,6 +386,9 @@ class ScanUnits {
   std::unique_ptr<std::atomic_uint32_t[]> _left;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
+  std::atomic_uint32_t _taken{0};
+  std::atomic_uint32_t _done_until{0};
+  std::unique_ptr<std::atomic_bool[]> _is_done;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
 };
 
@@ -474,6 +492,10 @@ struct BetterScore {
 
 struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ~ScanGlobalState() final {
+    if (getenv("SDB_COLDLOG") && ordered) {
+      fprintf(stderr, "cold: dropped %u wanted %u of %u\n",
+              cold_dropped.load(), cold_wanted.load(), units.Size());
+    }
     if (order_dynamic_filter) {
       order_dynamic_filter->Reset();
     }
@@ -584,6 +606,9 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   ScanShape shape = ScanShape::Stream;
   bool splittable = true;
+  std::atomic_bool reads_disk{false};
+  std::atomic_uint32_t cold_dropped{0};
+  std::atomic_uint32_t cold_wanted{0};
   uint32_t workers = 1;
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;

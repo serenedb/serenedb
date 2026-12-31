@@ -216,11 +216,12 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
   } else {
     sink.fetched.InitializeEmpty(types);
     if (lookup.projection_pushdown) {
-      static constexpr idx_t kValuesPerPart = 128;
+      static constexpr idx_t kColumnCostInRows = 256;
+      static constexpr idx_t kPartCostInRows = 6 * STANDARD_VECTOR_SIZE;
       sink.column_parts = std::max<idx_t>(
-        1,
-        std::min<idx_t>({types.size() * sink.count / kValuesPerPart,
-                         types.size(), TaskScheduler::QueryThreads(context)}));
+        1, std::min<idx_t>(
+             {types.size() * (sink.count + kColumnCostInRows) / kPartCostInRows,
+              types.size(), TaskScheduler::QueryThreads(context)}));
     }
   }
   sink.fetched_row.assign(sink.count, DConstants::INVALID_INDEX);

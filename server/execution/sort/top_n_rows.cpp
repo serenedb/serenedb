@@ -210,6 +210,8 @@ void TopNRows::Tighten() {
   if (_shares) {
     if (_shared != _rows.size()) {
       Share();
+    } else {
+      _known.TryAdd(_points);
     }
   } else if (++_requests > RequestsPerCut(_limit)) {
     Cut();

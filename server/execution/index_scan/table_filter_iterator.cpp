@@ -427,11 +427,27 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
   }
-  for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
+  static const bool warm_first = getenv("SDB_WARMFIRST") != nullptr;
+  const auto turns = warm_first ? 2 * _cols.size() : _cols.size();
+  for (duckdb::idx_t turn = 0; turn < turns; ++turn) {
+    const auto i = turn % _cols.size();
     SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
     auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
     if (survivors == 0) {
       break;
+    }
+    if (warm_first) {
+      if (!f.nested && (anchor >= f.asked.end || anchor < f.asked.begin)) {
+        f.asked = f.reader->Locate(anchor, f.asked);
+        const auto& block = f.reader->DataBlocks()[f.asked.block];
+        const auto* file = f.scan.ctx->File();
+        f.cold = file && block.byte_size != 0 &&
+                 !file->IsResident(block.file_offset, 1);
+      }
+      if (f.cold != (turn >= _cols.size())) {
+        continue;
+      }
+      f.cold = false;
     }
     f.deferred = false;
     // The cached verdict is trusted even for dynamic filters: DeadUntil

@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <atomic>
 #include <bit>
 #include <cmath>
@@ -397,7 +398,9 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     }
     return;
   }
-  const bool sequential = block != 0 && s->opened_block + 1 == block;
+  static const bool noseq = getenv("SDB_NOSEQ") != nullptr;
+  const bool sequential =
+    !noseq && block != 0 && s->opened_block + 1 == block;
   if (block < s->advised_end || first.byte_size == 0) {
     return;
   }

@@ -22,7 +22,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <cstdlib>
 #include <functional>
+#include <thread>
 #include <optional>
 #include <vector>
 
@@ -143,6 +146,7 @@ void ScanUnits::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
   }
   absl::c_sort(_sorted_runs);
   _orders = std::make_unique<RunOrder[]>(keys.size());
+  _is_done = std::make_unique<std::atomic_bool[]>(Size());
 }
 
 bool ScanUnits::TakeUnit(const OrderEntry& expected, OrderCursor& cursor,
@@ -165,6 +169,7 @@ bool ScanUnits::TakeUnit(const OrderEntry& expected, OrderCursor& cursor,
     return false;
   }
   range = {units[taken].index, units[taken].index + 1};
+  cursor.place = _taken.fetch_add(1, std::memory_order_relaxed);
   return true;
 }
 
@@ -679,7 +684,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   auto threads =
     static_cast<uint64_t>(duckdb::TaskScheduler::QueryThreads(context));
   if (ordered && g.shape == ScanShape::ColScan &&
-      RunsOneThreadPerCore(g, threads)) {
+      !getenv("SDB_ALLTHREADS") && RunsOneThreadPerCore(g, threads)) {
     threads =
       std::min(threads, static_cast<uint64_t>(irs::CountCoresOfAffinity()));
   }
@@ -867,6 +872,54 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
 }
 
+static bool InMemory(const ScanGlobalState& g, const ScanUnit& unit) {
+  const auto& segment = g.reader[unit.seg];
+  const auto* file = segment.Base().Reader().File();
+  const auto is_resident = [&](const irs::ColumnReader* column) {
+    if (!column || column->DataBlocks().empty()) {
+      return true;
+    }
+    const auto& block =
+      column->DataBlocks()[column->Locate(unit.rows.begin).block];
+    return block.byte_size == 0 || file->IsResident(block.file_offset, 1);
+  };
+  return !file || (is_resident(OrderColumn(g, unit.seg)) &&
+                   absl::c_all_of(g.col_filters, [&](const auto& filter) {
+                     return is_resident(segment.Column(filter.field));
+                   }));
+}
+
+static bool IsWanted(ScanGlobalState& g, ScanLocalState& l,
+                     const duckdb::RowGroupOrderKey& key) {
+  static const bool enabled = getenv("SDB_COLDLAST") != nullptr;
+  if (!enabled || g.remote || g.reads_disk.load(std::memory_order_relaxed) ||
+      InMemory(g, g.units.At(l.claimed_run, l.claimed.next))) {
+    return true;
+  }
+  while (!g.units.BetterDone(l.order_cursor.place)) {
+    if (OrderPruned(g, l)(key)) {
+      break;
+    }
+    if (g.reads_disk.load(std::memory_order_relaxed)) {
+      return true;
+    }
+    if (l.bound_keeper) {
+      l.bound_keeper->Tighten();
+    }
+    std::this_thread::sleep_for(std::chrono::microseconds{50});
+  }
+  if (OrderPruned(g, l)(key)) {
+    ++l.finished;
+    g.units.MarkDone(l.order_cursor.place);
+    l.claimed.next = l.claimed.end;
+    ++g.cold_dropped;
+    return false;
+  }
+  g.reads_disk.store(true, std::memory_order_relaxed);
+  ++g.cold_wanted;
+  return true;
+}
+
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   l.has_unit = false;
   if (l.units_exhausted) {
@@ -879,9 +932,16 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (claimed.next == claimed.end) {
     bool more = false;
     if (g.Ordered()) {
-      g.units.Finished(std::exchange(l.finished, 0));
-      more = g.units.ClaimOrdered(l.order_cursor, claimed, l.claimed_run,
-                                  KeysOfRuns(g), OrderPruned(g, l));
+      duckdb::RowGroupOrderKey key;
+      do {
+        g.units.Finished(std::exchange(l.finished, 0));
+        more = g.units.ClaimOrdered(
+          l.order_cursor, claimed, l.claimed_run, KeysOfRuns(g),
+          [&, pruned = OrderPruned(g, l)](const auto& candidate) {
+            key = candidate;
+            return pruned(candidate);
+          });
+      } while (more && !IsWanted(g, l, key));
     } else if (g.in_order) {
       g.units.Finished(std::exchange(l.finished, 0));
       more = g.units.ClaimNext(claimed, l.claimed_run);
@@ -1062,6 +1122,9 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(l.has_unit);
   l.has_unit = false;
+  if (g.Ordered()) {
+    g.units.MarkDone(l.order_cursor.place);
+  }
   ++l.finished;
   if (!g.units.Finish(l.unit)) {
     return false;

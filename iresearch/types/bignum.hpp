@@ -24,6 +24,7 @@
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -73,8 +74,16 @@ class Bignum {
       *--end = static_cast<char>(word);
     }
   }
-  //! Initializes and returns a blob with value 0, allocated in Vector& result
-  static bignum_t InitializeBignumZero(Vector& result);
+  template<typename ALLOCATE>
+  IRS_FORCE_INLINE static string_t MakeBlob(
+    std::span<const uint64_t> lowest_first, bool is_negative,
+    ALLOCATE&& allocate) {
+    const auto size = BlobSize(lowest_first);
+    string_t blob = allocate(size);
+    WriteBlob(lowest_first, is_negative, blob.GetDataWriteable(), size);
+    blob.Finalize();
+    return blob;
+  }
 
   //! Switch Case of To Bignum Conversion
   static BoundCastInfo NumericToBignumCastSwitch(const LogicalType& source);

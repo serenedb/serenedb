@@ -240,6 +240,7 @@ add_library(
     types/bignum_test.cpp
     types/bignum_text_test.cpp
     types/blob_test.cpp
+    types/cast/bignum_cast_test.cpp
     types/cast/registered_cast_test.cpp
     types/cast/variant_test.cpp
     types/comparison_axis_test.cpp

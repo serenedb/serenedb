@@ -112,18 +112,6 @@ void Bignum::SetHeader(char* blob, uint64_t number_of_bytes, bool is_negative) {
   blob[2] = static_cast<char>(header & 0xFF);
 }
 
-// Creates a blob representing the value 0
-bignum_t Bignum::InitializeBignumZero(Vector& result) {
-  uint32_t blob_size = 1 + BIGNUM_HEADER_SIZE;
-  auto blob = StringVector::EmptyString(result, blob_size);
-  auto writable_blob = blob.GetDataWriteable();
-  SetHeader(writable_blob, 1, false);
-  writable_blob[3] = 0;
-  blob.Finalize();
-  const bignum_t result_bignum(blob);
-  return result_bignum;
-}
-
 namespace {
 
 constexpr size_t kChunkDigits = 18;
@@ -298,10 +286,9 @@ bool Bignum::TryVarcharToBignum(const string_t& value, Vector& result,
   if (!ParseBignum(value.AsView(), number)) {
     return false;
   }
-  const auto size = BlobSize(number.words);
-  out = StringVector::EmptyString(result, size);
-  WriteBlob(number.words, number.is_negative, out.GetDataWriteable(), size);
-  out.Finalize();
+  out = MakeBlob(number.words, number.is_negative, [&](idx_t size) {
+    return StringVector::EmptyString(result, size);
+  });
   return true;
 }
 

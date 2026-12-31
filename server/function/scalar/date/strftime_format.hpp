@@ -13,12 +13,15 @@
 
 #include <absl/algorithm/container.h>
 
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "iresearch/utils/error/query_location.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
+#include "server/function/scalar/date/civil_write.hpp"
 #include "server/function/scalar_function.hpp"
 
 namespace duckdb {
@@ -144,6 +147,10 @@ struct StrfTimeFormat
 
   static std::string Format(timestamp_t timestamp, const std::string& format);
 
+  std::optional<irs::civil::WritePlan> MakePlan(int32_t offset,
+                                                const char* tz_name) const;
+  void KeepPlan();
+
   void ConvertDateVector(const Vector& input, Vector& result);
   void ConvertTimestampVector(const Vector& input, Vector& result);
   void ConvertTimestampNSVector(const Vector& input, Vector& result);
@@ -180,6 +187,11 @@ struct StrfTimeFormat
   char* WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t data[],
                                const char* tz_name, size_t tz_len,
                                char* target) const;
+  bool AddToPlan(irs::civil::WritePlanner& planner, StrTimeSpecifier specifier,
+                 int32_t offset, const char* tz_name) const;
+
+ private:
+  std::shared_ptr<const irs::civil::WritePlan> plan;
 };
 
 struct StrpTimeFormat

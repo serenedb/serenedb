@@ -22,17 +22,27 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "server/function/scalar/date/civil_days.hpp"
 #include "server/function/scalar/date/civil_rows.hpp"
 
@@ -155,5 +165,73 @@ class RowWriter {
   Column<int64_t> _group_micros;
   std::array<duckdb::string_t, kMaxRows> _group_texts;
 };
+
+template<typename T>
+IRS_FORCE_INLINE inline int64_t MicrosOf(T value) {
+  if constexpr (std::is_same_v<T, duckdb::date_t>) {
+    return IsDayOfFourDigitYear(value.days) ? value.days * kMicrosPerDay
+                                            : kLastMicros + 1;
+  } else if constexpr (T::PRECISION == kMicrosPerSecond) {
+    return value.value;
+  } else {
+    return value.IsFinite() ? duckdb::DateTrunc::ToMicros(value).value
+                            : value.value;
+  }
+}
+
+template<typename T, typename WriteBatch>
+void WriteVector(const duckdb::Vector& source, size_t rows,
+                 duckdb::Vector& result, WriteBatch&& write_batch) {
+  static constexpr size_t kMaskRows = duckdb::ValidityMask::BITS_PER_VALUE;
+  duckdb::UnifiedVectorFormat input;
+  source.ToUnifiedFormat(input);
+  const auto* const values = duckdb::UnifiedVectorFormat::GetData<T>(input);
+  auto* const out =
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+  auto& validity = duckdb::FlatVector::ValidityMutable(result);
+  validity.CopySel(input.validity, *input.sel, 0, 0, rows);
+  RowWriter writer{duckdb::StringVector::GetStringAllocator(result)};
+  const auto write = [&](const T* batch, size_t count,
+                         duckdb::string_t* texts) {
+    for (size_t i = 0; i < count; ++i) {
+      writer.micros[i] = MicrosOf(batch[i]);
+    }
+    write_batch(writer, batch, count, texts);
+  };
+  if (validity.CannotHaveNull() && !input.sel->IsSet()) {
+    for (size_t begin = 0; begin < rows; begin += kMaxRows) {
+      write(values + begin, std::min(kMaxRows, rows - begin), out + begin);
+    }
+    return;
+  }
+  std::array<T, kMaxRows> batch;
+  std::array<duckdb::string_t, kMaxRows> texts;
+  std::array<uint32_t, kMaxRows> batch_rows;
+  size_t count = 0;
+  const auto flush = [&] {
+    write(batch.data(), count, texts.data());
+    for (size_t i = 0; i < count; ++i) {
+      out[batch_rows[i]] = texts[i];
+    }
+    count = 0;
+  };
+  for (size_t begin = 0; begin < rows; begin += kMaskRows) {
+    auto valid = validity.GetValidityEntry(begin / kMaskRows);
+    if (rows - begin < kMaskRows) {
+      valid &= (uint64_t{1} << (rows - begin)) - 1;
+    }
+    if (count + kMaskRows > kMaxRows) {
+      flush();
+    }
+    for (; valid != 0; valid &= valid - 1) {
+      const size_t row = begin + std::countr_zero(valid);
+      batch[count] = values[input.sel->get_index(row)];
+      batch_rows[count++] = static_cast<uint32_t>(row);
+    }
+  }
+  if (count != 0) {
+    flush();
+  }
+}
 
 }  // namespace irs::civil

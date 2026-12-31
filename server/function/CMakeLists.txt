@@ -264,7 +264,6 @@ sdb_unity_sources(
     scalar/date/date_trunc.cpp
     scalar/date/date_trunc_bucket.cpp
     scalar/date/epoch.cpp
-    scalar/date/fast_strftime.cpp
     scalar/date/make_date.cpp
     scalar/date/strftime.cpp
     scalar/date/strftime_format.cpp

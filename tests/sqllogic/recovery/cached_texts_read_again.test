@@ -88,10 +88,14 @@ CREATE VIEW copies_most AS SELECT t FROM ctra_groups ORDER BY c DESC LIMIT 5000;
 
 
 statement ok
-CREATE VIEW copies_distinct AS SELECT count(DISTINCT t) AS texts, length(string_agg(DISTINCT t, ',')) AS letters FROM ctra_waits;
+CREATE VIEW copies_letters AS SELECT length(string_agg(DISTINCT t, ',')) AS letters FROM ctra_waits;
 
 
-foreach kind refers_count refers_having refers_top refers_numbers refers_histogram refers_distinct copies_least copies_having copies_result copies_lowered copies_filtered copies_grouped copies_sorted copies_most copies_distinct
+statement ok
+CREATE VIEW refers_one_of_two AS SELECT count(DISTINCT t) AS texts, length(string_agg(DISTINCT t, ',')) AS letters FROM ctra_waits;
+
+
+foreach kind refers_count refers_having refers_top refers_numbers refers_histogram refers_distinct refers_one_of_two copies_least copies_having copies_result copies_lowered copies_filtered copies_grouped copies_sorted copies_most copies_letters
 
 loop run 0 3
 

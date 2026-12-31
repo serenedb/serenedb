@@ -96,7 +96,7 @@ Ratio ToRatio(const double value) {
   std::frexp(value, &exponent);
   const auto shift = std::clamp(53 - exponent, 0, 127);
   return {
-    .numerator = absl::uint128(std::ldexp(value, shift)),
+    .numerator = uhugeint_t::FromFloat(std::ldexp(value, shift)),
     .denominator = absl::uint128(1) << shift,
   };
 }
@@ -139,11 +139,11 @@ std::optional<Offset> Scale(const absl::uint128 distance,
   const auto nearest = std::nearbyint(scaled);
   if (std::abs(scaled - nearest) <=
       std::max(kWholeSlack, length * estimate.error)) {
-    return Offset{absl::uint128(nearest), {0, 1}};
+    return Offset{uhugeint_t::FromFloat(nearest), {0, 1}};
   }
   const auto whole = std::floor(scaled);
   const auto rest = scaled - whole;
-  return Offset{absl::uint128(whole), {rest, 1 - rest}};
+  return Offset{uhugeint_t::FromFloat(whole), {rest, 1 - rest}};
 }
 
 bool IsNear(const double value, const double part, const double slack) {
@@ -184,14 +184,14 @@ Ratio FindDigits(const double part) {
     const auto chosen = std::nearbyint(part * parts);
     if (IsNear(chosen / parts, part, slack)) {
       return {
-        .numerator = absl::uint128(chosen),
-        .denominator = absl::uint128(parts),
+        .numerator = uhugeint_t::FromFloat(chosen),
+        .denominator = uhugeint_t::FromFloat(parts),
       };
     }
   }
   return {
-    .numerator =
-      absl::uint128(std::nearbyint(part * static_cast<double>(kBinaryParts))),
+    .numerator = uhugeint_t::FromFloat(
+      std::nearbyint(part * static_cast<double>(kBinaryParts))),
     .denominator = kBinaryParts,
   };
 }

@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -336,6 +337,17 @@ struct ScalarExecutor {
     EACH,
   };
 
+  template<typename... ARGS>
+  static constexpr bool HAS_TEXT = (std::is_same_v<ARGS, string_t> || ...);
+
+  template<typename... ARGS>
+  using SelectedAxis = std::conditional_t<
+    HAS_TEXT<ARGS...>,
+    irs::ArrayAxis<std::array{Selected::NEITHER, Selected::LEFT,
+                              Selected::RIGHT, Selected::EACH}>,
+    irs::EnumAxis<Selected>>;
+
+  template<typename... ARGS>
   static Selected SelectedInputs(
     const std::array<VectorRef, 2>& inputs,
     const std::array<UnifiedVectorFormat, 2>& formats) {
@@ -346,15 +358,19 @@ struct ScalarExecutor {
              : right ? Selected::RIGHT
                      : Selected::NEITHER;
     }
-    if (left == right) {
-      return Selected::TOGETHER;
+    if constexpr (HAS_TEXT<ARGS...>) {
+      return Selected::EACH;
+    } else {
+      if (left == right) {
+        return Selected::TOGETHER;
+      }
+      const auto is_constant = [](const Vector& input) {
+        return input.GetVectorType() == VectorType::CONSTANT_VECTOR;
+      };
+      return is_constant(inputs[0])   ? Selected::RIGHT_BESIDE_CONSTANT
+             : is_constant(inputs[1]) ? Selected::LEFT_BESIDE_CONSTANT
+                                      : Selected::EACH;
     }
-    const auto is_constant = [](const Vector& input) {
-      return input.GetVectorType() == VectorType::CONSTANT_VECTOR;
-    };
-    return is_constant(inputs[0])   ? Selected::RIGHT_BESIDE_CONSTANT
-           : is_constant(inputs[1]) ? Selected::LEFT_BESIDE_CONSTANT
-                                    : Selected::EACH;
   }
 
   template<Selected SELECTED>
@@ -442,13 +458,13 @@ struct ScalarExecutor {
     } else if constexpr (SPECIALIZE_GENERIC_SELECTIONS && N == 2) {
       irs::Resolve(
         inputs_can_have_null, [&]<bool CAN_HAVE_NULL> IRS_FORCE_INLINE {
-          irs::Resolve(SelectedInputs(inputs, formats),
-                       [&]<Selected SELECTED> IRS_FORCE_INLINE {
-                         ExecuteGenericBinary<CAN_HAVE_NULL, SELECTED>(
-                           std::get<0>(input_data), std::get<1>(input_data),
-                           formats, result_data, count, result_validity,
-                           adapter);
-                       });
+          irs::Resolve<SelectedAxis<ARGS...>>(
+            SelectedInputs<ARGS...>(inputs, formats),
+            [&]<Selected SELECTED> IRS_FORCE_INLINE {
+              ExecuteGenericBinary<CAN_HAVE_NULL, SELECTED>(
+                std::get<0>(input_data), std::get<1>(input_data), formats,
+                result_data, count, result_validity, adapter);
+            });
         });
     } else if (inputs_can_have_null) {
       for (idx_t row = 0; row < count; row++) {

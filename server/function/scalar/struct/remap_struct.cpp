@@ -16,7 +16,6 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -632,9 +631,7 @@ std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput& input) {
   D_ASSERT(arguments.size() == 4);
   for (idx_t arg_idx = 0; arg_idx < 3; arg_idx++) {
     auto& arg = arguments[arg_idx];
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw irs::ParameterNotResolved{};
-    }
+    RequireKnown(arg->GetReturnType());
     if (arg->GetReturnType().id() == LogicalTypeId::SQLNULL && arg_idx == 2) {
       // remap target can be NULL
       continue;

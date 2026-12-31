@@ -12,7 +12,6 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -46,9 +45,7 @@ void ExtractFieldFunction(DataChunk& args, ExpressionState& state,
 
 static const child_list_t<LogicalType>& FieldsToExtract(
   const LogicalType& type) {
-  if (type.id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(type);
   if (!StructType::IsStruct(type)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

@@ -12,7 +12,6 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -59,9 +58,7 @@ std::unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(
 
   const auto& path_expr = *arguments[1];
   const auto& return_type = path_expr.GetReturnType();
-  if (return_type.IsUnknown()) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(return_type);
   if (!HoldsPaths(return_type)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

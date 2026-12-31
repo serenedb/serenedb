@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -27,10 +26,7 @@ void CastToTypeFunction(DataChunk& args, ExpressionState& state,
 std::unique_ptr<Expression> BindCastToTypeFunction(
   FunctionBindExpressionInput& input) {
   auto& return_type = input.children[1]->GetReturnType();
-  if (return_type.id() == LogicalTypeId::UNKNOWN) {
-    // parameter - unknown return type
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(return_type);
   if (return_type.id() == LogicalTypeId::SQLNULL) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("cast_to_type cannot be used to cast to NULL"));

@@ -42,7 +42,6 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
@@ -885,9 +884,7 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& array = input.GetArguments()[0];
   const auto* type = &array->GetReturnType();
-  if (type->id() == duckdb::LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  duckdb::RequireKnown(*type);
   size_t depth = 0;
   while (const auto* element = ElementOf(*type)) {
     type = element;

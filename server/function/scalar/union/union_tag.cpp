@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/union.hpp"
@@ -31,9 +30,7 @@ std::unique_ptr<FunctionData> UnionTagBind(BindScalarFunctionInput& input) {
       ERR_MSG("Missing required arguments for union_tag function."));
   }
 
-  if (LogicalTypeId::UNKNOWN == arguments[0]->GetReturnType().id()) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(arguments[0]->GetReturnType());
 
   if (LogicalTypeId::UNION != arguments[0]->GetReturnType().id()) {
     THROW_SQL_ERROR(

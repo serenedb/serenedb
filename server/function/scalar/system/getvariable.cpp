@@ -11,7 +11,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -38,12 +37,8 @@ struct GetVariableBindData : FunctionData {
 
 std::unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
-  auto& arguments = input.GetArguments();
   auto& function = input.GetBoundFunction();
 
-  if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
   auto variable_name = input.GetConstant(0);
   Value value;
   if (!variable_name.IsNull()) {

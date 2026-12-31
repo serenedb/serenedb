@@ -13,7 +13,6 @@
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -56,9 +55,7 @@ static std::unique_ptr<FunctionData> StructConcatBind(
   for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
     const auto& arg = arguments[arg_idx];
 
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw irs::ParameterNotResolved{};
-    }
+    RequireKnown(arg->GetReturnType());
 
     if (!StructType::IsStruct(arg->GetReturnType())) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

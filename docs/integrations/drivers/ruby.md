@@ -85,4 +85,4 @@ conn.close
 
 - `SAVEPOINT` is not supported, so nested transactions fail, in plain SQL and in libraries that build them on savepoints. Keep one transaction per unit of work.
 - `LISTEN` and `NOTIFY` are not supported.
-- `DECLARE ... CURSOR` is not supported. Page through large results with `LIMIT` and a key, or read them a row at a time with `conn.send_query` followed by `conn.set_single_row_mode`.
+- Read large results in parts with a [cursor](../../reference/sql/statements/cursors.md), or a row at a time with `conn.send_query` followed by `conn.set_single_row_mode`.

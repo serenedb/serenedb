@@ -144,12 +144,6 @@ struct Scorer {
     return PrepareScorer(ctx).Score();
   }
 
-  virtual ScoreBoundWriter::ptr PrepareScoreBoundWriter() const = 0;
-
-  virtual ScoreBoundSource::ptr PrepareScoreBoundSource() const = 0;
-
-  virtual bool HasScoreBounds() const noexcept { return false; }
-
   enum class ScoreBoundType : uint8_t {
     None = 0,
     DivNorm = 1,
@@ -157,7 +151,19 @@ struct Scorer {
     MinNorm = 3,
   };
 
-  virtual bool Compatible(const ScorerOptions&) const noexcept { return false; }
+  virtual ScoreBoundType BoundType() const noexcept {
+    return ScoreBoundType::None;
+  }
+
+  virtual bool HasScoreBounds() const noexcept {
+    return BoundType() != ScoreBoundType::None;
+  }
+
+  virtual ScoreBoundWriter::ptr PrepareScoreBoundWriter() const;
+
+  virtual ScoreBoundSource::ptr PrepareScoreBoundSource() const;
+
+  virtual bool Compatible(const ScorerOptions& persisted) const noexcept;
 
   virtual size_t stats_size() const = 0;
 
@@ -186,16 +192,19 @@ class ScorerBase : public Scorer {
   static_assert(std::is_void_v<StatsType> ||
                 std::is_trivially_constructible_v<StatsType>);
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const override {
-    return nullptr;
-  }
-
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const override {
-    return nullptr;
-  }
-
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<Impl>::id();
+  }
+
+  bool equals(const Scorer& other) const noexcept final {
+    if (!Scorer::equals(other)) {
+      return false;
+    }
+    if constexpr (requires(const Impl& impl) { impl.GetOptions(); }) {
+      return static_cast<const Impl&>(*this).GetOptions() ==
+             static_cast<const Impl&>(other).GetOptions();
+    }
+    return true;
   }
 
   void collect(byte_type*, const FieldCollector*, const TermCollector*,

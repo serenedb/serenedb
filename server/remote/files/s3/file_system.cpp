@@ -149,7 +149,7 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     const auto& options = file.extended_info->options;
     for (const auto kind :
          {VersionKind::S3VersionId, VersionKind::GcsGeneration}) {
-      auto entry = options.find(std::string{VersionName(kind)});
+      auto entry = options.find(VersionName(kind));
       if (entry == options.end()) {
         continue;
       }
@@ -321,8 +321,7 @@ std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
                     ERR_MSG("Cannot S3 Glob without FileOpener"));
   }
   auto config = Resolve(opener, path);
-  if (config.compatibility ||
-      Display(path, config).find_first_of("*[\\") == std::string::npos) {
+  if (config.compatibility || !IsGlob(Display(path, config))) {
     return std::make_unique<duckdb::SimpleMultiFileList>(
       std::vector<duckdb::OpenFileInfo>{duckdb::OpenFileInfo{path}});
   }

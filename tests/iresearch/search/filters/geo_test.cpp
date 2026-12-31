@@ -172,7 +172,8 @@ TEST(GeoFilterTest, equal) {
       std::make_unique<S2PointRegion>(S2Point{1., 0., 0.}),
       irs::geo::ShapeContainer::Type::S2Point);
     *q1.mutable_field_id() = 1;
-    ASSERT_EQ(q, q1);
+    ASSERT_NE(q, q1);
+    ASSERT_TRUE(q.SameClause(q1));
   }
 
   {

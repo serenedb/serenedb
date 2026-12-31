@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE roster (slot int, hero text);
+
+statement ok
+INSERT INTO roster VALUES (1, 'Pudge'), (1, 'Pudge'), (2, 'Chinchopa'), (3, 'Riki'), (4, 'Rubick');
+
+statement ok
+CREATE TABLE hits (slot int, damage int);
+
+statement ok
+INSERT INTO hits VALUES (1, 15), (1, 7), (2, 20), (2, NULL), (3, 5), (3, 8), (4, 322);
+
+statement ok
+SET disabled_optimizers = 'projection_pullup,filter_pushdown,filter_pullup,join_order,partial_aggregate_pushdown';
+
+statement ok
+CREATE VIEW finalists AS
+SELECT upper(r.hero) AS hero, r.slot, r.slot + 1 AS next_slot
+FROM roster r SEMI JOIN (
+    SELECT slot FROM (
+        SELECT sum(damage) AS dealt, slot FROM hits
+        GROUP BY slot HAVING count(*) >= 2 AND sum(damage) > 10
+    ) scores WHERE dealt >= 20
+) qualified ON r.slot = qualified.slot
+WHERE r.hero <> 'Riki';
+
+query
+WITH plans AS (
+    SELECT key_name, json_serialize_plan(format(
+        'SELECT f.hero, sum(h.damage) FROM finalists f JOIN hits h ON f.%s = h.slot GROUP BY f.hero',
+        key_name), optimize := true)::text AS plan
+    FROM (VALUES ('slot'), ('next_slot')) keys(key_name)
+)
+SELECT key_name, len(regexp_extract_all(plan, 'LOGICAL_GET')) AS scans,
+       contains(plan, 'combine_aggr') AS reused
+FROM plans ORDER BY key_name;
+----
+key_name	scans	reused
+next_slot	3	f
+slot	2	t
+
+query
+SELECT f.hero, sum(h.damage) AS dealt
+FROM finalists f JOIN hits h ON f.slot = h.slot
+GROUP BY f.hero ORDER BY f.hero;
+----
+hero	dealt
+CHINCHOPA	20
+PUDGE	44
+
+query
+SELECT f.hero, sum(h.damage) AS stolen
+FROM finalists f JOIN hits h ON f.next_slot = h.slot
+GROUP BY f.hero ORDER BY f.hero;
+----
+hero	stolen
+CHINCHOPA	13
+PUDGE	40

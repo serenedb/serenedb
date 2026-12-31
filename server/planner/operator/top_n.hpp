@@ -64,12 +64,7 @@ class LogicalTopN : public LogicalOperator {
 
  protected:
   void ResolveTypes() override {
-    const auto child_types = children[0]->types;
-    if (!HasProjectionMap()) {
-      types = child_types;
-    } else {
-      types = MapTypes(child_types, projection_map);
-    }
+    types = MapTypes(children[0]->types, projection_map);
   }
   optional_ptr<LogicalOperator> GetBindingChild() override {
     return children[0].get();

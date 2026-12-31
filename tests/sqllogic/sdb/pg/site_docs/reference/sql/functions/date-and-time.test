@@ -851,6 +851,18 @@ SELECT
 from_date	from_timestamp
 2024-03-14 00:00:00	2024-02-29 13:46:00
 
+# DOCS_TEST: date_add_zone
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    date_add(TIMESTAMPTZ '2024-03-30 12:00:00+01', INTERVAL '1 day', 'Europe/Berlin') AS day,
+    date_add(TIMESTAMPTZ '2024-03-30 12:00:00+01', INTERVAL '24 hours', 'Europe/Berlin') AS hours;
+----
+day	hours
+2024-03-31 10:00:00+00	2024-03-31 11:00:00+00
+
 # DOCS_TEST: date_subtract
 
 # DOCS_TEST_BODY
@@ -1109,6 +1121,18 @@ db error: ERROR: Unknown TimeZone '0200'!
 
 Candidate time zones: "GMT0"
 
+
+# DOCS_TEST: at_time_zone_interval
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMP '2024-02-29 09:00:00' AT TIME ZONE INTERVAL '2 hours' AS read_two_hours_east,
+    TIMESTAMPTZ '2024-02-29 09:00:00+00' AT TIME ZONE INTERVAL '05:30' AS shown_east_of_utc;
+----
+read_two_hours_east	shown_east_of_utc
+2024-02-29 07:00:00+00	2024-02-29 14:30:00
 
 # DOCS_TEST: timezone_function
 
@@ -1522,16 +1546,11 @@ SELECT
 iso_year_start	interval_first	number_first
 2025-12-29 00:00:00	2024-03-01 00:00:00	2 days 12:00:00
 
-statement error
-SELECT TIMESTAMP '2024-02-29 09:00:00' AT TIME ZONE INTERVAL '2 hours';
+query
+SELECT TIMESTAMP '2024-02-29 09:00:00' AT TIME ZONE INTERVAL '2 hours' AS from_local, TIMESTAMPTZ '2024-02-29 09:00:00+00' AT TIME ZONE INTERVAL '2 hours' AS to_local;
 ----
-db error: ERROR: No function matches the given name and argument types 'timezone(INTERVAL, TIMESTAMP)'. <slt:ignore>
-
-
-statement error
-SELECT TIMESTAMPTZ '2024-02-29 09:00:00+00' AT TIME ZONE INTERVAL '2 hours';
-----
-db error: ERROR: No function matches the given name and argument types 'timezone(INTERVAL, TIMESTAMP WITH TIME ZONE)'. <slt:ignore>
+from_local	to_local
+2024-02-29 07:00:00+00	2024-02-29 11:00:00
 
 
 query

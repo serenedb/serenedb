@@ -199,24 +199,22 @@ query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT visitor, count(*), sum(duration) FROM clicks GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: count DESC
-      PROJECTION (est=316060, rows=11, time=0.000000s) Projections: CAST(#0 AS BIGINT), count_star(), sum(duration)
-        HASH_GROUP_BY (est=316060, rows=11, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
-          PROJECTION (est=500000, rows=29374, time=0.000000s) Projections: CAST(visitor AS INTEGER), duration
-            TABLE_SCAN (est=500000, rows=29374, time=0.000000s) Table: clicks; Projections: visitor, duration
-              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=10, rows=10) Top: 10; Order By: count DESC
+      PROJECTION (est=316060, rows=11) Projections: CAST(#0 AS BIGINT), count_star(), sum(duration)
+        HASH_GROUP_BY (est=316060, rows=11) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
+          PROJECTION (est=500000, rows=29374) Projections: CAST(visitor AS INTEGER), duration
+            TABLE_SCAN (est=500000, rows=29374) Table: clicks; Projections: visitor, duration
+              Index Filter Prepare: Segments: 1 of 1
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT url, count(*), sum(duration) FROM clicks GROUP BY url ORDER BY count(*) DESC LIMIT 10;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: count DESC
-      HASH_GROUP_BY (est=316060, rows=10, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: pruned while combining
-        TABLE_SCAN (est=500000, rows=500000, time=0.000000s) Table: clicks; Projections: url, duration
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=10, rows=10) Top: 10; Order By: count DESC
+      HASH_GROUP_BY (est=316060, rows=10) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: pruned while combining
+        TABLE_SCAN (est=500000, rows=500000) Table: clicks; Projections: url, duration
+          Index Filter Prepare: Segments: 1 of 1

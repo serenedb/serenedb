@@ -26,6 +26,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/join/ie_join_union.hpp"
 #include "server/execution/pipeline/event.hpp"
@@ -960,8 +961,9 @@ const SelectionVector* IEJoinLocalSourceState::ApplyTailConditions() {
       left.Slice(*sel, tail_count);
       right.Slice(*sel, tail_count);
     }
-    tail_count = op.SelectJoinTail(conditions[cmp_idx + 2].GetComparisonType(),
-                                   left, right, sel, tail_count, match_sel);
+    tail_count = VectorOperations::Select(
+      conditions[cmp_idx + 2].GetComparisonType(), left, right, sel, tail_count,
+      match_sel, nullptr);
     sel = match_sel;
   }
 

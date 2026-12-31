@@ -479,9 +479,11 @@ static void ResolveSimpleJoinPredicate(
       ConstantVector::Reference(
         left_reference, count_t(state.right_condition.size()),
         state.left_condition.data[0], left_row, state.left_condition.size());
-      MarkJoinRowComparison::Compare(
-        left_reference, state.right_condition.data[0],
-        conditions[0].GetComparisonType(), comparison);
+      auto& right = state.right_condition.data[0];
+      comparison.SetVectorType(VectorType::FLAT_VECTOR);
+      FlatVector::ValidityMutable(comparison).Reset(right.size());
+      VectorOperations::Compare(conditions[0].GetComparisonType(),
+                                left_reference, right, comparison);
       auto comparisons = comparison.Values<bool>();
       idx_t candidate_count = 0;
       for (idx_t right_row = 0; right_row < state.right_condition.size();

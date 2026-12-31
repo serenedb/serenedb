@@ -35,8 +35,7 @@ static void ListSearchFunction(DataChunk& input, ExpressionState& state,
   const auto& target = input.data[1];
 
   ListSearchOp<RETURN_TYPE, FIND_NULLS>(input_list, list_child, target, result,
-                                        target_count,
-                                        ListSearchState::Get(state));
+                                        target_count, state);
 }
 
 //! Whether the statistics prove that no list element can ever match the needle.
@@ -146,7 +145,7 @@ ScalarFunction ListContainsFun::GetFunction() {
   fun.SetCollationHandling(
     FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
   fun.SetFilterPruneCallback(ListContainsFilterPrune);
-  fun.SetInitStateCallback(ListSearchState::Init);
+  fun.SetInitStateCallback(InitListSearch);
   return fun;
 }
 
@@ -161,7 +160,7 @@ ScalarFunction ListPositionFun::GetFunction() {
   fun.SetCollationHandling(
     FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
   fun.SetStatisticsCallback(ListPositionPropagateStats);
-  fun.SetInitStateCallback(ListSearchState::Init);
+  fun.SetInitStateCallback(InitListSearch);
   return fun;
 }
 

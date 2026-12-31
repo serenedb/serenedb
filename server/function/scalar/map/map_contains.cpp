@@ -24,8 +24,7 @@ static void MapContainsFunction(DataChunk& input, ExpressionState& state,
   const auto& key_vec = MapVector::GetKeys(map_vec);
   const auto& arg_vec = input.data[1];
 
-  ListSearchOp<bool>(map_vec, key_vec, arg_vec, result, count,
-                     ListSearchState::Get(state));
+  ListSearchOp<bool>(map_vec, key_vec, arg_vec, result, count, state);
 }
 
 ScalarFunction MapContainsFun::GetFunction() {
@@ -37,7 +36,7 @@ ScalarFunction MapContainsFun::GetFunction() {
   fun.GetSignature()
     .AddParameter("map", LogicalType::MAP(key_type, val_type))
     .AddParameter("key", key_type);
-  fun.SetInitStateCallback(ListSearchState::Init);
+  fun.SetInitStateCallback(InitListSearch);
   return fun;
 }
 

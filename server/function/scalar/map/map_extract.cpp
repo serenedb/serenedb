@@ -27,7 +27,7 @@ static void MapExtractValueFunc(DataChunk& args, ExpressionState& state,
   const auto& maps = args.data[0];
   Vector positions(LogicalType::INTEGER, count);
   ListSearchOp<int32_t>(maps, MapVector::GetKeys(maps), args.data[1], positions,
-                        count, ListSearchState::Get(state));
+                        count, state);
 
   const auto map_entries = maps.Values<list_entry_t>();
   const auto position_entries = positions.Values<int32_t>();
@@ -49,7 +49,7 @@ static void MapExtractListFunc(DataChunk& args, ExpressionState& state,
   const auto& maps = args.data[0];
   Vector positions(LogicalType::INTEGER, count);
   ListSearchOp<int32_t>(maps, MapVector::GetKeys(maps), args.data[1], positions,
-                        count, ListSearchState::Get(state));
+                        count, state);
 
   const auto map_entries = maps.Values<list_entry_t>();
   const auto position_entries = positions.Values<int32_t>();
@@ -95,7 +95,7 @@ ScalarFunction MapExtractValueFun::GetFunction() {
     .AddParameter("key", key_type);
   fun.SetStatisticsCallback(MapExtractValueStats);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  fun.SetInitStateCallback(ListSearchState::Init);
+  fun.SetInitStateCallback(InitListSearch);
   return fun;
 }
 
@@ -108,7 +108,7 @@ ScalarFunction MapExtractFun::GetFunction() {
     .AddParameter("map", LogicalType::MAP(key_type, val_type))
     .AddParameter("key", key_type);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  fun.SetInitStateCallback(ListSearchState::Init);
+  fun.SetInitStateCallback(InitListSearch);
   return fun;
 }
 

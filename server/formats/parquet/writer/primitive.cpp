@@ -493,8 +493,8 @@ void PrimitiveColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
              (write_info.compressed_buf.IsSet()
                 ? write_info.compressed_buf.get()
                 : write_info.temp_writer->GetData()));
-    const auto hold = [&]<typename OWNER>(
-                        OWNER& owner) -> std::unique_ptr<AsyncWriteBuffer> {
+    const auto hold =
+      [&]<typename OWNER>(OWNER& owner) -> std::unique_ptr<AsyncWriteBuffer> {
       return std::make_unique<HeldPayload<OWNER>>(std::move(owner),
                                                   write_info.compressed_data,
                                                   write_info.compressed_size);

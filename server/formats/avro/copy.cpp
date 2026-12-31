@@ -1215,9 +1215,8 @@ std::unique_ptr<FunctionData> WriteAvroBind(
   generator.ParseRootName(options);
   generator.ParseSanitizeFieldNames(options);
   auto root = generator.Generate();
-  const auto compression =
-    ParseCompressionOptions(options, ReadAvro::BLOCK_CODECS, std::nullopt,
-                            "Avro");
+  const auto compression = ParseCompressionOptions(
+    options, ReadAvro::BLOCK_CODECS, std::nullopt, "Avro");
   VerifyFieldNames(root);
   auto json_schema = CreateJSONSchema(root);
   const auto codec = compression.block;

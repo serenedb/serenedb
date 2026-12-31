@@ -2039,8 +2039,7 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
   const auto count = absl::big_endian::Load<int32_t>(data.data() + 12);
   WireReader reader{data.substr(12 + 8)};
   constexpr size_t kMinEntrySize = 4 + 4 + 2 * 8;
-  if (count < 0 ||
-      static_cast<size_t>(count) > reader.Left() / kMinEntrySize) {
+  if (count < 0 || static_cast<size_t>(count) > reader.Left() / kMinEntrySize) {
     return false;
   }
   return DecodeElements(
@@ -2338,14 +2337,13 @@ bool DeserializeBinaryMultirange(DeserializeContext& ctx, std::string_view data,
     return false;
   }
   const auto& range = duckdb::ListType::GetChildType(vec.GetType());
-  return DecodeMultirange(
-           vec, row, static_cast<duckdb::idx_t>(count),
-           [&](duckdb::Vector& child, duckdb::idx_t index) {
-             std::string_view body;
-             return reader.Field(body) == WireField::Value &&
-                    DecodeChild(ctx, range, VarFormat::Binary, body, child,
-                                index);
-           }) &&
+  return DecodeMultirange(vec, row, static_cast<duckdb::idx_t>(count),
+                          [&](duckdb::Vector& child, duckdb::idx_t index) {
+                            std::string_view body;
+                            return reader.Field(body) == WireField::Value &&
+                                   DecodeChild(ctx, range, VarFormat::Binary,
+                                               body, child, index);
+                          }) &&
          reader.Left() == 0;
 }
 

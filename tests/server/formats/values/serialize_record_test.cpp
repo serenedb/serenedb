@@ -591,9 +591,9 @@ TEST(PgSerializeRecordTest, BinaryValuesWithWrongLengthsAreRefused) {
       type, VarFormat::Binary)(ctx, body, sink);
   };
   const auto record = Mixed();
-  const auto person =
-    Value::STRUCT(record, {Value::DATE(duckdb::date_t{1}),
-                           Value{"a name longer than twelve bytes"}});
+  const auto person = Value::STRUCT(
+    record,
+    {Value::DATE(duckdb::date_t{1}), Value{"a name longer than twelve bytes"}});
   const std::vector<std::pair<LogicalType, Value>> cases{
     {record, person},
     {LogicalType::LIST(record),

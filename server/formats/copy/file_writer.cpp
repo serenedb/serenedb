@@ -272,9 +272,8 @@ void CopyFileWriter::Separate() {
                          separator.size(), *separator_piece);
   }
   pieced->Append(*separator_piece);
-  Enqueue(std::make_unique<StringPayload>(
-    std::string{const_char_ptr_cast(separator_piece->data.get()),
-                separator_piece->size}));
+  Enqueue(std::make_unique<StringPayload>(std::string{
+    const_char_ptr_cast(separator_piece->data.get()), separator_piece->size}));
 }
 
 void CopyFileWriter::Enqueue(std::unique_ptr<AsyncWritePayload> payload) {

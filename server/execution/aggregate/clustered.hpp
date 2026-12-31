@@ -13,6 +13,7 @@
 
 #include <bit>
 #include <memory>
+#include <span>
 #include <string>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -106,7 +107,7 @@ struct ClusteredAggr {
   //! Build a clustered permutation of 0..count-1 from group ids into runs.
   //! On success fills runs[].sel/gid/count.
   bool TryClustered(const uint64_t* group_ids, sel_t count, sel_t* arena,
-                    uint64_t* slots, GroupRun* runs);
+                    uint64_t* slots);
 
   idx_t n_group_runs = 0;
   GroupRun single_run;
@@ -118,11 +119,15 @@ struct ClusteredAggr {
 //! Scratch state shared by GroupedAggregateHashTable and
 //! PerfectAggregateHashTable.
 struct ClusteredAggrState {
+  static constexpr idx_t MOST_COUNTED_IDS = 64;
+  static constexpr idx_t ROWS_PER_COUNTED_ID = 4;
+
   std::unique_ptr<sel_t[]> arena;
   std::unique_ptr<uint64_t[]> slots;
   std::unique_ptr<ClusteredAggr::GroupRun[]> group_runs;
   mutable std::unique_ptr<sel_t[]> composed_sel_data;
   bool all_clustered = false;
+  bool only_counts_rows = false;
   idx_t n_clustered = 0;
   idx_t skipped_opportunities = 0;
   idx_t retry_backoff = 1;
@@ -130,10 +135,14 @@ struct ClusteredAggrState {
   mutable irs::containers::FlatHashMap<std::string, DictProps> dict_props;
 
   void Initialize();
+  ClusteredAggr::GroupRun* AttachRuns(ClusteredAggr& clustered);
   bool TryBuild(ClusteredAggr& clustered, const uint64_t* group_ids,
                 idx_t count);
   void BuildRuns(ClusteredAggr& clustered, const sel_t starts[], idx_t runs,
                  const data_ptr_t groups[], idx_t state_offset);
+  template<typename ID>
+  bool TryBuildCounts(ClusteredAggr& clustered, std::span<const ID> ids,
+                      idx_t most_ids);
   optional_ptr<const DictProps> GetDictProps(const Vector& input) const;
 };
 

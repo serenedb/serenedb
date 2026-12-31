@@ -22,8 +22,6 @@
 
 #include <ranges>
 
-#include "iresearch/types/hugeint.hpp"
-#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -47,33 +45,6 @@
 
 namespace duckdb {
 namespace {
-
-bool TryAddPerfectHashBits(const hugeint_t& min, const hugeint_t& max,
-                           idx_t& total_bits) {
-  uint64_t range = 0;
-  if (max < min || !Hugeint::TryCast(max - min, range) ||
-      range >= std::numeric_limits<int32_t>::max()) {
-    return false;
-  }
-  total_bits +=
-    PerfectHashBudget::RequiredBits(UnsafeNumericCast<uint32_t>(range + 2));
-  return true;
-}
-
-template<typename T>
-bool TryAddPerfectHashBits(const BaseStatistics& stats, idx_t& total_bits) {
-  return TryAddPerfectHashBits(Hugeint::Convert(NumericStats::GetMin<T>(stats)),
-                               Hugeint::Convert(NumericStats::GetMax<T>(stats)),
-                               total_bits);
-}
-
-bool TryAddPerfectHashBits(const LogicalType& type, const BaseStatistics& stats,
-                           idx_t& total_bits) {
-  return irs::ResolveOr<IntegerTypes>(
-    type.InternalType(),
-    [&]<typename T> { return TryAddPerfectHashBits<T>(stats, total_bits); },
-    [&] { return false; });
-}
 
 Expression& RewriteInput(Expression& group, const BucketRewrite& rewrite) {
   auto custom = rewrite.CustomInput();
@@ -246,12 +217,12 @@ std::vector<std::vector<std::unique_ptr<BucketRewrite>>> CollectCandidates(
     groups.size());
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
     auto& group = groups[group_idx].get();
-    auto& stats = group_stats[group_idx];
-    idx_t dense_bits = 0;
-    const bool dense_already =
-      group.GetReturnType().IsIntegral() && UsableStatistics(stats.get()) &&
-      TryAddPerfectHashBits(group.GetReturnType(), *stats, dense_bits) &&
-      dense_bits <= max_bits;
+    const auto& type = group.GetReturnType();
+    const auto key =
+      PerfectHashBudget::KeyOf(type, group_stats[group_idx].get());
+    const bool dense_already = key && key->bits <= max_bits &&
+                               !type.IsTemporal() &&
+                               type.id() != LogicalTypeId::DECIMAL;
     if (coordinate_rewrites[group_idx]) {
       candidates[group_idx].push_back(
         std::move(coordinate_rewrites[group_idx]));
@@ -526,7 +497,6 @@ void CompressedMaterialization::BucketDateTruncGroups(
       const auto& alias = aliases[group_idx];
       const auto& group_type = analysed(group_idx).GetReturnType();
       for (auto& candidate : options) {
-        idx_t bits = total_bits;
         auto& input = RewriteInput(analysed(group_idx), *candidate);
         if (!alias.Admits(*candidate, input, group_type)) {
           continue;
@@ -542,10 +512,14 @@ void CompressedMaterialization::BucketDateTruncGroups(
           ranged = range_stats && candidate->TryBucketRange(
                                     *range_stats, group.min, group.max);
         }
-        if (ranged && TryAddPerfectHashBits(group.min, group.max, bits)) {
+        if (!ranged) {
+          continue;
+        }
+        const auto bits = PerfectHashBudget::KeyBits(group.min, group.max);
+        if (bits.IsValid()) {
           group.rewrite = std::move(candidate);
-          group.bits = bits - total_bits;
-          total_bits = bits;
+          group.bits = bits.GetIndex();
+          total_bits += group.bits;
           break;
         }
       }
@@ -555,13 +529,12 @@ void CompressedMaterialization::BucketDateTruncGroups(
       bucketed.push_back(std::move(group));
       continue;
     }
-    if (!UsableStatistics(stats.get())) {
+    const auto key = PerfectHashBudget::KeyOf(
+      analysed(group_idx).GetReturnType(), stats.get());
+    if (!key) {
       return;
     }
-    if (!TryAddPerfectHashBits(groups[group_idx]->GetReturnType(), *stats,
-                               total_bits)) {
-      return;
-    }
+    total_bits += key->bits;
   }
 
   total_bits -= EliminateNested(bucketed, analysed_groups);

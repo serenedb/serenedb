@@ -32,6 +32,7 @@
 #include "server/execution/join/chain_rule.hpp"
 #include "server/execution/join/perfect_hash_join_table.hpp"
 #include "server/execution/join/probe_spill.hpp"
+#include "server/execution/seen_ids.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/planner/operator/join_side.hpp"
 #include "server/planner/operator/join_type.hpp"
@@ -377,11 +378,8 @@ class JoinHashTable {
     std::string dictionary_id;
     //! Row pointers; zero marks a miss.
     std::unique_ptr<uint64_t[]> dictionary_results;
-    std::unique_ptr<bool[]> found_entry;
+    irs::SeenIds seen_entries;
     idx_t capacity = 0;
-    //! Number of dict slots already resolved; the unique-entries walk is
-    //! skipped once it reaches dict_size
-    idx_t resolved_count = 0;
     DataChunk unique_values;
     SelectionVector unique_entries;
   };

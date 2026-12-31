@@ -17,7 +17,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 An enum type lists every value a column may hold, each value once. A column for the days of the week, for example, can be an enum of the seven day names. An enum suits a text column with few distinct values, that is, with a low cardinality.
 
-In SereneDB, an enum column takes about as much disk space as a text column with the same values, and it doesn't make queries faster: grouping by an enum column takes longer than grouping by the same values stored as text. What an enum adds is a fixed list of allowed values, which sort in the order of the list.
+In SereneDB, an enum column takes about as much disk space as a text column with the same values, but `GROUP BY`, `count(DISTINCT ...)` and joins on an enum column are usually faster than on the same values stored as text. An enum also adds a fixed list of allowed values, which sort in the order of the list.
 
 ## Creating Enums
 

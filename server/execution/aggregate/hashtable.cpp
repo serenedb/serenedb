@@ -82,6 +82,7 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(
   state.owner = this;
   state.initialized = true;
   clustered_state.all_clustered = AllAggregatesClustered(aggregate_objects_p);
+  clustered_state.only_counts_rows = OnlyCountsRows(aggregate_objects_p);
   clustered_state.n_clustered = CountAggregatesClustered(aggregate_objects_p);
   if (clustered_state.n_clustered > 1) {
     clustered_state.Initialize();
@@ -672,17 +673,15 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
     if (dict_size > dict_state.capacity) {
       dict_state.dictionary_addresses =
         std::make_unique<Vector>(LogicalType::POINTER, dict_size);
-      dict_state.found_entry = std::make_unique<bool[]>(dict_size);
       dict_state.capacity = dict_size;
     }
-    memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
+    dict_state.seen_entries.Reset(dict_size);
     if (dict_size != 0) {
       memset(
         FlatVector::GetDataMutable<uintptr_t>(*dict_state.dictionary_addresses),
         0, dict_size * sizeof(uintptr_t));
     }
     dict_state.dictionary_id = dictionary_id;
-    dict_state.resolved_count = 0;
     dict_state.address_high_bits = ~uint64_t(0);
     dict_state.address_high_bits_uniform =
       (sizeof(uintptr_t) ==
@@ -696,32 +695,31 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
               ", current capacity ", dict_state.capacity, ")"));
   }
 
-  auto& found_entry = dict_state.found_entry;
   auto& unique_entries = dict_state.unique_entries;
-  idx_t unique_count = 0;
-  // for each of the dictionary entries - check if we have already done a
-  // look-up into the hash table if we have, we can just use the cached group
-  // pointers once every dict slot has been seen the walk would produce no new
-  // entries - skip it
   auto& aggregates = layout_ptr->GetAggregates();
   const auto count = groups.size();
+  idx_t unique_count = 0;
+  ClusteredAggr counted;
+  const bool counts_entries =
+    offsets.IsSet() && clustered_state.TryBuildCounts(
+                         counted, std::span{offsets.data(), count}, dict_size);
   idx_t addressed = 0;
   const auto set_addresses = [&] {
     addressed = SetDictionaryAddresses(
       FlatVector::GetData<uintptr_t>(*dict_state.dictionary_addresses), offsets,
       addressed, count, FlatVector::GetDataMutable<uintptr_t>(state.addresses));
   };
-  if (!aggregates.empty() && count != 0) {
-    set_addresses();
-  }
-  if (dict_state.resolved_count < dict_size) {
-    for (idx_t i = addressed; i < count; i++) {
-      auto dict_idx = offsets.get_index(i);
-      unique_entries.set_index(unique_count, dict_idx);
-      unique_count += !found_entry[dict_idx];
-      found_entry[dict_idx] = true;
+  if (counts_entries) {
+    for (const auto& run : counted.runs()) {
+      unique_entries.AppendIf(unique_count, run.gid,
+                              dict_state.seen_entries.Add(run.gid));
     }
-    dict_state.resolved_count += unique_count;
+  } else {
+    if (!aggregates.empty() && count != 0) {
+      set_addresses();
+    }
+    unique_count =
+      dict_state.seen_entries.Add(offsets, addressed, count, unique_entries);
   }
   auto& new_dictionary_pointers = dict_state.new_dictionary_pointers;
   idx_t new_group_count = 0;
@@ -770,6 +768,16 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
       }
     }
     dict_addresses[dict_idx] = addr;
+  }
+  if (counts_entries) {
+    counted.InitializeStates([&](uint64_t entry) {
+      return cast_uint64_to_pointer(dict_addresses[entry]);
+    });
+    RowOperations::UpdateAggregates(state.row_state, aggregates, &filter_set,
+                                    &filter, state.addresses, payload, counted,
+                                    true);
+    Verify();
+    return new_group_count;
   }
   if (addressed < count) {
     set_addresses();

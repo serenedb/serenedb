@@ -26,6 +26,7 @@
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/group_runs.hpp"
+#include "server/execution/seen_ids.hpp"
 
 namespace duckdb {
 
@@ -425,11 +426,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     Vector new_dictionary_pointers;
     SelectionVector unique_entries;
     std::unique_ptr<Vector> dictionary_addresses;
-    std::unique_ptr<bool[]> found_entry;
+    irs::SeenIds seen_entries;
     idx_t capacity = 0;
-    //! Cumulative count of dict slots added to found_entry under the current
-    //! id; the unique-entries walk is skipped once it reaches dict_size.
-    idx_t resolved_count = 0;
     //! For the clustered-aggregate fast path: track whether every state pointer
     //! added to this dictionary shares the same high (64 - SLOT_GID_BITS) bits.
     //! The clustered path stores only the low SLOT_GID_BITS of each pointer, so

@@ -15,7 +15,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/settings.hpp"
-#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/aggregate/partitioned_aggregate.hpp"
@@ -31,12 +31,6 @@
 #include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
-
-template<typename T>
-hugeint_t GetRangeHugeint(const BaseStatistics& nstats) {
-  return Hugeint::Convert(NumericStats::GetMax<T>(nstats)) -
-         Hugeint::Convert(NumericStats::GetMin<T>(nstats));
-}
 
 static bool CanUsePartitionedAggregate(
   ClientContext& context, LogicalAggregate& op, PhysicalOperator& child,
@@ -142,73 +136,24 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
 }
 
 static bool CanUsePerfectHashAggregate(ClientContext& context,
-                                       LogicalAggregate& op,
-                                       std::vector<idx_t>& bits_per_group) {
+                                       const LogicalAggregate& op,
+                                       std::vector<PerfectHashKey>& keys) {
   if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
     return false;
   }
   idx_t perfect_hash_bits = 0;
   const auto max_bits = PerfectHashBudget::MaxBits(context, op.expressions);
   for (idx_t group_idx = 0; group_idx < op.groups.size(); group_idx++) {
-    auto& group = op.groups[group_idx];
-    auto& stats = op.group_stats[group_idx];
-
-    // we only support simple integer types for perfect hashing
-    if (!IntegerTypes::Contains(group->GetReturnType().InternalType())) {
+    auto key = PerfectHashBudget::KeyOf(op.groups[group_idx]->GetReturnType(),
+                                        op.group_stats[group_idx].get());
+    if (!key) {
       return false;
     }
-    // check if the group has stats available
-    auto& group_type = group->GetReturnType();
-    if (!stats) {
-      // no stats, but we might still be able to use perfect hashing if the type
-      // is small enough for small types we can just set the stats to [type_min,
-      // type_max]
-      if (GetTypeIdSize(group_type.InternalType()) > sizeof(int16_t)) {
-        // type is too large and there are no stats: skip perfect hashing
-        return false;
-      }
-      // construct stats with the min and max value of the type
-      stats = NumericStats::CreateUnknown(group_type).ToUnique();
-      NumericStats::SetMin(*stats, Value::MinimumValue(group_type));
-      NumericStats::SetMax(*stats, Value::MaximumValue(group_type));
-    }
-    auto& nstats = *stats;
-
-    if (!NumericStats::HasMinMax(nstats)) {
-      return false;
-    }
-
-    // we have a min and a max value for the stats: use that to figure out how
-    // many bits we have we add two here, one for the NULL value, and one to
-    // make the computation one-indexed (e.g. if min and max are the same, we
-    // still need one entry in total)
-    const auto range_h = [&] -> hugeint_t {
-      return irs::Resolve<IntegerTypes>(
-        group_type.InternalType(),
-        [&]<typename T> { return GetRangeHugeint<T>(nstats); });
-    }();
-
-    uint64_t range;
-    if (!Hugeint::TryCast(range_h, range)) {
-      return false;
-    }
-
-    // bail out on any range bigger than 2^32
-    if (range >= std::numeric_limits<int32_t>::max()) {
-      return false;
-    }
-
-    range += 2;
-    // figure out how many bits we need
-    idx_t required_bits =
-      PerfectHashBudget::RequiredBits(UnsafeNumericCast<uint32_t>(range));
-    bits_per_group.push_back(required_bits);
-    perfect_hash_bits += required_bits;
-    // check if we have exceeded the bits for the hash
+    perfect_hash_bits += key->bits;
     if (perfect_hash_bits > max_bits) {
-      // too many bits for perfect hash
       return false;
     }
+    keys.push_back(std::move(*key));
   }
   for (auto& expression : op.expressions) {
     auto& aggregate = downCast<BoundAggregateExpression>(*expression);
@@ -280,7 +225,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   // groups! create a GROUP BY aggregator
   // use a partitioned or perfect hash aggregate if possible
   std::vector<column_t> partition_columns;
-  std::vector<idx_t> required_bits;
+  std::vector<PerfectHashKey> keys;
   if (!op.removes_duplicates && can_use_simple_aggregation &&
       CanUsePartitionedAggregate(context, op, plan, partition_columns)) {
     auto& group_by = Make<PhysicalPartitionedAggregate>(
@@ -290,11 +235,10 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     return group_by;
   }
 
-  if (CanUsePerfectHashAggregate(context, op, required_bits)) {
+  if (CanUsePerfectHashAggregate(context, op, keys)) {
     auto& group_by = Make<PhysicalPerfectHashAggregate>(
       context, op.types, std::move(op.expressions), std::move(op.groups),
-      std::move(op.group_stats), std::move(required_bits),
-      std::move(op.group_limit), op.estimated_cardinality);
+      std::move(keys), std::move(op.group_limit), op.estimated_cardinality);
     group_by.children.push_back(plan);
     return group_by;
   }

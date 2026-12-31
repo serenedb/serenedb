@@ -2216,18 +2216,15 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
     if (dict_size > dict_state.capacity) {
       dict_state.dictionary_results =
         std::make_unique_for_overwrite<uint64_t[]>(dict_size);
-      dict_state.found_entry =
-        std::make_unique_for_overwrite<bool[]>(dict_size);
       dict_state.capacity = dict_size;
     }
-    memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
+    dict_state.seen_entries.Reset(dict_size);
     memset(dict_state.dictionary_results.get(), 0,
            dict_size * sizeof(uint64_t));
     dict_state.dictionary_id = dictionary_id;
-    dict_state.resolved_count = 0;
     // storage dictionaries reserve a NULL sentinel slot that non-NULL probe
-    // rows never reference; pre-mark NULL child slots resolved so
-    // resolved_count can still reach dict_size. Equality joins only:
+    // rows never reference; pre-mark NULL child slots seen so that every slot
+    // can be. Equality joins only:
     // PrepareKeys drops NULL probe rows, so the NULL slot is never probed.
     // Under NOT DISTINCT FROM those rows are kept and the walk below must probe
     // it itself.
@@ -2237,8 +2234,7 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
       if (child_validity.CanHaveNull()) {
         for (idx_t i = 0; i < dict_size; i++) {
           if (!child_validity.RowIsValid(i)) {
-            dict_state.found_entry[i] = true;
-            dict_state.resolved_count++;
+            dict_state.seen_entries.Add(i);
           }
         }
       }
@@ -2252,21 +2248,9 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
               ", current capacity ", dict_state.capacity, ")"));
   }
 
-  // collect each dict slot once - skip the walk entirely once every slot is
-  // resolved
-  auto& found_entry = dict_state.found_entry;
   auto& unique_entries = dict_state.unique_entries;
-  idx_t unique_count = 0;
-  if (dict_state.resolved_count < dict_size) {
-    const auto row_count = keys.size();
-    for (idx_t i = 0; i < row_count; i++) {
-      const auto dict_idx = offsets.get_index(i);
-      unique_entries.set_index(unique_count, dict_idx);
-      unique_count += !found_entry[dict_idx];
-      found_entry[dict_idx] = true;
-    }
-    dict_state.resolved_count += unique_count;
-  }
+  const auto unique_count =
+    dict_state.seen_entries.Add(offsets, 0, keys.size(), unique_entries);
 
   if (unique_count > 0) {
     auto& unique_values = dict_state.unique_values;

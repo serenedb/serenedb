@@ -38,6 +38,7 @@ class BaseAggregateHashTable {
 
   static bool AllAggregatesClustered(
     std::span<const AggregateObject> aggregates);
+  static bool OnlyCountsRows(std::span<const AggregateObject> aggregates);
   static idx_t CountAggregatesClustered(
     std::span<const AggregateObject> aggregates);
   void UpdateOneGroup(RowOperationsState& row_state, uintptr_t address,

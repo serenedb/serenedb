@@ -1,0 +1,167 @@
+# BOOLEAN and ENUM keys and conditions have a slot each in a PERFECT_HASH_GROUP_BY, and MIN and MAX of such columns come from
+# the statistics of the row groups, which are read only where a filter keeps a part of their rows.
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+statement ok
+CREATE TYPE traffic AS ENUM ('red', 'yellow', 'green', 'broken');
+
+
+statement ok
+CREATE TABLE lights AS
+SELECT i, i % 3 = 0 AS even, CASE WHEN i % 10 < 9 THEN i % 4 = 1 END AS maybe, (ARRAY['yellow', 'green'])[1 + i % 2]::traffic AS light, i % 1000 AS v,
+       ('00000000-0000-0000-0000-' || lpad(i::TEXT, 12, '0'))::UUID AS id, i // 1000 % 2 = 0 AS hour, TIMESTAMP '2026-01-01' + i * INTERVAL 1 MINUTE AS at
+FROM range(300000) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT even, count(*) FROM lights GROUP BY even;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=300000) Table: lights; Projections: even
+
+
+query
+EXPLAIN (FORMAT compact) SELECT maybe, light, count(*) FROM lights GROUP BY maybe, light;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=3) Groups: #0, #1; Aggregates: count_star()
+  IRESEARCH_SCAN (est=300000) Table: lights; Projections: maybe, light
+
+
+query
+EXPLAIN (FORMAT compact) SELECT v > 500, count(*) FROM lights GROUP BY v > 500;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=150000) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=300000) Projections: (v > 500)
+    IRESEARCH_SCAN (est=300000) Table: lights; Projections: v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT v % 2 = 0, light::TEXT::traffic, sum(v) FROM lights GROUP BY ALL;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=150000) Groups: #0, #1; Aggregates: sum_no_overflow(#2)
+  PROJECTION (est=300000) Projections: ((v % 2) = 0), CAST(CAST(light AS VARCHAR) AS traffic), v
+    IRESEARCH_SCAN (est=300000) Table: lights; Projections: v, light
+
+
+query
+EXPLAIN (FORMAT compact) SELECT date_trunc('day', at), even, count(*) FROM lights GROUP BY ALL;
+----
+QUERY PLAN
+PROJECTION (est=2) Projections: __internal_date_trunc_unbucket(#0, 86400000000, 0), #1, #2
+  PERFECT_HASH_GROUP_BY (est=2) Groups: #0, #1; Aggregates: count_star()
+    PROJECTION (est=300000) Projections: __internal_date_trunc_bucket(at, 86400000000, 0), even
+      IRESEARCH_SCAN (est=300000) Table: lights; Projections: at, even
+
+
+query
+SELECT count(*), sum(n), min(n), max(n) FROM (SELECT date_trunc('day', at) AS day, even, count(*) AS n FROM lights GROUP BY ALL);
+----
+count	sum	min	max
+418	300000	160	960
+
+
+query
+EXPLAIN (FORMAT compact) SELECT date_trunc('day', at), v > 500, count(*) FROM lights GROUP BY ALL;
+----
+QUERY PLAN
+PROJECTION (est=150000) Projections: __internal_date_trunc_unbucket(#0, 86400000000, 0), #1, #2
+  PERFECT_HASH_GROUP_BY (est=150000) Groups: #0, #1; Aggregates: count_star()
+    PROJECTION (est=300000) Projections: __internal_date_trunc_bucket(at, 86400000000, 0), (v > 500)
+      IRESEARCH_SCAN (est=300000) Table: lights; Projections: at, v
+
+
+query
+SELECT count(*), sum(n), min(n), max(n) FROM (SELECT date_trunc('day', at) AS day, v > 500 AS big, count(*) AS n FROM lights GROUP BY ALL);
+----
+count	sum	min	max
+417	300000	480	941
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CASE WHEN v > 500 THEN 'red'::traffic ELSE 'green'::traffic END, count(*) FROM lights GROUP BY 1;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=150000) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=300000) Projections: CASE  WHEN ((v > 500)) THEN ('red') ELSE 'green' END
+    IRESEARCH_SCAN (est=300000) Table: lights; Projections: v
+
+
+statement ok
+SET perfect_ht_threshold = 2;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i % 3, count(*) FROM lights GROUP BY i % 3;
+----
+QUERY PLAN
+PROJECTION (est=150000) Projections: CAST(#0 AS BIGINT), count_star()
+  PERFECT_HASH_GROUP_BY (est=150000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=300000) Projections: CAST((i % 3) AS TINYINT)
+      IRESEARCH_SCAN (est=300000) Table: lights; Projections: i
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i % 4, count(*) FROM lights GROUP BY i % 4;
+----
+QUERY PLAN
+PROJECTION (est=150000) Projections: CAST(#0 AS BIGINT), count_star()
+  HASH_GROUP_BY (est=150000) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=300000) Projections: CAST((i % 4) AS TINYINT)
+      IRESEARCH_SCAN (est=300000) Table: lights; Projections: i
+
+
+statement ok
+RESET perfect_ht_threshold;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT even) FROM lights;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PERFECT_HASH_GROUP_BY (est=150000) Groups: #0
+    IRESEARCH_SCAN (est=300000) Table: lights; Projections: even
+
+
+query
+SELECT hour, count(*) FROM lights GROUP BY hour ORDER BY hour DESC LIMIT 1;
+----
+hour	count
+t	150000
+
+
+query
+EXPLAIN (FORMAT compact) SELECT min(light), max(light), min(even), max(maybe), min(id), max(id) FROM lights;
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+
+query
+SELECT min(light), max(light), min(even), max(maybe), min(id), max(id) FROM lights;
+----
+min	max	min	max	min	max
+yellow	green	f	t	00000000-0000-0000-0000-000000000000	00000000-0000-0000-0000-000000299999
+
+
+query
+EXPLAIN (FORMAT compact) SELECT max(light), min(even) FROM lights WHERE i > 1000;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "COALESCE(\\"greatest\\"('green', #0), 'green'), COALESCE(\\"least\\"(false, #1), false)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0), min(#1)
+    IRESEARCH_SCAN (est=60000) Table: lights; Projections: light, even; Column Filter: (i > 1000)
+
+
+query
+SELECT max(light), min(even), max(id) FROM lights WHERE i > 1000;
+----
+max	min	max
+green	f	00000000-0000-0000-0000-000000299999

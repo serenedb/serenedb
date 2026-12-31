@@ -11,10 +11,9 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "server/execution/aggregate/base_hashtable.hpp"
+#include "server/execution/aggregate/perfect_hash_budget.hpp"
 #include "server/execution/operator.hpp"
 #include "server/planner/operator/group_limit.hpp"
 
@@ -36,8 +35,7 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
     std::vector<LogicalType> types,
     std::vector<std::unique_ptr<Expression>> aggregates,
     std::vector<std::unique_ptr<Expression>> groups,
-    std::span<const std::unique_ptr<BaseStatistics>> group_stats,
-    std::vector<idx_t> required_bits, GroupLimit group_limit,
+    std::vector<PerfectHashKey> keys, GroupLimit group_limit,
     idx_t estimated_cardinality);
 
   //! The groups
@@ -114,17 +112,12 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
   std::vector<LogicalType> payload_types;
   //! The aggregates to be computed
   std::vector<AggregateObject> aggregate_objects;
-  //! The minimum value of each of the groups
-  std::vector<Value> group_minima;
-  //! The number of bits we need to completely cover each of the groups
-  std::vector<idx_t> required_bits;
+  std::vector<PerfectHashKey> keys;
 
   reference_map_t<const Expression, size_t> filter_indexes;
 
  private:
-  idx_t Slots() const {
-    return idx_t(1) << absl::c_accumulate(required_bits, idx_t(0));
-  }
+  idx_t Slots() const { return idx_t(1) << PerfectHashBudget::Bits(keys); }
 };
 
 }  // namespace duckdb

@@ -140,6 +140,10 @@ class ShellRenderer {
   virtual std::string ConvertValue(const char* value, idx_t str_len) {
     return std::string(value, str_len);
   }
+
+ protected:
+  std::unique_ptr<duckdb::DataChunk> CastColumns(
+    duckdb::DataChunk& chunk, std::span<const duckdb::LogicalType> types);
 };
 
 class ColumnRenderer : public ShellRenderer {

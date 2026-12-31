@@ -33,7 +33,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
-#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/builder.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/formats/rows/writer.hpp"
 #include "server/session/result/box_renderer.hpp"
@@ -271,24 +271,25 @@ ResultMetadata::ResultMetadata(duckdb::QueryResultStream<>& stream)
 // Column Renderers
 //===--------------------------------------------------------------------===//
 
+std::unique_ptr<duckdb::DataChunk> ShellRenderer::CastColumns(
+  duckdb::DataChunk& chunk, std::span<const duckdb::LogicalType> types) {
+  auto result = std::make_unique<duckdb::DataChunk>();
+  result->Initialize(duckdb::Allocator::DefaultAllocator(), types);
+  for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
+    duckdb::VectorOperations::Cast(*state.conn->context, chunk.data[c],
+                                   result->data[c], chunk.size());
+  }
+  result->SetChildCardinality(chunk.size());
+  result->Flatten();
+  return result;
+}
+
 std::unique_ptr<duckdb::DataChunk> ShellRenderer::ConvertChunk(
   duckdb::DataChunk& chunk) {
   // cast to the varchar chunk
-  auto varchar_chunk = std::make_unique<duckdb::DataChunk>();
-  std::vector<duckdb::LogicalType> all_varchar;
-  all_varchar.reserve(chunk.ColumnCount());
-  for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-    all_varchar.emplace_back(duckdb::LogicalTypeId::VARCHAR);
-  }
-  varchar_chunk->Initialize(duckdb::Allocator::DefaultAllocator(), all_varchar);
-
-  for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-    duckdb::VectorOperations::Cast(*state.conn->context, chunk.data[c],
-                                   varchar_chunk->data[c], chunk.size());
-  }
-  varchar_chunk->SetChildCardinality(chunk.size());
-  varchar_chunk->Flatten();
-  return varchar_chunk;
+  const std::vector<duckdb::LogicalType> all_varchar(
+    chunk.ColumnCount(), duckdb::LogicalType::VARCHAR);
+  return CastColumns(chunk, all_varchar);
 }
 
 void RenderingQueryResult::Drain(ShellState& state) {
@@ -1271,9 +1272,76 @@ class ModeJsonRenderer : public RowRenderer {
       // wrap all JSON objects in an array
       out.Print("[");
     }
+    columns = std::vector<Column>(result.ColumnCount());
+    for (idx_t i = 0; i < columns.size(); i++) {
+      auto& column = columns[i];
+      if (i > 0) {
+        column.key.Comma();
+      }
+      column.key.AppendQuoted(result.column_names[i]);
+      column.key.Colon();
+      column.quoted = RequiresQuotes(result.types[i]);
+    }
   }
 
-  bool RequiresQuotes(const duckdb::LogicalType& type) {
+  void RenderRow(PrintStream& out, ResultMetadata& result,
+                 RowData& row) override {
+    object.Clear();
+    if (row.row_index > 0) {
+      object.AppendRaw(json_array ? ",\n" : "\n");
+    }
+    object.StartObject();
+    for (idx_t i = 0; i < columns.size(); i++) {
+      object.AppendRaw(columns[i].key.View());
+      const auto value = row.data[i].AsView();
+      if (columns[i].quoted && !row.is_null[i]) {
+        object.AppendQuoted(value);
+      } else {
+        object.AppendRaw(value);
+      }
+    }
+    object.EndObject();
+    out.Print(object.View());
+  }
+
+  std::unique_ptr<duckdb::DataChunk> ConvertChunk(
+    duckdb::DataChunk& chunk) override {
+    std::vector<duckdb::LogicalType> types;
+    types.reserve(chunk.ColumnCount());
+    for (const auto& column : chunk.data) {
+      // cast nested types to JSON to preserve structure
+      // cast floating point numbers to JSON to correctly deal with inf / nan
+      const auto& type = column.GetType();
+      if (type.IsNested() || type.IsFloating()) {
+        types.push_back(duckdb::LogicalType::JSON());
+      } else {
+        types.emplace_back(duckdb::LogicalTypeId::VARCHAR);
+      }
+    }
+    return CastColumns(chunk, types);
+  }
+
+  void RenderFooter(PrintStream& out, ResultMetadata& result) override {
+    if (json_array) {
+      out.Print("]\n");
+    } else {
+      out.Print("\n");
+    }
+  }
+
+  const char* NullValue() override { return "null"; }
+
+ private:
+  struct Column {
+    sdb::utils::JsonBuilder key;
+    bool quoted = false;
+  };
+
+  static bool RequiresQuotes(const duckdb::LogicalType& type) {
+    if (type.IsNested() || type.IsJSONType()) {
+      // nested types have already been converted to the correct JSON format
+      return false;
+    }
     // Booleans are cast to VARCHAR ("true"/"false") in ConvertChunk; emit them
     // as JSON booleans, not strings.
     if (type.id() == duckdb::LogicalTypeId::BOOLEAN) {
@@ -1293,101 +1361,9 @@ class ModeJsonRenderer : public RowRenderer {
     }
   }
 
-  void RenderRow(PrintStream& out, ResultMetadata& result,
-                 RowData& row) override {
-    if (row.row_index > 0) {
-      if (json_array) {
-        // wrap all JSON objects in an array
-        out.Print(",");
-      }
-      out.Print("\n");
-    }
-    out.Print("{");
-    auto& data = row.data;
-    auto& is_null = row.is_null;
-    auto& types = result.types;
-    auto& col_names = result.column_names;
-    for (idx_t i = 0; i < col_names.size(); i++) {
-      if (i > 0) {
-        out.Print(",");
-      }
-      PrintJSONString(out, col_names[i]);
-      out.Print(":");
-      if (is_null[i]) {
-        out.Print("null");
-      } else if (types[i].IsNested() || types[i].IsJSONType()) {
-        // nested types have already been converted to the correct JSON format
-        out.Print(data[i].AsView());
-      } else if (!RequiresQuotes(types[i])) {
-        // for numeric types emit the data directly without quoting
-        out.Print(data[i].AsView());
-      } else {
-        // not a nested type - escape here
-        PrintJSONString(out, data[i].AsView());
-      }
-    }
-    out.Print("}");
-  }
-
-  void PrintJSONString(PrintStream& out, std::string_view text) {
-    escaped.resize_and_overwrite(
-      duckdb::JSONStringWriter::MaxStringLength(text.size()),
-      [&](char* data, size_t) {
-        const char* end = duckdb::JSONStringWriter::WriteString(
-          data, text, duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE);
-        return static_cast<size_t>(end - data);
-      });
-    out.Print(escaped);
-  }
-
-  static bool RequiresJSONCast(const duckdb::LogicalType& type) {
-    if (type.IsNested()) {
-      // cast nested types to JSON to preserve structure
-      return true;
-    }
-    if (type.IsFloating()) {
-      // cast floating point numbers to JSON to correctly deal with inf / nan
-      return true;
-    }
-    return false;
-  }
-
-  std::unique_ptr<duckdb::DataChunk> ConvertChunk(
-    duckdb::DataChunk& chunk) override {
-    // convert all nested types to JSON directly
-    duckdb::DataChunk json_chunk;
-    std::vector<duckdb::LogicalType> all_json;
-    for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-      if (!RequiresJSONCast(chunk.data[c].GetType())) {
-        all_json.emplace_back(duckdb::LogicalTypeId::VARCHAR);
-      } else {
-        all_json.emplace_back(duckdb::LogicalType::JSON());
-      }
-    }
-    json_chunk.Initialize(duckdb::Allocator::DefaultAllocator(), all_json);
-
-    for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-      duckdb::VectorOperations::Cast(*state.conn->context, chunk.data[c],
-                                     json_chunk.data[c], chunk.size());
-    }
-    json_chunk.SetChildCardinality(chunk.size());
-    json_chunk.Flatten();
-    // now convert the JSON chunk to VARCHAR
-    return ShellRenderer::ConvertChunk(json_chunk);
-  }
-
-  void RenderFooter(PrintStream& out, ResultMetadata& result) override {
-    if (json_array) {
-      out.Print("]\n");
-    } else {
-      out.Print("\n");
-    }
-  }
-
-  const char* NullValue() override { return "null"; }
-
   bool json_array;
-  std::string escaped;
+  std::vector<Column> columns;
+  sdb::utils::JsonBuilder object;
 };
 
 class ModeInsertRenderer : public RowRenderer {

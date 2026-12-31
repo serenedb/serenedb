@@ -190,6 +190,27 @@ def test_mode_json_boolean(shell):
     result.check_stdout('"pos":true')
     result.check_stdout('"neg":false')
 
+
+@pytest.mark.parametrize("mode, before, between, after", [
+    ("json", "[", ",\n", "]"),
+    ("jsonlines", "", "\n", ""),
+])
+def test_mode_json_rows(shell, mode, before, between, after):
+    test = (
+        ShellTest(shell)
+        .statement(f".mode {mode}")
+        .statement(
+            "SELECT i AS \"a\"\"b\", (i + 0.5)::DOUBLE AS f, i::HUGEINT AS h, 2.50::DECIMAL(3,2) AS d, "
+            "[i, NULL] AS l, 'x\"y' || chr(10) AS s, '{\"k\":1}'::JSON AS j, nullif(i, 1) AS n "
+            "FROM range(2) t(i) ORDER BY i")
+    )
+
+    result = test.run()
+    assert result.stdout == before + between.join([
+        r'{"a\"b":0,"f":0.5,"h":"0","d":"2.50","l":[0,null],"s":"x\"y\n","j":{"k":1},"n":0}',
+        r'{"a\"b":1,"f":1.5,"h":"1","d":"2.50","l":[1,null],"s":"x\"y\n","j":{"k":1},"n":null}',
+    ]) + after
+
 def test_long_type_empty_result(shell):
     test = (
         ShellTest(shell)

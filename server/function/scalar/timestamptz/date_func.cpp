@@ -91,23 +91,21 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
       memcmp(last->first.data(), tz_id.GetData(), tz_id.GetSize()) == 0) {
     return last->second;
   }
-  auto entry = cache.find(tz_id.AsView());
-  if (entry == cache.end()) {
-    auto tz_str = tz_id.GetString();
-    CacheEntry new_entry;
+  const auto [found, is_new] = cache.try_emplace(tz_id.AsView());
+  auto& entry = found->second;
+  if (is_new) {
     // GetTimeZone may normalize the name - keep the original as the cache key
-    auto resolved = tz_str;
-    new_entry.tz = ICUHelpers::GetInputTimeZone(resolved, &new_entry.error);
-    if (new_entry.tz) {
+    auto resolved = tz_id.GetString();
+    entry.tz = ICUHelpers::GetInputTimeZone(resolved, &entry.error);
+    if (entry.tz) {
       auto* calendar =
-        new_entry.calendar.emplace(*base_calendar, cal_setting).GetCalendar();
-      calendar->SetTimeZone(new_entry.tz->Copy());
-      new_entry.zone = TimestampTzZone::WithoutTable(*calendar);
+        entry.calendar.emplace(*base_calendar, cal_setting).GetCalendar();
+      calendar->SetTimeZone(entry.tz->Copy());
+      entry.zone = TimestampTzZone::WithoutTable(*calendar);
     }
-    entry = cache.emplace(std::move(tz_str), std::move(new_entry)).first;
   }
-  last = &*entry;
-  return entry->second;
+  last = &*found;
+  return entry;
 }
 
 TZCalendar& ICUDateFunc::CalendarCacheState::GetTZCalendar(

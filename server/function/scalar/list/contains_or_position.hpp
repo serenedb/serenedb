@@ -15,7 +15,6 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -97,7 +96,7 @@ struct ListSearchState : public FunctionLocalState {
   int32_t null_position = 0;
   idx_t scanned_rows = 0;
   std::unique_ptr<Vector> keys;
-  irs::containers::FlatHashMap<string_t, int32_t, StringHash> positions;
+  irs::containers::FlatHashMap<string_t, int32_t> positions;
 };
 
 template<typename RETURN_TYPE, bool FIND_NULLS>

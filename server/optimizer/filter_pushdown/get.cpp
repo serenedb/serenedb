@@ -18,6 +18,7 @@
 #include "server/optimizer/in_clause_rewriter.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -85,7 +86,7 @@ void FilterPushdown::PushdownBarrierFilters(
     // restrict this to single-column expressions - a multi-column expression is
     // only pushed down partially, and is then also used for zone map pruning
     std::vector<ColumnBinding> bindings;
-    ExtractFilterBindings(expr, bindings);
+    CollectColumns(expr, bindings);
     if (bindings.empty()) {
       continue;
     }

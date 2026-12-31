@@ -43,10 +43,8 @@ class OuterJoinSimplification : public LogicalOperatorVisitor {
 
   //! Extract and propagate column references through expressions and join
   //! conditions
-  void AddColumnReferences(const Expression& expr,
-                           column_binding_set_t& bindings);
   void AddRequiredColumns(const Expression& expr) {
-    AddColumnReferences(expr, required_columns);
+    CollectColumns(expr, required_columns);
   }
   void AddRequiredColumns(const JoinCondition& condition);
   void AddRequiredColumns(const std::vector<JoinCondition>& conditions);

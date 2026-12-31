@@ -40,7 +40,7 @@ void CompressedMaterialization::CompressOrder(
 
     // Mark the bindings referenced by the non-colref expression so they won't
     // be modified
-    GetReferencedBindings(order_expression, referenced_bindings);
+    CollectColumns(order_expression, referenced_bindings);
   }
   optional_idx kept_key;
   if (is_top_n) {
@@ -53,8 +53,8 @@ void CompressedMaterialization::CompressOrder(
     kept_key = sort.split->key;
   }
   if (kept_key.IsValid()) {
-    GetReferencedBindings(*orders[kept_key.GetIndex()].expression,
-                          referenced_bindings);
+    CollectColumns(*orders[kept_key.GetIndex()].expression,
+                   referenced_bindings);
   }
 
   // Create info for compression

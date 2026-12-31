@@ -146,9 +146,6 @@ class CompressedMaterialization {
   void UpdateOrderStats(std::vector<BoundOrderByNode>& orders);
   bool KeepsManyRows(LogicalTopN& top_n);
 
-  //! Adds bindings referenced in expression to referenced_bindings
-  static void GetReferencedBindings(const Expression& expression,
-                                    column_binding_set_t& referenced_bindings);
   static bool IsVariantWrapperFunction(const BoundFunctionExpression& expr);
   static optional_ptr<const BoundColumnRefExpression>
   TryGetVariantWrapperColumnRef(const Expression& expr);

@@ -470,9 +470,7 @@ static bool LiftProjectionThroughTopN(
   auto child_bindings = proj.children[0]->GetColumnBindings();
   column_binding_set_t needed;
   for (auto& e : proj.expressions) {
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-      *e,
-      [&](const BoundColumnRefExpression& r) { needed.insert(r.Binding()); });
+    CollectColumns(*e, needed);
   }
   std::vector<ProjectionIndex> projection_map;
   for (idx_t i = 0; i < child_bindings.size(); i++) {

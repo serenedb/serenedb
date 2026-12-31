@@ -74,4 +74,19 @@ void RebindColumns(LogicalOperator& op,
     });
 }
 
+void CollectColumns(const Expression& expr, column_binding_set_t& columns) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& column) {
+      columns.insert(column.Binding());
+    });
+}
+
+void CollectColumns(const Expression& expr,
+                    std::vector<ColumnBinding>& columns) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& column) {
+      columns.push_back(column.Binding());
+    });
+}
+
 }  // namespace duckdb

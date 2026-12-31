@@ -32,10 +32,6 @@ class ColumnLifetimeAnalyzer : public LogicalOperatorVisitor {
 
   void VisitOperator(LogicalOperator& op) override;
 
- public:
-  static void ExtractColumnBindings(const Expression& expr,
-                                    std::vector<ColumnBinding>& bindings);
-
  protected:
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr,

@@ -34,7 +34,6 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
-#include "server/optimizer/column_lifetime_analyzer.hpp"
 #include "server/optimizer/in_clause_rewriter.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/column_binding_map.hpp"
@@ -597,7 +596,7 @@ FilterPushdownResult FilterCombiner::TryPushdownGenericExpression(
   }
   // extract the column bindings from this expression
   std::vector<ColumnBinding> bindings;
-  ColumnLifetimeAnalyzer::ExtractColumnBindings(expr, bindings);
+  CollectColumns(expr, bindings);
   if (bindings.empty()) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }

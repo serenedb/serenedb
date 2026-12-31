@@ -46,10 +46,10 @@
 #include "server/catalog/transaction.hpp"
 #include "server/execution/partition_info.hpp"
 #include "server/execution/progress_data.hpp"
-#include "server/optimizer/column_lifetime_analyzer.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/highlight.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/node_statistics.hpp"
 #include "server/planner/operator/get.hpp"
@@ -249,7 +249,7 @@ duckdb::TableFilterPushdown Pushes(duckdb::FunctionData& bind_data,
 bool PushesExpression(duckdb::ClientContext&, const duckdb::LogicalGet& get,
                       duckdb::Expression& filter) {
   std::vector<duckdb::ColumnBinding> bindings;
-  duckdb::ColumnLifetimeAnalyzer::ExtractColumnBindings(filter, bindings);
+  duckdb::CollectColumns(filter, bindings);
   return Renders(DataOf(*get.bind_data),
                  get.GetColumnIndex(bindings.front()).GetPrimaryIndex(),
                  filter);

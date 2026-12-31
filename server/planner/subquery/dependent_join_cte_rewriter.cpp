@@ -1934,15 +1934,8 @@ static bool ConsumersCanThrow(
     }
   }
   column_binding_set_t read;
-  const auto add_columns = [](const Expression& expression,
-                              column_binding_set_t& columns) {
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-      expression, [&](const BoundColumnRefExpression& column) {
-        columns.insert(column.Binding());
-      });
-  };
   for (auto& condition : correlated_join.conditions) {
-    add_columns(condition.GetRHS(), read);
+    CollectColumns(condition.GetRHS(), read);
   }
   if (correlated_join.join_type == JoinType::SINGLE) {
     const auto outputs = correlated_join.children[1]->GetColumnBindings();
@@ -1958,7 +1951,7 @@ static bool ConsumersCanThrow(
         if (expression->CanThrow()) {
           return true;
         }
-        add_columns(*expression, read);
+        CollectColumns(*expression, read);
       }
       continue;
     }
@@ -1971,7 +1964,7 @@ static bool ConsumersCanThrow(
       if (op.expressions[index]->CanThrow()) {
         return true;
       }
-      add_columns(*op.expressions[index], inputs);
+      CollectColumns(*op.expressions[index], inputs);
     }
     read = std::move(inputs);
   }

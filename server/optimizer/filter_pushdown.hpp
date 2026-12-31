@@ -179,10 +179,6 @@ class FilterPushdown {
   FilterResult AddFilter(std::unique_ptr<Expression> expr);
   FilterResult RewriteAndAddFilter(std::unique_ptr<Expression> expr,
                                    bool require_infallible);
-  //! Extract filter bindings to compare them with expressions in an operator
-  //! and determine if the filter can be pushed down
-  void ExtractFilterBindings(const Expression& expr,
-                             std::vector<ColumnBinding>& bindings);
   //! Generate filters from the current set of filters stored in the
   //! FilterCombiner
   void GenerateFilters();

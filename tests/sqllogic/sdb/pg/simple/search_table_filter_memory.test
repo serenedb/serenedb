@@ -196,6 +196,20 @@ id
 2120
 
 query
+SELECT id FROM fm WHERE line LIKE '%777%' ORDER BY k, id LIMIT 3;
+----
+id
+2317
+9555
+10269
+
+query
+SELECT count(*) AS n FROM fm JOIN (SELECT unnest([0, 3]) AS x) v ON fm.k = v.x WHERE line LIKE '%888%';
+----
+n
+212
+
+query
 SELECT count(*) AS n FROM (SELECT 1 FROM fm WHERE line LIKE '%777%' LIMIT 2) q;
 ----
 n
@@ -214,6 +228,12 @@ SELECT count(*) AS n, count(*) = (SELECT count(*) FILTER (WHERE line LIKE '%777%
 ----
 n	every_row
 728	t
+
+query
+SELECT count(*) AS n, count(*) = (SELECT count(*) FILTER (WHERE line LIKE '%888%') FROM fm) AS every_row FROM fm WHERE line LIKE '%888%';
+----
+n	every_row
+732	t
 
 statement ok
 CREATE TEMP TABLE sampled AS SELECT 1 AS run, id FROM fm TABLESAMPLE SYSTEM (50) REPEATABLE (7) WHERE line LIKE '%8888%';
@@ -346,7 +366,7 @@ statement ok
 CREATE TABLE fm_long (id BIGINT, line TEXT) WITH (compaction_interval = 0, row_group_size = 10240);
 
 statement ok
-INSERT INTO fm_long SELECT i, repeat(md5(i::TEXT), 40) FROM range(40965) t(i);
+INSERT INTO fm_long SELECT i, repeat(md5(i::TEXT), 40) FROM range(42000) t(i);
 
 statement ok
 VACUUM (FLUSH_TABLE) fm_long;
@@ -387,15 +407,15 @@ round	scanned
 1	5
 2	0
 
-# The 32 rows around the end of a block are known only when all of them were read.
+# The 32 rows around the end of a block are known only when all of them were read. The last 2048 rows of the table lie in several blocks.
 
-foreach run 1 2
+foreach run 1 2 3
 
 query
 SELECT count(*) AS found FROM fm_long WHERE line LIKE '%abc%';
 ----
 found
-290
+302
 
 endloop
 
@@ -410,14 +430,14 @@ query
 SELECT count(*) AS n FROM fm_long;
 ----
 n
-40965
+42000
 
 statement ok
 DELETE FROM fm_long USING (SELECT start + count AS block_end FROM pragma_storage_info('fm_long') WHERE segment_type = 'VARCHAR')
 WHERE line LIKE '%abc%' AND id >= block_end - block_end % 32 AND id < block_end;
 
 query
-SELECT count(*) < 290 AS fewer FROM fm_long WHERE line LIKE '%abc%';
+SELECT count(*) < 302 AS fewer FROM fm_long WHERE line LIKE '%abc%';
 ----
 fewer
 t
@@ -427,7 +447,7 @@ query
 SELECT count(*) AS found FROM fm_long WHERE line LIKE '%abc%';
 ----
 found
-290
+302
 
 connection fm_older
 statement ok
@@ -935,3 +955,189 @@ endloop
 
 statement ok
 RESET SESSION preserve_insertion_order;
+
+# Filters in changing pairs: what a scan found out about one of them alone is of use to the next scan, and only for this filter.
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE fm_pairs (id BIGINT, red TEXT, green TEXT, blue TEXT) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO fm_pairs SELECT i, CASE WHEN i % 20000 = 5000 THEN 'red' ELSE 'r' END || i, CASE WHEN i % 3 = 0 THEN 'green' ELSE 'g' END || i,
+  CASE WHEN i % 20000 = 15000 THEN 'blue' ELSE 'b' END || i FROM range(100000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fm_pairs;
+
+foreach run 1 2 3
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_pairs WHERE blue LIKE '%blue%' AND green LIKE '%green%';
+----
+n	ids
+2	90000
+
+query
+SELECT count(*) AS n FROM fm_pairs WHERE red LIKE '%red%' AND blue LIKE '%blue%';
+----
+n
+0
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_pairs WHERE blue LIKE '%blue%';
+----
+n	ids
+5	275000
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_pairs WHERE red LIKE '%red%';
+----
+n	ids
+5	225000
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_pairs WHERE green LIKE '%green%' AND red LIKE '%red%';
+----
+n	ids
+1	45000
+
+endloop
+
+# The same condition on two fields of one value, read from an index that stores it.
+
+statement ok
+CREATE TABLE fm_fields (id BIGINT, s STRUCT(a TEXT, b TEXT), word TEXT) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO fm_fields SELECT i, {'a': 'v' || i, 'b': 'v' || ((i + 9000) % 60000)}, 'w' FROM range(60000) t(i);
+
+statement ok
+CREATE INDEX fm_fields_idx ON fm_fields USING inverted (word) INCLUDE (s);
+
+statement ok
+VACUUM (FLUSH_TABLE) fm_fields;
+
+foreach run 1 2
+
+query
+SELECT (SELECT count(*) FROM fm_fields_idx WHERE s.a LIKE '%v1234%') AS a, (SELECT count(*) FROM fm_fields_idx WHERE s.b LIKE '%v1234%') AS b;
+----
+a	b
+11	11
+
+endloop
+
+# A scan that reads only some of the rows leaves the others to the next one, which still has to find out where they have no match.
+
+statement ok
+SELECT count(*) FROM fm_pairs TABLESAMPLE SYSTEM (10) REPEATABLE (3) WHERE red LIKE '%d25000%';
+
+statement ok
+SELECT id FROM fm_pairs WHERE red LIKE '%d45000%' LIMIT 1;
+
+statement ok
+SELECT count(*) FROM fm_search WHERE body @@ 'fox' AND concat(line) LIKE '%line 5123%';
+
+statement ok
+SELECT count(*) FROM fm_pairs JOIN (VALUES (5), (99000)) v(x) ON fm_pairs.id = v.x WHERE red LIKE '%d65000%';
+
+foreach run 1 2
+
+query
+SELECT (SELECT count(*) FROM fm_pairs WHERE red LIKE '%d25000%') AS sampled, (SELECT count(*) FROM fm_pairs WHERE red LIKE '%d45000%') AS limited,
+  (SELECT count(*) FROM fm_search WHERE concat(line) LIKE '%line 5123%') AS searched, (SELECT count(*) FROM fm_pairs WHERE red LIKE '%d65000%') AS joined;
+----
+sampled	limited	searched	joined
+1	1	11	1
+
+endloop
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_part_sampled.json';
+
+query
+SELECT count(*) AS n FROM fm_pairs WHERE red LIKE '%d25000%';
+----
+n
+1
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_part_limited.json';
+
+query
+SELECT count(*) AS n FROM fm_pairs WHERE red LIKE '%d45000%';
+----
+n
+1
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_part_searched.json';
+
+query
+SELECT count(*) AS n FROM fm_search WHERE concat(line) LIKE '%line 5123%';
+----
+n
+11
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_part_joined.json';
+
+query
+SELECT count(*) AS n FROM fm_pairs WHERE red LIKE '%d65000%';
+----
+n
+1
+
+statement ok
+RESET enable_profiling;
+
+statement ok
+RESET profiling_output;
+
+query
+SELECT parse_filename(filename, true) AS scan, json_extract(content, '$.operator[0].children[0].children[0].row_groups_scanned')::INT AS scanned
+FROM read_text('${__TEST_DIR__}/fm_part_*.json') ORDER BY 1;
+----
+scan	scanned
+fm_part_joined	1
+fm_part_limited	1
+fm_part_sampled	1
+fm_part_searched	2
+
+# A condition that looks something up outside of the row can have another result in the next scan.
+
+statement ok
+CREATE TABLE fm_looked_up (id BIGINT, name TEXT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO fm_looked_up SELECT i, CASE WHEN i = 700 THEN 'fm.flag' ELSE 'fm.flag_' || i END FROM range(20000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fm_looked_up;
+
+foreach run 1 2
+
+query
+SELECT count(*) AS n FROM fm_looked_up WHERE current_setting(name, true) = 'yes';
+----
+n
+0
+
+endloop
+
+statement ok
+SET fm.flag = 'yes';
+
+query
+SELECT count(*) AS n FROM fm_looked_up WHERE current_setting(name, true) = 'yes';
+----
+n
+1
+
+statement ok
+RESET fm.flag;

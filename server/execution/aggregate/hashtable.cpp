@@ -355,6 +355,14 @@ idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
   return found;
 }
 
+void GroupedAggregateHashTable::SampleKeys(const idx_t keys) {
+  key_sample.emplace().Start(keys);
+}
+
+irs::KeySample GroupedAggregateHashTable::TakeKeySample() {
+  return *std::exchange(key_sample, std::nullopt);
+}
+
 idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
   D_ASSERT(enable_hll);
   return LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) *
@@ -1209,6 +1217,11 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   if (skip_lookups) {
     if (enable_hll) {
       hll.Update(group_hashes_v);
+    }
+    if (key_sample) {
+      for (idx_t i = 0; i < chunk_size; i++) {
+        key_sample->Add(hashes[i].GetValueUnsafe());
+      }
     }
     // Just appending now
     const auto own_row_locations = Vector::Ref(chunk_state.row_locations);
@@ -2280,6 +2293,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   keeps_new_rows = false;
   enable_hll = false;
   hll = HyperLogLog();
+  key_sample.reset();
 
   // Compute effective capacity based on the previous iteration's actual group
   // count. This avoids clearing a large pointer table (O(max_capacity)) when

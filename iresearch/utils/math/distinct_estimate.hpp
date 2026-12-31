@@ -128,6 +128,34 @@ class DifferentKeys {
   size_t _count = 0;
 };
 
+class KeySample {
+ public:
+  void Start(size_t keys) {
+    _most = keys / (kKeysPerSample / kRoom);
+    _keys.Start(_most);
+    _seen = 0;
+  }
+
+  void Add(uint64_t hash) {
+    constexpr uint64_t kSampledBits = (kKeysPerSample - 1) << 24;
+    if ((hash & kSampledBits) == 0 && _seen < _most) {
+      _keys.Add(hash);
+      ++_seen;
+    }
+  }
+
+  size_t Seen() const { return _seen; }
+  size_t Different() const { return _keys.Count(); }
+
+ private:
+  static constexpr uint64_t kKeysPerSample = 64;
+  static constexpr uint64_t kRoom = 2;
+
+  DifferentKeys _keys;
+  size_t _most = 0;
+  size_t _seen = 0;
+};
+
 class DistinctLooks {
  public:
   bool IsDue(const DistinctSeen& now) const {

@@ -820,6 +820,10 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   irs::DistinctLooks looks;
   double sunk_before = 0;
   double offered_before = 0;
+  idx_t looked_up_before = 0;
+  idx_t tables_per_look = 1;
+  idx_t tables_until_look = 1;
+  bool has_repeats = false;
   idx_t expected_groups = 0;
   double planned_groups = 0;
   idx_t least_capacity = 0;
@@ -900,6 +904,7 @@ void RadixHTLocalSinkState::AbandonTable() {
   looks = {};
   sunk_before = static_cast<double>(ht->GetSinkCount());
   offered_before = OfferedRows();
+  looked_up_before = ht->GetLookupCount();
 }
 
 void RadixHTLocalSinkState::ResetForReuse(
@@ -922,6 +927,10 @@ void RadixHTLocalSinkState::ResetForReuse(
   looks = {};
   sunk_before = 0;
   offered_before = 0;
+  looked_up_before = 0;
+  tables_per_look = 1;
+  tables_until_look = 1;
+  has_repeats = false;
   expected_groups = 0;
   last_judgement = 0;
   judged_groups = 0;
@@ -1088,7 +1097,50 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
       lstate.grown_capacity = 0;
       lstate.AbandonTable();
       ht.Resize(lstate.local_sink_capacity);
+      ht.SkipLookups(false);
     }
+  }
+}
+
+static bool LookupsMayRest(const RadixHTGlobalSinkState& gstate) {
+  return !gstate.pruning && !gstate.radix_ht.op.group_limit.limit.IsValid();
+}
+
+static void AdaptLookups(RadixHTLocalSinkState& lstate,
+                         const idx_t keys_per_table) {
+  static constexpr double MOST_NEW_PART = 0.95;
+  static constexpr idx_t MOST_TABLES_PER_LOOK = 16;
+  auto& ht = *lstate.ht;
+  const auto mostly_new = [](const idx_t different, const idx_t keys) {
+    return static_cast<double>(different) >
+           MOST_NEW_PART * static_cast<double>(keys);
+  };
+  if (!ht.SkipsLookups()) {
+    ht.SkipLookups(
+      mostly_new(ht.Count(), ht.GetLookupCount() - lstate.looked_up_before));
+    lstate.tables_per_look = 1;
+    lstate.tables_until_look = 1;
+    lstate.has_repeats = false;
+    return;
+  }
+  if (lstate.tables_until_look != 0) {
+    if (--lstate.tables_until_look == 0) {
+      ht.SampleKeys(keys_per_table);
+    }
+    return;
+  }
+  const auto sample = ht.TakeKeySample();
+  const auto had_repeats = std::exchange(
+    lstate.has_repeats,
+    sample.Seen() == 0 || !mostly_new(sample.Different(), sample.Seen()));
+  if (!lstate.has_repeats) {
+    lstate.tables_per_look =
+      std::min(2 * lstate.tables_per_look, MOST_TABLES_PER_LOOK);
+    lstate.tables_until_look = lstate.tables_per_look;
+  } else if (had_repeats) {
+    ht.SkipLookups(false);
+  } else {
+    ht.SampleKeys(keys_per_table);
   }
 }
 
@@ -1870,6 +1922,9 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
         ht.EnableHLL(false);
         lstate.adapted = true;
       }
+    }
+    if (is_full && !grows && LookupsMayRest(gstate)) {
+      AdaptLookups(lstate, full_count);
     }
     // 'Reset' the HT without taking its data, we can just keep appending to the
     // same collection This only works because we never resize the HT We don't

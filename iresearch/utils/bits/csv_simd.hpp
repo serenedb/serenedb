@@ -29,6 +29,9 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wpsabi"
+
 namespace duckdb {
 
 static constexpr idx_t CSV_BLOCK_BYTES = 64;
@@ -162,3 +165,5 @@ void CsvScanEscapedBlocks(const char* data, idx_t size, char escape,
 }
 
 }  // namespace duckdb
+
+#pragma clang diagnostic pop

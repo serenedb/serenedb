@@ -119,6 +119,8 @@ class ObjectCache final {
   std::shared_ptr<ObjectCacheEntry> Get(KeyView key);
   void Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
            const GlobalObjectCache::Handle& self);
+  bool Grow(KeyView key, ObjectCacheEntry& value, idx_t bytes,
+            const GlobalObjectCache::Handle& self);
   void Delete(KeyView key);
   size_t GetEntryCount() const;
   idx_t Occupancy() const noexcept {
@@ -150,6 +152,25 @@ std::shared_ptr<ObjectCacheEntry> ObjectCache::Get(KeyView key) {
   return value;
 }
 
+static bool Reserve(BufferPool::TryChargeFunction try_charge,
+                    const GlobalObjectCache::Handle& requester,
+                    std::optional<BufferPool::EvictionProgress::Scope>& scope) {
+  auto& pool = BufferPool::Get();
+  const auto charge = [&] {
+    scope.emplace(pool.GetCacheProgress());
+    const auto failure = try_charge();
+    if (failure) {
+      scope.reset();
+    }
+    return failure;
+  };
+  try {
+    return !pool.Reclaim(charge, requester);
+  } catch (const irs::InsufficientResources&) {
+    return false;
+  }
+}
+
 void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
                       const GlobalObjectCache::Handle& self) {
   if (!value || closed.load(std::memory_order_relaxed)) {
@@ -165,22 +186,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
   }
   {
     std::optional<BufferPool::EvictionProgress::Scope> scope;
-    const auto charge = [&] {
-      scope.emplace(pool.GetCacheProgress());
-      const auto failure = value->TryReserve();
-      if (failure) {
-        scope.reset();
-      }
-      return failure;
-    };
-    const auto reserved = [&] {
-      try {
-        return !pool.Reclaim(charge, self);
-      } catch (const irs::InsufficientResources&) {
-        return false;
-      }
-    }();
-    if (!reserved) {
+    if (!Reserve([&] { return value->TryReserve(); }, self, scope)) {
       Delete(key);
       return;
     }
@@ -195,6 +201,28 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     Resize(Occupancy() - replaced + bytes);
   }
   cache.Evict(bytes <= cache.GetMaxMemory() ? this : nullptr, std::nullopt);
+}
+
+bool ObjectCache::Grow(KeyView key, ObjectCacheEntry& value, const idx_t bytes,
+                       const GlobalObjectCache::Handle& self) {
+  auto& pool = BufferPool::Get();
+  std::optional<BufferPool::EvictionProgress::Scope> scope;
+  const auto charge = [&] {
+    return pool.TryCharge(pool.Root(), MemoryTag::OBJECT_CACHE, bytes);
+  };
+  if (!Reserve(charge, self, scope)) {
+    return false;
+  }
+  scope->reclaimed = true;
+  const absl::ReaderMutexLock lock(mutex);
+  if (!lru.Grow(key, value, bytes)) {
+    pool.Free(pool.Root(), MemoryTag::OBJECT_CACHE, bytes);
+    return false;
+  }
+  value.reserved.fetch_add(bytes, std::memory_order_relaxed);
+  occupancy.fetch_add(bytes, std::memory_order_relaxed);
+  GlobalObjectCache::Get().current_memory.fetch_add(bytes);
+  return true;
 }
 
 bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
@@ -346,6 +374,11 @@ bool GlobalObjectCache::CanAdmit(const Handle& target, idx_t bytes,
   const auto room = scan ? limit / 2 : limit;
   return bytes && bytes <= room && target &&
          target.cache->Occupancy() <= room - bytes;
+}
+
+bool GlobalObjectCache::Grow(const Handle& target, object_cache::KeyView key,
+                             ObjectCacheEntry& value, const idx_t bytes) {
+  return target.cache->Grow(key, value, bytes, target);
 }
 
 void GlobalObjectCache::Hold(std::atomic<idx_t>& holders, const idx_t bytes,

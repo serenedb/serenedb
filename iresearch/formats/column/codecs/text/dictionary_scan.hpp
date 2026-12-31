@@ -721,12 +721,14 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     if (cache.CanAdmit(cache_slot.cache, bytes)) {
       const auto decoded = std::make_shared<DecodedDictionary>(
         entries.dictionary, bytes, entries.heap);
+      decoded->cache = cache_slot.cache;
+      decoded->key = {
+        irs::Type<DecodedDictionary>::id(),
+        SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset)};
       decoded->row_count = entries.header.row_count;
       decoded->mean_length =
         entries.header.raw_bytes / entries.header.entry_count;
-      cache.Put(cache_slot.cache,
-                SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
-                decoded);
+      cache.Put(cache_slot.cache, decoded->key.second, decoded);
       AdoptDictionary(decoded);
     }
   }

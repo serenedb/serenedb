@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstring>
 #include <limits>
@@ -35,6 +36,7 @@
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/cached_texts.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -377,6 +379,7 @@ struct Column {
   idx_t array_size;
   hash_t constant_word;
   hash_t constant_hash;
+  hash_t* kept;
   //! The texts so far, all but a few
   bool are_long;
 };
@@ -672,6 +675,47 @@ const hash_t* TextHashes(Column& column, const sel_t* rows, idx_t begin,
     column.are_long = inlined < rest / 32;
   }
   return out;
+}
+
+void StoreHashes(const Column& column, const sel_t* rows, idx_t begin,
+                 idx_t count, const hash_t* hashes) {
+  irs::Resolve(column.validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+    ForEachRow(column, rows, begin, count,
+               [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+                 if (!kNulls || IsValid(column.validity, row)) {
+                   std::atomic_ref{column.kept[row]}.store(
+                     hashes[i], std::memory_order_relaxed);
+                 }
+               });
+  });
+}
+
+const hash_t* KeptHashes(Column& column, const sel_t* rows, idx_t begin,
+                         idx_t count, hash_t* out) {
+  const auto load = [&](idx_t from, idx_t size) IRS_FORCE_INLINE {
+    idx_t unknown = 0;
+    ForEachRow(column, rows, from, size,
+               [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+                 out[i] = std::atomic_ref{column.kept[row]}.load(
+                   std::memory_order_relaxed);
+                 unknown += out[i] == 0;
+               });
+    return unknown;
+  };
+  const bool are_new = load(begin + count - 1, 1) != 0;
+  const auto unknown = are_new ? count : load(begin, count);
+  if (unknown > count / 2) {
+    TextHashes(column, rows, begin, count, out);
+    StoreHashes(column, rows, begin, count, out);
+    return out;
+  }
+  for (idx_t i = 0; unknown != 0 && i < count; ++i) {
+    if (out[i] == 0) {
+      TextHashes(column, rows, begin + i, 1, out + i);
+      StoreHashes(column, rows, begin + i, 1, out + i);
+    }
+  }
+  return WithNulls(column, rows, begin, count, out);
 }
 
 void LoadInto(Load load, Column& column, const sel_t* rows, idx_t begin,
@@ -1181,6 +1225,17 @@ void SetHashes(Column& column, Load load) {
   column.hashes = load;
 }
 
+void KeepHashes(Column& column, const Vector& values, idx_t rows) {
+  const auto texts = values.Buffer().GetCachedTexts();
+  auto* kept = texts ? texts->HashesFor(rows) : nullptr;
+  if (kept) {
+    column.kept =
+      kept + (ValuesOf<string_t>(column) -
+              FlatVector::GetData<string_t>(texts->Dictionary()->data));
+    SetHashes(column, &KeptHashes);
+  }
+}
+
 //! Returns whether it is a type that isn't nested
 bool SetFlatLoads(Column& column, PhysicalType type) {
   return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
@@ -1369,6 +1424,7 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
   column.data = FlatVector::GetData(*values);
   column.validity = values->Buffer().GetValidityMask().GetData();
   SetLoads(column, vector, rows, room);
+  KeepHashes(column, *values, rows.count);
   if (vector_type == VectorType::CONSTANT_VECTOR) {
     LoadInto(column.words, column, nullptr, 0, 1, &column.constant_word);
     LoadInto(column.hashes, column, nullptr, 0, 1, &column.constant_hash);
@@ -1377,7 +1433,8 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
     return;
   }
   const auto type = vector.GetType().InternalType();
-  if (column.sel && HashRepeatedValues(column, type, rows, room)) {
+  if (column.sel && !column.kept &&
+      HashRepeatedValues(column, type, rows, room)) {
     return;
   }
   if (type == PhysicalType::LIST) {
@@ -1395,6 +1452,7 @@ bool HashFlat(const Vector& vector, Vector& hashes, idx_t count) {
   if (!SetFlatLoads(column, vector.GetType().InternalType())) {
     return false;
   }
+  KeepHashes(column, vector, count);
   hashes.SetVectorType(VectorType::FLAT_VECTOR);
   FlatVector::SetSize(hashes, count_t(count));
   LoadInto(column.hashes, column, nullptr, 0, count,

@@ -27,14 +27,34 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/buffer.hpp"
+#include "iresearch/vector/dictionary.hpp"
 
 namespace duckdb {
 
 class CachedTexts : public ObjectCacheEntry {
  public:
+  explicit CachedTexts(std::shared_ptr<DictionaryEntry> dictionary)
+    : dictionary(std::move(dictionary)) {}
+
+  const std::shared_ptr<DictionaryEntry>& Dictionary() const {
+    return dictionary;
+  }
+  hash_t* HashesFor(idx_t rows);
+  idx_t SizeWithHashes() const {
+    return GetEstimatedCacheMemory() + dictionary->data.size() * sizeof(hash_t);
+  }
+
+  GlobalObjectCache::Handle cache;
+  object_cache::Key key;
   idx_t row_count = 0;
   idx_t mean_length = 0;
   std::atomic<idx_t> holders{0};
+
+ private:
+  const std::shared_ptr<DictionaryEntry> dictionary;
+  std::unique_ptr<hash_t[]> hashes;
+  std::atomic<hash_t*> kept{nullptr};
+  std::atomic<bool> keeps{false};
 };
 
 class CachedTextsHolder final : public AuxiliaryDataHolder {

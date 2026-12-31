@@ -233,15 +233,15 @@ void StringReferences::Disable(TupleDataChunkState& chunk_state) {
 }
 
 void StringReferences::Hold(CachedTexts& texts) {
-  held_size += texts.GetEstimatedCacheMemory();
-  GlobalObjectCache::Get().Hold(texts.holders, texts.GetEstimatedCacheMemory(),
+  held_size += texts.SizeWithHashes();
+  GlobalObjectCache::Get().Hold(texts.holders, texts.SizeWithHashes(),
                                 *session);
 }
 
 void StringReferences::Release(CachedTexts& texts) {
-  held_size -= texts.GetEstimatedCacheMemory();
-  GlobalObjectCache::Get().Release(texts.holders,
-                                   texts.GetEstimatedCacheMemory(), *session);
+  held_size -= texts.SizeWithHashes();
+  GlobalObjectCache::Get().Release(texts.holders, texts.SizeWithHashes(),
+                                   *session);
 }
 
 }  // namespace duckdb

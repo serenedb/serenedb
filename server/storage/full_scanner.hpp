@@ -103,25 +103,7 @@ class FullScanner {
     absl::FunctionRef<void()> read_ahead);
 
  private:
-  struct Distinct;
-
-  void BindDistinct(const irs::SegmentView& segment,
-                    std::span<const irs::ColumnstoreProjection> projections,
-                    std::vector<irs::codecs::CodesPlace>& unread_codes,
-                    bool reads_entries);
-  bool LocateFilter(uint64_t& end);
-  void LocateReturned(uint64_t row);
-  void OpenReturned();
-  bool StopAtUpdatedRow(uint64_t row, uint64_t& end);
-  std::optional<irs::codecs::Scanned> ScanValues(
-    uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
-    absl::FunctionRef<void()> read_ahead);
-  irs::codecs::Scanned ScanWindows(uint64_t row, uint64_t end,
-                                   duckdb::idx_t most,
-                                   duckdb::DataChunk& output,
-                                   absl::FunctionRef<void()> read_ahead);
-  void Pause(uint64_t row, uint64_t end);
-  void OpenWindow(uint64_t row, uint64_t end, uint64_t rows);
+  class Distinct;
 
   void FillAbsent(duckdb::DataChunk& output) const;
   uint64_t MultiDeadUntil(uint64_t row);

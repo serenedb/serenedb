@@ -171,19 +171,6 @@ static idx_t StructMatchEquality(Vector& lhs_vector,
   return match_count;
 }
 
-static RowMask MatchNested(ExpressionType comparison, const Vector& left,
-                           const Vector& right, idx_t count) {
-  switch (comparison) {
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return VectorOperations::MatchDistinct(comparison, left, right, count);
-    default:
-      return VectorOperations::Match(comparison, left, right, count);
-  }
-}
-
 template<bool NO_MATCH_SEL, ExpressionType COMPARISON>
 static idx_t GenericNestedMatch(Vector& lhs_vector,
                                 const TupleDataVectorFormat&,
@@ -206,7 +193,7 @@ static idx_t GenericNestedMatch(Vector& lhs_vector,
   // Densify the input column
   Vector sliced(lhs_vector, sel, count);
 
-  const auto matches = MatchNested(COMPARISON, sliced, key, count);
+  const auto matches = VectorOperations::Match(COMPARISON, sliced, key, count);
   if constexpr (NO_MATCH_SEL) {
     SelectionVector no_match_sel_offset(
       no_match_sel->data() + no_match_count,

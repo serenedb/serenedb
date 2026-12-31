@@ -465,30 +465,32 @@ struct MinMaxNState {
 
 template<typename STATE>
 struct MinMaxNRows {
+  using KEY = STATE::VAL_TYPE::TYPE;
+
   MinMaxNRows(Vector inputs[], AggregateInputData& aggr_input)
     : allocator(aggr_input.allocator) {
-    STATE::VAL_TYPE::PrepareData(inputs[0], extra_state, values, true);
+    STATE::VAL_TYPE::PrepareData(inputs[0], extra_state, keys, true);
     inputs[1].ToUnifiedFormat(counts);
   }
 
   void Insert(STATE& state, const idx_t row) {
-    const auto idx = values.sel->get_index(row);
-    if (!values.validity.RowIsValid(idx)) {
+    const auto idx = keys.sel->get_index(row);
+    if (!keys.validity.RowIsValid(idx)) {
       return;
     }
     if (!state.best.IsInitialized()) {
       MinMaxNOperation::InitializeState(state, counts, row, "MIN/MAX");
     }
-    const auto value = STATE::VAL_TYPE::Create(values, idx);
-    if (!state.best.Rejects(value)) {
-      state.best.Insert(allocator, value);
+    const auto key = STATE::VAL_TYPE::Create(keys, idx);
+    if (!state.best.Rejects(key)) {
+      state.best.Insert(allocator, key);
     }
   }
 
   ArenaAllocator& allocator;
   STATE::VAL_TYPE::EXTRA_STATE extra_state =
     STATE::VAL_TYPE::CreateExtraState();
-  UnifiedVectorFormat values;
+  UnifiedVectorFormat keys;
   UnifiedVectorFormat counts;
 };
 

@@ -421,6 +421,8 @@ struct ArgMinMaxNState {
 //------------------------------------------------------------------------------
 template<typename STATE>
 struct ArgMinMaxNRows {
+  using KEY = STATE::ARG_TYPE::TYPE;
+
   ArgMinMaxNRows(Vector inputs[], AggregateInputData& aggr_input)
     : allocator(aggr_input.allocator) {
     D_ASSERT(aggr_input.bind_data);
@@ -431,24 +433,24 @@ struct ArgMinMaxNRows {
       bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL;
     STATE::VAL_TYPE::PrepareData(inputs[0], val_extra_state, vals,
                                  bind_data.nulls_last);
-    STATE::ARG_TYPE::PrepareData(inputs[1], arg_extra_state, args,
+    STATE::ARG_TYPE::PrepareData(inputs[1], key_extra_state, keys,
                                  bind_data.nulls_last);
     inputs[2].ToUnifiedFormat(counts);
   }
 
   void Insert(STATE& state, const idx_t row) {
-    const auto arg_idx = args.sel->get_index(row);
+    const auto key_idx = keys.sel->get_index(row);
     const auto val_idx = vals.sel->get_index(row);
-    if (skips_nulls && (!args.validity.RowIsValid(arg_idx) ||
+    if (skips_nulls && (!keys.validity.RowIsValid(key_idx) ||
                         !vals.validity.RowIsValid(val_idx))) {
       return;
     }
     if (!state.best.IsInitialized()) {
       MinMaxNOperation::InitializeState(state, counts, row, "arg_min/arg_max");
     }
-    const auto arg = STATE::ARG_TYPE::Create(args, arg_idx);
-    if (!state.best.Rejects(arg)) {
-      state.best.Insert(allocator, arg, STATE::VAL_TYPE::Create(vals, val_idx));
+    const auto key = STATE::ARG_TYPE::Create(keys, key_idx);
+    if (!state.best.Rejects(key)) {
+      state.best.Insert(allocator, key, STATE::VAL_TYPE::Create(vals, val_idx));
     }
   }
 
@@ -456,10 +458,10 @@ struct ArgMinMaxNRows {
   bool skips_nulls;
   STATE::VAL_TYPE::EXTRA_STATE val_extra_state =
     STATE::VAL_TYPE::CreateExtraState();
-  STATE::ARG_TYPE::EXTRA_STATE arg_extra_state =
+  STATE::ARG_TYPE::EXTRA_STATE key_extra_state =
     STATE::ARG_TYPE::CreateExtraState();
   UnifiedVectorFormat vals;
-  UnifiedVectorFormat args;
+  UnifiedVectorFormat keys;
   UnifiedVectorFormat counts;
 };
 

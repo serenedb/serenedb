@@ -762,15 +762,15 @@ void Decode(std::string_view wire, Request& out, std::string_view what,
 
 }  // namespace
 
-void DecodeLogsRequest(std::string_view wire, ExportLogsRequest& out) {
+void DecodeRequest(std::string_view wire, ExportLogsRequest& out) {
   Decode(wire, out, "ExportLogsServiceRequest", DecodeLogRecord);
 }
 
-void DecodeTracesRequest(std::string_view wire, ExportTracesRequest& out) {
+void DecodeRequest(std::string_view wire, ExportTracesRequest& out) {
   Decode(wire, out, "ExportTraceServiceRequest", DecodeSpan);
 }
 
-void DecodeMetricsRequest(std::string_view wire, ExportMetricsRequest& out) {
+void DecodeRequest(std::string_view wire, ExportMetricsRequest& out) {
   Decode(wire, out, "ExportMetricsServiceRequest", DecodeMetric);
 }
 

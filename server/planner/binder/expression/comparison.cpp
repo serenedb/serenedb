@@ -275,20 +275,6 @@ std::unique_ptr<Expression> CompareValues(
            : nullptr;
 }
 
-bool IsRowComparison(ExpressionType type) {
-  switch (type) {
-    case ExpressionType::COMPARE_EQUAL:
-    case ExpressionType::COMPARE_NOTEQUAL:
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return true;
-    default:
-      return false;
-  }
-}
-
 std::unique_ptr<Expression> CreateRowComparison(
   ExpressionBinder& binder, ExpressionType type,
   std::vector<std::unique_ptr<Expression>>& left,
@@ -323,7 +309,7 @@ std::unique_ptr<Expression> ExpressionBinder::CreateBoundComparison(
   ExpressionType comparison_type, std::unique_ptr<Expression> left,
   std::unique_ptr<Expression> right,
   std::unique_ptr<irs::pg::SqlErrorData>& error) {
-  if (IsRowComparison(comparison_type) && ComparesAsRow(*left) &&
+  if (IsPlainComparison(comparison_type) && ComparesAsRow(*left) &&
       ComparesAsRow(*right)) {
     return CreateRowComparison(
       *this, comparison_type,

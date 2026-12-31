@@ -41,8 +41,6 @@ std::string_view LogicalOperatorToString(LogicalOperatorType type) {
       return "CREATE_TABLE_AS";
     case LOGICAL_BUILD_INDEX:
       return "CREATE_INDEX";
-    case LOGICAL_EXTENSION_OPERATOR:
-      return "CUSTOM_OP";
     default:
       return absl::StripPrefix(magic_enum::enum_name(type), "LOGICAL_");
   }

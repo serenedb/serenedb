@@ -1,0 +1,125 @@
+query
+WITH probes(id, tag, amount, enabled) AS (
+  VALUES (1, 'non-inline-key-A', 'NaN'::DOUBLE, TRUE),
+         (2, 'non-inline-key-B', 'NaN'::DOUBLE, TRUE),
+         (3, 'non-inline-key-A', 7.5, TRUE),
+         (4, 'non-inline-key-A', 7.5, FALSE),
+         (5, NULL, 7.5, FALSE),
+         (6, NULL, 7.5, TRUE),
+         (7, 'non-inline-key-B', NULL, FALSE),
+         (8, 'non-inline-key-B', 1.5, NULL)
+), keys(tag, amount, enabled) AS (
+  VALUES ('non-inline-key-A', 'NaN'::DOUBLE, TRUE),
+         (NULL, 'NaN'::DOUBLE, FALSE),
+         ('non-inline-key-A', NULL, TRUE),
+         ('non-inline-key-B', 1.5, FALSE)
+)
+SELECT id, (tag, amount, enabled) IN (SELECT * FROM keys) AS hit,
+       (tag, amount, enabled) NOT IN (SELECT * FROM keys) AS miss
+FROM probes
+ORDER BY id;
+----
+id	hit	miss
+1	t	f
+2	f	t
+3	NULL	NULL
+4	f	t
+5	f	t
+6	NULL	NULL
+7	NULL	NULL
+8	NULL	NULL
+
+query
+WITH probes AS (
+  SELECT i, CASE WHEN i % 4 = 0 THEN NULL ELSE i % 4 END AS k,
+         CASE WHEN i % 4 = 1 THEN 'matching-long-value' ELSE 'different-long-value' END AS v
+  FROM range(4097) t(i)
+), keys(k, v) AS (
+  VALUES (1, 'matching-long-value'), (2, NULL), (NULL, 'matching-long-value')
+)
+SELECT i % 4 AS bucket, count(*) AS total,
+       count(*) FILTER (WHERE hit) AS hits,
+       count(*) FILTER (WHERE NOT hit) AS misses,
+       count(*) FILTER (WHERE hit IS NULL) AS unknowns
+FROM (SELECT i, (k, v) IN (SELECT * FROM keys) AS hit FROM probes)
+GROUP BY bucket ORDER BY bucket;
+----
+bucket	total	hits	misses	unknowns
+0	1025	0	0	1025
+1	1024	1024	0	0
+2	1024	0	0	1024
+3	1024	0	1024	0
+
+query
+WITH keys AS (
+  SELECT i, CASE WHEN i < 4096 THEN 'matching-long-value' END AS v
+  FROM range(4097) t(i)
+)
+SELECT id, (k, v) IN (SELECT * FROM keys) AS hit
+FROM (VALUES (1, NULL, 'different-long-value'),
+             (2, 4097, NULL),
+             (3, 4096, 'different-long-value'),
+             (4, 4095, 'matching-long-value'),
+             (5, 4095, 'different-long-value'),
+             (6, 2048, NULL)) p(id, k, v)
+ORDER BY id;
+----
+id	hit
+1	NULL
+2	f
+3	NULL
+4	t
+5	f
+6	NULL
+
+query
+SELECT p.id, (p.tag, p.score) <> ANY (
+  SELECT tag, score FROM (VALUES ('non-inline-key-A', 'NaN'::DOUBLE)) b(tag, score)
+) AS differs
+FROM (VALUES (1, 'non-inline-key-A', 'NaN'::DOUBLE),
+             (2, 'non-inline-key-A', NULL),
+             (3, 'non-inline-key-B', NULL),
+             (4, NULL, 'NaN'::DOUBLE),
+             (5, NULL, 0.0)) p(id, tag, score)
+ORDER BY p.id;
+----
+id	differs
+1	f
+2	NULL
+3	t
+4	NULL
+5	t
+
+query
+SELECT p.id, __mark_join_marker AS differs
+FROM (VALUES (1, row(1, row('long-string-key-A', TRUE))),
+             (2, row(1, row('long-string-key-B', TRUE))),
+             (3, row(1, NULL::TUPLE(VARCHAR, BOOLEAN))),
+             (4, row(2, NULL::TUPLE(VARCHAR, BOOLEAN))),
+             (5, NULL::TUPLE(INT, TUPLE(VARCHAR, BOOLEAN)))) p(id, k)
+JOIN BY (TYPE MARK) (VALUES (row(1, row('long-string-key-A', TRUE))),
+                            (row(1, NULL::TUPLE(VARCHAR, BOOLEAN)))) b(k)
+  ON p.k <> b.k
+ORDER BY p.id;
+----
+id	differs
+1	NULL
+2	t
+3	NULL
+4	t
+5	NULL
+
+query
+SELECT p.id, __mark_join_marker AS differs
+FROM (VALUES (1, row(1, [1, NULL])),
+             (2, row(1, [2, NULL])),
+             (3, row(1, NULL::INT[])),
+             (4, row(2, NULL::INT[]))) p(id, k)
+JOIN BY (TYPE MARK) (VALUES (row(1, [1, NULL]))) b(k) ON p.k <> b.k
+ORDER BY p.id;
+----
+id	differs
+1	f
+2	t
+3	NULL
+4	t

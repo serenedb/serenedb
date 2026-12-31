@@ -347,13 +347,10 @@ idx_t TextRows::Write(std::span<const TextColumn> columns,
                       char* base) {
   const idx_t rows = last - first;
   cursors.resize(rows);
-  char* out = base;
-  for (idx_t i = 0; i < rows; i++) {
-    cursors[i] = out;
-    out += row_sizes[first + i];
-  }
+  const char* const end =
+    PlaceTexts(row_sizes.data() + first, rows, base, cursors.data());
   WriteRows(columns, shape, first, rows);
-  return NumericCast<idx_t>(out - base);
+  return NumericCast<idx_t>(end - base);
 }
 
 void TextRows::WriteAt(std::span<const TextColumn> columns,

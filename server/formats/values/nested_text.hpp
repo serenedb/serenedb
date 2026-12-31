@@ -118,9 +118,8 @@ class TextQuotedColumn {
   TextColumn raw;
   idx_t first = 0;
   std::vector<uint32_t> raw_sizes;
-  std::vector<idx_t> offsets;
   std::string scratch;
-  std::vector<char*> raw_cursors;
+  std::vector<char*> raw_ends;
   std::vector<uint8_t> classes;
 };
 

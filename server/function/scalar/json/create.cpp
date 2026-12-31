@@ -42,6 +42,7 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/copy/options.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/formats/values/text.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
@@ -659,11 +660,7 @@ static JSONTexts EncodeValueTexts(JSONEncodeContext& ctx, Vector& value_v,
   JSONTextsWriter texts(ctx.arena, text_arena, count, total);
   auto cursors = reinterpret_cast<char**>(
     ctx.arena.AllocateAligned(sizeof(char*) * std::max<idx_t>(count, 1)));
-  char* out = texts.Reserve(total);
-  for (idx_t i = 0; i < count; i++) {
-    cursors[i] = out;
-    out += sizes[i];
-  }
+  PlaceTexts(sizes, count, texts.Reserve(total), cursors);
   column.write(column, 0, count, cursors);
   for (idx_t i = 0; i < count; i++) {
     texts.EndRow(i, cursors[i]);

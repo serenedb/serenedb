@@ -210,7 +210,7 @@ TextColumn TextQuotedColumn::BindRendered(const TextColumn& raw_p,
 template<bool RENDERED>
 std::string_view TextQuotedColumn::View(idx_t slot, idx_t idx) const {
   if constexpr (RENDERED) {
-    return std::string_view(scratch.data() + offsets[slot], raw_sizes[slot]);
+    return std::string_view(raw_ends[slot] - raw_sizes[slot], raw_sizes[slot]);
   } else {
     return UnifiedVectorFormat::GetData<string_t>(*row_data)[idx].AsView();
   }
@@ -221,20 +221,15 @@ void TextQuotedColumn::Render(idx_t begin, idx_t count) {
   if (count > 0) {
     raw.size(raw, begin, count, raw_sizes.data());
   }
-  offsets.resize(count + 1);
   idx_t total = 0;
   for (idx_t i = 0; i < count; i++) {
-    offsets[i] = total;
     total += raw_sizes[i];
   }
-  offsets[count] = total;
   scratch.resize_and_overwrite(total, [](char*, size_t size) { return size; });
-  raw_cursors.resize(count);
-  for (idx_t i = 0; i < count; i++) {
-    raw_cursors[i] = scratch.data() + offsets[i];
-  }
+  raw_ends.resize(count);
+  PlaceTexts(raw_sizes.data(), count, scratch.data(), raw_ends.data());
   if (count > 0) {
-    raw.write(raw, begin, count, raw_cursors.data());
+    raw.write(raw, begin, count, raw_ends.data());
   }
 }
 

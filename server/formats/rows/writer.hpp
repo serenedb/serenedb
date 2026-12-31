@@ -59,6 +59,15 @@ struct TextColumn {
   const UnifiedVectorFormat* framed = nullptr;
 };
 
+template<typename SIZE>
+char* PlaceTexts(const SIZE* sizes, idx_t count, char* out, char** cursors) {
+  for (idx_t i = 0; i < count; i++) {
+    cursors[i] = out;
+    out += sizes[i];
+  }
+  return out;
+}
+
 struct TextStringCell {
   const UnifiedVectorFormat* data = nullptr;
   std::string_view null_text;

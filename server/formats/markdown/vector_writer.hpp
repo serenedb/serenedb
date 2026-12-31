@@ -84,7 +84,7 @@ void WriteFields(Vector& entry, idx_t row, const Values&... values) {
   const auto write = [&]<typename T>(const T& value) IRS_FORCE_INLINE {
     if constexpr (std::is_same_v<T, OptionalText>) {
       WriteOptionalString(*field, row, value.value);
-    } else if constexpr (std::is_same_v<T, idx_t>) {
+    } else if constexpr (std::is_unsigned_v<T> && !std::is_same_v<T, bool>) {
       WriteNumber(*field, row, static_cast<int64_t>(value));
     } else if constexpr (std::is_arithmetic_v<T>) {
       WriteNumber(*field, row, value);

@@ -3480,7 +3480,7 @@ TEST_F(RemoteColumnTest, LengthsAskForWholeBlocksAhead) {
   EXPECT_TRUE(cache.IsCached(*file, begin, bytes));
 }
 
-TEST_F(ColumnReaderTest, LengthsAskForTheNextBlocksBeforeTheLastAreUsed) {
+TEST_F(ColumnReaderTest, LengthsWaitForNoPageAndLeaveTheTextsUnread) {
   constexpr uint32_t kRowGroup = 2 * STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 24 * kRowGroup;
   constexpr irs::field_id kTexts = 1;
@@ -3569,12 +3569,6 @@ TEST_F(ColumnReaderTest, LengthsAskForTheNextBlocksBeforeTheLastAreUsed) {
                 length_of((pos + k) % kRows))
         << "row " << pos + k;
     }
-    if (const auto next = pos / kRowGroup + 1;
-        next > first_part + 1 && next < blocks.size()) {
-      EXPECT_TRUE(duckdb::PageResidency::IsResident(
-        base + blocks[next].file_offset, texts_at[next]))
-        << "block " << next;
-    }
   }
   EXPECT_EQ(mapping.faults, 0);
   EXPECT_EQ(duckdb::PageResidency::Epoch(), epoch);
@@ -3590,6 +3584,59 @@ TEST_F(ColumnReaderTest, LengthsAskForTheNextBlocksBeforeTheLastAreUsed) {
     }
   }
   EXPECT_GT(unread * 20, texts * 19);
+}
+
+TEST_F(ColumnReaderTest, LengthsCountOnlyWhatTheyAskForInTheirWindow) {
+  constexpr uint32_t kRowGroup = 4 * STANDARD_VECTOR_SIZE;
+  constexpr uint64_t kRows = 160 * kRowGroup;
+  constexpr irs::field_id kField = 1;
+  tests::IndexDir mem{TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
+    auto& writer = w.OpenColumn(
+      kField, duckdb::LogicalType::VARCHAR,
+      {.row_group_size = kRowGroup, .compression = COMPRESSION_DICT_LZ4});
+    for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+      duckdb::Vector values{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+      auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(values);
+      for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
+        data[k] = duckdb::StringVector::AddString(
+          values, absl::StrCat((pos + k + 1) * 0x9E3779B97F4A7C15ULL));
+      }
+      duckdb::FlatVector::SetSize(values, STANDARD_VECTOR_SIZE);
+      writer.Append(values, STANDARD_VECTOR_SIZE);
+    }
+    w.Commit(0);
+    mem.Seal("seg", *w.TakeReader());
+  }
+  ScriptedFileSystem fs{mem.Fs()};
+  irs::SegmentReader r{irs::format_utils::OpenInput(
+                         fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile), {},
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       mem.ReadMeta("seg")};
+  auto& mapping = *fs.mapped;
+  const auto& col = *r.Column(kField);
+  ASSERT_NO_FATAL_FAILURE(mapping.DropAll());
+  duckdb::PageResidency::Invalidate();
+  auto state = col.InitScan(r.Ctx());
+  state.column = irs::ScanColumn{irs::ColumnOutput::ByteLength};
+  const auto blocks = col.DataBlocks();
+  const auto bytes =
+    blocks.back().file_offset + blocks.back().byte_size - blocks[0].file_offset;
+  ASSERT_GT(bytes, 4 * duckdb::InputFile::MAX_HINT);
+  for (uint64_t pos = 0; pos <= col.DataBlockFirstRow(1);
+       pos += STANDARD_VECTOR_SIZE) {
+    duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+    col.Scan(state, out, STANDARD_VECTOR_SIZE);
+  }
+  uint64_t asked = 0;
+  for (const auto& range : mapping.prefetched) {
+    asked += range.size;
+  }
+  EXPECT_LT(asked, duckdb::InputFile::MAX_HINT);
+  EXPECT_TRUE(duckdb::PageResidency::IsResident(
+    r.File()->Data() + blocks.back().file_offset, 1));
 }
 
 template<typename T>

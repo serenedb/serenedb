@@ -446,11 +446,12 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   }
   const auto next = with_bytes(InMemoryUntil(from, *file, *s, leaves_out));
   s->advised_end = next;
-  if (next == from || (leaves_out && next < last &&
+  const bool overlaps = leaves_out && s->distinct;
+  if (next == from || (overlaps && next < last &&
                        !IsWarm(*file, RangesOf(next, *s, leaves_out)))) {
     AskAhead(last, *file, *s, leaves_out);
   }
-  s->ask_at = leaves_out ? from : s->advised_end;
+  s->ask_at = overlaps ? from : s->advised_end;
 }
 
 ColumnReader::BlockRanges ColumnReader::RangesOf(
@@ -525,7 +526,8 @@ void ColumnReader::AskAhead(size_t last, const duckdb::InputFile& file,
     }
     ahead.push_back(range);
   };
-  const auto most = duckdb::InputFile::MAX_HINT / (leaves_out ? 2 : 1);
+  const auto most =
+    duckdb::InputFile::MAX_HINT / (leaves_out && s.distinct ? 2 : 1);
   auto& b = s.advised_end;
   const bool one = b + 1 == last;
   uint64_t bytes = 0;
@@ -537,10 +539,12 @@ void ColumnReader::AskAhead(size_t last, const duckdb::InputFile& file,
       shared = m.shared_offset;
       read({.offset = shared, .size = m.shared_size});
     }
+    uint64_t asked = 0;
     for (const auto& range : RangesOf(b, s, leaves_out)) {
       read(range);
+      asked += range.size;
     }
-    bytes += std::max(m.byte_size, kPage);
+    bytes += std::max(asked, kPage);
     ++b;
   } while (b != last && bytes < most);
   if (file.IsMapped()) {
@@ -675,7 +679,7 @@ void ColumnReader::PrefetchParts(size_t block, const ReadContext& ctx,
     return true;
   };
   see(block);
-  if (!s) {
+  if (!s || !s->distinct) {
     return;
   }
   auto& next = s->unseen_block;

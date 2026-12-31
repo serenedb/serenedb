@@ -58,10 +58,10 @@ struct VariantUtils {
       if (!validity.RowIsValid(i)) {
         continue;
       }
-      const auto type_id = variant.GetTypeId(rows.get_index(i), values[i]);
+      const PlainVariantNode node(variant, rows.get_index(i), values[i]);
+      const auto type_id = node.GetTypeId();
       if (type_id == expected_type) {
-        nested_data[i] =
-          DecodeNestedData(variant, rows.get_index(i), values[i]);
+        nested_data[i] = node.GetNestedData();
         continue;
       }
       validity.SetInvalid(i);

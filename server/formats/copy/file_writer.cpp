@@ -236,7 +236,12 @@ idx_t CopyFileWriter::Close() {
     }
   }
   Drain(guard);
-  file->Close();
+  try {
+    file->Close();
+  } catch (...) {
+    error = std::current_exception();
+    throw;
+  }
   if (written_stats) {
     written_stats->file_size_bytes = written;
     written_stats->row_count = rows;

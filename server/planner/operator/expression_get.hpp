@@ -54,8 +54,7 @@ class LogicalExpressionGet : public LogicalOperator {
   idx_t EstimateCardinality(ClientContext& context) override {
     return expressions.size();
   }
-  std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
+  std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
 
  private:
   LogicalPlanVerificationResult<LogicalPlanSQLExportRelation> ExportSQLInput(

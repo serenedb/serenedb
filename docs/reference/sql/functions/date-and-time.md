@@ -1070,7 +1070,7 @@ Tries the formats of the list in order and returns the timestamp from the first 
 
 ### try_strptime(text, format)
 
-Same as `strptime(text, format)`, but returns NULL for text that doesn't match.
+Same as `strptime(text, format)`, but returns `NULL` for text that doesn't match. With `'%Y-%m-%d'`, `'0000-00-00'` returns `NULL` because both the month and day are invalid. A valid date in year `0000` falls in 1 BC.
 
 ### try_strptime(text, format_list) {#try_strptimetext-format-list}
 

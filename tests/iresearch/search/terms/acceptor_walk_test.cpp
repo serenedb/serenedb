@@ -49,6 +49,7 @@
 #include "iresearch/utils/automaton/levenshtein_description.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "tests/iresearch/formats/empty_term_reader.hpp"
 #include "tests/iresearch/index/index_test.hpp"
@@ -825,7 +826,7 @@ TEST_P(AcceptorWalkIndexTestCase, walk_selects_multibyte_terms) {
     SCOPED_TRACE(testing::Message("Term: '") << term << "'");
     const bool one_char_between =
       term.starts_with("b") && term.ends_with("rden") &&
-      irs::utf8_utils::Length(irs::ViewCast<irs::byte_type>(term)) == 6;
+      duckdb::Utf8CharacterCount(term.data(), term.size()) == 6;
     EXPECT_EQ(one_char_between,
               single.Matches(irs::ViewCast<irs::byte_type>(term)));
   }

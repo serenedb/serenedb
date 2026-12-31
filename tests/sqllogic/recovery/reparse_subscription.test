@@ -1,0 +1,60 @@
+statement ok
+CREATE SUBSCRIPTION "Dota TV" CONNECTION 'host=127.0.0.1 port=1 dbname=dota'
+PUBLICATION draft WITH (connect = false, slot_name = NONE);
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement ok
+ALTER SUBSCRIPTION "Dota TV" DISABLE;
+
+statement ok
+ALTER SUBSCRIPTION "Dota TV" CONNECTION 'host=127.0.0.1 port=1 dbname=chinchopa';
+
+statement ok
+ALTER SUBSCRIPTION "Dota TV" SET PUBLICATION "First Blood", roshan WITH (refresh = false);
+
+statement ok
+ALTER SUBSCRIPTION "Dota TV" ADD PUBLICATION "Pudge's hooks" WITH (refresh = false);
+
+statement ok
+ALTER SUBSCRIPTION "Dota TV" DROP PUBLICATION roshan WITH (refresh = false);
+
+statement ok
+ALTER SUBSCRIPTION "Dota TV" SET (binary = true, origin = 'none', disable_on_error = true);
+
+statement ok
+ALTER SUBSCRIPTION "Dota TV" SKIP (lsn = '0/1A2B3C');
+
+statement error
+ALTER SUBSCRIPTION "Dota TV" REFRESH PUBLICATION WITH (copy_data = false);
+----
+db error: ERROR: ALTER SUBSCRIPTION ... REFRESH is not allowed for disabled subscriptions
+
+
+statement error
+ALTER SUBSCRIPTION "Dota TV" ENABLE;
+----
+db error: ERROR: cannot enable subscription that does not have a slot name
+
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT subconninfo, subenabled, subbinary, suborigin, subdisableonerr, subskiplsn
+FROM pg_subscription WHERE subname = 'Dota TV';
+----
+subconninfo	subenabled	subbinary	suborigin	subdisableonerr	subskiplsn
+host=127.0.0.1 port=1 dbname=chinchopa	f	t	none	t	0/1A2B3C
+
+query
+SELECT unnest(subpublications) AS publication FROM pg_subscription
+WHERE subname = 'Dota TV' ORDER BY publication;
+----
+publication
+First Blood
+Pudge's hooks
+
+statement ok
+DROP SUBSCRIPTION "Dota TV";

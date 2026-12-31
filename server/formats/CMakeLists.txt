@@ -4,7 +4,6 @@ target_sources(
         ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp
         arrow/ipc/array_stream.cpp
         arrow/ipc/base_stream_reader.cpp
-        arrow/ipc/buffer_stream_reader.cpp
         arrow/ipc/codecs.cpp
         arrow/ipc/file_stream_reader.cpp
         arrow/ipc/stream_factory.cpp
@@ -13,7 +12,6 @@ target_sources(
         arrow/scanner/kv_metadata.cpp
         arrow/scanner/multi_file_info.cpp
         arrow/scanner/read_arrow.cpp
-        arrow/scanner/scan_arrow_ipc.cpp
         arrow/writer/column_data_collection_serializer.cpp
         arrow/writer/stream_writer.cpp
         arrow/writer/to_arrow_ipc.cpp
@@ -193,8 +191,6 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     formats_parquet_decoder
-    parquet/decoder/byte_stream_split.cpp
-    parquet/decoder/delta_binary_packed.cpp
     parquet/decoder/delta_byte_array.cpp
     parquet/decoder/delta_length_byte_array.cpp
     parquet/decoder/dictionary.cpp
@@ -207,6 +203,7 @@ sdb_unity_sources(
     parquet/reader/byte_array_length.cpp
     parquet/reader/decimal.cpp
     parquet/reader/expression.cpp
+    parquet/reader/group.cpp
     parquet/reader/list.cpp
     parquet/reader/row_number.cpp
     parquet/reader/string.cpp

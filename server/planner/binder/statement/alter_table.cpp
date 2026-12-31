@@ -1332,7 +1332,7 @@ void RenameViewColumn(const Object& view, ViewDefinition& definition,
                     ERR_MSG("column \"", rename.new_name, "\" of relation \"",
                             view.header.name, "\" already exists"));
   }
-  renamed->name = std::string{rename.new_name};
+  renamed->name = rename.new_name;
   definition.names.clear();
   for (const auto& column : columns) {
     definition.names.push_back(column.name);

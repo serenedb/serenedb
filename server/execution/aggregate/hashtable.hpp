@@ -13,11 +13,9 @@
 
 #include <absl/cleanup/cleanup.h>
 
-#include <optional>
 #include <span>
 
 #include "iresearch/types/statistics/hyperloglog.hpp"
-#include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/aggregate/base_hashtable.hpp"
@@ -366,8 +364,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
   //! Enable/disable HLL
   void EnableHLL(bool enable) { enable_hll = enable; }
-  void SampleKeys(idx_t keys);
-  std::optional<irs::KeySample> TakeKeySample();
   //! Get HLL count
   idx_t GetHLLUpperBound() const;
 
@@ -480,7 +476,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   bool enable_hll;
   //! The associated HLL
   HyperLogLog hll;
-  std::optional<irs::KeySample> key_sample;
   std::vector<data_ptr_t> new_rows;
 
   //! The active arena allocator used by the aggregates for their internal state

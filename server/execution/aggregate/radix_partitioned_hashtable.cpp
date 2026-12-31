@@ -470,7 +470,15 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   idx_t estimates_in_order ABSL_GUARDED_BY(lock) = 0;
   std::unique_ptr<GroupRank> rank;
   std::unique_ptr<GroupPruning> pruning;
+  bool lookups_may_rest = false;
 };
+
+static bool StoresSmallRows(const RadixPartitionedHashTable& radix_ht) {
+  static constexpr idx_t MOST_ROW_WIDTH = 2 * ABSL_CACHELINE_SIZE;
+  const auto& layout = radix_ht.GetLayout();
+  return layout.AllConstant() && layout.GetRowWidth() <= MOST_ROW_WIDTH &&
+         !radix_ht.op.KeepsValues();
+}
 
 RadixHTGlobalSinkState::RadixHTGlobalSinkState(
   ClientContext& context_p, const RadixPartitionedHashTable& radix_ht_p,
@@ -506,6 +514,8 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
     }
     pruning = TryCreatePruning(radix_ht, rank.get());
   }
+  lookups_may_rest = !pruning && !radix_ht.op.group_limit.limit.IsValid() &&
+                     StoresSmallRows(radix_ht);
   StartLimit();
 
   minimum_reservation = MinimumReservation();
@@ -780,9 +790,8 @@ idx_t RadixHTConfig::SinkCapacity() const {
 }
 
 struct LookupRest {
-  idx_t tables_per_look = 1;
-  idx_t tables_until_look = 1;
-  bool has_repeats = false;
+  idx_t next_pause = 1;
+  idx_t tables_left = 0;
 };
 
 class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
@@ -798,7 +807,6 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
                    RadixHTGlobalSinkState& gstate);
   void StartTable(RadixHTGlobalSinkState& gstate);
   void AbandonTable();
-  void LookUpAgain();
   void DestroyData();
   bool DropNulls(DataChunk& groups);
   double OfferedRows() const {
@@ -913,12 +921,6 @@ void RadixHTLocalSinkState::AbandonTable() {
   sunk_before = static_cast<double>(ht->GetSinkCount());
   offered_before = OfferedRows();
   looked_up_before = ht->GetLookupCount();
-}
-
-void RadixHTLocalSinkState::LookUpAgain() {
-  ht->SkipLookups(false);
-  ht->TakeKeySample();
-  lookup_rest = {};
 }
 
 void RadixHTLocalSinkState::ResetForReuse(
@@ -1109,51 +1111,32 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
       lstate.grown_capacity = 0;
       lstate.AbandonTable();
       ht.Resize(lstate.local_sink_capacity);
-      lstate.LookUpAgain();
+      ht.SkipLookups(false);
+      lstate.lookup_rest = {};
     }
   }
 }
 
-static bool LookupsMayRest(const RadixHTGlobalSinkState& gstate) {
-  return !gstate.pruning && !gstate.radix_ht.op.group_limit.limit.IsValid();
-}
-
-static void AdaptLookups(RadixHTLocalSinkState& lstate,
-                         const idx_t keys_per_table) {
+static void AdaptLookups(RadixHTLocalSinkState& lstate) {
   static constexpr double MOST_NEW_PART = 0.95;
-  static constexpr idx_t MOST_TABLES_PER_LOOK = 16;
+  static constexpr idx_t LONGEST_PAUSE = 16;
   auto& ht = *lstate.ht;
   auto& rest = lstate.lookup_rest;
-  const auto mostly_new = [](const idx_t different, const idx_t keys) {
-    return static_cast<double>(different) >
-           MOST_NEW_PART * static_cast<double>(keys);
-  };
-  if (!ht.SkipsLookups()) {
-    ht.SkipLookups(
-      mostly_new(ht.Count(), ht.GetLookupCount() - lstate.looked_up_before));
-    return;
-  }
-  const auto sample = ht.TakeKeySample();
-  if (!sample) {
-    if (rest.tables_until_look > 1) {
-      rest.tables_until_look--;
-    } else {
-      ht.SampleKeys(keys_per_table);
+  if (rest.tables_left != 0) {
+    if (--rest.tables_left == 0) {
+      ht.SkipLookups(false);
     }
     return;
   }
-  const auto had_repeats = std::exchange(
-    rest.has_repeats,
-    sample->Seen() == 0 || !mostly_new(sample->Different(), sample->Seen()));
-  if (!rest.has_repeats) {
-    rest.tables_per_look =
-      std::min(2 * rest.tables_per_look, MOST_TABLES_PER_LOOK);
-    rest.tables_until_look = rest.tables_per_look;
-  } else if (had_repeats) {
-    lstate.LookUpAgain();
-  } else {
-    ht.SampleKeys(keys_per_table);
+  const auto keys = ht.GetLookupCount() - lstate.looked_up_before;
+  if (static_cast<double>(ht.Count()) <=
+      MOST_NEW_PART * static_cast<double>(keys)) {
+    rest = {};
+    return;
   }
+  ht.SkipLookups();
+  rest.tables_left = rest.next_pause;
+  rest.next_pause = std::min(2 * rest.next_pause, LONGEST_PAUSE);
 }
 
 static idx_t EstimatesOfLimit(const idx_t threads, const double input_rows) {
@@ -1969,8 +1952,9 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
         lstate.adapted = true;
       }
     }
-    if (is_full && !grows && LookupsMayRest(gstate)) {
-      AdaptLookups(lstate, full_count);
+    if (is_full && !grows && gstate.lookups_may_rest &&
+        ht.Capacity() == gstate.config.sink_capacity) {
+      AdaptLookups(lstate);
     }
     if (is_full && ExpectsManyRows(gstate, lstate)) {
       gstate.config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);

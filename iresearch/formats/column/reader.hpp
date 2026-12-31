@@ -21,6 +21,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <limits>
@@ -515,8 +516,13 @@ class ColumnReader {
   }
   void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
                  ScanState* s) const noexcept;
-  void ReadaheadWhole(size_t block, const duckdb::InputFile& file,
-                      ScanState* s) const noexcept;
+  using BlockRanges = std::array<duckdb::FileRange, 2>;
+  BlockRanges RangesOf(size_t block, const ScanState& s,
+                       bool leaves_out) const noexcept;
+  size_t InMemoryUntil(size_t block, const duckdb::InputFile& file,
+                       const ScanState& s, bool leaves_out) const noexcept;
+  void AskAhead(size_t last, const duckdb::InputFile& file, ScanState& s,
+                bool leaves_out) const noexcept;
   struct BlockReads {
     bool codes = true;
     bool texts = true;
@@ -535,9 +541,6 @@ class ColumnReader {
                            const duckdb::FileRange& codes) const noexcept;
   duckdb::FileRange GuessUnread(size_t block, BlockReads reads,
                                 const ScanState& s) const noexcept;
-  auto NextRanges(size_t last, uint64_t most, ScanState& s) const noexcept;
-  bool ReadaheadParts(size_t block, const duckdb::InputFile& file,
-                      const ScanColumn& column, ScanState* s) const noexcept;
   void PrefetchParts(size_t block, const ReadContext& ctx,
                      const ScanColumn& column, ScanState* s) const;
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,

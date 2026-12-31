@@ -329,6 +329,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   }
   std::unique_ptr<PartitionedTupleData> AcquirePartitionedData(
     std::unique_ptr<PartitionedTupleData> replacement = nullptr);
+  std::unique_ptr<PartitionedTupleData> TakePartitionedData();
   std::unique_ptr<PartitionedTupleData> TakePinnedData();
   void Abandon();
   void Abandon(idx_t capacity);

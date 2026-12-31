@@ -146,17 +146,20 @@ void GroupedAggregateHashTable::AppendGroups(const SelectionVector& sel,
 std::unique_ptr<PartitionedTupleData>
 GroupedAggregateHashTable::AcquirePartitionedData(
   std::unique_ptr<PartitionedTupleData> replacement) {
-  // Flush/unpin partitioned data
-  partitioned_data->FlushAppendState(partitioned_append);
-  partitioned_data->Unpin();
-
   // Return and re-initialize
-  auto result = std::move(partitioned_data);
+  auto result = TakePartitionedData();
   partitioned_data = std::move(replacement);
   absl::Cleanup destroy = [&] { DestroyStates(*result); };
   InitializePartitionedData();
   std::move(destroy).Cancel();
   return result;
+}
+
+std::unique_ptr<PartitionedTupleData>
+GroupedAggregateHashTable::TakePartitionedData() {
+  partitioned_data->FlushAppendState(partitioned_append);
+  partitioned_data->Unpin();
+  return std::move(partitioned_data);
 }
 
 std::unique_ptr<PartitionedTupleData>

@@ -588,9 +588,6 @@ idx_t RadixHTGlobalSinkState::MinimumReservation() const {
 
 std::unique_ptr<PartitionedTupleData> RadixHTGlobalSinkState::TakeSpareData(
   idx_t radix_bits) {
-  if (!keep_spare_data) {
-    return nullptr;
-  }
   const auto partition_count =
     RadixPartitioning::NumberOfPartitions(radix_bits);
   const absl::MutexLock guard{lock};
@@ -2043,7 +2040,9 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
 
   auto& ht = *lstate.ht;
   auto lstate_data =
-    ht.AcquirePartitionedData(gstate.TakeSpareData(ht.GetRadixBits()));
+    gstate.keep_spare_data
+      ? ht.AcquirePartitionedData(gstate.TakeSpareData(ht.GetRadixBits()))
+      : ht.TakePartitionedData();
   absl::Cleanup destroy = [&] {
     if (lstate_data) {
       GroupedAggregateHashTable::DestroyStates(*lstate_data);
@@ -2061,7 +2060,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     GrowExportedDataToRadixBits(context.client, gstate, lstate,
                                 gstate.config.GetRadixBits());
     D_ASSERT(lstate.abandoned_data->PartitionCount() ==
-             lstate.ht->GetPartitionedData().PartitionCount());
+             lstate_data->PartitionCount());
     D_ASSERT(
       lstate.abandoned_data->PartitionCount() ==
       RadixPartitioning::NumberOfPartitions(gstate.config.GetRadixBits()));

@@ -12,11 +12,14 @@
 #include "server/execution/join/hash_join.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <iterator>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
@@ -29,8 +32,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/projection_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -118,9 +121,6 @@ PhysicalHashJoin::PhysicalHashJoin(
 void PhysicalHashJoin::ExtractResidualPredicateColumns(
   std::unique_ptr<Expression>& predicate, idx_t probe_column_count,
   std::vector<idx_t>& probe_column_ids, std::vector<idx_t>& build_column_ids) {
-  irs::containers::FlatHashSet<idx_t> probe_cols;
-  irs::containers::FlatHashSet<idx_t> build_cols;
-
   ExpressionIterator::EnumerateExpression(
     predicate, [&](std::unique_ptr<Expression>& expr) {
       if (expr->GetExpressionClass() == ExpressionClass::BOUND_REF) {
@@ -129,16 +129,16 @@ void PhysicalHashJoin::ExtractResidualPredicateColumns(
 
         if (col_idx < probe_column_count) {
           // Probe (LHS) column
-          probe_cols.insert(col_idx);
+          probe_column_ids.push_back(col_idx);
         } else {
           // Build (RHS) column
-          build_cols.insert(col_idx);
+          build_column_ids.push_back(col_idx);
         }
       }
     });
 
-  probe_column_ids.assign(probe_cols.begin(), probe_cols.end());
-  build_column_ids.assign(build_cols.begin(), build_cols.end());
+  irs::containers::SortUnique(probe_column_ids);
+  irs::containers::SortUnique(build_column_ids);
 }
 
 void PhysicalHashJoin::InitializeResidualPredicate(
@@ -146,42 +146,30 @@ void PhysicalHashJoin::InitializeResidualPredicate(
   std::span<const idx_t> probe_cols) {
   D_ASSERT(residual_info);
   // build lhs_probe_columns (output + predicate columns)
-  irs::containers::FlatHashSet<idx_t> required_probe_cols;
-  for (auto col : lhs_output_columns.col_idxs) {
-    required_probe_cols.insert(col);
-  }
-  for (auto col : probe_cols) {
-    required_probe_cols.insert(col);
-  }
+  auto& required_cols = lhs_probe_columns.col_idxs;
+  required_cols = lhs_output_columns.col_idxs;
+  required_cols.insert(required_cols.end(), probe_cols.begin(),
+                       probe_cols.end());
+  irs::containers::SortUnique(required_cols);
 
-  lhs_probe_columns.col_idxs.assign(required_probe_cols.begin(),
-                                    required_probe_cols.end());
-  absl::c_sort(lhs_probe_columns.col_idxs);
-
-  for (auto col_idx : lhs_probe_columns.col_idxs) {
+  for (auto col_idx : required_cols) {
     lhs_probe_columns.col_types.push_back(lhs_input_types[col_idx]);
   }
 
+  const auto place_of = [&](idx_t col_idx) -> idx_t {
+    return absl::c_lower_bound(required_cols, col_idx) - required_cols.begin();
+  };
+
   // build mapping for predicate probe columns
   for (auto predicate_col_idx : probe_cols) {
-    for (idx_t i = 0; i < lhs_probe_columns.col_idxs.size(); i++) {
-      if (lhs_probe_columns.col_idxs[i] == predicate_col_idx) {
-        residual_info->probe_input_to_probe_map[predicate_col_idx] = i;
-        break;
-      }
-    }
+    residual_info->probe_input_to_probe_map.emplace_back(
+      predicate_col_idx, place_of(predicate_col_idx));
   }
 
   // build lhs_output_in_probe mapping
   lhs_output_in_probe.reserve(lhs_output_columns.col_idxs.size());
-  for (auto output_col_idx : lhs_output_columns.col_idxs) {
-    for (idx_t i = 0; i < lhs_probe_columns.col_idxs.size(); i++) {
-      if (lhs_probe_columns.col_idxs[i] == output_col_idx) {
-        lhs_output_in_probe.push_back(i);
-        break;
-      }
-    }
-  }
+  absl::c_transform(lhs_output_columns.col_idxs,
+                    std::back_inserter(lhs_output_in_probe), place_of);
 }
 
 void PhysicalHashJoin::InitializeBuildSide(
@@ -190,7 +178,7 @@ void PhysicalHashJoin::InitializeBuildSide(
   std::span<const ProjectionIndex> right_projection_map,
   std::span<const idx_t> build_cols) {
   irs::containers::FlatHashMap<idx_t, idx_t> build_columns_in_conditions;
-  irs::containers::FlatHashMap<idx_t, idx_t> build_input_to_layout;
+  ColumnPlaces build_input_to_layout;
 
   // Only consider comparison conditions for the hash join conditions
   idx_t cond_idx = 0;
@@ -235,8 +223,10 @@ void PhysicalHashJoin::InitializeBuildSide(
       rhs_output_columns.col_idxs.push_back(it->second);
     } else {
       // check if already in payload (from predicate)
-      auto layout_it = build_input_to_layout.find(rhs_col_with_offset);
-      if (layout_it != build_input_to_layout.end()) {
+      auto layout_it = absl::c_lower_bound(
+        build_input_to_layout, std::pair{rhs_col_with_offset, idx_t(0)});
+      if (layout_it != build_input_to_layout.end() &&
+          layout_it->first == rhs_col_with_offset) {
         rhs_output_columns.col_idxs.push_back(layout_it->second);
       } else {
         // new column - add to payload
@@ -260,7 +250,7 @@ void PhysicalHashJoin::MapResidualBuildColumns(
   std::span<const LogicalType> rhs_input_types,
   std::span<const idx_t> build_cols,
   const irs::containers::FlatHashMap<idx_t, idx_t>& build_columns_in_conditions,
-  irs::containers::FlatHashMap<idx_t, idx_t>& build_input_to_layout) {
+  ColumnPlaces& build_input_to_layout) {
   if (!residual_info) {
     return;
   }
@@ -271,12 +261,12 @@ void PhysicalHashJoin::MapResidualBuildColumns(
 
     if (it != build_columns_in_conditions.end()) {
       // column IS in conditions
-      build_input_to_layout[rhs_idx_with_offset] = it->second;
+      build_input_to_layout.emplace_back(rhs_idx_with_offset, it->second);
     } else {
       // column NOT in conditions - add to payload
       idx_t layout_pos =
         condition_types.size() + payload_columns.col_idxs.size();
-      build_input_to_layout[rhs_idx_with_offset] = layout_pos;
+      build_input_to_layout.emplace_back(rhs_idx_with_offset, layout_pos);
       payload_columns.col_idxs.push_back(rhs_idx);
       payload_columns.col_types.push_back(rhs_input_types[rhs_idx]);
     }
@@ -1083,7 +1073,7 @@ class JoinBuildQueue {
     return groups;
   }
 
-  struct alignas(64) Shard {
+  struct ABSL_CACHELINE_ALIGNED Shard {
     std::vector<JoinBuildRange> ranges;
     std::atomic<idx_t> next{0};
   };

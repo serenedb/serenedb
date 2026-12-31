@@ -30,6 +30,7 @@
 #include <type_traits>
 
 #include "iresearch/utils/automaton/row_arena.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -115,8 +116,14 @@ class LazyAutomaton {
     return row;
   }
 
-  Row* TryNewRow(size_t extra = 0) const {
-    return _arena.Size() + RowBytes(extra) > _max_mem ? nullptr : NewRow(extra);
+  template<typename Key>
+  State Intern(auto& rows, const Key& key, size_t extra,
+               const auto& make) const {
+    if (_arena.Size() + RowBytes(extra) > _max_mem) {
+      const auto known = rows.find(key);
+      return known == rows.end() ? _unknown : known->second;
+    }
+    return containers::FindOrMake(rows, key, make)->second;
   }
 
   Row* NewTrap() const {

@@ -15,12 +15,10 @@
 #include <bit>
 #include <limits>
 #include <span>
-#include <type_traits>
 #include <utility>
 
 #include "iresearch/types/datetime.hpp"
-#include "iresearch/types/double_na_equal.hpp"
-#include "iresearch/types/hash.hpp"
+#include "iresearch/types/float_bits.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/limits.hpp"
@@ -540,11 +538,11 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::FLOAT:
       return std::make_unique<
-        StandardColumnWriter<float_na_equal, float, FloatingPointOperator>>(
+        StandardColumnWriter<FloatBits<float>, float, FloatingPointOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::DOUBLE:
       return std::make_unique<
-        StandardColumnWriter<double_na_equal, double, FloatingPointOperator>>(
+        StandardColumnWriter<FloatBits<double>, double, FloatingPointOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::DECIMAL:
       switch (type.InternalType()) {
@@ -594,51 +592,6 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
                       ERR_MSG("Unsupported type \"", type.ToString(),
                               "\" in Parquet writer"));
   }
-}
-
-template<>
-struct NumericLimits<float_na_equal> {
-  static constexpr float Minimum() { return NumericLimits<float>::Minimum(); }
-  static constexpr float Maximum() { return NumericLimits<float>::Maximum(); }
-  static constexpr bool IsSigned() { return std::is_signed_v<float>; }
-  static constexpr bool IsIntegral() { return std::is_integral_v<float>; }
-};
-
-template<>
-struct NumericLimits<double_na_equal> {
-  static constexpr double Minimum() { return NumericLimits<double>::Minimum(); }
-  static constexpr double Maximum() { return NumericLimits<double>::Maximum(); }
-  static constexpr bool IsSigned() { return std::is_signed_v<double>; }
-  static constexpr bool IsIntegral() { return std::is_integral_v<double>; }
-};
-
-template<>
-hash_t Hash(interval_exact_t val) {
-  const auto months_and_days =
-    static_cast<uint64_t>(static_cast<uint32_t>(val.months)) << 32 |
-    static_cast<uint32_t>(val.days);
-  return CombineHash(Hash<uint64_t>(months_and_days),
-                     Hash<int64_t>(val.micros));
-}
-
-template<>
-hash_t Hash(ParquetIntervalBytes val) {
-  return Hash(const_char_ptr_cast(val.bytes), sizeof(val.bytes));
-}
-
-template<>
-hash_t Hash(ParquetUUIDBytes val) {
-  return Hash(const_char_ptr_cast(val.bytes), sizeof(val.bytes));
-}
-
-template<>
-hash_t Hash(float_na_equal val) {
-  return Hash(std::bit_cast<uint32_t>(val.val));
-}
-
-template<>
-hash_t Hash(double_na_equal val) {
-  return Hash(std::bit_cast<uint64_t>(val.val));
 }
 
 }  // namespace duckdb

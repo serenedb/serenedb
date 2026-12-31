@@ -13,9 +13,12 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <optional>
 
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window/aggregate.hpp"
 #include "server/function/window/aggregation_mode.hpp"
@@ -48,9 +51,17 @@ class WindowNaiveGlobalState : public WindowAggregatorGlobalState {
         client, aggregator.wexpr.ArgOrders(), aggregator.arg_order_idx,
         group_count, WindowOrderIndex::Use::COMPARE_PEERS);
     }
+    if (aggr.IsDistinct()) {
+      hash_data =
+        BufferAllocator::Get(client).Allocate(group_count * sizeof(hash_t));
+      row_hashes = reinterpret_cast<hash_t*>(hash_data.get());
+    }
   }
 
   std::unique_ptr<WindowOrderIndex> arg_order;
+  //! The hashes of the arguments of every row, for DISTINCT
+  AllocatedData hash_data;
+  hash_t* row_hashes = nullptr;
 };
 
 class WindowNaiveLocalState : public WindowAggregatorLocalState {
@@ -58,10 +69,6 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   struct HashedRow {
     idx_t row;
     hash_t hash;
-  };
-
-  struct HashRow {
-    size_t operator()(const HashedRow& key) const { return key.hash; }
   };
 
   struct EqualRow {
@@ -74,13 +81,18 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
     WindowNaiveLocalState& state;
   };
 
-  using RowSet = irs::containers::FlatHashSet<HashedRow, HashRow, EqualRow>;
+  using RowSet =
+    irs::containers::FlatHashSet<HashedRow, irs::containers::KeptHash,
+                                 EqualRow>;
 
   using OrderedRow = std::pair<idx_t, idx_t>;
 
   WindowNaiveLocalState(ExecutionContext& context,
                         const WindowNaiveAggregator& aggregator,
                         const WindowNaiveGlobalState& gstate);
+
+  //! Hashes the arguments of the rows, for DISTINCT
+  void HashRows(const DataChunk& rows, hash_t* row_hashes);
 
   void Finalize(ExecutionContext& context, WindowAggregatorGlobalState& gastate,
                 CollectionPtr collection) override;
@@ -96,8 +108,6 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   //! Flush the accumulated intermediate states into the result states
   void FlushStates(const WindowAggregatorGlobalState& gsink);
 
-  //! Hashes a value for the hash table
-  hash_t Hash(idx_t rid);
   //! Compares two values for the hash table
   bool KeyEqual(const idx_t& lhs, const idx_t& rhs);
 
@@ -118,7 +128,8 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   idx_t flush_count{0};
   //! The frame boundaries, used for EXCLUDE
   SubFrames frames;
-  //! The optional hash table used for DISTINCT
+  //! The arguments of a sunk chunk and their hashes, for DISTINCT
+  DataChunk arguments;
   Vector hashes;
   //! The state used for comparing the collection across chunk boundaries
   std::unique_ptr<WindowCursor> comparer;
@@ -155,6 +166,17 @@ WindowNaiveLocalState::WindowNaiveLocalState(
   }
 }
 
+void WindowNaiveLocalState::HashRows(const DataChunk& rows,
+                                     hash_t* row_hashes) {
+  if (arguments.ColumnCount() == 0) {
+    arguments.InitializeEmpty(aggregator.arg_types);
+  }
+  arguments.ReferenceColumns(rows, aggregator.child_idx);
+  arguments.Hash(hashes);
+  hashes.Flatten();
+  std::copy_n(FlatVector::GetData<hash_t>(hashes), rows.size(), row_hashes);
+}
+
 void WindowNaiveLocalState::Finalize(ExecutionContext& context,
                                      WindowAggregatorGlobalState& gastate,
                                      CollectionPtr collection) {
@@ -189,17 +211,6 @@ void WindowNaiveLocalState::FlushStates(
                                          flush_count);
 
   flush_count = 0;
-}
-
-hash_t WindowNaiveLocalState::Hash(idx_t rid) {
-  D_ASSERT(cursor->RowIsVisible(rid));
-  auto s = cursor->RowOffset(rid);
-  auto& scanned = cursor->chunk;
-  SelectionVector sel(&s, 1);
-  leaves.Slice(scanned, sel, 1);
-  leaves.Hash(hashes);
-
-  return *FlatVector::GetData<hash_t>(hashes);
 }
 
 bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
@@ -282,7 +293,7 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
   auto fdata = FlatVector::GetDataMutable<data_ptr_t>(statef);
   auto pdata = FlatVector::GetDataMutable<data_ptr_t>(statep);
 
-  RowSet row_set(STANDARD_VECTOR_SIZE, HashRow(), EqualRow(*this));
+  RowSet row_set(0, RowSet::hasher(), EqualRow(*this));
 
   const auto update = [&](data_ptr_t agg_state, const idx_t f) {
     // Seek to the current position
@@ -293,7 +304,8 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
     }
 
     // Filter out duplicates
-    if (aggr.IsDistinct() && !row_set.insert(HashedRow{f, Hash(f)}).second) {
+    if (gsink.row_hashes &&
+        !row_set.insert(HashedRow{f, gsink.row_hashes[f]}).second) {
       return;
     }
 
@@ -308,7 +320,7 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
     data_ptr_t agg_state = fdata[rid];
 
     // Reset the DISTINCT hash table
-    row_set.clear();
+    irs::containers::EmptyFor(row_set, row_set.size());
 
     if (gsink.arg_order) {
       OrderRows(gsink);
@@ -366,10 +378,15 @@ void WindowNaiveAggregator::Sink(ExecutionContext& context,
   WindowAggregator::Sink(context, sink_chunk, coll_chunk, input_idx, filter_sel,
                          filtered, sink);
 
-  auto& arg_order = downCast<WindowNaiveLocalState>(sink.local_state).arg_order;
-  if (arg_order) {
-    arg_order->Sink(context, sink_chunk, input_idx, nullptr, 0,
-                    sink.interrupt_state);
+  auto& lnstate = downCast<WindowNaiveLocalState>(sink.local_state);
+  if (lnstate.arg_order) {
+    lnstate.arg_order->Sink(context, sink_chunk, input_idx, nullptr, 0,
+                            sink.interrupt_state);
+  }
+  auto* const row_hashes =
+    downCast<WindowNaiveGlobalState>(sink.global_state).row_hashes;
+  if (row_hashes) {
+    lnstate.HashRows(coll_chunk, row_hashes + input_idx);
   }
 }
 

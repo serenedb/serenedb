@@ -18,7 +18,6 @@
 
 #include "iresearch/types/extension_type_info.hpp"
 #include "iresearch/types/geometry_crs.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"

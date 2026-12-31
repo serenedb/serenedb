@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -1400,31 +1401,26 @@ RegexpAcceptor::State RegexpAcceptor::InternLocked(std::span<const int> queue,
   _canon.push_back(static_cast<int>(context));
   const std::string_view key{reinterpret_cast<const char*>(_canon.data()),
                              _canon.size() * sizeof(int)};
-  if (const auto it = _rows.find(key); it != _rows.end()) {
-    return it->second;
-  }
-  Row* row = TryNewRow(_canon.size() * sizeof(int));
-  if (!row) {
-    return _unknown;
-  }
-  bool accept = match;
-  if (pending != 0) {
-    Resolve(_canon.data(), static_cast<uint32_t>(size), AtEnd(context), _queue,
-            _index, _stack);
-    accept = absl::c_any_of(
-      _queue, [&](int id) { return Inst(id)->opcode() == re2::kInstMatch; });
-  }
-  auto* set = reinterpret_cast<int*>(row->Next() + _classes);
-  absl::c_copy(_canon, set);
-  row->set = set;
-  row->set_size = static_cast<uint32_t>(size);
-  row->context = context;
-  row->assertions = pending != 0;
-  row->accept = accept;
-  _rows.emplace(std::string_view{reinterpret_cast<const char*>(set),
-                                 _canon.size() * sizeof(int)},
-                row);
-  return row;
+  const size_t extra = key.size();
+  return Intern(_rows, key, extra, [&] {
+    bool accept = match;
+    if (pending != 0) {
+      Resolve(_canon.data(), static_cast<uint32_t>(size), AtEnd(context),
+              _queue, _index, _stack);
+      accept = absl::c_any_of(
+        _queue, [&](int id) { return Inst(id)->opcode() == re2::kInstMatch; });
+    }
+    Row* row = NewRow(extra);
+    auto* set = reinterpret_cast<int*>(row->Next() + _classes);
+    absl::c_copy(_canon, set);
+    row->set = set;
+    row->set_size = static_cast<uint32_t>(size);
+    row->context = context;
+    row->assertions = pending != 0;
+    row->accept = accept;
+    return std::pair{
+      std::string_view{reinterpret_cast<const char*>(set), key.size()}, row};
+  });
 }
 
 void RegexpAcceptor::Resolve(const int* set, uint32_t size, uint32_t satisfied,

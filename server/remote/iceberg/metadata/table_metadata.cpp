@@ -39,14 +39,18 @@ namespace duckdb {
 
 optional_ptr<const IcebergColumnDefinition>
 IcebergTableMetadataSchemas::FindColumnByFieldId(int32_t field_id) const {
-  for (auto& schema_entry : schemas) {
-    auto& schema = *schema_entry.second;
-    auto column = schema.TryGetColumnByFieldId(field_id);
-    if (column) {
-      return column;
+  optional_ptr<const IcebergColumnDefinition> newest;
+  int32_t newest_id = 0;
+  for (const auto& [schema_id, schema] : schemas) {
+    if (newest && schema_id < newest_id) {
+      continue;
+    }
+    if (const auto column = schema->TryGetColumnByFieldId(field_id)) {
+      newest = column;
+      newest_id = schema_id;
     }
   }
-  return nullptr;
+  return newest;
 }
 
 const IcebergTableSchema& IcebergTableMetadataSchemas::GetSchemaFromId(
@@ -443,11 +447,11 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
     for (auto& entry : table_metadata.snapshot_log->value) {
       res.snapshot_log.emplace_back(entry.snapshot_id, entry.timestamp_ms);
     }
-    absl::c_sort(res.snapshot_log,
-                 [](const std::pair<int64_t, timestamp_ms_t>& a,
-                    const std::pair<int64_t, timestamp_ms_t>& b) {
-                   return a.second < b.second;
-                 });
+    absl::c_stable_sort(res.snapshot_log,
+                        [](const std::pair<int64_t, timestamp_ms_t>& a,
+                           const std::pair<int64_t, timestamp_ms_t>& b) {
+                          return a.second < b.second;
+                        });
   }
   if (table_metadata.partition_specs) {
     for (auto& spec : *table_metadata.partition_specs) {
@@ -608,17 +612,11 @@ JSONMutableValue IcebergTableMetadata::TablePropertiesToJSON(
 JSONMutableValue IcebergTableMetadata::SnapshotLogToJSON(
   JSONWriter& writer) const {
   auto log_array = writer.CreateArray();
-  for (auto& it : snapshots) {
-    auto& snapshot = it.second;
+  for (const auto& [snapshot_id, timestamp_ms] : snapshot_log) {
     auto log_item = writer.CreateObject();
-    if (!snapshot.snapshot_id) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("snapshot.snapshot_id is not set"));
-    }
-    log_item.Add("snapshot-id",
-                 writer.CreateSignedInteger(*snapshot.snapshot_id));
+    log_item.Add("snapshot-id", writer.CreateSignedInteger(snapshot_id));
     log_item.Add("timestamp-ms",
-                 writer.CreateSignedInteger(snapshot.timestamp_ms.value));
+                 writer.CreateSignedInteger(timestamp_ms.value));
     log_array.Append(log_item);
   }
   return log_array;

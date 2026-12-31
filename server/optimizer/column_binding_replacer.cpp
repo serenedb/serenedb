@@ -399,6 +399,9 @@ class OutputBindingResolver {
       }
       auto memoized = resolutions.find(current);
       if (memoized != resolutions.end()) {
+        if (path.empty()) {
+          return memoized->second;
+        }
         tail = memoized->second;
         break;
       }
@@ -418,15 +421,17 @@ class OutputBindingResolver {
     if (path.empty()) {
       return resolutions.emplace(binding, std::move(tail)).first->second;
     }
+    optional_ptr<const Resolution> resolution;
     for (idx_t i = path.size(); i > 0; i--) {
       auto& step = steps[i - 1].get();
       if (!tail.replace_type && step.replace_type) {
         tail.replace_type = true;
         tail.new_type = step.new_type;
       }
-      resolutions[path[i - 1]] = tail;
+      resolution =
+        resolutions.insert_or_assign(path[i - 1], tail).first->second;
     }
-    return resolutions.find(binding)->second;
+    return *resolution;
   }
 
   const column_binding_set_t& new_bindings;

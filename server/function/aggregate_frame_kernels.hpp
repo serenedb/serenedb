@@ -22,6 +22,7 @@
 
 #include <cstring>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/function/aggregate/executor.hpp"
@@ -141,7 +142,7 @@ class AggregateFrameKernel {
                   ? FlatVector::GetDataMutable<RESULT_TYPE>(finalize->result)
                   : nullptr) {}
 
-    void Write(STATE& state, const idx_t row) {
+    IRS_FORCE_INLINE void Write(STATE& state, const idx_t row) {
       if constexpr (REPEATS_RESULTS) {
         if (last_result && IsSame(state, last_state)) {
           results[row] = *last_result;

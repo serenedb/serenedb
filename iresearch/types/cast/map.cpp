@@ -166,8 +166,8 @@ BoundCastInfo DefaultCasts::MapCastSwitch(BindCastInput& input,
         LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
       auto data = ChildCastData::Bind(input, source, varchar_type);
       data->child_texts = {
-        VectorCastHelpers::BindChildText(input, MapType::KeyType(source)),
-        VectorCastHelpers::BindChildText(input, MapType::ValueType(source))};
+        NestedToVarcharCast::BindChildText(input, MapType::KeyType(source)),
+        NestedToVarcharCast::BindChildText(input, MapType::ValueType(source))};
       if (auto entry_data = data->child_cast_info.GetCastData()) {
         NestedToVarcharCast::WrapChildCasts(
           input, StructType::GetChildTypes(ListType::GetChildType(source)),

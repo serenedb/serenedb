@@ -100,7 +100,7 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindChildTexts(
   struct_data.child_texts.reserve(children.size());
   for (const auto& child : children) {
     struct_data.child_texts.push_back(
-      VectorCastHelpers::BindChildText(input, child.second));
+      NestedToVarcharCast::BindChildText(input, child.second));
   }
   NestedToVarcharCast::WrapChildCasts(input, children, struct_data);
   return data;
@@ -175,7 +175,7 @@ static bool StructToVarcharCast(Vector& source, Vector& result, idx_t count,
     for (const auto& [name, type] :
          StructType::GetChildTypes(source.GetType())) {
       names.push_back(absl::StrCat(
-        VectorCastHelpers::QuotedText(name.GetIdentifierName()), ": "));
+        NestedToVarcharCast::QuotedText(name.GetIdentifierName()), ": "));
     }
   }
 

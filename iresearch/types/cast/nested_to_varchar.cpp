@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "iresearch/types/cast/bound_data.hpp"
-#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -29,17 +29,23 @@ namespace duckdb {
 const ByteSet NestedToVarcharCast::QUOTE_BYTES("\"'(),:=[\\]{}");
 const ByteSet NestedToVarcharCast::OWN_TEXT_QUOTE_BYTES(",'\"\\()[]{}=");
 
-namespace {
+NestedChildText NestedToVarcharCast::BindChildText(BindCastInput& input,
+                                                   const LogicalType& type) {
+  if (!type.IsNested()) {
+    return {&QUOTE_BYTES};
+  }
+  if (type.IsNamed() &&
+      input.function_set.HasExactRegisteredCast(type, LogicalType::VARCHAR)) {
+    return {&OWN_TEXT_QUOTE_BYTES};
+  }
+  return {};
+}
 
-constexpr NestedChildText AS_IS{VectorCastHelpers::CalculateStringLength,
-                                VectorCastHelpers::WriteString};
-constexpr NestedChildText QUOTED{
-  VectorCastHelpers::CalculateEscapedStringLength,
-  VectorCastHelpers::WriteEscapedString};
+namespace {
 
 struct ChildTextRule {
   LogicalTypeId type = LogicalTypeId::VARCHAR;
-  NestedChildText text = AS_IS;
+  NestedChildText text;
   std::vector<ChildTextRule> members;
 };
 
@@ -55,7 +61,7 @@ ChildTextRule BindChildTextRule(BindCastInput& input, const LogicalType& type) {
       }
       break;
     default:
-      rule.text = VectorCastHelpers::BindChildText(input, type);
+      rule.text = NestedToVarcharCast::BindChildText(input, type);
       break;
   }
   return rule;
@@ -77,7 +83,7 @@ class ChildTexts {
 
   NestedChildText Of(idx_t row) const {
     if (!_validity.IsValid(row)) {
-      return AS_IS;
+      return {};
     }
     if (_tags) {
       return _members[(*_tags)[row].GetValue()]->Of(row);
@@ -87,13 +93,14 @@ class ChildTexts {
     }
     const auto value = (*_variants)[row];
     if (value.IsNull() || value.IsMissing()) {
-      return AS_IS;
+      return {};
     }
     const auto type = value.GetTypeId();
-    return type == VariantLogicalType::OBJECT ||
-               type == VariantLogicalType::ARRAY
-             ? AS_IS
-             : QUOTED;
+    if (type == VariantLogicalType::OBJECT ||
+        type == VariantLogicalType::ARRAY) {
+      return {};
+    }
+    return {&NestedToVarcharCast::QUOTE_BYTES};
   }
 
  private:

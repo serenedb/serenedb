@@ -11,16 +11,21 @@
 
 #pragma once
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+
 #include <bit>
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <string>
 #include <string_view>
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -28,8 +33,65 @@
 namespace duckdb {
 
 struct NestedChildText {
-  idx_t (*length)(const string_t& string, bool& needs_quotes);
-  idx_t (*write)(void* dest, const string_t& string, bool needs_quotes);
+  const ByteSet* quote_bytes = nullptr;
+};
+
+struct StructBoundCastData;
+
+struct NestedToVarcharCast {
+ public:
+  static const ByteSet QUOTE_BYTES;
+  static const ByteSet OWN_TEXT_QUOTE_BYTES;
+
+  IRS_FORCE_INLINE static bool NeedsQuotes(std::string_view text,
+                                           const ByteSet& quote_bytes) {
+    return text.empty() || absl::ascii_isspace(text.front()) ||
+           absl::ascii_isspace(text.back()) ||
+           absl::EqualsIgnoreCase(text, "null") || quote_bytes.In(text);
+  }
+
+  static idx_t QuotedLength(std::string_view text) {
+    return text.size() + CountSpecials(text, MatchAny('\'', '\\')) + 2;
+  }
+
+  static idx_t WriteQuotedText(char* out, std::string_view text) {
+    *out = '\'';
+    char* end = WritePrefixed(out + 1, text, MatchAny('\'', '\\'), '\\');
+    *end++ = '\'';
+    return NumericCast<idx_t>(end - out);
+  }
+
+  static std::string QuotedText(std::string_view text) {
+    std::string quoted;
+    quoted.resize_and_overwrite(QuotedLength(text), [&](char* out, size_t) {
+      return WriteQuotedText(out, text);
+    });
+    return quoted;
+  }
+
+  IRS_FORCE_INLINE static idx_t StringLength(std::string_view text,
+                                             const ByteSet* quote_bytes,
+                                             bool& needs_quotes) {
+    needs_quotes = quote_bytes && NeedsQuotes(text, *quote_bytes);
+    return needs_quotes ? QuotedLength(text) : text.size();
+  }
+
+  IRS_FORCE_INLINE static char* WriteString(char* out, std::string_view text,
+                                            bool needs_quotes) {
+    if (needs_quotes) {
+      return out + WriteQuotedText(out, text);
+    }
+    memcpy(out, text.data(), text.size());
+    return out + text.size();
+  }
+
+  static NestedChildText BindChildText(BindCastInput& input,
+                                       const LogicalType& type);
+  static void WrapChildCast(BindCastInput& input, const LogicalType& child_type,
+                            BoundCastInfo& child_cast);
+  static void WrapChildCasts(BindCastInput& input,
+                             const child_list_t<LogicalType>& children,
+                             StructBoundCastData& data);
 };
 
 class NestedTextLength {
@@ -38,10 +100,11 @@ class NestedTextLength {
 
   IRS_FORCE_INLINE void Raw(std::string_view text) { _length += text.size(); }
 
-  IRS_FORCE_INLINE void Value(idx_t idx, const NestedChildText& text,
+  IRS_FORCE_INLINE void Value(idx_t idx, const NestedChildText& child,
                               bool valid, const string_t& value) {
     if (valid) {
-      _length += text.length(value, _needs_quotes[idx]);
+      _length += NestedToVarcharCast::StringLength(
+        value.AsView(), child.quote_bytes, _needs_quotes[idx]);
     } else {
       Raw("NULL");
     }
@@ -64,10 +127,11 @@ class NestedTextWriter {
     _out += text.size();
   }
 
-  IRS_FORCE_INLINE void Value(idx_t idx, const NestedChildText& text,
-                              bool valid, const string_t& value) {
+  IRS_FORCE_INLINE void Value(idx_t idx, const NestedChildText&, bool valid,
+                              const string_t& value) {
     if (valid) {
-      _out += text.write(_out, value, _needs_quotes[idx]);
+      _out = NestedToVarcharCast::WriteString(_out, value.AsView(),
+                                              _needs_quotes[idx]);
     } else {
       Raw("NULL");
     }
@@ -110,20 +174,6 @@ class NestedTextRows {
   idx_t _capacity = std::size(_few);
   std::unique_ptr<bool[]> _many;
   bool _few[16];
-};
-
-struct StructBoundCastData;
-
-struct NestedToVarcharCast {
- public:
-  static const ByteSet QUOTE_BYTES;
-  static const ByteSet OWN_TEXT_QUOTE_BYTES;
-
-  static void WrapChildCast(BindCastInput& input, const LogicalType& child_type,
-                            BoundCastInfo& child_cast);
-  static void WrapChildCasts(BindCastInput& input,
-                             const child_list_t<LogicalType>& children,
-                             StructBoundCastData& data);
 };
 
 }  // namespace duckdb

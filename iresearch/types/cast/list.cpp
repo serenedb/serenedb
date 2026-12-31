@@ -43,7 +43,7 @@ std::unique_ptr<ChildCastData> ChildCastData::BindText(
   BindCastInput& input, const LogicalType& source) {
   auto data = Bind(input, source, LogicalType::LIST(LogicalType::VARCHAR));
   const auto& element = ElementType(source);
-  data->child_texts = {VectorCastHelpers::BindChildText(input, element)};
+  data->child_texts = {NestedToVarcharCast::BindChildText(input, element)};
   NestedToVarcharCast::WrapChildCast(input, element, data->child_cast_info);
   return data;
 }

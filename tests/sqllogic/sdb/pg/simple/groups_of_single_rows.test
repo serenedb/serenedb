@@ -1,0 +1,104 @@
+control substitution on
+
+# description: A GROUP BY or DISTINCT whose keys mostly occur only once gives every group once, also when the other keys come back in the rows of another thread
+
+statement ok
+CREATE TABLE gsr (
+  i BIGINT NOT NULL, once BIGINT NOT NULL, mixed BIGINT NOT NULL, twice BIGINT NOT NULL,
+  part INTEGER NOT NULL, maybe BIGINT, short TEXT NOT NULL, long TEXT, amount INTEGER NOT NULL
+) WITH (compaction_interval = 0, row_group_size = 16384);
+
+statement count 1000000
+INSERT INTO gsr
+SELECT i, i * 7919,
+  CASE WHEN i % 10 < 8 THEN i ELSE i % 100000 END * 7919,
+  i % 500000 * 7919,
+  i % 1000,
+  CASE WHEN i % 100 <> 0 THEN i END,
+  'k' || i,
+  CASE WHEN i % 50 = 0 THEN NULL WHEN i % 50 = 1 THEN '' ELSE 'a text of more than twelve bytes ' || CASE WHEN i % 10 < 8 THEN i ELSE i % 100000 END END,
+  i % 97
+FROM range(1000000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) gsr;
+
+foreach threads 2 8
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS groups, sum(once)::BIGINT AS keys, min(once) AS least, max(once) AS most FROM (SELECT DISTINCT once FROM gsr);
+----
+groups	keys	least	most
+1000000	3959496040500000	0	7918992081
+
+query
+SELECT count(DISTINCT once) AS once, count(DISTINCT mixed) AS mixed, count(DISTINCT twice) AS twice, count(DISTINCT maybe) AS maybe FROM gsr;
+----
+once	mixed	twice	maybe
+1000000	820000	500000	990000
+
+query
+SELECT count(*) AS groups, count(maybe) AS values, sum(maybe)::BIGINT AS keys FROM (SELECT DISTINCT maybe FROM gsr);
+----
+groups	values	keys
+990001	990000	495000000000
+
+query
+SELECT count(*) AS groups, sum(c)::BIGINT AS rows, count(*) FILTER (WHERE c = 1) AS single, sum(s)::BIGINT AS amounts, count(*) FILTER (WHERE last % 100000 * 7919 <> mixed % 791900000) AS wrong
+FROM (SELECT mixed, part, count(*) AS c, sum(amount) AS s, max(i) AS last FROM gsr GROUP BY mixed, part);
+----
+groups	rows	single	amounts	wrong
+820000	1000000	800000	47999055	0
+
+query
+SELECT count(*) AS groups, sum(c)::BIGINT AS rows, min(c) AS least, max(c) AS most, count(*) FILTER (WHERE last - first <> 500000) AS wrong
+FROM (SELECT twice, part, count(*) AS c, min(i) AS first, max(i) AS last FROM gsr GROUP BY twice, part);
+----
+groups	rows	least	most	wrong
+500000	1000000	2	2	0
+
+query
+SELECT count(*) AS groups, sum(c)::BIGINT AS rows, count(*) FILTER (WHERE k IS NULL) AS nulls, max(c) FILTER (WHERE k IS NULL) AS null_rows, max(c) FILTER (WHERE k IS NOT NULL) AS most, count(*) FILTER (WHERE k <> last) AS wrong
+FROM (SELECT maybe AS k, part % 1 AS p, count(*) AS c, max(i) AS last FROM gsr GROUP BY maybe, part % 1);
+----
+groups	rows	nulls	null_rows	most	wrong
+990001	1000000	1	10000	1	0
+
+query
+SELECT count(*) AS groups, count(k) AS texts, sum(length(k))::BIGINT AS characters, count(*) FILTER (WHERE k = '') AS empty FROM (SELECT DISTINCT long AS k FROM gsr);
+----
+groups	texts	characters	empty
+780002	780001	30313336	1
+
+query
+SELECT count(*) AS groups, sum(c)::BIGINT AS rows, count(*) FILTER (WHERE names <> 'k' || last) AS several, max(length(names)) AS longest, sum(middle)::BIGINT AS middles, sum(d)::BIGINT AS different, sum(f)::BIGINT AS filtered
+FROM (SELECT mixed, part, count(*) AS c, max(i) AS last, string_agg(short, ',' ORDER BY i) AS names, median(amount) AS middle, count(DISTINCT amount) AS d, count(*) FILTER (WHERE amount > 50) AS f FROM gsr GROUP BY mixed, part);
+----
+groups	rows	several	longest	middles	different	filtered
+820000	1000000	20000	78	39359262	1000000	474214
+
+query
+SELECT count(*) AS groups, sum(c)::BIGINT AS rows, count(*) FILTER (WHERE level = 0) AS both, count(*) FILTER (WHERE level = 1) AS mixed, count(*) FILTER (WHERE level = 3) AS all
+FROM (SELECT mixed, part, grouping(mixed, part) AS level, count(*) AS c FROM gsr GROUP BY ROLLUP (mixed, part));
+----
+groups	rows	both	mixed	all
+1640001	3000000	820000	820000	1
+
+query
+SELECT part, count(DISTINCT once) AS once, count(DISTINCT mixed) AS mixed FROM gsr WHERE part < 3 GROUP BY part ORDER BY part;
+----
+part	once	mixed
+0	1000	1000
+1	1000	1000
+2	1000	1000
+
+query
+SELECT count(*) AS groups, sum(once)::BIGINT AS keys FROM (SELECT once, part FROM gsr WHERE i < 600000 UNION SELECT once, part FROM gsr WHERE i >= 400000);
+----
+groups	keys
+1000000	3959496040500000
+
+endloop

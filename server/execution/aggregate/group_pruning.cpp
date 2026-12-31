@@ -540,6 +540,15 @@ idx_t PackedBins::KeptLoad(std::span<const Word> words, const uint64_t low) {
   return low == 2 ? 2 * twos + threes : 3 * threes;
 }
 
+idx_t PackedBins::CountLoneRows(std::span<const Word> words) {
+  static constexpr uint64_t ONES = 0x5555555555555555;
+  idx_t rows = 0;
+  for (const auto word : words) {
+    rows += UnsafeNumericCast<idx_t>(std::popcount(word & ~(word >> 1) & ONES));
+  }
+  return rows;
+}
+
 idx_t RowBins::KeptRows(const idx_t row_count) const {
   if (packed) {
     const auto kept_load =

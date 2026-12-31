@@ -87,6 +87,7 @@ sdb_unity_sources(
     aggregate/grouping_set_table.cpp
     aggregate/hash_aggregate.cpp
     aggregate/hashtable.cpp
+    aggregate/lone_rows.cpp
     aggregate/object.cpp
     aggregate/partitioned_aggregate.cpp
     aggregate/perfect_hash_aggregate.cpp

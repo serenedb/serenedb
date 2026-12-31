@@ -34,6 +34,7 @@
 #include "iresearch/utils/sort/ordered_bytes.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/aggregate/packed_bins.hpp"
 
 namespace duckdb {
 
@@ -254,26 +255,6 @@ struct ExtremeBins : WideBins {
   static void Add(Word words[], const uint32_t bin, const uint64_t load) {
     words[bin] = std::max(words[bin], uint32_t(load));
   }
-};
-
-struct PackedBins {
-  using Word = uint64_t;
-  static constexpr bool ADDS = true;
-  static constexpr idx_t BINS_PER_WORD = 32;
-  static constexpr uint32_t MAXIMUM = 3;
-
-  static void Add(Word words[], const uint32_t bin, const uint64_t amount) {
-    auto& word = words[bin / BINS_PER_WORD];
-    const auto shift = bin % BINS_PER_WORD * 2;
-    const auto load = uint32_t(word >> shift) & MAXIMUM;
-    const auto sum = uint32_t(std::min<uint64_t>(load + amount, MAXIMUM));
-    word ^= uint64_t(load ^ sum) << shift;
-  }
-  static uint32_t Get(const Word words[], const uint32_t bin) {
-    return uint32_t(words[bin / BINS_PER_WORD] >> (bin % BINS_PER_WORD * 2)) &
-           MAXIMUM;
-  }
-  static idx_t KeptLoad(std::span<const Word> words, uint64_t low);
 };
 
 class RowBins {

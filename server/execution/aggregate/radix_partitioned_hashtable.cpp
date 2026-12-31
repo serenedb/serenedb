@@ -42,6 +42,7 @@
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
+#include "server/execution/aggregate/lone_rows.hpp"
 #include "server/execution/aggregate/pruned_merge.hpp"
 #include "server/execution/aggregate/state_spilling.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
@@ -467,6 +468,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   idx_t estimates_in_order ABSL_GUARDED_BY(lock) = 0;
   std::unique_ptr<GroupRank> rank;
   std::unique_ptr<GroupPruning> pruning;
+  irs::RowsPerGroup rows_per_group;
   bool lookups_may_rest = false;
 };
 
@@ -1012,6 +1014,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
   gstate.count_before_combining = 0;
   gstate.has_null_group = false;
   gstate.sink_rows = 0;
+  gstate.rows_per_group.Reset();
   gstate.max_partition_size = 0;
   gstate.found_groups.reset();
   gstate.first_groups.reset();
@@ -2502,6 +2505,8 @@ class RadixHTLocalSourceState : public LocalSourceState {
                      RadixHTGlobalSourceState& gstate,
                      AggregatePartition& partition, idx_t radix_bits,
                      idx_t max_slice_bits);
+  optional_ptr<const irs::LoneRows> FindLoneRows(RadixHTGlobalSinkState& sink,
+                                                 TupleDataCollection& rows);
   void Scan(RadixHTGlobalSinkState& sink, RadixHTGlobalSourceState& gstate,
             DataChunk& chunk);
   void ScanHashes(RadixHTGlobalSinkState& sink,
@@ -2551,6 +2556,7 @@ class RadixHTLocalSourceState : public LocalSourceState {
   std::unique_ptr<TopCandidates> candidates;
   idx_t candidates_partition = DConstants::INVALID_INDEX;
   std::unique_ptr<RowBins> bins;
+  std::unique_ptr<irs::LoneRows> lone_rows;
   std::vector<int64_t> top_amounts;
   std::unique_ptr<GroupRankSource> rank_source;
   bool ranked = false;
@@ -2653,6 +2659,7 @@ void RadixHTLocalSourceState::ResetForReuse() {
   candidates.reset();
   candidates_partition = DConstants::INVALID_INDEX;
   bins.reset();
+  lone_rows.reset();
   top_amounts.clear();
   rank_source.reset();
   ranked = false;
@@ -2743,6 +2750,19 @@ void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState& sink,
   }
 }
 
+optional_ptr<const irs::LoneRows> RadixHTLocalSourceState::FindLoneRows(
+  RadixHTGlobalSinkState& sink, TupleDataCollection& rows) {
+  if (!sink.rows_per_group.MayLeaveLoneRows(rows.Count()) || sink.external ||
+      sink.Pruning() || sink.radix_ht.op.group_limit.limit.IsValid()) {
+    return nullptr;
+  }
+  if (!lone_rows) {
+    lone_rows =
+      std::make_unique<irs::LoneRows>(sink.context, sink.radix_ht.GetLayout());
+  }
+  return lone_rows->Find(rows, sink.rows_per_group) ? lone_rows.get() : nullptr;
+}
+
 irs::GroupBoundFilter& RadixHTLocalSourceState::BoundFilter(
   RadixHTGlobalSinkState& sink) {
   if (!bound) {
@@ -2814,30 +2834,34 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState& sink,
                     [](const LogicalType& type) {
                       return TypeVisitor::Contains(type, LogicalTypeId::ARRAY);
                     });
+  const auto stored_rows = partition.data->Count();
+  const auto lone = in_place ? FindLoneRows(sink, *partition.data) : nullptr;
   if (sink.radix_ht.StoresHashOnly()) {
     if (!different_hashes) {
       different_hashes = std::make_unique<DifferentHashes>(gstate.context);
     }
     partition.group_count += different_hashes->Count(
-      *partition.data, scan_state, radix_bits, max_slice_bits,
+      *partition.data, lone, scan_state, radix_bits, max_slice_bits,
       sink.radix_ht.ReadsValues(), partition.combine_chunk_count,
       partition.combined_chunks);
     partition.data->Reset();
   } else if (in_place && sink.Pruning()) {
     CombinePruned(sink, gstate, partition, radix_bits, max_slice_bits);
   } else {
+    const auto merged_rows = lone ? lone->SharedCount() : stored_rows;
     const auto slice_bits =
-      imports_states ? 0
-                     : GroupedAggregateHashTable::PartitionChunks::SliceBits(
-                         sink.radix_ht.GetLayout(), partition.data->Count(),
-                         sink.config.sink_capacity, max_slice_bits);
+      imports_states || lone
+        ? 0
+        : GroupedAggregateHashTable::PartitionChunks::SliceBits(
+            sink.radix_ht.GetLayout(), partition.data->Count(),
+            sink.config.sink_capacity, max_slice_bits);
     const auto fresh_ht = !ht || imports_states;
     if (fresh_ht) {
       // This capacity would always be sufficient for all data
       const auto exported_count =
         partition.exported_data ? partition.exported_data->Count() : 0;
       const auto capacity = GroupedAggregateHashTable::GetCapacityForCount(
-        (partition.data->Count() >> slice_bits) + exported_count);
+        (merged_rows >> slice_bits) + exported_count);
       // However, we will limit the initial capacity so we don't do a huge
       // over-allocation
       ht = sink.radix_ht.CreateHT(
@@ -2860,7 +2884,9 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState& sink,
       }
       while (chunks.Next()) {
         chunks.LocateRows();
-        const auto kept = DropBeyondBound(sink, chunks, partition.alive);
+        const auto kept =
+          lone ? lone->SelectShared(chunks.Offset(), chunks.Count(), bound_sel)
+               : DropBeyondBound(sink, chunks, partition.alive);
         if (kept != 0) {
           ht->CombineRows(chunks.Collection(), chunks.RowLocations(),
                           kept == chunks.Count()
@@ -2870,7 +2896,7 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState& sink,
         }
         partition.combined_chunks.fetch_add(1, std::memory_order_relaxed);
       }
-      partition.group_count = chunks.Finish();
+      partition.group_count = chunks.Finish() + (lone ? lone->Count() : 0);
     } else {
       ht->Combine(*partition.data, &partition.combined_chunks);
     }
@@ -2888,6 +2914,9 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState& sink,
     partition.exported_data.reset();
   }
   partition.finalized = true;
+  if (in_place) {
+    sink.rows_per_group.Note(stored_rows, partition.group_count);
+  }
 
   if (!in_place) {
     // Move the combined data back to the partition

@@ -39,6 +39,7 @@
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/aggregate/lone_rows.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
 
@@ -97,11 +98,19 @@ class DifferentHashes {
  public:
   explicit DifferentHashes(ClientContext& context) : context(context) {}
 
-  idx_t Count(TupleDataCollection& rows, TupleDataScanState& scan,
-              const idx_t radix_bits, const idx_t max_slice_bits,
-              const bool keeps, std::atomic<idx_t>& chunks_to_read,
+  idx_t Count(TupleDataCollection& rows,
+              const optional_ptr<const irs::LoneRows> lone_rows,
+              TupleDataScanState& scan, const idx_t radix_bits,
+              const idx_t max_slice_bits, const bool keeps,
+              std::atomic<idx_t>& chunks_to_read,
               std::atomic<idx_t>& read_chunks) {
     D_ASSERT(rows.GetLayout().GetRowWidth() == sizeof(hash_t));
+    if (lone_rows) {
+      chunks_to_read = rows.ChunkCount();
+      return irs::Resolve(keeps, [&]<bool KEEPS> {
+        return CountShared<KEEPS>(rows, *lone_rows, scan, read_chunks);
+      });
+    }
     const auto cached_groups = GroupedAggregateHashTable::ResizeThreshold(
       PREFETCH_MIN_BYTES / sizeof(hash_t));
     const auto slice_bits =
@@ -175,6 +184,50 @@ class DifferentHashes {
   }
 
  private:
+  template<bool KEEPS>
+  idx_t CountShared(TupleDataCollection& rows, const irs::LoneRows& lone_rows,
+                    TupleDataScanState& scan, std::atomic<idx_t>& read_chunks) {
+    const auto hashes = KEEPS ? Reserve(sliced, rows.Count()) : nullptr;
+    auto seen = EmptySet(lone_rows.SharedCount());
+    if (!shared_sel.IsSet()) {
+      shared_sel.Initialize(STANDARD_VECTOR_SIZE);
+    }
+    if (KEEPS && !lone_sel.IsSet()) {
+      lone_sel.Initialize(STANDARD_VECTOR_SIZE);
+    }
+    idx_t groups = 0;
+    idx_t offset = 0;
+    rows.InitializeScan(scan, std::vector<column_t>(),
+                        TupleDataPinProperties::DESTROY_AFTER_DONE);
+    while (const auto count = rows.NextChunk(scan)) {
+      context.InterruptCheck();
+      rows.LocateRows(scan);
+      const auto locations =
+        FlatVector::GetData<data_ptr_t>(scan.chunk_state.row_locations);
+      const auto shared_count = lone_rows.SelectShared(
+        offset, count, shared_sel, KEEPS ? &lone_sel : nullptr);
+      if constexpr (KEEPS) {
+        for (idx_t i = 0; i < count - shared_count; i++) {
+          hashes[groups + i] =
+            Load<hash_t>(locations[lone_sel.get_index_unsafe(i)]);
+        }
+      }
+      groups += count - shared_count;
+      for (idx_t i = 0; i < shared_count; i++) {
+        const auto hash =
+          Load<hash_t>(locations[shared_sel.get_index_unsafe(i)]);
+        if constexpr (KEEPS) {
+          hashes[groups] = hash;
+        }
+        groups += seen.Add(hash);
+      }
+      offset += count;
+      read_chunks.fetch_add(1, std::memory_order_relaxed);
+    }
+    kept = hashes;
+    return groups;
+  }
+
   hash_t* Reserve(AllocatedData& data, const idx_t count) {
     if (const auto size = count * sizeof(hash_t); data.GetSize() < size) {
       data.Reset();
@@ -191,6 +244,8 @@ class DifferentHashes {
   ClientContext& context;
   AllocatedData sliced;
   AllocatedData table;
+  SelectionVector shared_sel;
+  SelectionVector lone_sel;
   const hash_t* kept = nullptr;
   std::vector<idx_t> ends;
 };

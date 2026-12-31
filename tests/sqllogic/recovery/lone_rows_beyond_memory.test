@@ -1,0 +1,61 @@
+# description: a GROUP BY or DISTINCT whose keys occur once leaves its rows out of the merge as long as they stay in memory, merges every row of the partitions that come back from disk, and gives every group once when it took keys that come twice for keys that occur once
+
+statement ok
+CREATE TABLE lrbm AS SELECT i * 7919 AS once, i % 750000 * 7919 AS twice, i AS v FROM range(1500000) t(i)
+
+statement ok
+SET threads = 2
+
+statement ok
+SET sdb_faults = 'irs::LoneRowsFound'
+
+statement error
+SELECT count(*) AS groups, sum(c)::BIGINT AS rows, sum(s)::BIGINT AS total FROM (SELECT once, count(*) AS c, sum(v) AS s FROM lrbm GROUP BY once)
+----
+<REGEX>:.*irs::LoneRowsFound.*
+
+
+statement error
+SELECT count(DISTINCT once) AS keys FROM lrbm
+----
+<REGEX>:.*irs::LoneRowsFound.*
+
+
+statement ok
+SET memory_limit = '32MB'
+
+query
+SELECT count(*) AS groups, sum(c)::BIGINT AS rows, sum(s)::BIGINT AS total FROM (SELECT once, count(*) AS c, sum(v) AS s FROM lrbm GROUP BY once)
+----
+groups	rows	total
+1500000	1500000	1124999250000
+
+query
+SELECT count(DISTINCT once) AS keys FROM lrbm
+----
+keys
+1500000
+
+statement ok
+RESET memory_limit
+
+statement ok
+SET sdb_faults = 'irs::LoneRowsSampleErrs'
+
+query
+SELECT count(*) AS groups, sum(c)::BIGINT AS rows, sum(s)::BIGINT AS total FROM (SELECT twice, count(*) AS c, sum(v) AS s FROM lrbm GROUP BY twice)
+----
+groups	rows	total
+750000	1500000	1124999250000
+
+query
+SELECT count(DISTINCT twice) AS keys FROM lrbm
+----
+keys
+750000
+
+statement ok
+SET sdb_faults = '-irs::LoneRowsFound'
+
+statement ok
+SET sdb_faults = '-irs::LoneRowsSampleErrs'

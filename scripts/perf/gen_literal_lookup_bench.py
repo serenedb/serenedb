@@ -13,6 +13,7 @@ duckdb::string_t, absl::node_hash_set (DuckDB's case_insensitive_set_t), userver
 TrivialSet.
 """
 import random
+import zlib
 from pathlib import Path
 
 SIZES = [10, 32, 100, 1000]
@@ -60,7 +61,7 @@ def gen_misses(n, dist, member_set):
 
 def mixed_case(s, salt):
     # deterministic per-char case flip so CI lookups actually fold case
-    r = random.Random(hash(s) ^ salt ^ 99)
+    r = random.Random(zlib.crc32(s.encode()) ^ salt)
     return "".join(c.upper() if (c.isalpha() and r.random() < 0.5) else c for c in s)
 
 
@@ -186,10 +187,10 @@ CPP = f'''//////////////////////////////////////////////////////////////////////
 #include <absl/hash/hash.h>
 #include <absl/strings/match.h>
 
-#include "duckdb/common/case_insensitive_map.hpp"
-#include "duckdb/common/string_map_set.hpp"
-#include "duckdb/common/string_util.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/string/util.hpp"
 #ifdef SDB_ENABLE_TRIVIAL_BIMAP
 #include "duckdb/common/trivial_map.hpp"
 #endif  // SDB_ENABLE_TRIVIAL_BIMAP
@@ -269,7 +270,7 @@ const duckdb::case_insensitive_set_view_t& GetAbslFlatViewCi(const std::string_v
   static const duckdb::case_insensitive_set_view_t s(a, a + N);
   return s;
 }}
-template <class SetT, std::size_t N>
+template <typename SetT, std::size_t N>
 SetT MakeStringTSet(const std::string_view (&a)[N]) {{
   SetT s;
   for (auto v : a) {{
@@ -277,8 +278,16 @@ SetT MakeStringTSet(const std::string_view (&a)[N]) {{
   }}
   return s;
 }}
-using StringTCsSet = absl::flat_hash_set<duckdb::string_t, duckdb::StringHash, duckdb::StringEquality>;
-using StringTCiSet = absl::flat_hash_set<duckdb::string_t, duckdb::StringCIHash, duckdb::StringCIEquality>;
+struct StringTCiHash {{
+  std::size_t operator()(const duckdb::string_t& s) const {{ return StringUtil::CIHash(s.AsView()); }}
+}};
+struct StringTCiEquality {{
+  bool operator()(const duckdb::string_t& a, const duckdb::string_t& b) const {{
+    return absl::EqualsIgnoreCase(a.AsView(), b.AsView());
+  }}
+}};
+using StringTCsSet = absl::flat_hash_set<duckdb::string_t>;
+using StringTCiSet = absl::flat_hash_set<duckdb::string_t, StringTCiHash, StringTCiEquality>;
 template <std::size_t N>
 const StringTCsSet& GetAbslFlatStringTCs(const std::string_view (&a)[N]) {{
   static const StringTCsSet s = MakeStringTSet<StringTCsSet>(a);
@@ -359,7 +368,7 @@ void RunSortedCI(benchmark::State& s, const std::vector<std::string_view>& v, co
 // Look up the std::string key directly: each hash set uses ITS OWN default
 // hash/eq for CS, and DuckDB's CIHash/CIEquals for CI. count(const string&) is
 // exact-key (no transparency needed), zero-copy.
-template <class SetT>
+template <typename SetT>
 void RunHash(benchmark::State& s, const SetT& set, const std::vector<std::string>& q) {{
   std::size_t i = 0, m = q.size() - 1;
   for (auto _ : s) {{
@@ -367,7 +376,7 @@ void RunHash(benchmark::State& s, const SetT& set, const std::vector<std::string
     benchmark::DoNotOptimize(set.count(q[i]));
   }}
 }}
-template <class SetT>
+template <typename SetT>
 void RunHashStringT(benchmark::State& s, const SetT& set, const std::vector<std::string>& q) {{
   std::size_t i = 0, m = q.size() - 1;
   for (auto _ : s) {{
@@ -375,7 +384,7 @@ void RunHashStringT(benchmark::State& s, const SetT& set, const std::vector<std:
     benchmark::DoNotOptimize(set.count(duckdb::string_t(q[i].data(), static_cast<uint32_t>(q[i].size()))));
   }}
 }}
-template <class SetT>
+template <typename SetT>
 void RunTrivCs(benchmark::State& s, const SetT& set, const std::vector<std::string>& q) {{
   std::size_t i = 0, m = q.size() - 1;
   for (auto _ : s) {{
@@ -383,7 +392,7 @@ void RunTrivCs(benchmark::State& s, const SetT& set, const std::vector<std::stri
     benchmark::DoNotOptimize(set.Contains(std::string_view(q[i])));
   }}
 }}
-template <class SetT>
+template <typename SetT>
 void RunTrivCi(benchmark::State& s, const SetT& set, const std::vector<std::string>& q) {{
   std::size_t i = 0, m = q.size() - 1;
   for (auto _ : s) {{
@@ -395,8 +404,6 @@ void RunTrivCi(benchmark::State& s, const SetT& set, const std::vector<std::stri
 {BENCHES}
 
 }}  // namespace
-
-BENCHMARK_MAIN();
 '''
 
 out = Path("tests/bench/micro/literal_lookup.cpp")

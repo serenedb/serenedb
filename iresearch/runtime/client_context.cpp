@@ -37,7 +37,7 @@ namespace {
 
 ABSL_CONST_INIT absl::Mutex gAwaitMutex{absl::kConstInit};
 
-bool DeadlinePassed(const optional_idx& deadline) {
+bool DeadlinePassed(optional_idx deadline) {
   return deadline.IsValid() &&
          static_cast<idx_t>(TimePoint::Now()) >= deadline.GetIndex();
 }

@@ -164,9 +164,9 @@ DECIMAL(38,0)
 endloop
 
 query
-SELECT hash(i) FROM rounding_values;
+SELECT hash(i) = hash('9999999999999999999999999999999999999'::DECIMAL(37,0)) FROM rounding_values;
 ----
-2470727412567134468
+true
 
 statement ok
 CREATE SEQUENCE alias_effect;

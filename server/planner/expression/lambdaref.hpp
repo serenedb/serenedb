@@ -40,18 +40,14 @@ class BoundLambdaRefExpression : public Expression {
   idx_t Depth() const { return depth; }
   idx_t& DepthMutable() { return depth; }
   bool IsScalar() const override { return false; }
-  bool IsFoldable() const override { return false; }
 
   std::string ToString() const override;
 
   bool Equals(const BaseExpression& other) const override;
-  using Expression::Hash;
+  void HashNode(absl::Hasher& hasher) const override;
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
-
- protected:
-  hash_t NodeHash() const override;
 
  private:
   //! Column index set by the binder, used to generate the final

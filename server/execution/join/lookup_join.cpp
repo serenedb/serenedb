@@ -131,6 +131,7 @@ class LookupJoinFetchTask : public ExecutorTask {
     ExecutionContext execution(pipeline.GetClientContext(), *thread_context,
                                &pipeline);
     lookup_join.FetchBatches(execution, sink);
+    executor.Flush(*thread_context);
     event->FinishTask();
     return TaskExecutionResult::TASK_FINISHED;
   }

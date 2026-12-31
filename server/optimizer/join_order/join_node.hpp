@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include <functional>
+#include <vector>
+
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/optimizer/join_order/join_relation_set.hpp"
 
 namespace duckdb {

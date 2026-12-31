@@ -36,26 +36,23 @@
 #include <vector>
 
 #include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/index/column_info.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
 
 namespace tests::codecs {
 
 using duckdb::LogicalType;
 using duckdb::Value;
+using tests::kCompressions;
 
 inline constexpr irs::field_id kField = 3;
 inline constexpr std::string_view kSeg = "seg";
 inline constexpr uint32_t kRgSize = 4096;
 inline constexpr uint64_t kRows = 3 * kRgSize + 517;
 inline constexpr uint32_t kLargeGroup = 40000;
-
-inline constexpr std::array kCompressions{
-  irs::Compression::Default,
-  irs::Compression::Compact,
-  irs::Compression::None,
-};
 
 struct Case {
   std::string name;
@@ -84,6 +81,11 @@ inline Value Int(const LogicalType& type, int64_t v) {
 }
 
 inline Value NearMaximum(const LogicalType& type, uint64_t below) {
+  if (type.id() == duckdb::LogicalTypeId::UHUGEINT) {
+    return Value::UHUGEINT(
+      Value::MaximumValue(type).GetValue<duckdb::uhugeint_t>() -
+      duckdb::uhugeint_t{below});
+  }
   const auto top = Value::MaximumValue(type)
                      .DefaultCastAs(LogicalType::HUGEINT)
                      .GetValue<duckdb::hugeint_t>();

@@ -49,7 +49,7 @@ struct Sq8LevelRows {
   const float* level_bias;
   const float* query;
   uint32_t tail_stride;
-  uint32_t query_step;
+  uint32_t query_stride;
   uint32_t d;
   float bias;
 
@@ -92,9 +92,9 @@ struct Sq8LevelRows {
   IRS_FORCE_INLINE score_t Bound(size_t i, const uint8_t* /*code*/,
                                  const ScoreLevel& level, float dot,
                                  Head& /*head*/) const noexcept {
-    return dot + level_bias[level.index + 1] +
-           query[(level.begin + level.width) / query_step] *
-             tails[i][level.index];
+    const uint32_t next = level.index + 1;
+    return dot + level_bias[next] +
+           query[next * query_stride] * tails[i][level.index];
   }
 };
 
@@ -433,7 +433,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
                             .level_bias = _level_bias.data(),
                             .query = bound.query.data(),
                             .tail_stride = bound.row_stride,
-                            .query_step = bound.query_step,
+                            .query_stride = bound.width / bound.query_step,
                             .d = d,
                             .bias = _weights.bias};
     for (size_t first = 0; first < ids.size(); first += kLevelRows) {

@@ -46,9 +46,8 @@ class FindStrInStrTest : public testing::Test {
     auto* const searched = _needle.Last<unsigned char>(needle.size());
     std::memcpy(searched, needle.data(), needle.size());
     const auto at = text.find(needle);
-    const duckdb::idx_t expected = at == std::string_view::npos
-                                     ? duckdb::DConstants::INVALID_INDEX
-                                     : at;
+    const duckdb::idx_t expected =
+      at == std::string_view::npos ? duckdb::DConstants::INVALID_INDEX : at;
     const duckdb::string_t haystack_s{reinterpret_cast<const char*>(haystack),
                                       static_cast<uint32_t>(text.size())};
     const duckdb::string_t needle_s{reinterpret_cast<const char*>(searched),

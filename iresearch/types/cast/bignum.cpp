@@ -51,10 +51,9 @@ static bool DoubleToBignum(T double_value, bignum_t& result_value,
   double_value = std::nearbyint(double_value);
   const double magnitude = std::abs(double_value);
   const auto make = [&](std::span<const uint64_t> lowest_first) {
-    result_value = bignum_t(
-      Bignum::MakeBlob(lowest_first, double_value < 0, [&](idx_t size) {
-        return StringVector::EmptyString(result, size);
-      }));
+    result_value = bignum_t(Bignum::MakeBlob(
+      lowest_first, double_value < 0,
+      [&](idx_t size) { return StringVector::EmptyString(result, size); }));
     return true;
   };
   if (magnitude < 0x1p64) {
@@ -97,9 +96,8 @@ struct IntCastToBignum {
       const auto magnitude = is_negative ? -value : value;
       const uint64_t words[] = {absl::Uint128Low64(magnitude),
                                 absl::Uint128High64(magnitude)};
-      return bignum_t(
-        Bignum::MakeBlob(std::span(words).first(words[1] != 0 ? 2 : 1),
-                         is_negative, allocate));
+      return bignum_t(Bignum::MakeBlob(
+        std::span(words).first(words[1] != 0 ? 2 : 1), is_negative, allocate));
     } else {
       const auto value = static_cast<uint64_t>(input);
       const auto magnitude = is_negative ? -value : value;

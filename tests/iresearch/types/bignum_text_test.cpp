@@ -257,7 +257,7 @@ TEST(BignumTextTest, PowersOfTenWithAnExponent) {
 
 TEST(BignumTextTest, ZeroHasNoSign) {
   constexpr std::string_view kZeros[] = {
-    "0",     "-0",   "+0",       "-000", "0.",    ".0",       "-.4",  "-0.4999",
+    "0",    "-0",       "+0",   "-000",  "0.",       ".0",   "-.4", "-0.4999",
     "0e10", "-0e32767", "4e-1", "-5e-2", "9e-32768", "-0_0", " -0 "};
   const auto zero = BlobOf(std::string_view("\0", 1), false);
   for (const auto text : kZeros) {

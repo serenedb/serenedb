@@ -222,8 +222,8 @@ IRS_FORCE_INLINE MaskBits<kLanes<V>> DenseMoveMask(const V& lanes) noexcept {
   constexpr U8x16 kBits = {1, 2, 4, 8, 16, 32, 64, 128,
                            1, 2, 4, 8, 16, 32, 64, 128};
   const auto add_pairs = [](U8x16 a, U8x16 b) IRS_FORCE_INLINE {
-    return std::bit_cast<U8x16>(vpaddq_u8(std::bit_cast<uint8x16_t>(a),
-                                          std::bit_cast<uint8x16_t>(b)));
+    return std::bit_cast<U8x16>(
+      vpaddq_u8(std::bit_cast<uint8x16_t>(a), std::bit_cast<uint8x16_t>(b)));
   };
   const auto parts =
     std::bit_cast<std::array<U8x16, sizeof(V) / sizeof(U8x16)>>(bytes);

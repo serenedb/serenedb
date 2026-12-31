@@ -161,9 +161,8 @@ TEST(ByteClassifierTest, EscaperFindsMembersOfSharedRowsAtEveryLength) {
   tests::GuardedMemory memory{256};
   for (size_t size = 0; size <= 130; ++size) {
     SCOPED_TRACE(size);
-    for (char* const data :
-         {memory.First<char>(), memory.First<char>() + 1,
-          memory.Last<char>(size)}) {
+    for (char* const data : {memory.First<char>(), memory.First<char>() + 1,
+                             memory.Last<char>(size)}) {
       for (size_t i = 0; i != size; ++i) {
         data[i] = others[rng() % others.size()];
       }

@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/analysis/delim/finders.hpp"
-
 #include <cstddef>
 #include <cstdint>
 #include <ostream>
@@ -30,6 +28,7 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/analysis/delim/finders.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -168,8 +167,8 @@ TEST(DelimFindersTest, NumberOfBytesChoosesTheFinder) {
 
 TEST(DelimFindersTest, ManyStringsWithMoreThanEightFirstBytes) {
   constexpr std::string_view kDelimiters[] = {
-    "ab", ",", "\xC3\xA9", "\xE2\x82\xACx", "\xE6\xB1\x89",
-    "::", "--", "====",    "%",             "a-long-delimiter",
+    "ab", ",",    "\xC3\xA9", "\xE2\x82\xACx",    "\xE6\xB1\x89", "::",
+    "--", "====", "%",        "a-long-delimiter",
   };
   std::vector<irs::bstring> delimiters;
   std::string bytes;

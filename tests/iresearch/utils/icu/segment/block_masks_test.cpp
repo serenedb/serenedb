@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/icu/segment/block_masks.hpp"
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +28,7 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 

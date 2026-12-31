@@ -501,7 +501,8 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
 
     [[maybe_unused]] bool is_shredded = false;
     if (variant.RowIsValid(row) && shredding_state &&
-        shredding_state->ValueIsShredded(variant, row, value_index)) {
+        shredding_state->ValueIsShredded(
+          PlainVariantNode(variant, row, value_index))) {
       shredding_state->SetShredded(row, value_index, result_index);
       is_shredded = true;
       if (shredding_state->type.id() != LogicalTypeId::STRUCT) {

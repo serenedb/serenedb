@@ -105,7 +105,7 @@ CHECKPOINT;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -127,7 +127,7 @@ CHECKPOINT;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 connection after_crash

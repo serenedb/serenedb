@@ -476,7 +476,7 @@ statement ok
 CREATE VIEW state_view AS SELECT g, avg(d) EXPORT_STATE avg_state, count(d) EXPORT_STATE count_state, first(d) EXPORT_STATE first_state, last(d) EXPORT_STATE last_state, min(d) EXPORT_STATE min_state, max(d) EXPORT_STATE max_state FROM dummy GROUP BY g ORDER BY g;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

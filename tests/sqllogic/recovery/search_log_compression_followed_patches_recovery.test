@@ -37,7 +37,7 @@ UPDATE fp SET payload = 'updated' || id::TEXT WHERE id % 10 = 3;
 
 
 statement ok
-SET sdb_faults = 'search_commit_prepared';
+SET GLOBAL sdb_faults = 'search_commit_prepared';
 
 
 connection writer
@@ -46,7 +46,7 @@ COMMIT;
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_prepared:parked';
+SET GLOBAL sdb_faults = '-search_commit_prepared:parked';
 
 
 connection other
@@ -55,14 +55,14 @@ VACUUM (COMPACT_TABLE) fp;
 
 
 statement ok
-SET sdb_faults = 'search_commit_prepared:release';
+SET GLOBAL sdb_faults = 'search_commit_prepared:release';
 
 
 wait
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query
@@ -78,7 +78,7 @@ n	old	own	updated
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -105,7 +105,7 @@ CHECKPOINT;
 
 connection after_log
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_log

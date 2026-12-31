@@ -12,7 +12,7 @@ CREATE TABLE xs_other.public.xs_remote (id BIGINT PRIMARY KEY, body TEXT)
 WITH (compaction_interval = 0);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 BEGIN;
@@ -27,7 +27,7 @@ statement ok
 COMMIT;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -41,7 +41,7 @@ l	r
 
 connection after_commit
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 connection after_commit
 statement ok

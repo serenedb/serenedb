@@ -29,7 +29,7 @@ SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
 61440	61440	122879
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -80,7 +80,7 @@ SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
 22880	100000	122879
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

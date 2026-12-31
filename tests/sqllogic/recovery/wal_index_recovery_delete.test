@@ -42,7 +42,7 @@ statement ok
 INSERT INTO wal_del_t VALUES (50, 'purple plum'), (60, 'orange mango');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

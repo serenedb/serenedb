@@ -28,7 +28,7 @@ SELECT count(*), count(geom) FROM db.public.t1;
 999	999
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -7,7 +7,7 @@ statement ok
 SET threads = 4;
 
 statement ok
-SET sdb_faults = 'limit_groups_once_divided';
+SET GLOBAL sdb_faults = 'limit_groups_once_divided';
 
 query
 SELECT count(*) AS groups, count(DISTINCT page) AS pages, count(*) FILTER (WHERE visits <> 4) AS incomplete
@@ -17,4 +17,4 @@ groups	pages	incomplete
 20000	20000	0
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

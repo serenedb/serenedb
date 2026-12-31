@@ -33,7 +33,7 @@ COMMIT;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -50,7 +50,7 @@ pudge	donsimon	sequences
 
 connection after_crash
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection after_crash
@@ -65,12 +65,12 @@ ALTER TABLE goshandr_serial DROP COLUMN id;
 
 connection after_crash
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_crash

@@ -47,7 +47,7 @@ INSERT INTO ddtr_keep.public.t VALUES (3);
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -72,7 +72,7 @@ n
 
 connection after_crash
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 connection after_crash

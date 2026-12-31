@@ -56,7 +56,7 @@ INSERT INTO seq_search VALUES (1, 'one'), (2, 'two');
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -116,7 +116,7 @@ a
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 
 connection after_crash
@@ -178,7 +178,7 @@ COMMIT;
 
 connection after_decided
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 
 connection after_decided
@@ -234,7 +234,7 @@ DROP DATABASE seq_other;
 
 connection after_undecided
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_undecided
@@ -295,7 +295,7 @@ ROLLBACK;
 
 connection after_drop
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_drop

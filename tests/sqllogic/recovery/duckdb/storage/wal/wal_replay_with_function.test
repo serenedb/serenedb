@@ -20,7 +20,7 @@ statement ok
 ALTER TABLE test ADD COLUMN data BIGINT DEFAULT length('duck');
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

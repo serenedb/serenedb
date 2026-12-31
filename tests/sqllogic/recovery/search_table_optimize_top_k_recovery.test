@@ -14,7 +14,7 @@ statement ok
 CREATE INDEX rk_idx ON rk USING inverted (body rk_en);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 INSERT INTO rk VALUES (1, 'fox'), (2, 'fox fox'), (3, 'dog');
@@ -23,7 +23,7 @@ statement ok
 VACUUM (FLUSH_TABLE) rk;
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO rk
@@ -62,7 +62,7 @@ IRESEARCH_SCAN (est=4000) Index: rk_idx; Lookup: search; Score: bm25(k1=1.2, b=0
 
 connection after_crash
 statement ok
-SET sdb_faults = 'irs::PruningIterator';
+SET GLOBAL sdb_faults = 'irs::PruningIterator';
 
 connection after_crash
 statement error db error: ERROR: intentional debug error
@@ -83,7 +83,7 @@ id
 
 connection after_crash
 statement ok
-SET sdb_faults = '-irs::PruningIterator';
+SET GLOBAL sdb_faults = '-irs::PruningIterator';
 
 connection after_crash
 query

@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -26,7 +26,7 @@ INSERT INTO st_rcrash.public.counts VALUES (1);
 
 
 statement ok
-SET sdb_faults = 'checkpoint_abort_before_truncate';
+SET GLOBAL sdb_faults = 'checkpoint_abort_before_truncate';
 
 
 statement error
@@ -36,7 +36,7 @@ db error: ERROR: Checkpoint failed for database<slt:ignore>
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -86,7 +86,7 @@ INSERT INTO st_rcrash.public.counts VALUES (3);
 
 connection after_wal_finish
 statement ok
-SET sdb_faults = 'checkpoint_abort_before_header';
+SET GLOBAL sdb_faults = 'checkpoint_abort_before_header';
 
 
 connection after_wal_finish
@@ -98,7 +98,7 @@ db error: ERROR: Checkpoint failed for database<slt:ignore>
 
 connection after_wal_finish
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_wal_finish
@@ -147,12 +147,12 @@ INSERT INTO st_rcrash.public.counts VALUES (4);
 
 connection after_header
 statement ok
-SET sdb_faults = 'pause_checkpoint';
+SET GLOBAL sdb_faults = 'pause_checkpoint';
 
 
 connection after_header
 statement ok
-SET sdb_faults = 'checkpoint_abort_before_truncate';
+SET GLOBAL sdb_faults = 'checkpoint_abort_before_truncate';
 
 
 connection checkpointer
@@ -164,7 +164,7 @@ db error: ERROR: Checkpoint failed for database<slt:ignore>
 
 connection after_header
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_checkpoint:parked';
+SET GLOBAL sdb_faults = '-pause_checkpoint:parked';
 
 
 connection writer
@@ -174,7 +174,7 @@ INSERT INTO st_rcrash.public.counts VALUES (5);
 
 connection after_header
 statement ok
-SET sdb_faults = 'pause_checkpoint:release';
+SET GLOBAL sdb_faults = 'pause_checkpoint:release';
 
 
 connection checkpointer
@@ -188,7 +188,7 @@ ROLLBACK;
 
 connection after_header
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_header

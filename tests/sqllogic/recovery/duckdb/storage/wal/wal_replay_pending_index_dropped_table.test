@@ -34,7 +34,7 @@ INSERT INTO other VALUES (42)
 
 # Trigger WAL replay.
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

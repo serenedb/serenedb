@@ -56,8 +56,6 @@ DUPLICATE_STATES = frozenset({
 # worker owns the object; a bug when the key is the worker's own.
 SHAPE_STATES = frozenset({UNDEFINED_COLUMN})
 
-# `SET sdb_faults` raises this when a point is already armed or already gone, which two
-# workers racing the broker can produce. Any OTHER 22023 stays a finding.
 FAULT_ARMING_MARKERS = (
     "already set",
     "not set",

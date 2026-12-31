@@ -24,7 +24,7 @@ INSERT INTO test VALUES (22, 23);
 # reload the database from disk
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -42,7 +42,7 @@ CREATE TABLE rsub_sf_rows (id INTEGER PRIMARY KEY);
 
 onlyif serenedb
 statement ok
-SET sdb_faults = 'subscription_disable_after_failed_start';
+SET GLOBAL sdb_faults = 'subscription_disable_after_failed_start';
 
 onlyif serenedb
 statement ok
@@ -57,7 +57,7 @@ f
 
 onlyif serenedb
 statement ok
-SET sdb_faults = '-subscription_disable_after_failed_start';
+SET GLOBAL sdb_faults = '-subscription_disable_after_failed_start';
 
 onlyif serenedb
 query

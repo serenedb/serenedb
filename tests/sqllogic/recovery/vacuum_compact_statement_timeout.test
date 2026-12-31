@@ -32,7 +32,7 @@ segments
 3
 
 statement ok
-SET sdb_faults = 'pause_merge_unit';
+SET GLOBAL sdb_faults = 'pause_merge_unit';
 
 connection vacuum
 statement ok
@@ -47,7 +47,7 @@ db error: ERROR: canceling statement due to statement timeout
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_merge_unit:parked';
+SET GLOBAL sdb_faults = '-pause_merge_unit:parked';
 
 connection default
 statement ok
@@ -55,13 +55,13 @@ SELECT pg_sleep(1.5);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_merge_unit:release';
+SET GLOBAL sdb_faults = 'pause_merge_unit:release';
 
 wait
 
 connection default
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection default
 query

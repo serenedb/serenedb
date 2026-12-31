@@ -6,7 +6,7 @@ CREATE TABLE repro_src AS SELECT range AS id FROM range(300000);
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -27,7 +27,7 @@ SET threads = 4;
 
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 
 statement ok
@@ -68,7 +68,7 @@ SET threads = 4;
 
 connection after_first_crash
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 
 connection after_first_crash

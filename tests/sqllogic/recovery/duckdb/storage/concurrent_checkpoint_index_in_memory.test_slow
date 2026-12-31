@@ -29,14 +29,14 @@ INSERT INTO test VALUES (-1, 'pre')
 
 # the checkpoint parks after it collected the tables, before it writes them
 statement ok
-SET sdb_faults = 'pause_cover_after_collect';
+SET GLOBAL sdb_faults = 'pause_cover_after_collect';
 
 connection checkpointer
 statement async ok
 CHECKPOINT
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_cover_after_collect:parked';
+SET GLOBAL sdb_faults = '-pause_cover_after_collect:parked';
 
 connection reader
 statement ok
@@ -53,7 +53,7 @@ statement ok
 DELETE FROM test WHERE i >= 10000 AND i < 11000
 
 statement ok
-SET sdb_faults = 'pause_cover_after_collect:release';
+SET GLOBAL sdb_faults = 'pause_cover_after_collect:release';
 
 wait
 

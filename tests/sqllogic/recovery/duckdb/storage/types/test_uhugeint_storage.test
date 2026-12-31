@@ -17,7 +17,7 @@ INSERT INTO uhugeints VALUES (0), (42), (NULL), ('340282366920938463463374607431
 loop i 0 2
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

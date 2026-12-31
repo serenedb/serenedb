@@ -15,7 +15,7 @@ statement ok
 INSERT INTO test.public.data SELECT * FROM range(8190);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

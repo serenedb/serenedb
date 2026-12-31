@@ -51,7 +51,7 @@ statement ok
 DROP MACRO alt(DATE);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -89,7 +89,7 @@ db error: ERROR: could not find a macro named "alt"
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -144,7 +144,7 @@ statement ok
 DROP MACRO TABLE tm(VARCHAR);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -241,7 +241,7 @@ statement ok
 DROP FUNCTION ndb.public.nm(VARCHAR);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -25,13 +25,13 @@ pieces
 6
 
 statement ok
-SET sdb_faults = 'sorted_merge_4_inputs_max';
+SET GLOBAL sdb_faults = 'sorted_merge_4_inputs_max';
 
 statement ok
 VACUUM (FLUSH_TABLE) swo;
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT origin, cardinality(inputs) AS inputs, input_docs

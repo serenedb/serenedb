@@ -35,7 +35,7 @@ SELECT * FROM integers WHERE id = 999999;
 999999	NULL
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

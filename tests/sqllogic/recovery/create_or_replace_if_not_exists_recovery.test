@@ -1959,7 +1959,7 @@ k	m
 # next packet, so the SET itself is what the connection dies on.
 skipif pg-wire-extended
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -1969,7 +1969,7 @@ SELECT 1;
 
 onlyif pg-wire-extended
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart: WAL replay ---
@@ -2678,7 +2678,7 @@ DELETE FROM coinr_fr_audit;
 
 connection after_replay
 statement ok
-SET sdb_faults = 'catalog_append_fails';
+SET GLOBAL sdb_faults = 'catalog_append_fails';
 
 
 connection after_replay
@@ -2690,7 +2690,7 @@ db error: ERROR: catalog WAL: could not append the transaction
 
 connection after_replay
 statement ok
-SET sdb_faults = '-catalog_append_fails';
+SET GLOBAL sdb_faults = '-catalog_append_fails';
 
 
 connection after_replay
@@ -2774,7 +2774,7 @@ CREATE SEQUENCE IF NOT EXISTS coinr_bc_new_s;
 
 connection after_replay
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 
 connection after_replay
@@ -2956,7 +2956,7 @@ CREATE VIEW IF NOT EXISTS coinr_v_ine AS SELECT -5 AS n;
 
 connection after_before_commit
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 
 connection after_before_commit
@@ -3351,7 +3351,7 @@ CHECKPOINT;
 skipif pg-wire-extended
 connection after_after_commit
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -3363,7 +3363,7 @@ SELECT 1;
 onlyif pg-wire-extended
 connection after_after_commit
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart: from the checkpoint ---
@@ -3729,7 +3729,7 @@ INSERT INTO coinr_c_st VALUES (31, 'tail thirtyone');
 skipif pg-wire-extended
 connection after_checkpoint
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -3741,7 +3741,7 @@ SELECT 1;
 onlyif pg-wire-extended
 connection after_checkpoint
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 # --- restart: checkpoint plus the replayed tail ---
@@ -3837,7 +3837,7 @@ FORCE CHECKPOINT;
 skipif pg-wire-extended
 connection after_tail
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -3849,7 +3849,7 @@ SELECT 1;
 onlyif pg-wire-extended
 connection after_tail
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_tail_checkpoint

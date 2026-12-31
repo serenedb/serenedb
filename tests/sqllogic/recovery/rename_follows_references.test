@@ -234,7 +234,7 @@ tree_up_fkey	FOREIGN KEY (up) REFERENCES moved.tree2(id)
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

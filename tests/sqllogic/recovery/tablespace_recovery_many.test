@@ -71,7 +71,7 @@ statement ok
 CREATE DATABASE placed TABLESPACE archive;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -176,7 +176,7 @@ CHECKPOINT;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 connection after_crash
 statement error connection closed
@@ -226,7 +226,7 @@ DROP TABLESPACE doomed;
 
 connection after_failed_drop
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_failed_drop
 statement error connection closed

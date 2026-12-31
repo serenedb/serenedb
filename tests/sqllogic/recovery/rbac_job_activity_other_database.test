@@ -26,7 +26,7 @@ CREATE JOB public.rjao_job AFTER 1 HOUR AS SELECT 'rjao victim secret';
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_statement';
+SET GLOBAL sdb_faults = 'pause_job_after_statement';
 
 
 connection c_rjao_victim user=rjao_victim password=rjao_pw database=rjao_victim_db
@@ -35,7 +35,7 @@ EXECUTE JOB rjao_job;
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_after_statement:parked';
+SET GLOBAL sdb_faults = '-pause_job_after_statement:parked';
 
 
 connection c_rjao_own user=rjao_tenant password=rjao_pw database=rjao_tenant_db
@@ -58,7 +58,7 @@ shown
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_statement:release';
+SET GLOBAL sdb_faults = 'pause_job_after_statement:release';
 
 
 connection c_rjao_victim user=rjao_victim password=rjao_pw database=rjao_victim_db

@@ -2,7 +2,7 @@ control substitution on
 
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -30,7 +30,7 @@ CREATE TABLE sea_kept (id BIGINT, body TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
-SET sdb_faults = 'pause_segment_sync';
+SET GLOBAL sdb_faults = 'pause_segment_sync';
 
 
 connection first
@@ -39,7 +39,7 @@ INSERT INTO sea_first SELECT i, repeat('x', 100) FROM range(100000) t(i);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_segment_sync:parked';
+SET GLOBAL sdb_faults = '-pause_segment_sync:parked';
 
 
 system ok
@@ -72,7 +72,7 @@ sleep 1 && rm -rf $__TEST_DIR__/sea_space
 
 
 statement ok
-SET sdb_faults = 'pause_segment_sync:release';
+SET GLOBAL sdb_faults = 'pause_segment_sync:release';
 
 
 wait
@@ -86,7 +86,7 @@ first	kept
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok

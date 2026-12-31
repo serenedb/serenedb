@@ -16,7 +16,7 @@ statement ok
 CREATE TABLE db1.public.strings AS SELECT 'v' || range::VARCHAR AS s FROM range(1000);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

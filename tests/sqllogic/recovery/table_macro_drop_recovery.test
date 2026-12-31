@@ -23,7 +23,7 @@ statement ok
 CREATE FUNCTION tmd_f() RETURNS TABLE(a integer) LANGUAGE SQL AS 'SELECT 2';
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

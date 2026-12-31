@@ -14,7 +14,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=VARCHAR[]';
+SET GLOBAL sdb_faults = 'force_variant_shredding=VARCHAR[]';
 
 # background compaction is off for this table: it would merge the row groups that the file shreds on different types
 # (compaction_interval in docs/reference/settings.md)
@@ -36,7 +36,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -74,7 +74,7 @@ statement ok
 SET variant_minimum_shredding_size = 0;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=INTEGER[]';
+SET GLOBAL sdb_faults = 'force_variant_shredding=INTEGER[]';
 
 statement ok
 insert into tbl select NULL from range(122880)
@@ -87,7 +87,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -113,7 +113,7 @@ statement ok
 SET variant_minimum_shredding_size = 0;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b VARCHAR, c BOOLEAN)';
+SET GLOBAL sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b VARCHAR, c BOOLEAN)';
 
 # background compaction is off for this table too, as for tbl above: the restart above reset the session's setting
 statement ok
@@ -133,7 +133,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -158,7 +158,7 @@ statement ok
 SET variant_minimum_shredding_size = 0;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=STRUCT(b VARCHAR, a INTEGER, c BOOLEAN)';
+SET GLOBAL sdb_faults = 'force_variant_shredding=STRUCT(b VARCHAR, a INTEGER, c BOOLEAN)';
 
 statement ok
 insert into tbl2 select NULL from range(122880)
@@ -171,7 +171,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -197,7 +197,7 @@ statement ok
 SET variant_minimum_shredding_size = 0;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=STRUCT(b VARCHAR, a INTEGER, c INTEGER)';
+SET GLOBAL sdb_faults = 'force_variant_shredding=STRUCT(b VARCHAR, a INTEGER, c INTEGER)';
 
 statement ok
 insert into tbl2 select NULL from range(122880)
@@ -210,7 +210,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -236,7 +236,7 @@ statement ok
 SET variant_minimum_shredding_size = 0;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=STRUCT(b VARCHAR, c BOOLEAN)';
+SET GLOBAL sdb_faults = 'force_variant_shredding=STRUCT(b VARCHAR, c BOOLEAN)';
 
 statement ok
 insert into tbl2 select NULL from range(122880)
@@ -249,7 +249,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

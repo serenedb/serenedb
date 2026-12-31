@@ -12,7 +12,7 @@ statement ok
 CHECKPOINT;
 
 statement ok
-SET sdb_faults = 'checkpoint_abort_before_header'
+SET GLOBAL sdb_faults = 'checkpoint_abort_before_header'
 
 query
 SELECT MIN(i), MAX(i), COUNT(*) FROM integers
@@ -39,7 +39,7 @@ statement error
 CHECKPOINT;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -60,7 +60,7 @@ loop i 0 10
 
 # as above, again after each restart
 statement ok
-SET sdb_faults = 'checkpoint_abort_before_header'
+SET GLOBAL sdb_faults = 'checkpoint_abort_before_header'
 
 statement ok
 UPDATE integers SET i=i;
@@ -69,7 +69,7 @@ statement error
 CHECKPOINT;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

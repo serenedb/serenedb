@@ -2,12 +2,9 @@
 # instead of waiting forever for a response that never comes, and the other
 # connections keep working. The failure point removes itself when it fires, so
 # only the connection that armed it loses its response.
-#
-# Failure points are process-global, so this lives in the recovery tree, where
-# each test has a server of its own.
 
 statement error
-SET sdb_faults = 'send_write_error';
+SET GLOBAL sdb_faults = 'send_write_error';
 
 connection healthy
 query

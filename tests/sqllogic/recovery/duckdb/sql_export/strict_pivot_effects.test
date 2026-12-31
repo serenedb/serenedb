@@ -15,7 +15,7 @@ statement ok
 CREATE OR REPLACE SEQUENCE pivot_stream;
 
 statement ok
-SET sdb_faults = ${mode};
+SET GLOBAL sdb_faults = ${mode};
 
 query
 FROM (VALUES ('a',1),('b',2)) t(k,v)
@@ -79,7 +79,7 @@ groups_	present	total
 5000	2500	6247500
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT currval('pivot_stream') AS calls;
@@ -91,7 +91,7 @@ statement ok
 CREATE OR REPLACE SEQUENCE pivot_first;
 
 statement ok
-SET sdb_faults = ${mode};
+SET GLOBAL sdb_faults = ${mode};
 
 query
 SELECT CASE WHEN g % 2 = 0 THEN a_s = g ELSE a_s IS NULL END AS matched
@@ -104,7 +104,7 @@ matched
 t
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT currval('pivot_first') AS calls;

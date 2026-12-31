@@ -29,7 +29,7 @@ CREATE INDEX ior_view_index ON ior_v USING inverted (id);
 
 
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 statement ok
@@ -37,7 +37,7 @@ CREATE ROLE ior_compaction;
 
 
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 statement ok
@@ -65,7 +65,7 @@ ior_view_index	ior_kostya
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

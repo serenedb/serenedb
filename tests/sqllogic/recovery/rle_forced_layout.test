@@ -75,7 +75,7 @@ rle_segments
 # The packed layout is only decoded on read, so a segment that was written correctly but cannot be
 # re-read would pass every in-process check above and still lose data.
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

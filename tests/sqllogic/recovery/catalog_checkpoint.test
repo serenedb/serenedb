@@ -69,7 +69,7 @@ COMMENT ON TABLE ckp.t IS 'checkpointed';
 
 
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 statement ok
@@ -77,7 +77,7 @@ CREATE TABLE ckp.trigger_compaction(x INTEGER);
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -189,7 +189,7 @@ count
 # fold fires from that commit's own hook.
 connection after_checkpoint
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection after_checkpoint
@@ -214,7 +214,7 @@ GRANT ckp_window_role TO ckp_role;
 
 connection after_checkpoint
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_checkpoint
@@ -284,7 +284,7 @@ CREATE ROLE ckp_db_role;
 
 connection after_window
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection after_window
@@ -299,7 +299,7 @@ GRANT CONNECT, TEMP ON DATABASE ckp_window_db TO ckp_db_role;
 
 connection after_window
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_window
@@ -349,7 +349,7 @@ CREATE ROLE ckp_schema_role;
 
 connection after_db_window
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection after_db_window
@@ -374,7 +374,7 @@ GRANT USAGE ON SCHEMA ckp_schema_window TO ckp_role;
 
 connection after_db_window
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_db_window
@@ -461,7 +461,7 @@ first
 
 connection after_schema_window
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 # The last catalog write before the crash: a comment and a grant, both of which
@@ -478,7 +478,7 @@ GRANT USAGE ON SEQUENCE ckp_seq_window.s TO ckp_seq_role;
 
 connection after_schema_window
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_schema_window
@@ -560,7 +560,7 @@ CREATE SCHEMA ckp_dict_window;
 
 connection after_seq_window
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection after_seq_window
@@ -572,7 +572,7 @@ CREATE TEXT SEARCH DICTIONARY ckp_dict_window.d AS
 
 connection after_seq_window
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_seq_window
@@ -651,7 +651,7 @@ CREATE INDEX ckp_gone_inv ON ckp.gone USING inverted(a);
 
 connection after_dict_window
 statement ok
-SET sdb_faults = 'compact_inside_drop';
+SET GLOBAL sdb_faults = 'compact_inside_drop';
 
 
 connection after_dict_window
@@ -661,7 +661,7 @@ DROP TABLE ckp.gone;
 
 connection after_dict_window
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_dict_window

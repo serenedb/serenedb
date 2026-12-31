@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -10,7 +10,7 @@ CREATE TABLE bfc (x BIGINT);
 
 connection failer
 statement ok
-SET sdb_faults = 'catalog_append_fails';
+SET GLOBAL sdb_faults = 'catalog_append_fails';
 
 
 connection failer
@@ -22,7 +22,7 @@ db error: ERROR: catalog WAL: could not append the transaction
 
 connection default
 statement ok
-SET sdb_faults = '-catalog_append_fails';
+SET GLOBAL sdb_faults = '-catalog_append_fails';
 
 
 connection starter

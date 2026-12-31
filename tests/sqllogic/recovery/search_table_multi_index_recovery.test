@@ -30,7 +30,7 @@ statement ok
 CREATE INDEX m_plain ON m USING inverted (body plain_en);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 # --- Fixture: a published baseline, durable on disk. ---
 statement ok
@@ -40,7 +40,7 @@ statement ok
 VACUUM (FLUSH_TABLE) m;
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO m VALUES (3, 'running fast');

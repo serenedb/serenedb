@@ -47,7 +47,7 @@ statement ok
 INSERT INTO t DEFAULT VALUES
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -149,7 +149,7 @@ statement ok
 ALTER TABLE s ADD COLUMN v.c INTEGER DEFAULT 7
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

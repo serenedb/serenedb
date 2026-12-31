@@ -22,7 +22,7 @@ GRANT USAGE ON FOREIGN DATA WRAPPER clickhouse_fdw TO fwg_bob;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -40,7 +40,7 @@ postgres_fdw	{postgres=U/postgres,fwg_alice=U*/postgres,fwg_bob=U/fwg_alice}
 
 connection after_wal_replay
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection after_wal_replay
@@ -50,7 +50,7 @@ CREATE ROLE fwg_trigger;
 
 connection after_wal_replay
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_wal_replay

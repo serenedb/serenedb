@@ -8,7 +8,7 @@ CREATE TABLE far_job_log (a int);
 
 
 statement ok
-SET sdb_faults = 'pause_job_before_run';
+SET GLOBAL sdb_faults = 'pause_job_before_run';
 
 
 statement ok
@@ -27,7 +27,7 @@ SELECT pg_sleep(1);
 
 
 statement error
-SET sdb_faults = '-pause_job_before_run:parked';
+SET GLOBAL sdb_faults = '-pause_job_before_run:parked';
 ----
 db error: ERROR: failure point '-pause_job_before_run:parked' not set
 
@@ -37,7 +37,7 @@ DROP JOB far_job;
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

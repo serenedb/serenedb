@@ -5,7 +5,7 @@ statement ok
 CREATE TABLE ifc (a INTEGER);
 
 statement ok
-SET sdb_faults = 'catalog_append_fails';
+SET GLOBAL sdb_faults = 'catalog_append_fails';
 
 connection victim
 statement error
@@ -16,7 +16,7 @@ db error: ERROR: catalog WAL: could not append the transaction
 
 connection default
 statement ok
-SET sdb_faults = '-catalog_append_fails';
+SET GLOBAL sdb_faults = '-catalog_append_fails';
 
 
 connection victim

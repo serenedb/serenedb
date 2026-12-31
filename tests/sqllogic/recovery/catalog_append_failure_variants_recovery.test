@@ -44,7 +44,7 @@ n
 
 
 statement ok
-SET sdb_faults = 'catalog_append_fails';
+SET GLOBAL sdb_faults = 'catalog_append_fails';
 
 
 statement error could not append the transaction
@@ -80,7 +80,7 @@ CREATE ROLE cafv_refused_role;
 
 
 statement ok
-SET sdb_faults = '-catalog_append_fails';
+SET GLOBAL sdb_faults = '-catalog_append_fails';
 
 
 query
@@ -110,7 +110,7 @@ n
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

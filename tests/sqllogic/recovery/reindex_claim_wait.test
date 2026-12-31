@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 COPY (SELECT i AS id, 'doc ' || i AS body FROM range(5) t(i)) TO '${__TEST_DIR__}/rcw_1.parquet' (FORMAT parquet);
@@ -18,7 +18,7 @@ statement ok
 CREATE INDEX rcw_idx ON rcw_v USING inverted(id, body rcw_en);
 
 statement ok
-SET sdb_faults = 'pause_reindex_claimed';
+SET GLOBAL sdb_faults = 'pause_reindex_claimed';
 
 connection holder
 statement async ok
@@ -69,7 +69,7 @@ count
 1
 
 statement ok
-SET sdb_faults = '-pause_reindex_claimed';
+SET GLOBAL sdb_faults = '-pause_reindex_claimed';
 
 wait
 

@@ -739,10 +739,13 @@ size_t Drain(irs::analysis::Tokenizer& tokenizer,
 
 uint64_t Seed() { return EnvU64("TOKENIZER_FUZZ_SEED", 0x5EEDC0FFEEull); }
 
-std::vector<const Spec*> SelectedSpecs() {
+std::vector<const Spec*> SelectedSpecs(const Spec* family) {
   const char* only = std::getenv("TOKENIZER_FUZZ_ONLY");
   std::vector<const Spec*> out;
   for (const auto& spec : AllSpecs()) {
+    if (family && Family(spec) != Family(*family)) {
+      continue;
+    }
     if (only != nullptr && *only != '\0' &&
         spec.name.find(only) == std::string::npos) {
       continue;
@@ -767,6 +770,15 @@ std::vector<const Spec*> SelectedFamilies() {
   }
   return out;
 }
+
+INSTANTIATE_TEST_SUITE_P(Families, TokenizerVariants,
+                         testing::ValuesIn(EnvU64("TOKENIZER_FUZZ_SECONDS", 0)
+                                             ? std::vector<const Spec*>{nullptr}
+                                             : SelectedFamilies()),
+                         [](const testing::TestParamInfo<const Spec*>& info) {
+                           return std::string{info.param ? Family(*info.param)
+                                                         : "all"};
+                         });
 
 size_t ValueBudget(const Spec& spec, size_t base) {
   return std::max<size_t>(16, base / std::max<uint32_t>(1, spec.cost));

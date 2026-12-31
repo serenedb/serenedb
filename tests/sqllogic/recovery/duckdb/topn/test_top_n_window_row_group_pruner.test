@@ -18,7 +18,7 @@ statement ok
 INSERT INTO db.public.t SELECT 1,i FROM range(8192) t(i)
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

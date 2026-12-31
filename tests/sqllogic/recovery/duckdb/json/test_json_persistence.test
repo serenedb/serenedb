@@ -20,7 +20,7 @@ JSON	{"duck": 42}
 JSON	{"goose": 43}
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -151,7 +151,7 @@ wait
 
 connection default
 statement ok
-SET sdb_faults = 'pause_job_after_statement';
+SET GLOBAL sdb_faults = 'pause_job_after_statement';
 
 
 connection runner
@@ -163,7 +163,7 @@ db error: ERROR: canceling statement due to user request
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_after_statement:parked';
+SET GLOBAL sdb_faults = '-pause_job_after_statement:parked';
 
 
 connection signal
@@ -176,7 +176,7 @@ t
 
 connection default
 statement ok
-SET sdb_faults = 'pause_job_after_statement:release';
+SET GLOBAL sdb_faults = 'pause_job_after_statement:release';
 
 
 connection runner
@@ -193,7 +193,7 @@ first
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_before_publish';
+SET GLOBAL sdb_faults = 'pause_commit_before_publish';
 
 
 connection runner
@@ -205,7 +205,7 @@ db error: ERROR: canceling statement due to user request
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_commit_before_publish:parked';
 
 
 connection signal
@@ -218,7 +218,7 @@ t
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_commit_before_publish:release';
 
 
 connection runner

@@ -814,7 +814,7 @@ SELECT * FROM db1.t
 def test_a_database_detached_and_attached_again_survives_a_restart(conv, tmp_path):
     out = convert_text(conv, tmp_path, REATTACH)
     assert sql_of(conv, out) == ["CREATE DATABASE db1;", "CREATE TABLE db1.public.t AS SELECT 42 AS i",
-                                 "SET sdb_faults = 'shutdown_on_packet';", "SELECT 1;", "SELECT 1;",
+                                 "SET GLOBAL sdb_faults = 'shutdown_on_packet';", "SELECT 1;", "SELECT 1;",
                                  "SELECT * FROM db1.public.t"]
     assert sql_of(conv, out, duck=True) == ["ATTACH '${__TEST_DIR__}/f.db' AS db1",
                                             "CREATE TABLE db1.main.t AS SELECT 42 AS i", "DETACH db1",
@@ -836,7 +836,7 @@ def test_after_a_restart_our_database_is_still_there(conv, tmp_path):
     out = convert_text(conv, tmp_path, "load __TEST_DIR__/main.db\n\nstatement ok\nATTACH '__TEST_DIR__/f.db' AS db1\n\n"
                                        "restart\n\nstatement ok\nATTACH '__TEST_DIR__/f.db' AS db1\n\nquery I\n"
                                        "SELECT 1\n----\n1\n")
-    assert sql_of(conv, out) == ["CREATE DATABASE db1;", "SET sdb_faults = 'shutdown_on_packet';", "SELECT 1;",
+    assert sql_of(conv, out) == ["CREATE DATABASE db1;", "SET GLOBAL sdb_faults = 'shutdown_on_packet';", "SELECT 1;",
                                  "SELECT 1;", "SELECT 1"]
     assert sql_of(conv, out, duck=True) == ["ATTACH '${__TEST_DIR__}/f.db' AS db1",
                                             "ATTACH '${__TEST_DIR__}/f.db' AS db1", "SELECT 1"]
@@ -1159,12 +1159,12 @@ def test_a_thread_count_the_test_sets_is_kept_and_a_verification_mode_dropped(co
 
 
 @pytest.mark.parametrize("sql,converted", [
-    ("SET debug_force_external=true", "SET sdb_faults = 'force_external'"),
-    ("PRAGMA debug_force_external='true';", "SET sdb_faults = 'force_external';"),
-    ("SET debug_force_external TO false", "SET sdb_faults = '-force_external'"),
-    ("RESET debug_force_external;", "SET sdb_faults = '-force_external';"),
-    ("SET debug_force_commit_failure=true;", "SET sdb_faults = 'catalog_append_fails';"),
-    ("SET debug_force_commit_failure=false;", "SET sdb_faults = '-catalog_append_fails';"),
+    ("SET debug_force_external=true", "SET GLOBAL sdb_faults = 'force_external'"),
+    ("PRAGMA debug_force_external='true';", "SET GLOBAL sdb_faults = 'force_external';"),
+    ("SET debug_force_external TO false", "SET GLOBAL sdb_faults = '-force_external'"),
+    ("RESET debug_force_external;", "SET GLOBAL sdb_faults = '-force_external';"),
+    ("SET debug_force_commit_failure=true;", "SET GLOBAL sdb_faults = 'catalog_append_fails';"),
+    ("SET debug_force_commit_failure=false;", "SET GLOBAL sdb_faults = '-catalog_append_fails';"),
 ])
 def test_a_forced_spill_or_failure_arms_the_fault_point_on_a_server_of_its_own(conv, tmp_path, sql, converted):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")

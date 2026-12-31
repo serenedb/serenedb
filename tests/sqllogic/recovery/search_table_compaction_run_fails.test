@@ -42,7 +42,7 @@ segments
 
 
 statement ok
-SET sdb_faults = 'SearchCompactionTask::compactUnsafe'
+SET GLOBAL sdb_faults = 'SearchCompactionTask::compactUnsafe'
 
 
 statement ok
@@ -61,7 +61,7 @@ segments
 
 
 statement ok
-SET sdb_faults = '-SearchCompactionTask::compactUnsafe'
+SET GLOBAL sdb_faults = '-SearchCompactionTask::compactUnsafe'
 
 
 query ok retry 480 backoff 250ms

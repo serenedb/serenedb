@@ -24,7 +24,7 @@ SELECT min(t), max(t) FROM constant_timetz;
 04:00:00-05	04:00:00-05
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

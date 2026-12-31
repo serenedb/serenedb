@@ -35,7 +35,7 @@ def server(tmp_path_factory):
 @pytest.mark.faults
 def test_connections_are_refused_when_no_random_cancel_key_can_be_drawn(server):
     with psycopg.connect(server.dsn(), autocommit=True) as admin:
-        admin.execute("SET sdb_faults = 'cancel_key_random_fails'")
+        admin.execute("SET GLOBAL sdb_faults = 'cancel_key_random_fails'")
         try:
             with pytest.raises(psycopg.OperationalError,
                                match="could not generate random cancel key"):
@@ -46,6 +46,6 @@ def test_connections_are_refused_when_no_random_cancel_key_can_be_drawn(server):
             assert refused.value.code == 500
             assert b"random_cancel_key_failed" in refused.value.read()
         finally:
-            admin.execute("RESET sdb_faults")
+            admin.execute("RESET GLOBAL sdb_faults")
     with psycopg.connect(server.dsn()) as conn:
         assert conn.execute("SELECT 1").fetchone() == (1,)

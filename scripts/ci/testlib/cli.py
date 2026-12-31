@@ -72,7 +72,7 @@ def parse_args(argv):
     ap.add_argument("--biglake", action="store_true",
                     help="run the iceberg tests against Google BigLake (needs BIGLAKE_* env)")
     ap.add_argument("--long-tests", action="store_true",
-                    help="also run the gtests too long for a PR run (SDB_LONG_TESTS)")
+                    help="also run the cases too long for a PR run (SDB_LONG_TESTS)")
     ap.add_argument("--fuzz-seconds", type=float, default=300.0,
                     help="time budget of each sqlsmith and cancellation unit")
     ap.add_argument("--stress-profile", default="smoke", help="tests/drivers/stress profile")
@@ -183,6 +183,7 @@ def parse_args(argv):
 
 
 def build_units(ctx, args, suites, skips):
+    sqllogic.prepare_tests(ctx, args, suites)
     units = []
     if "sqllogic" in suites or "internet" in suites:
         units += [u for u in sqllogic.sqllogic_units(ctx, args, skips) if u.suite in suites]
@@ -266,7 +267,7 @@ class ChangedTests:
             for uid in uids:
                 (self.globs if "*" in uid else self.ids)[uid].add(name)
         if compiled and name.startswith("third_party/croaring/tests/") and name.endswith((".c", ".cpp")):
-            self.ids[f"croaring:{parts[-1].rsplit('.', 1)[0]}"].add(name)
+            self.globs[f"gtest:croaring-tests:Croaring_{parts[-1].rsplit('.', 1)[0]}.*"].add(name)
             return
         if not compiled or not name.endswith(CPP_SOURCES):
             return

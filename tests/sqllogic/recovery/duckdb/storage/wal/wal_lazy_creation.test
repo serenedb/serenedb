@@ -17,7 +17,7 @@ statement ok
 INSERT INTO attach_no_wal.public.integers FROM range(10000);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

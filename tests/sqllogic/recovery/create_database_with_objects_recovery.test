@@ -41,7 +41,7 @@ INSERT INTO cdo_db.cdo_s.cdo_t VALUES (3, 'three');
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

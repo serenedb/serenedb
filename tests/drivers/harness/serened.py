@@ -79,6 +79,17 @@ def pg_startup_reachable(host, port, user="postgres", database="postgres", timeo
         s.close()
 
 
+def wait_ready(proc, port, ports, ready, timeout):
+    deadline = time.monotonic() + timeout
+    delay = 0.01
+    while time.monotonic() < deadline and proc.poll() is None:
+        if ready("127.0.0.1", port) and listens_on(proc.pid, ports):
+            return True
+        time.sleep(delay)
+        delay = min(delay * 2, 0.1)
+    return False
+
+
 class ServerLog:
     def __init__(self, path):
         self.path = str(path)
@@ -158,18 +169,15 @@ class Serened:
             self.argv(), stdout=out, stderr=subprocess.STDOUT,
             start_new_session=True, env=self.env,
         )
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            rc = self.proc.poll()
-            if rc is not None:
-                self.last_exit = rc
-                raise RuntimeError(
-                    f"serened exited {rc} during startup; log tail:\n"
-                    + (self.log.tail(0)[-2000:] if self.log else "(no log)")
-                )
-            if self.ready("127.0.0.1", self.port) and listens_on(self.proc.pid, self.ports):
-                return self
-            time.sleep(0.3)
+        if wait_ready(self.proc, self.port, self.ports, self.ready, timeout):
+            return self
+        rc = self.proc.poll()
+        if rc is not None:
+            self.last_exit = rc
+            raise RuntimeError(
+                f"serened exited {rc} during startup; log tail:\n"
+                + (self.log.tail(0)[-2000:] if self.log else "(no log)")
+            )
         self.kill()
         raise RuntimeError(
             f"serened did not come up in {timeout}s on port {self.port}; log tail:\n"

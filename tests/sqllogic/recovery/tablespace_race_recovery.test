@@ -7,7 +7,7 @@ control substitution on
 # tablespace can be used again at once.
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -24,7 +24,7 @@ CREATE TABLESPACE leaving LOCATION '${__TEST_DIR__}/leaving';
 
 
 statement ok
-SET sdb_faults = 'pause_commit_in_gate';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate';
 
 
 connection dropper
@@ -36,7 +36,7 @@ db error: ERROR: could not serialize access due to concurrent update of "contest
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_in_gate:parked';
+SET GLOBAL sdb_faults = '-pause_commit_in_gate:parked';
 
 
 connection default
@@ -46,7 +46,7 @@ CREATE TABLE placed (id INT, body TEXT) TABLESPACE contested;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_in_gate:release';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate:release';
 
 
 connection dropper
@@ -71,7 +71,7 @@ db error: ERROR: tablespace "contested" is not empty
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_in_gate';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate';
 
 
 connection dropper
@@ -83,7 +83,7 @@ db error: ERROR: could not serialize access due to concurrent update of "leaving
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_in_gate:parked';
+SET GLOBAL sdb_faults = '-pause_commit_in_gate:parked';
 
 
 connection default
@@ -93,7 +93,7 @@ CREATE DATABASE late_db TABLESPACE leaving;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_in_gate:release';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate:release';
 
 
 connection dropper
@@ -126,7 +126,7 @@ CREATE VIEW notes AS SELECT * FROM read_parquet('${__TEST_DIR__}/race_notes.parq
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_in_gate';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate';
 
 
 connection dropper
@@ -138,7 +138,7 @@ db error: ERROR: could not serialize access due to concurrent update of "leaving
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_in_gate:parked';
+SET GLOBAL sdb_faults = '-pause_commit_in_gate:parked';
 
 
 connection default
@@ -148,7 +148,7 @@ CREATE INDEX notes_idx ON notes USING inverted(id, body race_english) TABLESPACE
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_in_gate:release';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate:release';
 
 
 connection dropper
@@ -362,7 +362,7 @@ DROP TABLESPACE recreated;
 
 connection default
 statement ok
-SET sdb_faults = 'catalog_append_fails';
+SET GLOBAL sdb_faults = 'catalog_append_fails';
 
 
 connection default
@@ -374,7 +374,7 @@ db error: ERROR: catalog WAL: could not append the transaction
 
 connection default
 statement ok
-SET sdb_faults = '-catalog_append_fails';
+SET GLOBAL sdb_faults = '-catalog_append_fails';
 
 
 connection holder

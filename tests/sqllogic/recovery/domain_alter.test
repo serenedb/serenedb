@@ -22,7 +22,7 @@ statement ok
 ALTER DOMAIN d_alt SET DEFAULT 7;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;
@@ -70,7 +70,7 @@ CHECKPOINT;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_crash
 query error connection closed

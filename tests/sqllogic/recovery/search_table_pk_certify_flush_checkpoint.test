@@ -1,5 +1,5 @@
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -7,7 +7,7 @@ CREATE TABLE pkfc(i INTEGER PRIMARY KEY, t TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
-SET sdb_faults = 'search_commit_prepared';
+SET GLOBAL sdb_faults = 'search_commit_prepared';
 
 
 connection writer
@@ -20,7 +20,7 @@ DETAIL: Key (i)=(9) already exists.
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_prepared:parked';
+SET GLOBAL sdb_faults = '-search_commit_prepared:parked';
 
 
 connection other
@@ -40,14 +40,14 @@ CHECKPOINT;
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_prepared:release';
+SET GLOBAL sdb_faults = 'search_commit_prepared:release';
 
 
 wait
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

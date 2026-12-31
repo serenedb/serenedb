@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -14,7 +14,7 @@ INSERT INTO commit_fail_docs SELECT i, 'm' || (i % 7) FROM range(500) t(i);
 
 
 statement ok
-SET sdb_faults = 'search_feed_pending_fails';
+SET GLOBAL sdb_faults = 'search_feed_pending_fails';
 
 
 statement error intentional debug error
@@ -22,7 +22,7 @@ INSERT INTO commit_fail_docs SELECT i, 'late' FROM range(500, 600) t(i);
 
 
 statement ok
-SET sdb_faults = '-search_feed_pending_fails';
+SET GLOBAL sdb_faults = '-search_feed_pending_fails';
 
 
 statement ok
@@ -45,7 +45,7 @@ CHECKPOINT;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

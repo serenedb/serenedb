@@ -172,7 +172,8 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
              unit("gtest:serenedb-tests:batch:Else.Fails+0", members=("gtest:serenedb-tests:Else.Fails",)),
              unit("gtest:re2-tests:batch:Search.Literal+1",
                   members=("gtest:re2-tests:Search.Literal", "gtest:re2-tests:Set.Unanchored")),
-             unit("croaring:toplevel_unit"), unit("croaring:cpp_unit")]
+             unit("gtest:croaring-tests:Croaring_toplevel_unit.iterator"),
+             unit("gtest:croaring-tests:Croaring_cpp_unit.iterator")]
     files = {"tests/server/plain_test.cpp": "TEST(Plain, Works) {}\nTEST_P(Param, Runs) {}\n"
                                             "TYPED_TEST(Typed, Holds) {}\n",
              "third_party/re2/re2/testing/search_test.cc": "TEST(Search, Literal) {}\n",
@@ -180,7 +181,7 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
     _, tests = changed(monkeypatch, tmp_path, files, units)
     assert tests == {"gtest:serenedb-tests:Plain.Works", "gtest:serenedb-tests:Each/Param.Runs/0",
                      "gtest:serenedb-tests:Typed/1.Holds", "gtest:re2-tests:Search.Literal",
-                     "croaring:toplevel_unit"}
+                     "gtest:croaring-tests:Croaring_toplevel_unit.iterator"}
     picked, _ = changed(monkeypatch, tmp_path, files, units, compiled=False)
     assert picked == []
 
@@ -188,12 +189,12 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
 @pytest.mark.parametrize("config,args,targets", [
     ("perf", [], "serenedb"),
     ("bench", [], "serenedb"),
-    ("dev", [], "serenedb croaring-tests"),
+    ("dev", [], "serenedb"),
     ("asan", ["--suite", "sqllogic", "--suite", "gtest", "--changed", "origin/main"], "serenedb"),
     ("tsan", ["--suite", "gtest", "--suite", "croaring", "--suite", "sqlsmith"],
-     "serenedb croaring-tests"),
+     "serenedb"),
 ])
-def test_a_build_makes_only_the_binaries_of_the_suites_it_tests(config, args, targets):
+def test_every_suite_builds_the_same_binary(config, args, targets):
     script = 'source scripts/ci/config.sh && sdb_config "$@" && echo "${TARGETS[*]}"'
     res = subprocess.run(["bash", "-c", script, "config.sh", config, *args], cwd=ROOT,
                          capture_output=True, text=True, check=True)
@@ -269,15 +270,88 @@ def test_test_durations_below_the_clock_resolution_are_not_zero():
     assert results["A.b"][1] > 0
 
 
-def test_an_untimed_gtest_runs_alone_and_timed_ones_batch(monkeypatch):
+def test_a_bitmap_printed_without_a_newline_does_not_hide_the_gtest_result():
+    results, unfinished = gtest.parse_log(
+        "[ RUN      ] A.b\n[       OK ] Other.test (4 ms)\n{1,2,3,1000}[       OK ] A.b (1 ms)\n")
+    assert results == {"A.b": (PASSED, 0.001)}
+    assert not unfinished
+
+
+def test_untimed_gtests_batch_and_filters_apply_to_each_member(monkeypatch):
     timing = Timing({"gtest:b:A.timed": 1.0, "gtest:b:B.timed": 1.0})
     ctx = SimpleNamespace(timing=timing, skips=[], timeout_floor=180.0,
                           config=SimpleNamespace(slowdown=1.0),
                           build=SimpleNamespace(bin=lambda name: Path("/bin") / name), base_env={})
     monkeypatch.setattr(gtest, "list_tests", lambda *args: ["A.timed", "B.timed", "C.new", "D.new"])
-    units = gtest.GtestBinary(ctx, "b", "b-test").units([])
-    assert [u.members for u in units] == [("gtest:b:A.timed", "gtest:b:B.timed"), ("gtest:b:C.new",),
-                                          ("gtest:b:D.new",)]
+    binary = gtest.GtestBinary(ctx, "b", "b-test")
+    [batch] = binary.units([])
+    assert batch.members == ("gtest:b:A.timed", "gtest:b:B.timed", "gtest:b:C.new", "gtest:b:D.new")
+    args = SimpleNamespace(test=["gtest:b:*.new"], exclude=["*:C.*"])
+    [batch] = binary.units([], args)
+    assert batch.members == ("gtest:b:D.new",)
+
+
+def test_batches_balance_measured_cost_and_keep_parallel_or_long_tests_separate(monkeypatch):
+    cases = [(name, cost, 180) for name, cost in zip("abcde", [9, 8, 2, 1, 25])]
+    cases.append(("Seeds/PgCopyInStreamRound.ConcurrentReaders/0", 1, 180))
+    batches = list(gtest.batches(cases, 10))
+    assert sorted(sum(c[1] for c in batch) for batch in batches) == [1, 10, 10, 25]
+    assert sorted(c for batch in batches for c in batch) == sorted(cases)
+    monkeypatch.setattr(gtest, "BATCH_MAX", 2)
+    assert sorted(map(len, gtest.batches([(str(i), 0.1, 180) for i in range(5)], 10))) == [1, 2, 2]
+
+
+def test_test_generation_runs_once_for_shared_roots_and_skips_an_explicit_static_file(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic" / "generators"
+    for root in ("sdb", "any/pg", "recovery", "pg", "duck"):
+        (base / root).mkdir(parents=True)
+        (base / root / "a.py").touch()
+    commands = []
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda cmd, **_: commands.append(Path(cmd[3]).relative_to(base)))
+    ctx = SimpleNamespace(root=tmp_path, build=SimpleNamespace(fault_injection=True))
+    suites = ["sqllogic", "postgres", "recovery", "internet"]
+    sqllogic.prepare_tests(ctx, SimpleNamespace(test=["sqllogic:*:sdb/a.test"]), suites)
+    assert not commands
+    sqllogic.prepare_tests(ctx, SimpleNamespace(test=[]), suites)
+    assert list(map(str, commands)) == ["any/pg/a.py", "pg/a.py", "recovery/a.py", "sdb/a.py"]
+
+
+def test_session_faults_share_servers_only_in_builds_with_fault_injection(tmp_path):
+    base = tmp_path / "tests" / "sqllogic" / "sdb"
+    (base / "faults").mkdir(parents=True)
+    (base / "faults" / "a.test").write_text("statement ok\nSET SESSION sdb_faults = 'point'\n")
+    (base / "b.test").write_text("statement ok\nSELECT 1\n")
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None, fault_injection=False))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
+    for enabled in (False, True):
+        ctx.build.fault_injection = enabled
+        expected = {"sdb/b.test"}
+        if enabled:
+            expected.add("sdb/faults/a.test")
+        units = sqllogic.sqllogic_units(ctx, args, [])
+        assert {u.id for u in units} == {f"sqllogic:{e}:{f}" for f in expected for e in sqllogic.ENGINES}
+        assert all(u.shared == ("servers",) for u in units)
+        assert set(fuzz._cancellable_files(ctx)) == expected
+
+
+def test_startup_wait_checks_the_process_and_all_listeners(monkeypatch):
+    import serened
+
+    elapsed = []
+    monkeypatch.setattr(serened, "time", SimpleNamespace(monotonic=lambda: sum(elapsed), sleep=elapsed.append))
+    process = SimpleNamespace(pid=42, poll=lambda: None)
+    listeners = []
+    monkeypatch.setattr(serened, "listens_on", lambda pid, ports: listeners.append((pid, ports)) or len(elapsed) > 2)
+
+    def ready(host, port):
+        return len(elapsed) >= 2
+
+    assert serened.wait_ready(process, 123, [123, 124], ready, 1)
+    assert elapsed == [0.01, 0.02, 0.04]
+    assert listeners == [(42, [123, 124])] * 2
+    process.poll = lambda: 1
+    assert not serened.wait_ready(process, 123, [123], ready, 1)
 
 
 def test_an_inference_test_waits_for_the_shared_model_server(monkeypatch, tmp_path):
@@ -322,6 +396,7 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
                        ("unnamed.test", "statement error\n  create secret (TYPE s3)\n"),
                        ("drop.test", "statement ok\nDROP TEMPORARY SECRET s\n"),
                        ("set.test", "statement ok\nset global threads = 1\n"),
+                       ("verify.test", "statement ok\nSET GLOBAL debug_verification = true\n"),
                        ("reset.test", "statement ok\nRESET GLOBAL threads\n"),
                        ("show.test", "query\nSHOW ALL;\n----\n")):
         (base / name).write_text(text)
@@ -332,6 +407,7 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
     units = sqllogic.sqllogic_units(ctx, args, [])
     assert {u.id.rsplit("/", 1)[1] for u in units if u.shared} == {"session.test", "bootstrap.test"}
     assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
+    assert set(fuzz._cancellable_files(ctx)) == {"sdb/session.test", "sdb/bootstrap.test"}
 
 
 @pytest.mark.parametrize(("build_dir", "server_of_set"), [(None, "running"), (Path("/usr"), "own")])
@@ -850,37 +926,29 @@ def test_select_suites_fuzzes_with_sqlsmith_when_the_engine_changes(capsys, sqls
     assert capsys.readouterr().out.strip() == base + (" --suite sqlsmith" if sqlsmith else "")
 
 
-def test_every_croaring_test_binary_is_a_unit_unless_skipped(tmp_path):
-    tests = tmp_path / "bin" / "croaring-tests"
-    tests.mkdir(parents=True)
-    for name in ("toplevel_unit", "cpp_unit", "threads_unit"):
-        (tests / name).write_text("")
+def test_croaring_uses_gtest_filters_and_runs_in_its_data_directory(monkeypatch, tmp_path):
+    binary = tmp_path / "bin" / "serenedb"
+    binary.parent.mkdir()
+    binary.touch()
     ctx = SimpleNamespace(
-        build=SimpleNamespace(croaring_tests=True, bin=lambda name: tmp_path / "bin" / name),
-        timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[])
-    skips = [SimpleNamespace(pattern="croaring:threads_unit", kind="issue", reason="flaky")]
-    units = gtest.croaring_units(ctx, None, skips)
-    assert [u.id for u in units] == ["croaring:cpp_unit", "croaring:toplevel_unit"]
-    assert [uid for uid, _ in ctx.skips] == ["croaring:threads_unit"]
-    ctx.build.croaring_tests = False
-    assert gtest.croaring_units(ctx, None, skips) == []
-
-
-def test_croaring_tests_run_in_the_croaring_checkout_where_their_data_paths_lead(tmp_path):
-    tests = tmp_path / "build" / "bin" / "croaring-tests"
-    tests.mkdir(parents=True)
-    (tests / "format_portability_unit").write_text("")
-    ctx = SimpleNamespace(
-        root=tmp_path / "src",
-        build=SimpleNamespace(croaring_tests=True, bin=lambda name: tmp_path / "build" / "bin" / name),
-        timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[])
-    [unit] = gtest.croaring_units(ctx, None, [])
+        root=tmp_path, build=SimpleNamespace(gtests=True, bin=lambda name: binary.parent / name),
+        timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[], base_env={})
+    monkeypatch.setattr(gtest, "list_tests", lambda *_: ["Croaring_cpp_unit.iterator", "Croaring_threads_unit.example"])
+    skips = [SimpleNamespace(pattern="gtest:croaring-tests:Croaring_threads_unit.*", kind="issue", reason="flaky")]
+    [unit] = gtest.croaring_units(ctx, None, skips)
+    assert [uid for uid, _ in ctx.skips] == ["gtest:croaring-tests:Croaring_threads_unit.example"]
     assert unit.fixtures == ("svc:resources/croaring",)
-    calls = []
-    r = SimpleNamespace(tmp=tmp_path / "tmp", outcome=lambda res: res,
-                        exec=lambda argv, cwd: calls.append((argv, cwd)) or "ran")
-    assert unit.run(r) == "ran"
-    assert calls == [([str(tests / "format_portability_unit")], tmp_path / "src" / "third_party" / "croaring")]
+
+    def run(argv, *, cwd, log, env):
+        assert argv == [str(binary), "croaring-test", "--gtest_filter=Croaring_cpp_unit.iterator"]
+        assert cwd == tmp_path / "third_party" / "croaring"
+        log.write_text("[ RUN      ] Croaring_cpp_unit.iterator\n[       OK ] Croaring_cpp_unit.iterator (10 ms)\n")
+        return SimpleNamespace(stuck=False, returncode=0)
+
+    result = unit.run(SimpleNamespace(dir=tmp_path, exec=run, env={}, outcome=lambda *a, **k: scheduler.Outcome(PASSED)))
+    assert result.members == {"gtest:croaring-tests:Croaring_cpp_unit.iterator": (PASSED, 0.01, "")}
+    ctx.build.gtests = False
+    assert gtest.croaring_units(ctx, None, skips) == []
 
 
 def test_the_iresearch_gtests_read_the_test_resources_the_run_checks_out(monkeypatch, tmp_path):

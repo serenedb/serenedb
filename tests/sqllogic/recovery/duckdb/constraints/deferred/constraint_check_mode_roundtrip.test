@@ -12,7 +12,7 @@ CREATE TABLE keys_deferred (i INTEGER, j INTEGER, PRIMARY KEY (i) DEFERRED, UNIQ
 loop cycle 0 2
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error
 SELECT 1;

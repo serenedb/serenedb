@@ -21,7 +21,7 @@ INSERT INTO stc_orders VALUES (1), (2);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_before_publish';
+SET GLOBAL sdb_faults = 'pause_commit_before_publish';
 
 
 connection writer
@@ -31,7 +31,7 @@ COMMIT;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_commit_before_publish:parked';
 
 
 connection default
@@ -41,7 +41,7 @@ SELECT pg_sleep(1.5 * ${SDB_SLOWDOWN});
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_commit_before_publish:release';
 
 
 connection writer

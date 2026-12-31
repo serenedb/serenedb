@@ -58,7 +58,7 @@ statement ok
 UPDATE chain_t SET b = 'r1upd_' || a WHERE a >= 1000 AND a < 1500;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;
@@ -89,7 +89,7 @@ UPDATE chain_t SET b = 'r2upd_' || a WHERE a >= 4000 AND a < 4500;
 
 connection r2
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r2
 query error connection closed
@@ -121,7 +121,7 @@ UPDATE chain_t SET b = 'r3upd_' || a WHERE a >= 7000 AND a < 7500;
 
 connection r3
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r3
 query error connection closed
@@ -153,7 +153,7 @@ UPDATE chain_t SET b = 'r4upd_' || a WHERE a >= 10000 AND a < 10500;
 
 connection r4
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection r4
 query error connection closed

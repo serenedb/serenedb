@@ -16,7 +16,7 @@ VACUUM (FLUSH_TABLE) pk_race;
 
 
 statement ok
-SET sdb_faults = 'search_commit_prepared';
+SET GLOBAL sdb_faults = 'search_commit_prepared';
 
 
 # Nothing holds key 9 when this one looks.
@@ -30,7 +30,7 @@ DETAIL: Key (i)=(9) already exists.
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_prepared:parked';
+SET GLOBAL sdb_faults = '-search_commit_prepared:parked';
 
 
 # ... but somebody takes it before the parked one reaches the commit lock.
@@ -41,7 +41,7 @@ INSERT INTO pk_race VALUES (9, 'winner');
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_prepared:release';
+SET GLOBAL sdb_faults = 'search_commit_prepared:release';
 
 
 wait
@@ -76,7 +76,7 @@ VACUUM (FLUSH_TABLE) pk_gone;
 
 
 statement ok
-SET sdb_faults = 'search_commit_prepared';
+SET GLOBAL sdb_faults = 'search_commit_prepared';
 
 
 connection writer
@@ -88,7 +88,7 @@ db error: ERROR: could not serialize access due to concurrent update
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_prepared:parked';
+SET GLOBAL sdb_faults = '-search_commit_prepared:parked';
 
 
 connection other
@@ -98,7 +98,7 @@ DELETE FROM pk_gone WHERE i = 5;
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_prepared:release';
+SET GLOBAL sdb_faults = 'search_commit_prepared:release';
 
 
 wait
@@ -132,7 +132,7 @@ VACUUM (FLUSH_TABLE) pk_both;
 
 
 statement ok
-SET sdb_faults = 'search_commit_prepared';
+SET GLOBAL sdb_faults = 'search_commit_prepared';
 
 
 connection writer
@@ -144,7 +144,7 @@ db error: ERROR: could not serialize access due to concurrent update
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_prepared:parked';
+SET GLOBAL sdb_faults = '-search_commit_prepared:parked';
 
 
 connection other
@@ -154,7 +154,7 @@ UPDATE pk_both SET n = 100 WHERE i = 1;
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_prepared:release';
+SET GLOBAL sdb_faults = 'search_commit_prepared:release';
 
 
 wait
@@ -172,4 +172,4 @@ i	n
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

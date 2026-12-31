@@ -86,7 +86,7 @@ mgr_r	mgr_m	mgr_a1	f	t	t
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

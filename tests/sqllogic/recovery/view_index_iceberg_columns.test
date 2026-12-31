@@ -71,7 +71,7 @@ CREATE INDEX restarted_nested_maps_i ON restarted_nested_maps USING inverted(id)
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -106,7 +106,7 @@ CHECKPOINT;
 
 connection restarted
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection restarted

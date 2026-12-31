@@ -32,7 +32,7 @@ while IFS= read -r f; do
 		;;
 	esac
 	case "$f" in
-	third_party/croaring | third_party/croaring/* | third_party/cmocka | third_party/cmocka/* | \
+	third_party/croaring | third_party/croaring/* | \
 		third_party/CMakeLists.txt)
 		croaring=true
 		;;

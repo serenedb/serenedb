@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE visits AS SELECT i % 20000 AS page, i % 7 AS length FROM range(100000) t(i);
 
 statement ok
-SET sdb_faults = 'evict_taken_groups';
+SET GLOBAL sdb_faults = 'evict_taken_groups';
 
 foreach threads 2 8
 
@@ -31,4 +31,4 @@ groups	incomplete
 endloop
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

@@ -7,7 +7,7 @@ WITH (compaction_interval = 0);
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -59,7 +59,7 @@ CHECKPOINT;
 
 
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish';
 
 
 statement ok
@@ -67,7 +67,7 @@ ALTER TABLE buc SET (compaction_interval = 10);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_compact_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_search_compact_before_publish:parked';
 
 
 statement ok
@@ -75,7 +75,7 @@ ALTER TABLE buc SET (compaction_interval = 0);
 
 
 statement ok
-SET sdb_faults = 'search_compaction_before_selection';
+SET GLOBAL sdb_faults = 'search_compaction_before_selection';
 
 
 connection vacuum
@@ -85,12 +85,12 @@ VACUUM (COMPACT_TABLE) buc;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_compaction_before_selection:parked';
+SET GLOBAL sdb_faults = '-search_compaction_before_selection:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_backfill_floor_retry';
+SET GLOBAL sdb_faults = 'pause_search_backfill_floor_retry';
 
 
 connection build
@@ -100,17 +100,17 @@ CREATE INDEX buc_idx ON buc USING inverted (body);
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_backfill_floor_retry:parked';
+SET GLOBAL sdb_faults = '-pause_search_backfill_floor_retry:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish:release';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_backfill_floor_retry:release';
+SET GLOBAL sdb_faults = 'pause_search_backfill_floor_retry:release';
 
 
 connection build
@@ -120,7 +120,7 @@ SELECT 1;
 
 connection default
 statement ok
-SET sdb_faults = 'search_compaction_before_selection:release';
+SET GLOBAL sdb_faults = 'search_compaction_before_selection:release';
 
 
 wait

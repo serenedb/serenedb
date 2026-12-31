@@ -25,7 +25,7 @@ statement ok
 INSERT INTO srr_log SELECT CASE WHEN i % 9 = 0 THEN NULL ELSE i % 4 END, TIMESTAMP '2026-01-01' + to_seconds(i) FROM range(300) t(i);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -17,7 +17,7 @@ INSERT INTO tbr VALUES (1, '\x5c783431'::bytea), (2, '\x41'::bytea);
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

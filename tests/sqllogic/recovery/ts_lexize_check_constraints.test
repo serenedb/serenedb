@@ -37,7 +37,7 @@ ALTER TABLE lxc_checked ADD COLUMN extra INT;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

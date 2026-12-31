@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE cct (id BIGINT, body TEXT)
@@ -32,7 +32,7 @@ n
 
 connection default
 statement ok
-SET sdb_faults = 'pause_checkpoint';
+SET GLOBAL sdb_faults = 'pause_checkpoint';
 
 connection checkpointer
 statement async ok
@@ -40,7 +40,7 @@ CHECKPOINT;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_checkpoint:parked';
+SET GLOBAL sdb_faults = '-pause_checkpoint:parked';
 
 connection writer
 statement ok
@@ -48,7 +48,7 @@ INSERT INTO cct VALUES (3, 'c');
 
 connection default
 statement ok
-SET sdb_faults = 'pause_checkpoint:release';
+SET GLOBAL sdb_faults = 'pause_checkpoint:release';
 
 connection writer
 statement ok
@@ -82,7 +82,7 @@ INSERT INTO cct VALUES (6, 'f');
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection default
 statement error connection closed
@@ -109,7 +109,7 @@ INSERT INTO cct VALUES (8, 'h');
 
 connection after_crash
 statement ok
-SET sdb_faults = 'checkpoint_abort_before_header';
+SET GLOBAL sdb_faults = 'checkpoint_abort_before_header';
 
 connection after_crash
 statement error
@@ -120,7 +120,7 @@ db error: ERROR: Checkpoint failed for database<slt:ignore>
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_crash
 statement error connection closed

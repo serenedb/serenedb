@@ -2,7 +2,7 @@ control substitution on
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -14,7 +14,7 @@ CREATE JOB jsi_dropped AFTER 1 HOUR AS 'INSERT INTO jsi_log VALUES (1); INSERT I
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_statement';
+SET GLOBAL sdb_faults = 'pause_job_after_statement';
 
 
 connection runner
@@ -24,7 +24,7 @@ EXECUTE JOB jsi_dropped;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_after_statement:parked';
+SET GLOBAL sdb_faults = '-pause_job_after_statement:parked';
 
 
 connection default
@@ -34,7 +34,7 @@ DROP JOB jsi_dropped;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_job_after_statement:release';
+SET GLOBAL sdb_faults = 'pause_job_after_statement:release';
 
 
 connection runner
@@ -69,7 +69,7 @@ CREATE JOB jsi_replaced AFTER 1 HOUR AS 'INSERT INTO jsi_log VALUES (10); INSERT
 
 connection default
 statement ok
-SET sdb_faults = 'pause_job_after_statement';
+SET GLOBAL sdb_faults = 'pause_job_after_statement';
 
 
 connection runner
@@ -79,7 +79,7 @@ EXECUTE JOB jsi_replaced;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_after_statement:parked';
+SET GLOBAL sdb_faults = '-pause_job_after_statement:parked';
 
 
 connection default
@@ -89,7 +89,7 @@ CREATE OR REPLACE JOB jsi_replaced AFTER 1 HOUR AS 'INSERT INTO jsi_log VALUES (
 
 connection default
 statement ok
-SET sdb_faults = 'pause_job_after_statement:release';
+SET GLOBAL sdb_faults = 'pause_job_after_statement:release';
 
 
 connection runner
@@ -98,7 +98,7 @@ wait
 
 connection default
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection default
@@ -136,7 +136,7 @@ CREATE JOB jsi_altered AFTER 1 HOUR AS 'INSERT INTO jsi_log VALUES (30); INSERT 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_job_after_statement';
+SET GLOBAL sdb_faults = 'pause_job_after_statement';
 
 
 connection runner
@@ -146,7 +146,7 @@ EXECUTE JOB jsi_altered;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_after_statement:parked';
+SET GLOBAL sdb_faults = '-pause_job_after_statement:parked';
 
 
 connection default
@@ -161,7 +161,7 @@ ALTER JOB jsi_altered RENAME TO jsi_altered_renamed;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_job_after_statement:release';
+SET GLOBAL sdb_faults = 'pause_job_after_statement:release';
 
 
 connection runner
@@ -192,7 +192,7 @@ DELETE FROM jsi_log;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_job_after_statement';
+SET GLOBAL sdb_faults = 'pause_job_after_statement';
 
 
 connection default
@@ -202,7 +202,7 @@ CREATE JOB jsi_scheduled AFTER 1 SECOND AS 'INSERT INTO jsi_log VALUES (40); INS
 
 connection default
 statement ok retry 80 backoff 250ms
-SET sdb_faults = '-pause_job_after_statement:parked';
+SET GLOBAL sdb_faults = '-pause_job_after_statement:parked';
 
 
 connection default
@@ -212,7 +212,7 @@ DROP JOB jsi_scheduled;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_job_after_statement:release';
+SET GLOBAL sdb_faults = 'pause_job_after_statement:release';
 
 
 connection default
@@ -225,7 +225,7 @@ schedule	f	canceling statement due to user request
 
 connection default
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection default

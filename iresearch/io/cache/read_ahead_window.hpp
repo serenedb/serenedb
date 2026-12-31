@@ -182,7 +182,7 @@ class ReadAheadWindow {
   }
   void Land(const InputFile& file, idx_t at) noexcept {
     StartOver(at);
-    if (file.IsMapped() && !file.IsResident(at, 1)) {
+    if (at < stop && file.IsMapped() && !file.IsResident(at, 1)) {
       Ask(file, Next(at, InputFile::MAX_HINT, 0));
     }
   }

@@ -29,6 +29,7 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "server/catalog/tokenizer/config.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/server/catalog/tokenizer/bound_config.hpp"
@@ -133,15 +134,43 @@ TEST(TokenizerFuzz, EverySpecConstructsAndDeclaresSaneTraits) {
   }
 }
 
-TEST(TokenizerFuzz, EdgeCases) {
-  for (const auto* spec : SelectedSpecs()) {
+TEST(TokenizerFuzz, GeoJsonRingOrientationSelectsTheCoveredRegion) {
+  using irs::analysis::GeoJsonTokenizer;
+  constexpr std::string_view kClockwise =
+    R"({"type":"Polygon","coordinates":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]})";
+  for (const auto& spec : AllSpecs()) {
+    if (Family(spec) != "geojson" ||
+        spec.input != duckdb::LogicalTypeId::VARCHAR) {
+      continue;
+    }
+    const auto geo = std::get<GeoJsonTokenizer::Options>(spec.config().config);
+    if (geo.type != GeoJsonTokenizer::Type::Shape) {
+      continue;
+    }
+    SCOPED_TRACE(spec.name);
+    GeoJsonTokenizer tokenizer{geo};
+    const auto square =
+      AnalyzeValue(tokenizer, kGeoJsonSquare, irs::TokenLayout::Terms);
+    const auto outside =
+      AnalyzeValue(tokenizer, kClockwise, irs::TokenLayout::Terms);
+    ASSERT_TRUE(square.ok);
+    ASSERT_TRUE(outside.ok);
+    EXPECT_FALSE(square.tokens.empty());
+    EXPECT_NE(square.tokens, outside.tokens);
+    const size_t hemisphere = size_t{3} << (2 * geo.options.min_level);
+    EXPECT_GT(outside.tokens.size(), hemisphere);
+  }
+}
+
+TEST_P(TokenizerVariants, EdgeCases) {
+  for (const auto* spec : SelectedSpecs(GetParam())) {
     SCOPED_TRACE(spec->name);
     const auto values = SpecCorpus(*spec, Seed(), 0);
     ASSERT_NO_FATAL_FAILURE(CheckSpec(*spec, values));
   }
 }
 
-TEST(TokenizerFuzz, Mutation) {
+TEST_P(TokenizerVariants, Mutation) {
   const auto iters = static_cast<size_t>(EnvU64("TOKENIZER_FUZZ_ITERS", 4096));
   const auto seconds = static_cast<double>(EnvU64("TOKENIZER_FUZZ_SECONDS", 0));
   const auto seed = Seed();
@@ -151,7 +180,7 @@ TEST(TokenizerFuzz, Mutation) {
   size_t total_classes = 0;
   size_t total_bytes = 0;
 
-  for (const auto* spec : SelectedSpecs()) {
+  for (const auto* spec : SelectedSpecs(GetParam())) {
     SCOPED_TRACE(testing::Message() << spec->name << " seed=" << seed);
     Probe probe{*spec};
     ASSERT_TRUE(probe.valid()) << spec->name;
@@ -207,10 +236,10 @@ TEST(TokenizerFuzz, Mutation) {
     total_inputs, total_bytes >> 20, total_classes, Seconds(start));
 }
 
-TEST(TokenizerFuzz, BlockFillMatchesPerValue) {
+TEST_P(TokenizerVariants, BlockFillMatchesPerValue) {
   const auto count =
     static_cast<size_t>(EnvU64("TOKENIZER_FUZZ_BLOCK_VALUES", 128));
-  for (const auto* spec : SelectedSpecs()) {
+  for (const auto* spec : SelectedSpecs(GetParam())) {
     SCOPED_TRACE(testing::Message() << spec->name << " seed=" << Seed());
     const auto values =
       SpecCorpus(*spec, Seed() ^ 0x9E3779B9ull, ValueBudget(*spec, count));
@@ -360,10 +389,10 @@ TEST(TokenizerFuzz, RebindCycles) {
   }
 }
 
-TEST(TokenizerFuzz, MemoryUsageStaysBounded) {
+TEST_P(TokenizerVariants, MemoryUsageStaysBounded) {
   const auto count =
     static_cast<size_t>(EnvU64("TOKENIZER_FUZZ_MEMORY_VALUES", 2048));
-  for (const auto* spec : SelectedSpecs()) {
+  for (const auto* spec : SelectedSpecs(GetParam())) {
     SCOPED_TRACE(spec->name);
     auto conn = Connect();
     auto tokenizer = Make(*spec, *conn.context);

@@ -29,7 +29,7 @@ id
 # Failpoint: rocksdb commit succeeds (WAL fsynced), then the process aborts
 # before iresearch picks up the write.
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO jc_t VALUES (2, '{"host":"server-02"}'::json);
@@ -38,7 +38,7 @@ INSERT INTO jc_t VALUES (2, '{"host":"server-02"}'::json);
 
 connection jc_after
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection jc_after
 statement ok
@@ -100,7 +100,7 @@ VACUUM (FLUSH_TABLE) jc_patch_t;
 
 connection jc_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection jc_after
 statement error connection closed
@@ -108,7 +108,7 @@ UPDATE jc_patch_t SET k = 'beta' WHERE id = 1;
 
 connection jc_patch_after
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection jc_patch_after
 statement ok
@@ -154,7 +154,7 @@ CREATE INDEX jc_multi_idx ON jc_multi_t USING inverted(
 
 connection jc_patch_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection jc_patch_after
 statement error connection closed
@@ -162,7 +162,7 @@ INSERT INTO jc_multi_t VALUES (1, '{"host":"hm1","status":"ok"}'::json);
 
 connection jc_multi_after
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection jc_multi_after
 statement ok
@@ -198,7 +198,7 @@ USING inverted(id, (content #>> '{user, name}') json_crash_vd);
 
 connection jc_multi_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection jc_multi_after
 statement error connection closed
@@ -206,7 +206,7 @@ INSERT INTO jc_hash_t VALUES (1, '{"user":{"name":"hashy"}}'::json);
 
 connection jc_hash_after
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection jc_hash_after
 statement ok
@@ -241,7 +241,7 @@ VACUUM (FLUSH_TABLE) jc_seq_t;
 
 connection jc_hash_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection jc_hash_after
 statement ok
@@ -265,7 +265,7 @@ COMMIT;
 
 connection jc_seq_after
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection jc_seq_after
 statement ok
@@ -316,7 +316,7 @@ INSERT INTO jc_bare_t VALUES (1, '{"host":"seed"}'::json);
 
 connection jc_seq_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection jc_seq_after
 statement error connection closed
@@ -324,7 +324,7 @@ INSERT INTO jc_bare_t VALUES (2, '{"host":"replayed"}'::json);
 
 connection jc_bare_after
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection jc_bare_after
 statement ok

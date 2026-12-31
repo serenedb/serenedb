@@ -30,7 +30,7 @@ ALTER ROLE dsrs_gone IN DATABASE dsrs_db SET dsrs.scope = 'gone';
 
 
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 statement ok
@@ -38,7 +38,7 @@ CREATE ROLE dsrs_compaction;
 
 
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 statement ok
@@ -50,7 +50,7 @@ DROP ROLE dsrs_gone;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

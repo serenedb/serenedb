@@ -45,7 +45,7 @@ rcik_gen_idx	[id, body, w]	(empty)
 rcik_inv_idx	[id, body]	kept
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -28,7 +28,7 @@ count
 # Now crash without writing anything else — the two ticks should be equal
 # so recovery must no-op.
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

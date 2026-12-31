@@ -49,7 +49,7 @@ CREATE SEQUENCE oc_s OWNED BY oc_t.c;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -58,7 +58,7 @@ SELECT 1;
 
 connection after_log
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection after_log
@@ -76,7 +76,7 @@ CREATE TABLE ob_compaction (x INT);
 
 connection after_log
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_log

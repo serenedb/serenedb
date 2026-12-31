@@ -14,7 +14,7 @@ statement ok
 INSERT INTO cc_t VALUES (1, 'alpha bravo charlie'), (2, 'delta echo foxtrot');
 
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 statement error connection closed
 CREATE INDEX cc_idx ON cc_t USING inverted(a, b cc_dict);
@@ -48,7 +48,7 @@ leftover
 
 connection cc_after
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 connection cc_after
 statement ok

@@ -106,6 +106,8 @@ def _cloned(git, submodule):
 
 
 def resources_read_in(path, text):
+    if "TEST_RESOURCES" not in text:
+        return []
     directories = TEST_RESOURCES_DIRECTORY.findall(text)
     if len(directories) != len(TEST_RESOURCES_USE.findall(text)):
         raise ValueError(f"{path}: a test names the directory of tests/resources it reads right after the variable: "
@@ -120,7 +122,7 @@ def fixture_image_tag(name):
     return f"{m.group(1) if m else 'latest'}-{digest}"
 
 
-def services_for_test(path):
+def services_for_test(path, text=None):
     name = os.path.basename(path)
     stem, ext = os.path.splitext(name)
     stem = re.sub(r"(\.\d+)?\.gen$", "", stem)
@@ -130,10 +132,11 @@ def services_for_test(path):
             if ext != ".test_slow":
                 raise ValueError(f"{path}: a test that starts a service must be named *.test_slow")
             found = list(services)
-    try:
-        text = Path(path).read_text(errors="replace")
-    except OSError:
-        return found
+    if text is None:
+        try:
+            text = Path(path).read_text(errors="replace")
+        except OSError:
+            return found
     return found + (["iceberg-data"] if ICEBERG_DATA in text else []) + resources_read_in(path, text)
 
 

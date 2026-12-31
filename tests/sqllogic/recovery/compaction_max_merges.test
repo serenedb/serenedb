@@ -70,7 +70,7 @@ VACUUM (FLUSH_TABLE) cmm_other;
 
 # a VACUUM merge parked in its first part takes the only slot
 statement ok
-SET sdb_faults = 'pause_merge_unit';
+SET GLOBAL sdb_faults = 'pause_merge_unit';
 
 connection vacuum
 statement async ok
@@ -78,20 +78,20 @@ VACUUM (COMPACT_TABLE) cmm_vacuumed;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_merge_unit:parked';
+SET GLOBAL sdb_faults = '-pause_merge_unit:parked';
 
 # background compaction of a due table waits for a free slot
 statement ok
-SET sdb_faults = 'pause_compaction_held_back';
+SET GLOBAL sdb_faults = 'pause_compaction_held_back';
 
 statement ok
 ALTER TABLE cmm_held SET (compaction_interval = 10);
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_compaction_held_back:parked';
+SET GLOBAL sdb_faults = '-pause_compaction_held_back:parked';
 
 statement ok
-SET sdb_faults = 'pause_compaction_held_back:release';
+SET GLOBAL sdb_faults = 'pause_compaction_held_back:release';
 
 query
 SELECT value AS segments FROM sdb_metrics
@@ -139,7 +139,7 @@ segments
 
 # the held-back table compacts once the VACUUM merge finishes
 statement ok
-SET sdb_faults = 'pause_merge_unit:release';
+SET GLOBAL sdb_faults = 'pause_merge_unit:release';
 
 wait
 

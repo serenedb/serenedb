@@ -31,7 +31,7 @@ INSERT INTO wal_bulk_t
 SELECT i, 'recovered row ' || i FROM range(1000, 3500) AS t(i);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

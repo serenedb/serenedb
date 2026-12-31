@@ -32,7 +32,7 @@ n
 
 connection default
 statement ok
-SET sdb_faults = 'catalog_all_schemas_listed';
+SET GLOBAL sdb_faults = 'catalog_all_schemas_listed';
 
 
 connection lister
@@ -45,7 +45,7 @@ n
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-catalog_all_schemas_listed:parked';
+SET GLOBAL sdb_faults = '-catalog_all_schemas_listed:parked';
 
 
 connection default
@@ -55,7 +55,7 @@ CALL postgres_execute('lfra_${__DATABASE__}', 'DROP DATABASE lfrdb_${__DATABASE_
 
 connection default
 statement ok
-SET sdb_faults = 'catalog_all_schemas_listed:release';
+SET GLOBAL sdb_faults = 'catalog_all_schemas_listed:release';
 
 
 wait

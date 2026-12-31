@@ -27,13 +27,13 @@ segments
 2
 
 statement ok
-SET sdb_faults = 'pause_merge_unit';
+SET GLOBAL sdb_faults = 'pause_merge_unit';
 
 statement ok
 ALTER TABLE cbp SET (compaction_interval = 10);
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_merge_unit:parked';
+SET GLOBAL sdb_faults = '-pause_merge_unit:parked';
 
 statement ok
 INSERT INTO cbp SELECT i, 'w' || (i % 13) FROM range(10000, 15000) t(i);
@@ -56,7 +56,7 @@ segments
 4
 
 statement ok
-SET sdb_faults = 'pause_merge_unit:release';
+SET GLOBAL sdb_faults = 'pause_merge_unit:release';
 
 query ok retry 40 backoff 250ms
 SELECT count(DISTINCT rowid >> 32) AS segments FROM cbp;
@@ -65,7 +65,7 @@ segments
 1
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT count(*) AS docs, count(*) FILTER (WHERE body = 'w3') AS w3 FROM cbp;

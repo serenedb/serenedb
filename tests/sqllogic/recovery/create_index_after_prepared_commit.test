@@ -21,20 +21,20 @@ statement ok
 INSERT INTO ciapc VALUES (2, 'fox after');
 
 statement ok
-SET sdb_faults = 'search_commit_prepared';
+SET GLOBAL sdb_faults = 'search_commit_prepared';
 
 connection ciapc_writer
 statement async ok
 COMMIT;
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_prepared:parked';
+SET GLOBAL sdb_faults = '-search_commit_prepared:parked';
 
 statement ok
 CREATE INDEX ciapc_body ON ciapc USING inverted (body dic_ciapc);
 
 statement ok
-SET sdb_faults = 'search_commit_prepared:release';
+SET GLOBAL sdb_faults = 'search_commit_prepared:release';
 
 wait
 

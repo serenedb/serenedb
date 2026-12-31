@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -33,7 +33,7 @@ CREATE ROLE papich_viewer LOGIN PASSWORD 'pv_pw';
 
 
 statement ok
-SET sdb_faults = 'pause_after_catalog_decision';
+SET GLOBAL sdb_faults = 'pause_after_catalog_decision';
 
 
 connection granter
@@ -58,7 +58,7 @@ db error: ERROR: relation "papich_scores" does not exist<slt:ignore>
 
 connection default
 statement ok
-SET sdb_faults = '-pause_after_catalog_decision';
+SET GLOBAL sdb_faults = '-pause_after_catalog_decision';
 
 
 connection granter

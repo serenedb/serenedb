@@ -1,0 +1,56 @@
+control substitution on
+
+system ok
+printf '"",\n' > "$__TEST_DIR__/quoted.csv"
+
+statement ok
+CREATE TABLE quoted(a VARCHAR, b VARCHAR);
+
+statement ok
+COPY quoted FROM '${__TEST_DIR__}/quoted.csv' (FORMAT csv, allow_quoted_nulls false, comment '', skip 0);
+
+query
+SELECT a IS NULL AS a_null, length(a) AS len, b IS NULL AS b_null FROM quoted;
+----
+a_null	len	b_null
+f	0	t
+
+
+foreach allow true 2
+
+statement ok
+DELETE FROM quoted;
+
+statement ok
+COPY quoted FROM '${__TEST_DIR__}/quoted.csv' (FORMAT csv, allow_quoted_nulls ${allow});
+
+query
+SELECT a IS NULL AS a_null, b IS NULL AS b_null FROM quoted;
+----
+a_null	b_null
+t	t
+
+endloop
+
+system ok
+printf '1|x\n2|y\n' > "$__TEST_DIR__/piped.csv"
+
+statement ok
+CREATE TABLE piped(a VARCHAR, b VARCHAR);
+
+foreach separator DELIMITER SEP
+
+statement ok
+DELETE FROM piped;
+
+statement ok
+COPY piped FROM '${__TEST_DIR__}/piped.csv' (FORMAT csv, allow_quoted_nulls true, ${separator} '|');
+
+query
+SELECT a, b FROM piped ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+endloop

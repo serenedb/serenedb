@@ -52,7 +52,7 @@ CREATE TABLE t1 AS SELECT col, geometry::GEOMETRY as geometry FROM '${TEST_RESOU
 
 # Restart
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -95,7 +95,7 @@ CREATE TABLE t2 AS SELECT col, geometry::GEOMETRY as geometry FROM '${TEST_RESOU
 
 # Restart
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

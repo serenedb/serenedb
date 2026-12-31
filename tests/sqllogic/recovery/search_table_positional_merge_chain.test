@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 CREATE TABLE mc (id BIGINT, v TEXT) WITH (compaction_interval = 0);
@@ -51,7 +51,7 @@ segments
 
 connection racer
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection racer
 statement error connection closed
@@ -82,7 +82,7 @@ n
 
 connection after_chain
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_chain
 statement error connection closed

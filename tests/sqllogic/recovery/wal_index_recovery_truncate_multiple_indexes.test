@@ -54,7 +54,7 @@ statement ok
 INSERT INTO abramov_t VALUES (10, 'post golf', 'orange'), (20, 'post hotel', 'purple');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

@@ -184,7 +184,7 @@ jbrt_28	INSERT INTO jbrt_div SELECT 'script, divided', (7 / 2)::TEXT; INSERT INT
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

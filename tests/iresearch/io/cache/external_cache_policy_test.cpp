@@ -29,7 +29,7 @@
 namespace duckdb::cache_test {
 namespace {
 
-class ExternalCachePolicyTest : public TestBase {
+class ExternalCachePolicyTest : public FileCacheTest {
  protected:
   ExternalFileCache& cache = irs::Runtime::Get().FileCache();
   const tests::ScopedSetting cache_local{"cache_local_files",
@@ -37,7 +37,7 @@ class ExternalCachePolicyTest : public TestBase {
   void TearDown() override {
     cache.SetEnabled(true);
     cache.ForgetDirectory(test_dir().string());
-    TestBase::TearDown();
+    FileCacheTest::TearDown();
   }
 };
 

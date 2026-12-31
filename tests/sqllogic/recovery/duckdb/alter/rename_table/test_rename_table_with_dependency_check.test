@@ -28,7 +28,7 @@ SELECT index_name, table_name FROM sdb_indexes() WHERE database_name='db';
 i1	t3
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -66,14 +66,15 @@ def _sqlsmith_run(ctx, seconds):
 
 
 def _cancellable_files(ctx):
-    base = sqllogic.sqllogic_dir(ctx)
     files = []
-    for path in sqllogic.find_tests(base / "sdb", True):
-        rel = str(path.relative_to(base))
+    for path, rel in sqllogic.sdb_tests(ctx, True):
         if sqllogic.CORPUS in rel or path.name.endswith(".gen.test"):
             continue
+        text = path.read_text(errors="replace")
+        if sqllogic.SERVER_WIDE.search(text):
+            continue
         try:
-            if sqllogic.service_fixture_names(path, False):
+            if sqllogic.service_fixture_names(path, False, text):
                 continue
         except ValueError:
             continue

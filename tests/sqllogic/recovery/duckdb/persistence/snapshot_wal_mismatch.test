@@ -4,7 +4,7 @@ statement ok
 CREATE TABLE items (id INTEGER, payload TEXT);
 
 statement ok
-SET sdb_faults = 'search_log_plain';
+SET GLOBAL sdb_faults = 'search_log_plain';
 
 foreach generation,first,n,total early,0,100,4950 late,400,200,49900
 

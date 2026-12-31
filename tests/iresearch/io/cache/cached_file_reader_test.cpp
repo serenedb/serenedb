@@ -533,6 +533,7 @@ TEST_F(CachedFileReaderTest, ReadAheadAfterALongSeek) {
 
   MemoryReader stopping(*mapped);
   stopping.ReadAheadUntil(4 * PAGE, ReadAheadSteps::SKIPPING);
+  ASSERT_EQ(mapped->Data()[4 * PAGE], ExpectedByte(4 * PAGE));
   stopping.Seek(4 * PAGE);
   stopping.Advance();
   ASSERT_EQ(mapped->Warm(4 * PAGE, PAGE), 0);

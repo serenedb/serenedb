@@ -21,7 +21,7 @@ t
 
 skipif i=2
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 skipif i=2
 statement error connection closed

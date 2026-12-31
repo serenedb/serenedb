@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -13,7 +13,7 @@ CREATE TABLE bcw_plain (id BIGINT);
 
 
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs';
 
 
 connection parked
@@ -23,7 +23,7 @@ INSERT INTO bcw_docs VALUES (1, 'parked');
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked';
 
 
 connection starter
@@ -82,7 +82,7 @@ cut
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs:release';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs:release';
 
 
 wait
@@ -97,7 +97,7 @@ committed
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

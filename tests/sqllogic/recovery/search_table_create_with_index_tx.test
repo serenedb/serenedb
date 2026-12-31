@@ -10,7 +10,7 @@ statement ok
 CREATE INDEX torn_idx ON torn USING inverted (ts, body);
 
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 statement error connection closed
 COMMIT;
@@ -36,7 +36,7 @@ CREATE INDEX whole_idx ON whole USING inverted (ts, body);
 
 connection lost
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection lost
 statement error connection closed

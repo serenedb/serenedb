@@ -74,12 +74,7 @@ gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressPos2/sim	s
 gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressPos3/local	slow	takes 11 min under msan; dev runs it
 gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressPos3/memory	slow	takes 5 min under msan; dev runs it
 gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressPos3/sim	slow	takes 11 min under msan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.BlockFillMatchesPerValue	slow	takes 6 min under msan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.EdgeCases	slow	takes 6 min under msan; dev runs it
 gtest:iresearch-tests:TokenizerFuzz.HugeValues	slow	takes 4 min under msan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.Mutation	slow	takes 11 min under msan; dev runs it
-gtest:iresearch-tests:TokenizerInversion.MultiValueDocuments	slow	takes 7 min under msan; dev runs it
-gtest:iresearch-tests:TokenizerInversion.PostingsMatchEmittedTokens	slow	takes 5 min under msan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.regexp_walk_past_the_row_budget/memory	slow	takes 3 min under msan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.union_walk_is_the_union_of_its_parts/memory	slow	takes 6 min under msan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.walks_match_re2_perl0/memory	slow	takes 6 min under msan; dev runs it

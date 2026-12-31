@@ -41,7 +41,7 @@ statement ok
 CREATE OR REPLACE VIEW ceo.v AS SELECT txt, id FROM ceo.t;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

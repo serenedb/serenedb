@@ -23,7 +23,7 @@ INSERT INTO crrd_insert.public.t VALUES (1);
 
 
 statement ok
-SET sdb_faults = 'pause_commit_in_gate';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate';
 
 
 connection writer
@@ -34,7 +34,7 @@ db error: ERROR: could not serialize access due to concurrent update of "t"
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_in_gate:parked';
+SET GLOBAL sdb_faults = '-pause_commit_in_gate:parked';
 
 
 connection dropper
@@ -43,7 +43,7 @@ DROP DATABASE crrd_insert;
 
 
 statement ok
-SET sdb_faults = 'pause_commit_in_gate:release';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate:release';
 
 
 wait
@@ -60,7 +60,7 @@ CREATE TABLE crrd_create.public.t (a INTEGER);
 
 
 statement ok
-SET sdb_faults = 'pause_commit_in_gate';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate';
 
 
 connection writer
@@ -71,7 +71,7 @@ db error: ERROR: could not serialize access due to concurrent update of "public"
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_in_gate:parked';
+SET GLOBAL sdb_faults = '-pause_commit_in_gate:parked';
 
 
 connection dropper
@@ -80,14 +80,14 @@ DROP DATABASE crrd_create;
 
 
 statement ok
-SET sdb_faults = 'pause_commit_in_gate:release';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate:release';
 
 
 wait
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 statement error connection closed

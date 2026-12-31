@@ -42,7 +42,7 @@ COPY (SELECT 1 AS id, 'red fox' AS words) TO '${__TEST_DIR__}/vicn_lost.parquet'
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

@@ -63,7 +63,7 @@ SELECT count(*), count(n) FROM t WHERE s = 'value_' || (id % 100);
 9997	8571
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -34,7 +34,7 @@ CREATE SUBSCRIPTION rsub_sync CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=$
 
 onlyif serenedb
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 onlyif serenedb
 statement error connection closed
@@ -96,7 +96,7 @@ t
 onlyif serenedb
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 onlyif serenedb
 connection after_crash

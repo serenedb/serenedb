@@ -37,10 +37,6 @@ if [[ "$where" != none ]]; then
 fi
 output reused false
 
-if [[ " ${TARGETS[*]} " == *" croaring-tests "* ]]; then
-	git submodule update --init --checkout --depth 1 third_party/cmocka
-fi
-
 mkdir -p "$WORKSPACE/out/logs" "$WORKSPACE/out/home" "$CARGO_HOME_CACHE" "$CARGO_TARGET_CACHE"
 
 network=()

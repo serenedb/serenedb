@@ -21,7 +21,7 @@ SET ROLE srms_viewer;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_set_role';
+SET GLOBAL sdb_faults = 'pause_set_role';
 
 
 connection reader
@@ -34,7 +34,7 @@ srms_viewer	2
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_set_role:parked';
+SET GLOBAL sdb_faults = '-pause_set_role:parked';
 
 
 connection changer
@@ -49,7 +49,7 @@ SELECT 1;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_set_role:release';
+SET GLOBAL sdb_faults = 'pause_set_role:release';
 
 
 wait

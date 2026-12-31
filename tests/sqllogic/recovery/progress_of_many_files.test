@@ -49,7 +49,7 @@ READ_TEXT (est=1200) Function: READ_TEXT; Projections: filename
 
 
 statement ok
-SET sdb_faults = 'verify_progress';
+SET GLOBAL sdb_faults = 'verify_progress';
 
 
 query
@@ -81,7 +81,7 @@ n
 
 
 statement ok
-SET sdb_faults = 'verify_progress_log';
+SET GLOBAL sdb_faults = 'verify_progress_log';
 
 
 statement ok
@@ -115,4 +115,4 @@ CALL disable_logging();
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

@@ -15,14 +15,14 @@ statement ok
 INSERT INTO awcif VALUES (1);
 
 statement ok
-SET sdb_faults = 'search_commit_validated';
+SET GLOBAL sdb_faults = 'search_commit_validated';
 
 connection awcif_writer
 statement async ok
 COMMIT;
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_validated:parked';
+SET GLOBAL sdb_faults = '-search_commit_validated:parked';
 
 connection awcif_alter
 statement async ok
@@ -36,7 +36,7 @@ altering
 1
 
 statement ok
-SET sdb_faults = 'search_commit_validated:release';
+SET GLOBAL sdb_faults = 'search_commit_validated:release';
 
 wait
 
@@ -55,7 +55,7 @@ statement ok
 INSERT INTO awcif VALUES (2, 2);
 
 statement ok
-SET sdb_faults = 'search_commit_prepared';
+SET GLOBAL sdb_faults = 'search_commit_prepared';
 
 connection awcif_writer
 statement async error
@@ -65,14 +65,14 @@ db error: ERROR: could not serialize access due to concurrent update of "awcif"
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_prepared:parked';
+SET GLOBAL sdb_faults = '-search_commit_prepared:parked';
 
 connection awcif_alter
 statement ok
 ALTER TABLE awcif ADD COLUMN d INT DEFAULT 8;
 
 statement ok
-SET sdb_faults = 'search_commit_prepared:release';
+SET GLOBAL sdb_faults = 'search_commit_prepared:release';
 
 wait
 

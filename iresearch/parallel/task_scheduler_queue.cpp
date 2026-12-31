@@ -22,6 +22,7 @@
 
 #include "concurrentqueue.h"
 #include "iresearch/parallel/task.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 
 namespace duckdb {
 
@@ -44,7 +45,12 @@ SchedulerAccount::SchedulerAccount(TaskSchedulerQueue& queue_p,
     tasks(std::make_unique<SchedulerAccountTasks>()),
     scheduler_class(scheduler_class_p) {}
 
-SchedulerAccount::~SchedulerAccount() { queue.Forget(*this); }
+SchedulerAccount::~SchedulerAccount() {
+#ifdef SDB_FAULT_INJECTION
+  FaultPoints::Clear({.session = this});
+#endif
+  queue.Forget(*this);
+}
 
 TaskSchedulerQueue::~TaskSchedulerQueue() {
   std::vector<std::shared_ptr<SchedulerAccount>> listed_accounts;

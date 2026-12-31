@@ -28,7 +28,7 @@ ALTER TABLE goshandr RENAME COLUMN stream TO donate;
 
 connection default
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection default
@@ -38,7 +38,7 @@ CREATE TABLE melstroi_casino (x INT);
 
 connection default
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 connection vjling
@@ -48,7 +48,7 @@ ROLLBACK;
 
 connection default
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection default
@@ -58,12 +58,12 @@ CREATE TABLE melstroi_casino_again (x INT);
 
 connection default
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

@@ -26,7 +26,7 @@ statement ok
 DELETE FROM tbl WHERE i BETWEEN 500 AND 4500 AND i % 2 = 0;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

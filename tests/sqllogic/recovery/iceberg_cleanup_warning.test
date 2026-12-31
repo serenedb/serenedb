@@ -20,7 +20,7 @@ SET warnings_as_errors = true;
 
 
 statement ok
-SET sdb_faults = 'iceberg_cleanup_delete_fails';
+SET GLOBAL sdb_faults = 'iceberg_cleanup_delete_fails';
 
 
 system ok
@@ -82,7 +82,7 @@ count
 
 
 statement ok
-SET sdb_faults = '-iceberg_cleanup_delete_fails';
+SET GLOBAL sdb_faults = '-iceberg_cleanup_delete_fails';
 
 
 statement error an Iceberg table already exists at this location

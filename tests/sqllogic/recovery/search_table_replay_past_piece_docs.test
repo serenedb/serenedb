@@ -36,7 +36,7 @@ system ok
 rm -rf $__TEST_DIR__/rpd && mkdir -p $__TEST_DIR__/rpd && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/rpd/
 
 statement ok
-SET sdb_faults = 'piece_100_docs_max';
+SET GLOBAL sdb_faults = 'piece_100_docs_max';
 
 statement ok
 CREATE SERVER rpd FOREIGN DATA WRAPPER serenedb_fdw
@@ -54,4 +54,4 @@ statement ok
 DROP SERVER rpd;
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

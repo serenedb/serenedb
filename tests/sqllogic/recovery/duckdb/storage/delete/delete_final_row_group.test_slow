@@ -33,7 +33,7 @@ SELECT COUNT(*), SUM(i), SUM(j) FROM integers
 5000000	12499997500000	12500002500000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

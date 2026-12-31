@@ -24,7 +24,7 @@ SELECT MIN(i), MAX(i), AVG(i), COUNT(*), COUNT(i) FROM integers
 1	2	1.5	1000000	1000000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -35,7 +35,7 @@ for f in ${SDB_DATADIR}/segments/*.seg; do echo damaged > "$f"; done
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 statement error connection closed
@@ -61,7 +61,7 @@ DROP TABLE sus;
 
 connection after_restart
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 connection after_restart

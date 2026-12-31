@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <gtest/gtest.h>
+
 #include <cstdint>
 #include <optional>
 #include <ostream>
@@ -139,7 +141,9 @@ size_t Drain(irs::analysis::Tokenizer& tokenizer,
 
 uint64_t Seed();
 
-std::vector<const Spec*> SelectedSpecs();
+class TokenizerVariants : public testing::TestWithParam<const Spec*> {};
+
+std::vector<const Spec*> SelectedSpecs(const Spec* family = nullptr);
 
 std::string_view Family(const Spec& spec);
 

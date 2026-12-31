@@ -38,7 +38,7 @@ SET sdb_ann_force_exact = true;
 
 
 statement ok
-SET sdb_faults = 'irs::ExactReadsColumns';
+SET GLOBAL sdb_faults = 'irs::ExactReadsColumns';
 
 
 statement error
@@ -58,7 +58,7 @@ count
 
 
 statement ok
-SET sdb_faults = '-irs::ExactReadsColumns';
+SET GLOBAL sdb_faults = '-irs::ExactReadsColumns';
 
 
 statement ok
@@ -106,7 +106,7 @@ same
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok

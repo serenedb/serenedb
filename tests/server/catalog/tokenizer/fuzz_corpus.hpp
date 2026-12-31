@@ -29,6 +29,9 @@
 
 namespace tests::fuzz {
 
+inline constexpr char kGeoJsonSquare[] =
+  R"({"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]})";
+
 enum class Kind : uint8_t {
   Empty,
   AsciiWord,

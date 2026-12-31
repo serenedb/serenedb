@@ -35,7 +35,7 @@ INSERT INTO test.test VALUES (11, 22), (13, 22);
 
 # restart the database
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -51,7 +51,7 @@ statement ok
 DROP SCHEMA test
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

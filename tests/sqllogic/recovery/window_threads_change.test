@@ -15,7 +15,7 @@ CREATE TABLE ranks AS SELECT 'before' AS run, sum(r) AS r FROM (SELECT rank(ORDE
 
 
 statement ok
-SET sdb_faults = 'pause_window_tree_build';
+SET GLOBAL sdb_faults = 'pause_window_tree_build';
 
 
 connection runner
@@ -25,7 +25,7 @@ INSERT INTO sums SELECT 'during', sum(c) FROM (SELECT sum(DISTINCT v % 5000) OVE
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_window_tree_build:parked';
+SET GLOBAL sdb_faults = '-pause_window_tree_build:parked';
 
 
 connection default
@@ -35,7 +35,7 @@ SET GLOBAL threads = 64;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_window_tree_build:release';
+SET GLOBAL sdb_faults = 'pause_window_tree_build:release';
 
 
 connection runner
@@ -49,7 +49,7 @@ SET GLOBAL threads = 2;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_window_tree_build';
+SET GLOBAL sdb_faults = 'pause_window_tree_build';
 
 
 connection runner
@@ -59,7 +59,7 @@ INSERT INTO ranks SELECT 'during', sum(r) FROM (SELECT rank(ORDER BY v) OVER (OR
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_window_tree_build:parked';
+SET GLOBAL sdb_faults = '-pause_window_tree_build:parked';
 
 
 connection default
@@ -69,7 +69,7 @@ SET GLOBAL threads = 64;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_window_tree_build:release';
+SET GLOBAL sdb_faults = 'pause_window_tree_build:release';
 
 
 connection runner

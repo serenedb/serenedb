@@ -5,7 +5,7 @@ control substitution on
 # a restart brings them back.
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -42,7 +42,7 @@ INSERT INTO pfc SELECT i, 'w' || (i % 97) FROM range(1800, 2100) t(i);
 
 
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged';
 
 
 statement ok
@@ -50,11 +50,11 @@ INSERT INTO pfc SELECT i, 'w' || (i % 97) FROM range(2100, 2400) t(i);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_pieces_merged:parked';
+SET GLOBAL sdb_faults = '-pause_search_pieces_merged:parked';
 
 
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged:release';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged:release';
 
 
 query
@@ -77,7 +77,7 @@ n	fives
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

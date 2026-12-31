@@ -35,7 +35,7 @@ statement ok
 INSERT INTO reg_t VALUES (2, 'delta echo foxtrot'), (3, 'golf hotel india');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

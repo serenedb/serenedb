@@ -608,15 +608,6 @@ MethodArguments PEGTransformerFactory::TransformFunctionExpressionArgumentList(
                              ignore_or_respect_nulls);
 }
 
-bool PEGTransformerFactory::TransformDistinctKeyword(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformAllKeyword(PEGTransformer& transformer) {
-  return false;
-}
-
 QualifiedName PEGTransformerFactory::TransformFunctionNameAsQualifiedName(
   PEGTransformer& transformer, Identifier function_name) {
   return function_name;
@@ -1078,10 +1069,6 @@ PEGTransformerFactory::TransformIsNullOperator(PEGTransformer& transformer) {
                                               nullptr);
 }
 
-bool PEGTransformerFactory::TransformNotKeyword(PEGTransformer& transformer) {
-  return true;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformIsDistinctFromExpression(
   PEGTransformer& transformer,
@@ -1113,36 +1100,6 @@ PEGTransformerFactory::TransformComparisonExpressionTail(
   PEGTransformer& transformer, const ExpressionType& comparison_operator,
   std::unique_ptr<ParsedExpression> comparison_operand) {
   return {comparison_operator, std::move(comparison_operand)};
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorEqual(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_EQUAL;
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorNotEqual(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_NOTEQUAL;
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorLessThan(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_LESSTHAN;
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorGreaterThan(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_GREATERTHAN;
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorLessThanEquals(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_LESSTHANOREQUALTO;
-}
-
-ExpressionType PEGTransformerFactory::TransformOperatorGreaterThanEquals(
-  PEGTransformer& transformer) {
-  return ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 }
 
 static bool IsRegexMatch(std::string_view symbol) {
@@ -1332,16 +1289,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformBetweenClause(
     std::move(other_operator_expression_1), between_symmetry.value_or(false));
 }
 
-bool PEGTransformerFactory::TransformBetweenSymmetric(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformBetweenAsymmetric(
-  PEGTransformer& transformer) {
-  return false;
-}
-
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformLikeClause(
   PEGTransformer& transformer, const std::string& like_variations,
   std::unique_ptr<ParsedExpression> other_operator_expression,
@@ -1373,26 +1320,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformLikeClause(
                                                      std::move(operands));
   result->IsOperatorMutable() = true;
   return std::move(result);
-}
-
-std::string PEGTransformerFactory::TransformLikeToken(
-  PEGTransformer& transformer) {
-  return "~~";
-}
-
-std::string PEGTransformerFactory::TransformILikeToken(
-  PEGTransformer& transformer) {
-  return "~~*";
-}
-
-std::string PEGTransformerFactory::TransformGlobToken(
-  PEGTransformer& transformer) {
-  return "~~~";
-}
-
-std::string PEGTransformerFactory::TransformSimilarToToken(
-  PEGTransformer& transformer) {
-  return "SIMILAR TO";
 }
 
 static std::string_view BuiltinOperatorName(
@@ -1592,11 +1519,6 @@ std::string PEGTransformerFactory::TransformQuestionMarkOperator(
   return absl::StrCat("?", any_operator_literal);
 }
 
-std::string PEGTransformerFactory::TransformQuestionMarkPrefixOperator(
-  PEGTransformer& transformer) {
-  return "?|";
-}
-
 std::string PEGTransformerFactory::TransformQualifiedOperatorContents(
   PEGTransformer& transformer,
   const std::optional<std::vector<std::string>>& col_id_dot,
@@ -1612,14 +1534,6 @@ std::pair<std::string, bool> PEGTransformerFactory::TransformAnyAllOperator(
   PEGTransformer& transformer, const std::string& any_all_operator_name,
   const bool& any_or_all) {
   return {any_all_operator_name, any_or_all};
-}
-
-bool PEGTransformerFactory::TransformSubqueryAny(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformSubqueryAll(PEGTransformer& transformer) {
-  return false;
 }
 
 std::unique_ptr<ParsedExpression>
@@ -1948,24 +1862,6 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformConstantLiteral(PEGTransformer& transformer,
                                                 const Value& child) {
   return ConstantExpression::FromValue(child);
-}
-
-Value PEGTransformerFactory::TransformFalseLiteral(
-  PEGTransformer& transformer) {
-  return Value(false);
-}
-
-Value PEGTransformerFactory::TransformTrueLiteral(PEGTransformer& transformer) {
-  return Value(true);
-}
-
-Value PEGTransformerFactory::TransformNullLiteral(PEGTransformer& transformer) {
-  return Value();
-}
-
-Value PEGTransformerFactory::TransformUnknownLiteral(
-  PEGTransformer& transformer) {
-  return Value();
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2458,36 +2354,6 @@ WindowBoundaryExpression PEGTransformerFactory::TransformFrameCurrentRow(
   return result;
 }
 
-bool PEGTransformerFactory::TransformPrecedingFrame(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformFollowingFrame(
-  PEGTransformer& transformer) {
-  return false;
-}
-
-WindowExcludeMode PEGTransformerFactory::TransformExcludeCurrentRow(
-  PEGTransformer& transformer) {
-  return WindowExcludeMode::CURRENT_ROW;
-}
-
-WindowExcludeMode PEGTransformerFactory::TransformExcludeGroup(
-  PEGTransformer& transformer) {
-  return WindowExcludeMode::GROUP;
-}
-
-WindowExcludeMode PEGTransformerFactory::TransformExcludeTies(
-  PEGTransformer& transformer) {
-  return WindowExcludeMode::TIES;
-}
-
-WindowExcludeMode PEGTransformerFactory::TransformExcludeNoOthers(
-  PEGTransformer& transformer) {
-  return WindowExcludeMode::NO_OTHER;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCoalesceExpression(
   PEGTransformer& transformer,
@@ -2710,21 +2576,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformTrimSource(
   return nullptr;
 }
 
-std::string PEGTransformerFactory::TransformTrimBoth(
-  PEGTransformer& transformer) {
-  return "trim";
-}
-
-std::string PEGTransformerFactory::TransformTrimLeading(
-  PEGTransformer& transformer) {
-  return "ltrim";
-}
-
-std::string PEGTransformerFactory::TransformTrimTrailing(
-  PEGTransformer& transformer) {
-  return "rtrim";
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformOverlayExpression(
   PEGTransformer& transformer,
@@ -2781,15 +2632,6 @@ CastArguments PEGTransformerFactory::TransformCastArguments(
   result.expression = std::move(expression);
   result.type = std::move(type);
   return result;
-}
-
-bool PEGTransformerFactory::TransformCastKeyword(PEGTransformer& transformer) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformTryCastKeyword(
-  PEGTransformer& transformer) {
-  return true;
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2906,15 +2748,6 @@ PEGTransformerFactory::TransformSubqueryExpression(
     return std::move(not_operator);
   }
   return std::move(result);
-}
-
-bool PEGTransformerFactory::TransformSubqueryNot(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformSubqueryExists(
-  PEGTransformer& transformer) {
-  return true;
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformMapExpression(
@@ -3087,16 +2920,6 @@ PEGTransformerFactory::TransformGroupingExpression(
   return std::move(result);
 }
 
-bool PEGTransformerFactory::TransformGroupingKeyword(
-  PEGTransformer& transformer) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformGroupingIdKeyword(
-  PEGTransformer& transformer) {
-  return true;
-}
-
 qualified_column_map_t<std::string>
 PEGTransformerFactory::TransformRenameEntryList(
   PEGTransformer& transformer,
@@ -3123,14 +2946,6 @@ PEGTransformerFactory::TransformRenameEntry(
   PEGTransformer& transformer, const QualifiedColumnName& exclude_name,
   const Identifier& identifier) {
   return {exclude_name, identifier.GetIdentifierName()};
-}
-
-bool PEGTransformerFactory::TransformIgnoreNulls(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformRespectNulls(PEGTransformer& transformer) {
-  return false;
 }
 
 }  // namespace duckdb

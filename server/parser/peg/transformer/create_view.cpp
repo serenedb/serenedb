@@ -126,13 +126,4 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateViewStmt(
   return info;
 }
 
-bool PEGTransformerFactory::TransformCreateRecursive(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformCreateSecure(PEGTransformer& transformer) {
-  return true;
-}
-
 }  // namespace duckdb

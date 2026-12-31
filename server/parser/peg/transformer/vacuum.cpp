@@ -288,21 +288,6 @@ std::string PEGTransformerFactory::TransformOptAnalyze(
   return "analyze";
 }
 
-std::string PEGTransformerFactory::TransformOptFull(
-  PEGTransformer& transformer) {
-  return "full";
-}
-
-std::string PEGTransformerFactory::TransformOptFreeze(
-  PEGTransformer& transformer) {
-  return "freeze";
-}
-
-std::string PEGTransformerFactory::TransformOptVerbose(
-  PEGTransformer& transformer) {
-  return "verbose";
-}
-
 std::vector<std::string> PEGTransformerFactory::TransformNameList(
   PEGTransformer& transformer, const std::vector<Identifier>& names) {
   return IdentifiersToStrings(names);
@@ -322,11 +307,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(
   return Vacuum({.analyze = true}, std::move(targets));
 }
 
-std::vector<GenericCopyOption> PEGTransformerFactory::TransformAnalyzeVerbose(
-  PEGTransformer& transformer) {
-  return {GenericCopyOption{"verbose", Value::BOOLEAN(true)}};
-}
-
 VacuumTarget PEGTransformerFactory::TransformAnalyzeTarget(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> table,
   const std::optional<std::vector<std::string>>& columns) {
@@ -342,11 +322,6 @@ PEGTransformerFactory::TransformCheckpointStatement(
   PEGTransformer& transformer, const std::optional<bool>& force,
   const std::optional<Identifier>& database) {
   return std::make_unique<CheckpointStatement>(database.value_or(Identifier{}));
-}
-
-bool PEGTransformerFactory::TransformCheckpointForce(
-  PEGTransformer& transformer) {
-  return true;
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformReindexStatement(

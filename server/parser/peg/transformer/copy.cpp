@@ -208,14 +208,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyTable(
   return statement;
 }
 
-bool PEGTransformerFactory::TransformCopyFrom(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformCopyTo(PEGTransformer& transformer) {
-  return false;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCopyFileNameStringLiteral(
   PEGTransformer& transformer, const std::string& string_literal) {
@@ -330,12 +322,6 @@ GenericCopyOption PEGTransformerFactory::TransformPartitionByOption(
 }
 
 std::vector<std::string>
-PEGTransformerFactory::TransformStarPartitionByColumnList(
-  PEGTransformer& transformer) {
-  return {};
-}
-
-std::vector<std::string>
 PEGTransformerFactory::TransformSinglePartitionByColumnList(
   PEGTransformer& transformer, const Identifier& col_id) {
   return {col_id.GetIdentifierName()};
@@ -357,47 +343,6 @@ GenericCopyOption PEGTransformerFactory::TransformEscapeAsOption(
   PEGTransformer& transformer, const bool& has_result,
   const std::string& string_literal) {
   return GenericCopyOption("escape", string_literal);
-}
-
-GenericCopyOption PEGTransformerFactory::TransformBinaryOption(
-  PEGTransformer& transformer) {
-  return GenericCopyOption("format", Value("binary"));
-}
-
-GenericCopyOption PEGTransformerFactory::TransformFreezeOption(
-  PEGTransformer& transformer) {
-  return GenericCopyOption("freeze", Value());
-}
-
-GenericCopyOption PEGTransformerFactory::TransformOidsOption(
-  PEGTransformer& transformer) {
-  return GenericCopyOption("oids", Value());
-}
-
-GenericCopyOption PEGTransformerFactory::TransformCsvOption(
-  PEGTransformer& transformer) {
-  return GenericCopyOption("format", Value("csv"));
-}
-
-GenericCopyOption PEGTransformerFactory::TransformHeaderOption(
-  PEGTransformer& transformer) {
-  return GenericCopyOption("header", Value(true));
-}
-
-bool PEGTransformerFactory::TransformCopySchema(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformCopyData(PEGTransformer& transformer) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformForceQuote(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformForceNotNull(PEGTransformer& transformer) {
-  return true;
 }
 
 }  // namespace duckdb

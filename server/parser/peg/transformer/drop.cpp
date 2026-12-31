@@ -193,11 +193,6 @@ DropInfo PEGTransformerFactory::TransformDropDatabase(
   return info;
 }
 
-bool PEGTransformerFactory::TransformDropDatabaseForce(
-  PEGTransformer& transformer) {
-  return true;
-}
-
 DropInfo PEGTransformerFactory::TransformDropRole(
   PEGTransformer& transformer, std::string_view kind,
   const std::optional<bool>& if_exists, const std::vector<RoleSpec>& roles) {
@@ -212,20 +207,6 @@ DropInfo PEGTransformerFactory::TransformDropRole(
     names.emplace_back(role.name);
   }
   return Drop(ObjectType::Role, if_exists, names);
-}
-
-bool PEGTransformerFactory::TransformCascadeDropBehavior(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformRestrictDropBehavior(
-  PEGTransformer& transformer) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformIfExists(PEGTransformer& transformer) {
-  return true;
 }
 
 }  // namespace duckdb

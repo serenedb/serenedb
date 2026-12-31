@@ -242,25 +242,6 @@ std::unique_ptr<SetOperationNode> PEGTransformerFactory::TransformSetopClause(
   return result;
 }
 
-SetOperationType PEGTransformerFactory::TransformSetopUnion(
-  PEGTransformer& transformer) {
-  return SetOperationType::UNION;
-}
-
-SetOperationType PEGTransformerFactory::TransformSetopExcept(
-  PEGTransformer& transformer) {
-  return SetOperationType::EXCEPT;
-}
-
-bool PEGTransformerFactory::TransformLateral(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformWithOrdinality(
-  PEGTransformer& transformer) {
-  return true;
-}
-
 std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformSimpleSelect(
   PEGTransformer& transformer, ParseResult& parse_result) {
   auto& list_pr = downCast<ListParseResult>(parse_result);
@@ -695,25 +676,6 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestParensTableRef(
                                  std::move(sample_clause));
 }
 
-bool PEGTransformerFactory::TransformNearestApprox(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformNearestExact(PEGTransformer& transformer) {
-  return false;
-}
-
-OrderType PEGTransformerFactory::TransformNearestDistance(
-  PEGTransformer& transformer) {
-  return OrderType::ASCENDING;
-}
-
-OrderType PEGTransformerFactory::TransformNearestSimilarity(
-  PEGTransformer& transformer) {
-  return OrderType::DESCENDING;
-}
-
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformJoinByClause(
   PEGTransformer& transformer, const std::string& col_label,
   std::unique_ptr<TableRef> table_ref, JoinQualifier join_qualifier) {
@@ -732,38 +694,6 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformJoinByClause(
   }
   return MakeJoin(JoinRefType::REGULAR, type, std::move(table_ref),
                   std::move(join_qualifier));
-}
-
-bool PEGTransformerFactory::TransformAsof(PEGTransformer& transformer) {
-  return true;
-}
-
-JoinType PEGTransformerFactory::TransformFullJoin(PEGTransformer& transformer,
-                                                  const bool& has_result) {
-  return JoinType::OUTER;
-}
-
-JoinType PEGTransformerFactory::TransformLeftJoin(PEGTransformer& transformer,
-                                                  const bool& has_result) {
-  return JoinType::LEFT;
-}
-
-JoinType PEGTransformerFactory::TransformRightJoin(PEGTransformer& transformer,
-                                                   const bool& has_result) {
-  return JoinType::RIGHT;
-}
-
-JoinType PEGTransformerFactory::TransformSemiJoin(PEGTransformer& transformer) {
-  return JoinType::SEMI;
-}
-
-JoinType PEGTransformerFactory::TransformAntiJoin(PEGTransformer& transformer) {
-  return JoinType::ANTI;
-}
-
-JoinType PEGTransformerFactory::TransformInnerJoin(
-  PEGTransformer& transformer) {
-  return JoinType::INNER;
 }
 
 std::unique_ptr<TableRef>
@@ -795,26 +725,6 @@ PEGTransformerFactory::TransformTableFunctionAliasColon(
     MakeTableFunction(std::move(table_function_call), with_ordinality);
   SetAliasAndSample(*result, table_alias_colon, {}, std::move(sample_clause));
   return result;
-}
-
-OrderType PEGTransformerFactory::TransformDescendingOrder(
-  PEGTransformer& transformer) {
-  return OrderType::DESCENDING;
-}
-
-OrderType PEGTransformerFactory::TransformAscendingOrder(
-  PEGTransformer& transformer) {
-  return OrderType::ASCENDING;
-}
-
-OrderByNullType PEGTransformerFactory::TransformNullsFirst(
-  PEGTransformer& transformer) {
-  return OrderByNullType::NULLS_FIRST;
-}
-
-OrderByNullType PEGTransformerFactory::TransformNullsLast(
-  PEGTransformer& transformer) {
-  return OrderByNullType::NULLS_LAST;
 }
 
 std::unique_ptr<ResultModifier> PEGTransformerFactory::VerifyLimitOffset(
@@ -1006,13 +916,6 @@ GroupByExpressionInfo PEGTransformerFactory::TransformGroupByBaseExpression(
   return result;
 }
 
-GroupByExpressionInfo PEGTransformerFactory::TransformEmptyGroupingItem(
-  PEGTransformer& transformer) {
-  GroupByExpressionInfo result;
-  result.type = GroupByExpressionInfoType::EMPTY;
-  return result;
-}
-
 GroupByExpressionInfo PEGTransformerFactory::TransformCubeOrRollupClause(
   PEGTransformer& transformer, const std::string& cube_or_rollup,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> expression) {
@@ -1198,15 +1101,6 @@ std::unique_ptr<SampleOptions> PEGTransformerFactory::TransformSampleEntryCount(
   return sample_count;
 }
 
-bool PEGTransformerFactory::TransformSamplePercentage(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformSampleRows(PEGTransformer& transformer) {
-  return false;
-}
-
 std::vector<std::unique_ptr<ResultModifier>>
 PEGTransformerFactory::TransformResultModifiers(
   PEGTransformer& transformer,
@@ -1223,10 +1117,6 @@ PEGTransformerFactory::TransformResultModifiers(
     result.push_back(std::move(*limit_offset));
   }
   return result;
-}
-
-bool PEGTransformerFactory::TransformForReadOnly(PEGTransformer&) {
-  return true;
 }
 
 std::unique_ptr<ResultModifier>
@@ -1338,13 +1228,6 @@ PEGTransformerFactory::TransformSelectIntoTable(
   auto info = std::make_unique<CreateTableInfo>();
   info->name = name->GetQualifiedName();
   return info;
-}
-
-DistinctClause PEGTransformerFactory::TransformDistinctAll(
-  PEGTransformer& transformer) {
-  DistinctClause result;
-  result.is_distinct = false;
-  return result;
 }
 
 DistinctClause PEGTransformerFactory::TransformDistinctOn(
@@ -1583,25 +1466,11 @@ JoinQualifier PEGTransformerFactory::TransformUsingClause(
   return result;
 }
 
-JoinPrefix PEGTransformerFactory::TransformCrossJoinPrefix(
-  PEGTransformer& transformer) {
-  JoinPrefix result;
-  result.ref_type = JoinRefType::CROSS;
-  return result;
-}
-
 JoinPrefix PEGTransformerFactory::TransformNaturalJoinPrefix(
   PEGTransformer& transformer, const std::optional<JoinType>& join_type) {
   JoinPrefix result;
   result.ref_type = JoinRefType::NATURAL;
   result.join_type = join_type.value_or(JoinType::INNER);
-  return result;
-}
-
-JoinPrefix PEGTransformerFactory::TransformPositionalJoinPrefix(
-  PEGTransformer& transformer) {
-  JoinPrefix result;
-  result.ref_type = JoinRefType::POSITIONAL;
   return result;
 }
 

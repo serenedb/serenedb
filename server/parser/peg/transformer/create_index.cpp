@@ -79,10 +79,6 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateIndexStmt(
   return info;
 }
 
-bool PEGTransformerFactory::TransformUniqueIndex(PEGTransformer& transformer) {
-  return true;
-}
-
 IndexColumnsClause PEGTransformerFactory::TransformIndexKeyColumns(
   PEGTransformer& transformer, std::vector<ParsedIndexKey> keys,
   std::optional<IndexColumnsClause> included) {
@@ -176,14 +172,6 @@ ParsedOptions PEGTransformerFactory::TransformOids(PEGTransformer& transformer,
                                                    const bool& with) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("tables declared WITH OIDS are not supported"));
-}
-
-bool PEGTransformerFactory::TransformWithOids(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformWithoutOids(PEGTransformer& transformer) {
-  return false;
 }
 
 OptionClause PEGTransformerFactory::TransformRelOption(

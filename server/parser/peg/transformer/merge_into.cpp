@@ -203,14 +203,4 @@ PEGTransformerFactory::TransformNotMatchedClause(
     action_condition, std::move(matched_clause_action));
 }
 
-MergeActionCondition PEGTransformerFactory::TransformBySource(
-  PEGTransformer& transformer) {
-  return MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE;
-}
-
-MergeActionCondition PEGTransformerFactory::TransformByTarget(
-  PEGTransformer& transformer) {
-  return MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET;
-}
-
 }  // namespace duckdb

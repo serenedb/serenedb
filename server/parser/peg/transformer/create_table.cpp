@@ -379,20 +379,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateStatement(
   return std::make_unique<CreateStatement>(std::move(info));
 }
 
-bool PEGTransformerFactory::TransformPersistentKeyword(PEGTransformer&) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformTemporaryKeyword(PEGTransformer&) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformOrReplace(PEGTransformer&) { return true; }
-
-bool PEGTransformerFactory::TransformIfNotExists(PEGTransformer&) {
-  return true;
-}
-
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTableStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
   const QualifiedName& name, TableClause definition,
@@ -435,14 +421,6 @@ TableClause PEGTransformerFactory::TransformCreateTableAs(
   info->query = std::move(downCast<SelectStatement>(*statement).node);
   info->with_data = with_data.value_or(true);
   return {.info = std::move(info)};
-}
-
-bool PEGTransformerFactory::TransformWithDataOnly(PEGTransformer&) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformWithNoData(PEGTransformer&) {
-  return false;
 }
 
 TableClause PEGTransformerFactory::TransformCreateColumnList(
@@ -544,22 +522,10 @@ GeneratedClause PEGTransformerFactory::TransformGeneratedColumn(
           .content = stored.value_or(false) ? Stored : Virtual};
 }
 
-bool PEGTransformerFactory::TransformGeneratedAlways(PEGTransformer&) {
-  return true;
-}
-
 bool PEGTransformerFactory::TransformGeneratedByDefault(PEGTransformer&) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_SYNTAX_ERROR),
     ERR_MSG("for a generated column, GENERATED ALWAYS must be specified"));
-}
-
-bool PEGTransformerFactory::TransformVirtualGeneratedColumn(PEGTransformer&) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformStoredGeneratedColumn(PEGTransformer&) {
-  return true;
 }
 
 ColumnClause PEGTransformerFactory::TransformNamedColumnConstraint(
@@ -570,15 +536,6 @@ ColumnClause PEGTransformerFactory::TransformNamedColumnConstraint(
   return clause;
 }
 
-ColumnClause PEGTransformerFactory::TransformNullConstraint(PEGTransformer&) {
-  return NullClause{};
-}
-
-ColumnClause PEGTransformerFactory::TransformNotNullConstraint(
-  PEGTransformer&) {
-  return ParsedConstraint{.type = ConstraintType::NotNull};
-}
-
 ColumnClause PEGTransformerFactory::TransformUniqueConstraint(
   PEGTransformer&, const std::optional<ConstraintCheckMode>& check_mode) {
   return KeyOf(ConstraintType::Unique, {}, check_mode);
@@ -587,16 +544,6 @@ ColumnClause PEGTransformerFactory::TransformUniqueConstraint(
 ColumnClause PEGTransformerFactory::TransformPrimaryKeyConstraint(
   PEGTransformer&, const std::optional<ConstraintCheckMode>& check_mode) {
   return KeyOf(ConstraintType::Primary, {}, check_mode);
-}
-
-ConstraintCheckMode PEGTransformerFactory::TransformImmediateConstraint(
-  PEGTransformer&) {
-  return ConstraintCheckMode::IMMEDIATE;
-}
-
-ConstraintCheckMode PEGTransformerFactory::TransformDeferredConstraint(
-  PEGTransformer&) {
-  return ConstraintCheckMode::DEFERRED;
 }
 
 ConstraintCheckMode PEGTransformerFactory::TransformConstraintAttributes(
@@ -636,26 +583,6 @@ ConstraintCheckMode PEGTransformerFactory::TransformConstraintAttributes(
   }
   return deferrable.value_or(false) ? ConstraintCheckMode::DEFERRABLE
                                     : ConstraintCheckMode::DEFAULT;
-}
-
-ConstraintAttribute PEGTransformerFactory::TransformDeferrableAttribute(
-  PEGTransformer&) {
-  return ConstraintAttribute::Deferrable;
-}
-
-ConstraintAttribute PEGTransformerFactory::TransformNotDeferrableAttribute(
-  PEGTransformer&) {
-  return ConstraintAttribute::NotDeferrable;
-}
-
-ConstraintAttribute PEGTransformerFactory::TransformInitiallyDeferred(
-  PEGTransformer&) {
-  return ConstraintAttribute::InitiallyDeferred;
-}
-
-ConstraintAttribute PEGTransformerFactory::TransformInitiallyImmediate(
-  PEGTransformer&) {
-  return ConstraintAttribute::InitiallyImmediate;
 }
 
 ColumnClause PEGTransformerFactory::TransformDefaultValue(
@@ -699,14 +626,6 @@ ColumnClause PEGTransformerFactory::TransformIdentityConstraint(
   identity.kind =
     always ? ParsedIdentity::Kind::Always : ParsedIdentity::Kind::ByDefault;
   return identity;
-}
-
-bool PEGTransformerFactory::TransformIdentityAlways(PEGTransformer&) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformIdentityByDefault(PEGTransformer&) {
-  return false;
 }
 
 ParsedIdentity PEGTransformerFactory::TransformIdentityOptions(
@@ -764,10 +683,6 @@ bool PEGTransformerFactory::TransformDeleteFirstKeyActions(
   return true;
 }
 
-bool PEGTransformerFactory::TransformSupportedKeyAction(PEGTransformer&) {
-  return true;
-}
-
 bool PEGTransformerFactory::TransformUnsupportedKeyAction(PEGTransformer&) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("FOREIGN KEY constraints cannot use CASCADE, SET "
@@ -811,10 +726,6 @@ ParsedConstraint PEGTransformerFactory::TransformTopForeignKeyConstraint(
 std::vector<std::string> PEGTransformerFactory::TransformColumnIdList(
   PEGTransformer&, const std::vector<Identifier>& columns) {
   return IdentifiersToStrings(columns);
-}
-
-bool PEGTransformerFactory::TransformPreserveRows(PEGTransformer&) {
-  return true;
 }
 
 bool PEGTransformerFactory::TransformDeleteRows(PEGTransformer&) {

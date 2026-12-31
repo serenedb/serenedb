@@ -142,14 +142,6 @@ std::vector<std::string> PEGTransformerFactory::TransformBareNameList(
   return IdentifiersToStrings(names);
 }
 
-bool PEGTransformerFactory::TransformIncludeNulls(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformExcludeNulls(PEGTransformer& transformer) {
-  return false;
-}
-
 std::unique_ptr<SelectStatement>
 PEGTransformerFactory::TransformUnpivotStatement(
   PEGTransformer& transformer, std::unique_ptr<TableRef> source,

@@ -79,18 +79,4 @@ std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformTruncateTarget(
   return base_table_name;
 }
 
-bool PEGTransformerFactory::TransformTruncateStar(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformTruncateRestart(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformTruncateContinue(
-  PEGTransformer& transformer) {
-  return false;
-}
-
 }  // namespace duckdb

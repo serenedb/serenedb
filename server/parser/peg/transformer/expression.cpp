@@ -760,118 +760,15 @@ PEGTransformerFactory::TransformOverlapsParenthesisExpression(
                  std::optional<std::unique_ptr<ParsedExpression>>());
 }
 
-void PEGTransformerFactory::RemoveOrderQualificationRecursive(
-  std::unique_ptr<ParsedExpression>& root_expr) {
-  ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(
-    *root_expr, [](ColumnRefExpression& col_ref) {
-      col_ref.DropParts(col_ref.ColumnNames().size() - 1);
-    });
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformArrayParensSelect(
   PEGTransformer& transformer,
   std::unique_ptr<SelectStatement> select_statement_internal) {
-  auto subquery_expr = std::make_unique<SubqueryExpression>();
-  subquery_expr->SubqueryMutable() = std::move(select_statement_internal);
-  // ARRAY expression
-  // wrap subquery into
-  // "SELECT CASE WHEN ARRAY_AGG(col) IS NULL THEN [] ELSE ARRAY_AGG(col) END
-  // FROM (...) tbl"
-  auto select_node = std::make_unique<SelectNode>();
-  std::unique_ptr<ParsedExpression> array_agg_child;
-  optional_ptr<SelectNode> sub_select;
-  if (subquery_expr->Subquery()->node->type == QueryNodeType::SELECT_NODE) {
-    // easy case - subquery is a SELECT
-    sub_select = downCast<SelectNode>(*subquery_expr->Subquery()->node);
-    if (sub_select->select_list.size() != 1) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Subquery returns ", sub_select->select_list.size(),
-                " columns - expected 1"),
-        CURSOR_POS(*subquery_expr));
-    }
-    array_agg_child = std::make_unique<PositionalReferenceExpression>(1ULL);
-  } else {
-    // subquery is not a SELECT but a UNION or CTE
-    // we can still support this but it is more challenging since we can't push
-    // columns for the ORDER BY
-    auto columns_star = std::make_unique<StarExpression>();
-    columns_star->IsColumnsMutable() = true;
-    array_agg_child = std::move(columns_star);
-  }
-
-  // ARRAY_AGG(COLUMNS(*))
-  std::vector<std::unique_ptr<ParsedExpression>> children;
-  children.push_back(std::move(array_agg_child));
-  auto aggr =
-    std::make_unique<FunctionExpression>("array_agg", std::move(children));
-  // push ORDER BY modifiers into the array_agg
-  for (auto& modifier : subquery_expr->SubqueryMutable()->node->modifiers) {
-    if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
-      aggr->OrderByMutable() = downCast<OrderModifier>(modifier->Copy());
-      break;
-    }
-  }
-  // transform constants (e.g. ORDER BY 1) into positional references (ORDER BY
-  // #1)
-  idx_t array_idx = 0;
-  if (aggr->OrderBy()) {
-    for (auto& order : aggr->OrderByMutable()->orders) {
-      if (order.expression->GetExpressionType() ==
-          ExpressionType::VALUE_CONSTANT) {
-        auto& constant_expr = downCast<ConstantExpression>(*order.expression);
-        int64_t order_index;
-        if (constant_expr.GetLiteral().TryGetInt64(order_index)) {
-          idx_t positional_index = order_index < 0
-                                     ? std::numeric_limits<idx_t>::max()
-                                     : idx_t(order_index);
-          order.expression =
-            std::make_unique<PositionalReferenceExpression>(positional_index);
-        }
-      } else if (sub_select) {
-        // if we have a SELECT we can push the ORDER BY clause into the SELECT
-        // list and reference it
-        Identifier alias(absl::StrCat("__array_internal_idx_", ++array_idx));
-        order.expression->SetAlias(alias);
-        sub_select->select_list.push_back(std::move(order.expression));
-        order.expression =
-          std::make_unique<ColumnRefExpression>(std::move(alias));
-      } else {
-        // otherwise we remove order qualifications
-        RemoveOrderQualificationRecursive(order.expression);
-      }
-    }
-  }
-  // ARRAY_AGG(COLUMNS(*)) IS NULL
-  auto agg_is_null = std::make_unique<OperatorExpression>(
-    ExpressionType::OPERATOR_IS_NULL, aggr->Copy());
-  // empty list
-  std::vector<std::unique_ptr<ParsedExpression>> list_children;
-  auto empty_list = std::make_unique<FunctionExpression>(
-    "list_value", std::move(list_children));
-  // CASE
-  auto case_expr = std::make_unique<CaseExpression>();
-  CaseCheck check;
-  check.when_expr = std::move(agg_is_null);
-  check.then_expr = std::move(empty_list);
-  case_expr->CaseChecksMutable().push_back(std::move(check));
-  case_expr->ElseMutable() = std::move(aggr);
-
-  select_node->select_list.push_back(std::move(case_expr));
-
-  // FROM (...) tbl
-  auto child_subquery =
-    std::make_unique<SubqueryRef>(std::move(subquery_expr->SubqueryMutable()));
-  select_node->from_table = std::move(child_subquery);
-
-  subquery_expr->SubqueryMutable() =
-    std::make_unique<SelectStatement>(std::move(select_node));
-
-  subquery_expr->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
-  subquery_expr->SetAlias("array");
+  auto subquery = std::make_unique<SubqueryExpression>();
+  subquery->GetSubqueryTypeMutable() = SubqueryType::ARRAY;
+  subquery->SubqueryMutable() = std::move(select_statement_internal);
   transformer.AddDepth(3);
-  return std::move(subquery_expr);
+  return std::move(subquery);
 }
 
 std::unique_ptr<ParsedExpression>
@@ -1215,17 +1112,33 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsLiteral(
     expr_type, nullptr, ConstantExpression::FromValue(is_literal_value));
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsDocument(
-  PEGTransformer& transformer, const bool& has_result) {
-  auto is_document = std::make_unique<FunctionExpression>(
-    "xml_is_well_formed_document",
-    std::vector<std::unique_ptr<ParsedExpression>>());
-  if (!has_result) {
-    return std::move(is_document);
+static std::unique_ptr<ParsedExpression> IsFunction(
+  PEGTransformer& transformer, bool negated, const Identifier& name,
+  std::vector<std::unique_ptr<ParsedExpression>> arguments) {
+  auto function =
+    std::make_unique<FunctionExpression>(name, std::move(arguments));
+  if (!negated) {
+    return std::move(function);
   }
   transformer.AddDepth(1);
   return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                              std::move(is_document));
+                                              std::move(function));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsDocument(
+  PEGTransformer& transformer, const bool& has_result) {
+  return IsFunction(transformer, has_result, "xml_is_well_formed_document", {});
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsNormalized(
+  PEGTransformer& transformer, const bool& has_result,
+  const std::optional<std::string>& normal_form) {
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  if (normal_form) {
+    arguments.push_back(ConstantExpression::String(*normal_form));
+  }
+  return IsFunction(transformer, has_result, "is_normalized",
+                    std::move(arguments));
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2069,26 +1982,15 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformAnonymousParameter(
   PEGTransformer& transformer) {
   // AnonymousParameter <- '?'
-  auto expr = std::make_unique<ParameterExpression>();
-
-  // Auto-increment the parameter count
-  idx_t known_param_index = transformer.ParamCount() + 1;
-  Identifier identifier(absl::StrCat(known_param_index));
-
-  // Register it
-  transformer.SetParam(identifier, known_param_index,
-                       PreparedParamType::AUTO_INCREMENT);
-  transformer.SetParamCount(
-    std::max<idx_t>(transformer.ParamCount(), known_param_index));
+  const auto index = transformer.ParamCount() + 1;
   transformer.has_anonymous_parameters = true;
-
-  expr->IdentifierMutable() = std::move(identifier);
-  return std::move(expr);
+  return transformer.Parameter(Identifier(absl::StrCat(index)), index,
+                               PreparedParamType::AUTO_INCREMENT);
 }
 
-static int64_t TransformParameterNumber(const PEGTransformer& transformer,
-                                        ParseResult& parse_result,
-                                        const char* sigil) {
+static idx_t TransformParameterNumber(const PEGTransformer& transformer,
+                                      ParseResult& parse_result,
+                                      const char* sigil) {
   const auto text =
     downCast<ListParseResult>(parse_result).Child<NumberParseResult>(1).number;
   int64_t param_number = 0;
@@ -2113,31 +2015,15 @@ static int64_t TransformParameterNumber(const PEGTransformer& transformer,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
                     ERR_MSG("Parameter numbers must be greater than 0"));
   }
-  return param_number;
+  return static_cast<idx_t>(param_number);
 }
 
 static std::unique_ptr<ParsedExpression> MakeNumberedParameter(
   PEGTransformer& transformer, ParseResult& parse_result, const char* sign) {
   const auto param_number =
     TransformParameterNumber(transformer, parse_result, sign);
-
-  auto expr = std::make_unique<ParameterExpression>();
-  Identifier identifier(absl::StrCat(param_number));
-  idx_t known_param_index = DConstants::INVALID_INDEX;
-
-  transformer.GetParam(identifier, known_param_index,
-                       PreparedParamType::POSITIONAL);
-
-  if (known_param_index == DConstants::INVALID_INDEX) {
-    known_param_index = NumericCast<idx_t>(param_number);
-    transformer.SetParam(identifier, known_param_index,
-                         PreparedParamType::POSITIONAL);
-  }
-
-  expr->IdentifierMutable() = std::move(identifier);
-  transformer.SetParamCount(
-    std::max<idx_t>(transformer.ParamCount(), known_param_index));
-  return std::move(expr);
+  return transformer.Parameter(Identifier(absl::StrCat(param_number)),
+                               param_number, PreparedParamType::POSITIONAL);
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2160,25 +2046,9 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformColLabelParameter(
   PEGTransformer& transformer, const std::string& col_label) {
   // ColLabelParameter <- '$' ColLabel
-  const std::string& identifier = col_label;
-
-  auto expr = std::make_unique<ParameterExpression>();
-  idx_t known_param_index = DConstants::INVALID_INDEX;
-
-  transformer.GetParam(Identifier(identifier), known_param_index,
-                       PreparedParamType::NAMED);
-
-  if (known_param_index == DConstants::INVALID_INDEX) {
-    // New named parameter gets the next available index
-    known_param_index = transformer.ParamCount() + 1;
-    transformer.SetParam(Identifier(identifier), known_param_index,
-                         PreparedParamType::NAMED);
-  }
-
-  expr->IdentifierMutable() = Identifier(identifier);
-  transformer.SetParamCount(
-    std::max<idx_t>(transformer.ParamCount(), known_param_index));
-  return std::move(expr);
+  return transformer.Parameter(Identifier(col_label),
+                               transformer.ParamCount() + 1,
+                               PreparedParamType::NAMED);
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2489,14 +2359,13 @@ qualified_column_set_t PEGTransformerFactory::TransformExcludeNameList(
   const std::vector<QualifiedColumnName>& exclude_name) {
   qualified_column_set_t result;
   for (auto& exclude_column : exclude_name) {
-    if (result.find(exclude_column) != result.end()) {
+    if (!result.insert(exclude_column).second) {
       auto parts = exclude_column.table.Parts();
       parts.push_back(exclude_column.column);
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
                       ERR_MSG("Duplicate entry \"", absl::StrJoin(parts, "."),
                               "\" in EXCLUDE list"));
     }
-    result.insert(exclude_column);
   }
   return result;
 }

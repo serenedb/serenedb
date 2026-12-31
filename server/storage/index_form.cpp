@@ -101,7 +101,7 @@ irs::ColumnOptions IndexConfig::GetColumnOptions(irs::field_id id) const {
       it != declared_compression.end()) {
     declared = it->second;
   }
-  if (const auto* entry = FindEntry(id)) {
+  if (const auto* entry = FindEntry(id); entry && entry->IsStored()) {
     auto options = entry->column_options;
     if (options.compression == duckdb::CompressionType::COMPRESSION_AUTO) {
       options.compression = declared.type;

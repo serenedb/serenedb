@@ -24,6 +24,7 @@
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/automaton/regexp_pattern.hpp"
+#include "iresearch/utils/automaton/wildcard_pattern.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -51,11 +52,11 @@ auto ExecutePattern(bstring& buf, const ByRegexpFilterOptions& options,
   const bytes_view pattern = options.pattern;
   switch (ComputeRegexpType(pattern, options.syntax)) {
     case RegexpType::LiteralEscaped:
-      return t(UnescapeRegexp(pattern, buf));
+      return t(Unescape(pattern, buf));
     case RegexpType::Literal:
       return t(pattern);
     case RegexpType::PrefixEscaped:
-      return p(UnescapeRegexp(ExtractRegexpPrefix(pattern), buf));
+      return p(Unescape(ExtractRegexpPrefix(pattern), buf));
     case RegexpType::Prefix:
       return p(ExtractRegexpPrefix(pattern));
     case RegexpType::Complex:

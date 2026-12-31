@@ -1,0 +1,72 @@
+statement ok
+CREATE ROLE dhr_caster;
+
+statement ok
+CREATE TABLE hooks(hero TEXT, lane TEXT, tick INT);
+
+statement ok
+CREATE TABLE clips(hero TEXT, tick INT);
+
+statement ok
+CREATE TRIGGER record_hook AFTER INSERT ON hooks FOR EACH ROW
+INSERT INTO clips VALUES (NEW.hero, NEW.tick);
+
+statement ok
+CREATE VIEW double_hooks AS
+SELECT hero, mid, offlane, opener, finisher, 'dhr_caster'::regrole AS analyst
+FROM hooks PIVOT (count(*) FOR lane IN ('mid', 'offlane') GROUP BY hero)
+JOIN (clips MATCH_RECOGNIZE (
+    PARTITION BY hero ORDER BY tick
+    MEASURES first(hook.tick) AS opener, last(hook.tick) AS finisher
+    ONE ROW PER MATCH
+    PATTERN (^ hook{2} $)
+    DEFINE hook AS tick > 0
+)) USING (hero);
+
+statement count 1
+INSERT INTO hooks VALUES ('Pudge', 'mid', 10);
+
+statement ok
+ALTER TABLE clips ADD COLUMN reported BOOLEAN DEFAULT false;
+
+statement ok
+ALTER TABLE clips RENAME COLUMN tick TO game_time;
+
+statement ok
+ALTER ROLE dhr_caster RENAME TO dhr_coach;
+
+statement count 2
+INSERT INTO hooks VALUES ('Pudge', 'offlane', 322), ('Chinchopa', 'mid', 42);
+
+query
+SELECT hero, game_time, reported FROM clips ORDER BY hero, game_time;
+----
+hero	game_time	reported
+Chinchopa	42	f
+Pudge	10	f
+Pudge	322	f
+
+query
+SELECT * FROM double_hooks ORDER BY hero;
+----
+hero	mid	offlane	opener	finisher	analyst
+Pudge	1	1	10	322	dhr_coach
+
+query
+SELECT pg_get_viewdef('double_hooks'::regclass) LIKE '%dhr_coach%' AS renamed_role,
+       pg_get_viewdef('double_hooks'::regclass) LIKE '%game_time%' AS renamed_column;
+----
+renamed_role	renamed_column
+t	t
+
+query
+SELECT sql FROM sdb_triggers() WHERE trigger_name = 'record_hook' AND database_name = current_database();
+----
+sql
+CREATE TRIGGER record_hook AFTER INSERT ON public.hooks FOR EACH ROW INSERT INTO public.clips (hero, game_time) VALUES (new.hero, new.tick);
+
+statement ok
+DROP VIEW double_hooks;
+
+statement ok
+DROP ROLE dhr_coach;

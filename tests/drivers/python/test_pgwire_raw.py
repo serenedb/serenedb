@@ -352,6 +352,50 @@ def test_startup_rejects_missing_user():
         sock.close()
 
 
+def _startup_packet(protocol: int, *params: str, end: bytes = b"\0") -> bytes:
+    body = struct.pack("!I", protocol) + b"".join(map(_cstr, params)) + end
+    return struct.pack("!I", len(body) + 4) + body
+
+
+SSL_REQUEST = struct.pack("!II", 8, 80877103)
+GSS_REQUEST = struct.pack("!II", 8, 80877104)
+
+
+@pytest.mark.parametrize(
+    "packets, code, message",
+    [
+        ([_startup_packet(196608, "user", "postgres", "replication", "maybe")],
+         "22023", 'invalid value for parameter "replication": "maybe"'),
+        ([_startup_packet(196608, "user", "postgres", "replication", "database")],
+         "0A000", "replication connections are not supported by SereneDB"),
+        ([_startup_packet(2 << 16, "user", "postgres")],
+         "0A000", "unsupported frontend protocol 2.0: server supports 3.0"),
+        ([_startup_packet(196608, "user", "postgres", end=b"")],
+         "08P01", "invalid startup packet layout: expected terminator as last byte"),
+        ([_startup_packet(196608, "user", "postgres", end=b"\0\0")],
+         "08P01", "invalid startup packet layout: expected terminator as last byte"),
+        ([_startup_packet(196608, end=b"user\0postgres")],
+         "08P01", "invalid startup packet layout: expected terminator as last byte"),
+        ([GSS_REQUEST, GSS_REQUEST], "08P01", "received duplicate GSSENCRequest"),
+        ([SSL_REQUEST, SSL_REQUEST], "08P01", "received duplicate SSLRequest"),
+    ],
+)
+def test_startup_refusals_say_why(packets, code, message):
+    kw = conn_kwargs()
+    with socket.create_connection((kw["host"], kw["port"]), timeout=30) as sock:
+        for packet in packets[:-1]:
+            sock.sendall(packet)
+            if (answer := sock.recv(1)) != b"N":
+                pytest.skip(f"the server answers {answer!r}: it has TLS")
+        sock.sendall(packets[-1])
+        reply = b""
+        while chunk := sock.recv(4096):
+            reply += chunk
+    assert reply[:1] == b"E", reply
+    (refused,) = errors([("E", reply[5:])])
+    assert (refused["S"], refused["C"], refused["M"]) == ("FATAL", code, message)
+
+
 def _startup_collect(extra_params: dict[str, str], user: str | None = None):
     """Open a raw trust connection with extra startup params; collect every
     message from AuthenticationOk through the terminating ReadyForQuery (or an
@@ -841,6 +885,56 @@ def test_bind_param_count_mismatch_is_08p01(conn):
     m = conn.drain_to_ready()
     assert "E" not in types(m), errors(m)
     assert "2" in types(m) and len(rows(m)) == 1 and rows(m)[0].endswith(b"7")
+
+
+@pytest.mark.parametrize(
+    "message, payload, problem",
+    [
+        ("P", b"unterminated", "malformed Parse message"),
+        ("P", _cstr("s") + b"select 1", "malformed Parse message"),
+        ("P", _cstr("s") + _cstr("select 1") + b"\0", "malformed Parse message"),
+        ("P", _cstr("s") + _cstr("select 1") + b"\0\2" + b"\0" * 7,
+         "malformed Parse message"),
+        ("B", _cstr("") + b"unterminated", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0\1\0", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0\1\0\2", "invalid format code: 2"),
+        ("B", _cstr("") + _cstr("one") + b"\0\0", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0\0\0\1\0\0", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0\0\0\1" + struct.pack("!i", 2) + b"1",
+         "invalid parameter length: 2"),
+        ("B", _cstr("") + _cstr("one") + b"\0\0\0\1" + struct.pack("!i", -2),
+         "invalid parameter length: -2"),
+        ("B", _cstr("") + _cstr("one") + b"\0\0\0\1" + struct.pack("!i", 1) + b"1",
+         "malformed Bind message"),
+        ("D", b"", "malformed Describe message"),
+        ("D", b"Sone", "malformed Describe message"),
+        ("D", b"S" + _cstr("one") + b"\0", "malformed Describe message"),
+        ("D", b"X" + _cstr("one"), "invalid Describe target"),
+        ("E", b"unterminated", "malformed Execute message"),
+        ("E", _cstr("") + b"\0\0", "malformed Execute message"),
+        ("C", b"P", "malformed Close message"),
+        ("C", b"X" + _cstr("one"), "invalid Close target"),
+    ],
+)
+def test_a_broken_message_is_refused_and_the_session_goes_on(
+        conn, message, payload, problem):
+    conn.parse("one", "select $1::int4")
+    conn.send(message, payload)
+    conn.sync()
+    refused = errors(conn.drain_to_ready())
+    assert [(e["C"], e["M"]) for e in refused] == [("08P01", problem)]
+    assert first_field(conn.run_ok("select 7")) == b"7"
+
+
+def test_a_message_over_the_size_limit_ends_the_session():
+    conn = WireConn()
+    with conn.sock:
+        conn.sock.sendall(b"Q" + struct.pack("!I", 0x7FFFFFFF))
+        (refused,) = errors([conn.read_msg()])
+        assert (refused["S"], refused["C"], refused["M"]) == (
+            "FATAL", "54000", "incoming message exceeds maximum size")
+        assert conn.sock.recv(1) == b""
 
 
 def test_fast_path_function_call_rejected_gracefully(conn):
@@ -2513,6 +2607,70 @@ def test_paged_one_row_at_a_time(conn):
     vals = [int(first_field([("D", r)])) for r in collected]
     assert vals == list(range(1, 11)), vals
     assert suspends == 10, suspends
+
+
+def _numbers(msgs):
+    return [int(first_field([row])) for row in msgs if row[0] == "D"]
+
+
+@pytest.mark.parametrize("scroll", ["", "SCROLL"])
+def test_paged_fetch_moves_its_cursor_once(conn, scroll):
+    conn.run_ok("BEGIN")
+    conn.run_ok(f"DECLARE cur {scroll} CURSOR FOR SELECT i FROM generate_series(1, 20) AS t(i)")
+    conn.parse("", "FETCH 5 FROM cur")
+    conn.bind("fetched", "")
+    conn.describe("P", "fetched")
+    for _ in range(2):
+        conn.execute("fetched", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert types(msgs) == ["1", "2", "T", "D", "D", "s", "D", "D", "s", "Z"], msgs
+    assert _numbers(msgs) == [1, 2, 3, 4]
+
+    assert _numbers(conn.run_ok("FETCH NEXT FROM cur")) == [6]
+
+    conn.execute("fetched", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == [5] and tags(msgs) == [_cstr("FETCH 1")], msgs
+
+    msgs = conn.run_ok("MOVE 4 FROM cur")
+    assert not rows(msgs) and tags(msgs) == [_cstr("MOVE 4")], msgs
+    conn.parse("", "FETCH ALL FROM cur")
+    conn.bind("", "")
+    conn.execute("", max_rows=100)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == list(range(11, 21)), msgs
+    assert tags(msgs) == [_cstr("FETCH 10")], msgs
+    conn.run_ok("ROLLBACK")
+
+
+def test_a_declared_cursor_is_a_portal(conn):
+    conn.run_ok("BEGIN")
+    conn.parse("", "DECLARE cur CURSOR FOR SELECT i, 'row ' || i AS name FROM generate_series(1, $1) AS t(i)", (23,))
+    conn.bind("", "", (b"3",))
+    conn.describe("P")
+    conn.execute("")
+    conn.describe("P", "cur")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert types(msgs) == ["1", "2", "n", "C", "T", "Z"], msgs
+    assert [name for name, _, _ in row_description(msgs)] == ["i", "name"]
+
+    conn.execute("cur", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == [1, 2] and types(msgs)[-2] == "s", msgs
+    conn.execute("cur", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == [3] and tags(msgs) == [_cstr("SELECT 1")], msgs
+    conn.send("C", b"P" + _cstr("cur"))
+    conn.sync()
+    assert types(conn.drain_to_ready()) == ["3", "Z"]
+    assert sqlstates(conn.run("FETCH cur")) == ["34000"]
+    conn.run_ok("ROLLBACK")
 
 
 def test_paged_portal_stops_at_chunk_boundary(conn):
@@ -4726,8 +4884,14 @@ def test_search_index_whose_dictionary_plans_a_pivot(conn):
 
 
 @pytest.mark.parametrize("ended_by", ["cancel", "time limit"])
-@pytest.mark.parametrize("step, slow_read", [("describe", 2), ("describe", 3), ("execute", 2)])
-def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_read, ended_by):
+@pytest.mark.parametrize("steps, slow_read, before", [
+    (("describe statement",), 2, []),
+    (("describe",), 2, ["2"]),
+    (("execute",), 2, ["2"]),
+    (("describe", "execute"), 2, ["2"]),
+    (("describe", "execute"), 3, ["2", "T"]),
+])
+def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, steps, slow_read, before, ended_by):
     reads = "SELECT coalesce(last_value, 0) FROM pg_sequences WHERE sequencename = 'pivot_reads'"
     other = WireConn()
     try:
@@ -4737,10 +4901,15 @@ def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_re
             conn.run_ok("SET statement_timeout = '1s'")
         conn.parse("", "SELECT * FROM (PIVOT (SELECT pg_sleep(CASE WHEN nextval('pivot_reads') "
                        f">= {slow_read} THEN 60 END) IS NULL AS q) ON q USING count(*)), range($1::int)")
-        conn.bind("", "", params=(b"1",))
-        if step == "describe":
-            conn.describe("P", "")
+        conn.sync()
+        assert types(conn.drain_to_ready()) == ["1", "Z"]
+        if steps == ("describe statement",):
+            conn.describe("S", "")
         else:
+            conn.bind("", "", params=(b"1",))
+        if "describe" in steps:
+            conn.describe("P", "")
+        if "execute" in steps:
             conn.execute("")
         conn.sync()
         if ended_by == "cancel":
@@ -4750,7 +4919,7 @@ def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_re
                 time.sleep(0.05)
             conn.cancel()
         msgs = conn.drain_to_ready()
-        assert types(msgs) == ["1", "2", "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
+        assert types(msgs) == [*before, "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
         assert int(first_field(other.run_ok(reads))) == slow_read
     finally:
         other.run("DROP SEQUENCE IF EXISTS pivot_reads")

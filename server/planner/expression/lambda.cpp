@@ -34,17 +34,15 @@ bool BoundLambdaExpression::Equals(const BaseExpression& other_p) const {
     return false;
   }
   auto& other = downCast<BoundLambdaExpression>(other_p);
-  if (lambda_expr != other.lambda_expr &&
-      !Expression::Equals(*lambda_expr, *other.lambda_expr)) {
-    return false;
-  }
-  if (!Expression::ListEquals(captures, other.captures)) {
-    return false;
-  }
-  if (parameter_count != other.parameter_count) {
-    return false;
-  }
-  return true;
+  return parameter_count == other.parameter_count &&
+         (lambda_expr == other.lambda_expr ||
+          Expression::Equals(*lambda_expr, *other.lambda_expr)) &&
+         Expression::ListEquals(captures, other.captures);
+}
+
+void BoundLambdaExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(parameter_count, *lambda_expr, captures);
 }
 
 std::unique_ptr<Expression> BoundLambdaExpression::Copy() const {

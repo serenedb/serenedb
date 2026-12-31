@@ -8,11 +8,8 @@ control substitution on
 statement ok
 CALL dbgen(sf=1);
 
-query
-SELECT bit_xor(hash(*COLUMNS(*)))
-FROM lineitem;
-----
-340647416945014523
+statement ok
+SET VARIABLE lineitem_hash = (SELECT bit_xor(hash(*COLUMNS(*))) FROM lineitem);
 
 foreach mem 300MiB 600MiB
 
@@ -29,10 +26,10 @@ WITH cte AS (
     SELECT ROW_NUMBER() OVER (PARTITION BY l_orderkey ORDER BY l_linenumber) AS idx, *
     FROM lineitem
 )
-SELECT bit_xor(hash(*COLUMNS('^l_')))
+SELECT bit_xor(hash(*COLUMNS('^l_'))) = getvariable('lineitem_hash')
 FROM cte;
 ----
-340647416945014523
+true
 
 endloop
 

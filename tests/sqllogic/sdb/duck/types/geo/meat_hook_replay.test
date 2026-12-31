@@ -1,0 +1,36 @@
+control substitution on
+
+statement count 3
+COPY (
+    SELECT hero, route::GEOMETRY AS route, target::GEOMETRY AS target
+    FROM (VALUES
+        ('Pudge', 'LINESTRING (0 0,7 0)', 'LINESTRING (7 -1,7 1)'),
+        ('Riki', 'LINESTRING (3 4,3 4)', 'LINESTRING (3 4,3 4)'),
+        ('Rubick', 'LINESTRING (0 0,7 0)', 'LINESTRING (1 1,6 1)')
+    ) t(hero, route, target)
+) TO '${__TEST_DIR__}/meat_hook.parquet' (FORMAT parquet);
+
+query
+SELECT hero, ST_Distance(route, target) AS gap, ST_DWithin(route, target, 0) AS hooked
+FROM read_parquet('${__TEST_DIR__}/meat_hook.parquet') ORDER BY hero;
+----
+hero	gap	hooked
+Pudge	0	t
+Riki	0	t
+Rubick	1	f
+
+query
+SELECT ST_AsText(ST_Dump(ST_LineInterpolatePoints(route, 0.1, true))[10].geom) AS last_tick,
+       ST_AsText(ST_EndPoint(route)) AS landing
+FROM read_parquet('${__TEST_DIR__}/meat_hook.parquet') WHERE hero = 'Pudge';
+----
+last_tick	landing
+POINT (7 0)	POINT (7 0)
+
+query
+SELECT ST_AsText(ST_CollectionExtract(
+    'GEOMETRYCOLLECTION (MULTIPOINT (1 0, 2 0), GEOMETRYCOLLECTION (POINT (7 0)))'::GEOMETRY, 1
+)) AS hook_targets;
+----
+hook_targets
+MULTIPOINT (1 0, 2 0, 7 0)

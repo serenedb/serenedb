@@ -24,6 +24,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -146,7 +147,7 @@ void Binder::CheckCopyOptions(
   CopyInfo& info) {
   const auto mode =
     info.is_from ? CopyOptionMode::READ_ONLY : CopyOptionMode::WRITE_ONLY;
-  for (auto* given_option : CopyOptionsByName(info.options)) {
+  for (auto* given_option : irs::containers::EntriesByKey(info.options)) {
     auto& [name, values] = *given_option;
     const auto entry = known.find(name);
     if (entry == known.end()) {
@@ -1072,9 +1073,11 @@ void Binder::BindCopyOptions(CopyInfo& info) {
   // this is the first point where the format is known for every target shape --
   // a path that only resolves during binding (a parameter or getvariable())
   // included -- so all of them agree.
-  if (!info.is_from && info.format == "csv" &&
-      !info.options.contains("header")) {
-    info.options["header"] = {Value::BOOLEAN(false)};
+  if (!info.is_from && info.format == "csv") {
+    const auto [header, is_new] = info.options.try_emplace("header");
+    if (is_new) {
+      header->second.push_back(Value::BOOLEAN(false));
+    }
   }
   info.parsed_options.clear();
   if (partition_path) {

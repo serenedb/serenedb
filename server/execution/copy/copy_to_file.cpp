@@ -13,8 +13,8 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/container/btree_map.h>
 #include <absl/functional/function_ref.h>
-#include <absl/hash/hash.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -39,8 +39,10 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/types/statistics/hyperloglog.hpp"
+#include "iresearch/types/value_map.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -74,52 +76,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Declarations
 //===--------------------------------------------------------------------===//
-
-//===--------------------------------------------------------------------===//
-// Utility Declarations
-//===--------------------------------------------------------------------===//
-struct VectorOfValuesHashFunction {
-  size_t operator()(std::span<const Value> values) const {
-    size_t result = 0;
-    for (auto& val : values) {
-      result = absl::HashOf(result, val.Hash());
-    }
-    return result;
-  }
-};
-
-struct VectorOfValuesEquality {
-  bool operator()(std::span<const Value> a, std::span<const Value> b) const {
-    if (a.size() != b.size()) {
-      return false;
-    }
-    for (idx_t i = 0; i < a.size(); i++) {
-      if (ValueOperations::DistinctFrom(a[i], b[i])) {
-        return false;
-      }
-    }
-    return true;
-  }
-};
-
-struct VectorOfValuesLess {
-  bool operator()(std::span<const Value> a, std::span<const Value> b) const {
-    const auto count = std::min(a.size(), b.size());
-    for (idx_t i = 0; i < count; i++) {
-      if (ValueOperations::DistinctLessThan(a[i], b[i])) {
-        return true;
-      }
-      if (ValueOperations::DistinctLessThan(b[i], a[i])) {
-        return false;
-      }
-    }
-    return a.size() < b.size();
-  }
-};
-
-template<typename T>
-using vector_of_value_map_t = irs::containers::FlatHashMap<
-  std::vector<Value>, T, VectorOfValuesHashFunction, VectorOfValuesEquality>;
 
 //===--------------------------------------------------------------------===//
 // Copy File State Types
@@ -852,7 +808,8 @@ struct PartitionedCopyFlushAction {
 struct PartitionedCopyBatchState {
  private:
   void SetValues(std::vector<Value> values_p) {
-    D_ASSERT(!values || VectorOfValuesEquality{}(*values, values_p));
+    D_ASSERT(!values ||
+             absl::c_equal(*values, values_p, Value::NotDistinctFrom));
     if (!values) {
       values = std::move(values_p);
     }
@@ -1158,11 +1115,19 @@ struct DelayedPartitionState {
   idx_t in_flight = 0;
 };
 
+struct PartitionValuesLess {
+  bool operator()(const std::vector<Value>& a,
+                  const std::vector<Value>& b) const {
+    return absl::c_lexicographical_compare(a, b,
+                                           ValueOperations::DistinctLessThan);
+  }
+};
+
 class DelayedPartitionBuffers {
  public:
   bool Has(const std::vector<Value>& values) ABSL_LOCKS_EXCLUDED(lock) {
     absl::MutexLock guard(lock);
-    return partitions.find(values) != partitions.end();
+    return partitions.contains(values);
   }
 
   bool Empty() const ABSL_LOCKS_EXCLUDED(lock) {
@@ -1182,13 +1147,16 @@ class DelayedPartitionBuffers {
     bool has_result = false;
     {
       absl::MutexLock guard(lock);
-      auto& state = partitions[values];
+      const auto partition = partitions.try_emplace(values).first;
+      auto& state = partition->second;
       state.Buffer(std::move(data));
       if (state.Ready(flush_threshold, force)) {
         result = state.Take(values);
         has_result = true;
       }
-      EraseIfInactive(values, state);
+      if (!state.Active()) {
+        partitions.erase(partition);
+      }
     }
 
     if (!has_result) {
@@ -1198,24 +1166,10 @@ class DelayedPartitionBuffers {
   }
 
   std::optional<DelayedPartitionFlush> TakeNext() ABSL_LOCKS_EXCLUDED(lock) {
-    DelayedPartitionFlush result;
-    {
-      absl::MutexLock guard(lock);
-      auto next = partitions.end();
-      for (auto entry = partitions.begin(); entry != partitions.end();
-           entry++) {
-        auto& state = entry->second;
-        if (!state.HasBufferedData() || state.InFlight()) {
-          continue;
-        }
-        if (next == partitions.end() ||
-            VectorOfValuesLess()(entry->first, next->first)) {
-          next = entry;
-        }
-      }
-      if (next != partitions.end()) {
-        result = next->second.Take(next->first);
-        return std::move(result);
+    absl::MutexLock guard(lock);
+    for (auto& [values, state] : partitions) {
+      if (state.HasBufferedData() && !state.InFlight()) {
+        return state.Take(values);
       }
     }
     return std::nullopt;
@@ -1249,16 +1203,10 @@ class DelayedPartitionBuffers {
   }
 
  private:
-  void EraseIfInactive(const std::vector<Value>& values,
-                       const DelayedPartitionState& state)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
-    if (!state.Active()) {
-      partitions.erase(values);
-    }
-  }
-
   mutable absl::Mutex lock;
-  vector_of_value_map_t<DelayedPartitionState> partitions ABSL_GUARDED_BY(lock);
+  absl::btree_map<std::vector<Value>, DelayedPartitionState,
+                  PartitionValuesLess>
+    partitions ABSL_GUARDED_BY(lock);
 };
 
 //===--------------------------------------------------------------------===//
@@ -1763,18 +1711,11 @@ void CheckDirectory(FileSystem& fs, const std::string& file_path,
 template<typename T, typename ToValue>
 static Value SortedMap(const irs::containers::FlatHashMap<std::string, T>& map,
                        const LogicalType& type, ToValue to_value) {
-  std::vector<const std::pair<const std::string, T>*> entries;
-  entries.reserve(map.size());
-  for (const auto& entry : map) {
-    entries.push_back(&entry);
-  }
-  absl::c_sort(
-    entries, [](const auto* a, const auto* b) { return a->first < b->first; });
   std::vector<Value> keys;
   std::vector<Value> values;
-  keys.reserve(entries.size());
-  values.reserve(entries.size());
-  for (const auto* entry : entries) {
+  keys.reserve(map.size());
+  values.reserve(map.size());
+  for (const auto* entry : irs::containers::EntriesByKey(map)) {
     keys.emplace_back(entry->first);
     values.push_back(to_value(entry->second));
   }
@@ -2019,16 +1960,12 @@ PartitionWriteLease PartitionWriteManager::Acquire(
   PartitionWriteInfo* result;
   {
     absl::MutexLock guard(lock);
-    auto active_write_entry = active_writes.find(values);
-    if (active_write_entry != active_writes.end()) {
-      active_write_entry->second->active_writes++;
-      result = active_write_entry->second.get();
-    } else {
-      auto info = std::make_unique<PartitionWriteInfo>();
-      result = info.get();
-      info->active_writes = 1;
-      active_writes.emplace(values, std::move(info));
+    auto& info = active_writes[values];
+    if (!info) {
+      info = std::make_unique<PartitionWriteInfo>();
     }
+    info->active_writes++;
+    result = info.get();
   }
   return PartitionWriteLease(*this, *result);
 }
@@ -2043,20 +1980,20 @@ void PartitionWriteManager::ClaimDirectory(
   const std::string& directory) ABSL_NO_THREAD_SAFETY_ANALYSIS {
   D_ASSERT(reservation_lock.guard.owns_lock());
   D_ASSERT(!directory.empty());
-  auto claimed = partition_directories.find(values);
-  if (claimed != partition_directories.end() && claimed->second == directory) {
+  auto& claimed = partition_directories[values];
+  if (claimed == directory) {
     return;
   }
-  auto owner = directory_partitions.find(directory);
-  if (owner != directory_partitions.end()) {
+  const auto [owner, is_free] =
+    directory_partitions.try_emplace(directory, values);
+  if (!is_free) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("PARTITION_PATH puts partitions (",
                             PartitionValuesToString(op, owner->second),
                             ") and (", PartitionValuesToString(op, values),
                             ") in the same directory \"", directory, "\""));
   }
-  directory_partitions.emplace(directory, values);
-  partition_directories[values] = directory;
+  claimed = directory;
 }
 
 PartitionFileStateReservation PartitionWriteManager::ReserveFileState(
@@ -2078,10 +2015,9 @@ PartitionFileStateReservation PartitionWriteManager::ReserveFileState(
   if (UsePerPartitionFileOffsets(op)) {
     if (reason == FileCreationReason::SORTED_RUN_BOUNDARY ||
         reason == FileCreationReason::ROTATION) {
-      ++previous_partitions[values];
-    }
-    auto prev_offset = previous_partitions.find(values);
-    if (prev_offset != previous_partitions.end()) {
+      reservation.offset = ++previous_partitions[values];
+    } else if (const auto prev_offset = previous_partitions.find(values);
+               prev_offset != previous_partitions.end()) {
       reservation.offset = prev_offset->second;
     }
   } else {

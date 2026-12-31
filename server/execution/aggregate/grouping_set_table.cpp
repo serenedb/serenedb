@@ -77,7 +77,7 @@ std::vector<column_t> GroupingSetTable::ReadGroupColumns() const {
   std::vector<column_t> columns;
   column_t column = 0;
   for (const auto group : grouping_set) {
-    if (op.ReadOf(group) != GroupRead::NONE) {
+    if (op.ReadsGroup(group)) {
       columns.push_back(column);
     }
     column++;
@@ -143,7 +143,7 @@ void GroupingSetTable::PopulateOutput(DataChunk& scan_chunk,
                                       DataChunk& chunk) const {
   idx_t chunk_index = 0;
   for (auto& entry : grouping_set) {
-    if (op.ReadOf(entry) != GroupRead::NONE) {
+    if (op.ReadsGroup(entry)) {
       chunk.data[entry].Reference(scan_chunk.data[chunk_index++]);
     } else {
       ConstantVector::SetNull(chunk.data[entry], count_t(scan_chunk.size()));

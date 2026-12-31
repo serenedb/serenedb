@@ -22,12 +22,6 @@
 
 namespace duckdb {
 
-enum class GroupRead : uint8_t {
-  NONE,
-  VALIDITY,
-  VALUES,
-};
-
 class GroupedAggregateData {
  public:
   static idx_t MostUnpartitionedGroups(ClientContext& context,
@@ -52,7 +46,8 @@ class GroupedAggregateData {
   std::vector<BoundAggregateExpression*> bindings;
   idx_t filter_count;
   GroupLimit group_limit;
-  std::vector<GroupRead> group_reads;
+  std::vector<bool> unread_groups;
+  bool counts_groups = false;
   optional_idx minimum_aggregate;
   int64_t minimum = 0;
   ExpressionType minimum_comparison = ExpressionType::INVALID;
@@ -64,8 +59,9 @@ class GroupedAggregateData {
     return aggregates.empty() && group_limit.TakesFirstGroups();
   }
   bool KeepsValues() const;
-  GroupRead ReadOf(const idx_t group) const {
-    return group_reads.empty() ? GroupRead::VALUES : group_reads[group];
+  bool ReadsGroup(const idx_t group) const {
+    return unread_groups.empty() || group_limit.limit.IsValid() ||
+           !unread_groups[group];
   }
 
   const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions()

@@ -28,9 +28,7 @@
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/partition_stats.hpp"
-#include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/parser/expression_map.hpp"
-#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
@@ -41,52 +39,16 @@ hugeint_t GetRangeHugeint(const BaseStatistics& nstats) {
          Hugeint::Convert(NumericStats::GetMin<T>(nstats));
 }
 
-static void AddReads(std::vector<GroupRead>& reads,
-                     const Expression& expression, const GroupRead read) {
-  ExpressionIterator::VisitExpression<BoundReferenceExpression>(
-    expression, [&](const BoundReferenceExpression& column) {
-      reads[column.Index()] = std::max(reads[column.Index()], read);
-    });
-}
-
-static void SetGroupReads(PhysicalOperator& input, const LogicalAggregate& op) {
-  auto& source = PhysicalProjection::InputOf(input);
-  if (source.type != PhysicalOperatorType::HASH_GROUP_BY) {
-    return;
-  }
-  auto& data = downCast<PhysicalHashAggregate>(source).grouped_aggregate_data;
-  if (data.group_limit.limit.IsValid()) {
-    return;
-  }
-  std::vector<GroupRead> reads(input.GetTypes().size());
-  for (const auto& group : op.groups) {
-    AddReads(reads, *group, GroupRead::VALUES);
-  }
-  for (const auto& expression : op.expressions) {
-    const auto& aggregate = downCast<BoundAggregateExpression>(*expression);
-    const auto counts = aggregate.Function().GetName() == CountFun::Name &&
-                        !aggregate.IsDistinct() && !aggregate.GetFilter();
-    AddReads(reads, aggregate,
-             counts ? GroupRead::VALIDITY : GroupRead::VALUES);
-  }
-  for (std::reference_wrapper<PhysicalOperator> node = input;
-       node.get().type == PhysicalOperatorType::PROJECTION;) {
-    const auto& select_list =
-      downCast<PhysicalProjection>(node.get()).select_list;
-    node = node.get().children[0];
-    std::vector<GroupRead> child_reads(node.get().GetTypes().size());
-    for (idx_t i = 0; i < select_list.size(); i++) {
-      const auto& expression = *select_list[i];
-      const auto compressed = CMUtils::GetWrappedInput(expression);
-      const auto passes =
-        (compressed ? *compressed : expression).GetExpressionType() ==
-        ExpressionType::BOUND_REF;
-      AddReads(child_reads, expression, passes ? reads[i] : GroupRead::VALUES);
-    }
-    reads = std::move(child_reads);
-  }
-  reads.resize(data.GroupCount());
-  data.group_reads = std::move(reads);
+static bool OnlyCounts(PhysicalOperator& input, const Expression& expression) {
+  const auto& aggregate = downCast<BoundAggregateExpression>(expression);
+  const auto& name = aggregate.Function().GetName();
+  return (name == CountFun::Name || name == CountStarFun::Name) &&
+         !aggregate.IsDistinct() && !aggregate.GetFilter() &&
+         absl::c_all_of(aggregate.GetChildren(), [&](const auto& column) {
+           return PhysicalHashAggregate::AggregateColumn(
+                    input, downCast<BoundReferenceExpression>(*column).Index())
+             .column.IsValid();
+         });
 }
 
 static bool CanUsePartitionedAggregate(
@@ -294,7 +256,13 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
   plan = ExtractAggregateExpressions(plan, op.expressions, op.groups,
                                      op.grouping_sets);
-  SetGroupReads(plan, op);
+  if (auto& source = PhysicalProjection::InputOf(plan);
+      op.groups.empty() && source.type == PhysicalOperatorType::HASH_GROUP_BY) {
+    downCast<PhysicalHashAggregate>(source)
+      .grouped_aggregate_data.counts_groups = absl::c_all_of(
+      op.expressions,
+      [&](const auto& expression) { return OnlyCounts(plan, *expression); });
+  }
 
   bool can_use_simple_aggregation = true;
   for (auto& expression : op.expressions) {
@@ -357,6 +325,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     op.estimated_cardinality, group_validity, op.distinct_validity);
   auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
   data.group_limit = std::move(op.group_limit);
+  data.unread_groups = std::move(op.unread_groups);
   data.group_stats = std::move(op.group_stats);
   group_by.children.push_back(plan);
   return group_by;

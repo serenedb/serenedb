@@ -1050,16 +1050,21 @@ static idx_t UniqueCountBound(const GroupedAggregateHashTable& ht) {
 }
 
 static bool MostlyUnique(const RadixHTGlobalSinkState& gstate,
-                         const GroupedAggregateHashTable& ht,
-                         const idx_t unique_count) {
+                         const idx_t unique_count, const idx_t keys) {
   //! If the number of unique values is greater than this percentage, we skip
   //! lookups altogether
   static constexpr double SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.95;
   static constexpr double SKIP_PRUNED_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.75;
-  const auto keys = gstate.pruning ? ht.GetLookupCount() : ht.GetSinkCount();
   return static_cast<double>(unique_count) / static_cast<double>(keys) >
          (gstate.pruning ? SKIP_PRUNED_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD
                          : SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD);
+}
+
+static bool MostlyUnique(const RadixHTGlobalSinkState& gstate,
+                         const GroupedAggregateHashTable& ht,
+                         const idx_t unique_count) {
+  const auto keys = gstate.pruning ? ht.GetLookupCount() : ht.GetSinkCount();
+  return MostlyUnique(gstate, unique_count, keys);
 }
 
 void DecideAdaptation(RadixHTGlobalSinkState& gstate,
@@ -1111,8 +1116,8 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
   }
 }
 
-static void AdaptLookups(RadixHTLocalSinkState& lstate) {
-  static constexpr double MOST_NEW_PART = 0.95;
+static void AdaptLookups(const RadixHTGlobalSinkState& gstate,
+                         RadixHTLocalSinkState& lstate) {
   static constexpr idx_t FIRST_LONG_REST = 16;
   auto& ht = *lstate.ht;
   auto& rest = lstate.lookup_rest;
@@ -1123,8 +1128,7 @@ static void AdaptLookups(RadixHTLocalSinkState& lstate) {
     return;
   }
   const auto keys = ht.GetLookupCount() - lstate.looked_up_before;
-  if (static_cast<double>(ht.Count()) <=
-      MOST_NEW_PART * static_cast<double>(keys)) {
+  if (!MostlyUnique(gstate, ht.Count(), keys)) {
     rest = {};
     return;
   }
@@ -1952,7 +1956,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     }
     if (is_full && !grows && gstate.lookups_may_rest &&
         ht.Capacity() == gstate.config.sink_capacity) {
-      AdaptLookups(lstate);
+      AdaptLookups(gstate, lstate);
     }
     if (is_full && ExpectsManyRows(gstate, lstate)) {
       gstate.config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);

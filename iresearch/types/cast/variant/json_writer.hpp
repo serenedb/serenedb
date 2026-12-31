@@ -23,7 +23,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <type_traits>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -58,20 +57,15 @@ class VariantJSONWriter {
   }
   const TimestampTzZone* Zone();
   char* ScalarBuffer(idx_t size);
-  template<typename NODE>
-  std::vector<VariantObjectEntry<NODE>>& Members(idx_t depth) {
-    auto& levels = [&] -> auto& {
-      if constexpr (std::is_same_v<NODE, VariantNode>) {
-        return node_members;
-      } else {
-        return plain_members;
-      }
-    }();
-    while (levels.size() <= depth) {
-      levels.push_back(
-        std::make_unique<std::vector<VariantObjectEntry<NODE>>>());
+  VariantObjectKey* KeyBuffer(idx_t depth, idx_t count) {
+    if (key_buffers.size() <= depth) {
+      key_buffers.resize(depth + 1);
     }
-    return *levels[depth];
+    auto& keys = key_buffers[depth];
+    if (keys.size() < count) {
+      keys.resize(count);
+    }
+    return keys.data();
   }
 
  private:
@@ -80,17 +74,12 @@ class VariantJSONWriter {
                                std::string& error, VISIT&& visit);
 
  private:
-  template<typename NODE>
-  using MemberLevels =
-    std::vector<std::unique_ptr<std::vector<VariantObjectEntry<NODE>>>>;
-
   JSONStringWriter writer;
   optional_ptr<ClientContext> context;
   std::shared_ptr<const TimestampTzZone> zone;
   bool has_zone = false;
   std::vector<char> scalar_buffer;
-  MemberLevels<PlainVariantNode> plain_members;
-  MemberLevels<VariantNode> node_members;
+  std::vector<std::vector<VariantObjectKey>> key_buffers;
 };
 
 }  // namespace duckdb

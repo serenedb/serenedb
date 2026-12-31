@@ -46,23 +46,6 @@ namespace duckdb {
 
 namespace {
 
-void CollectMembers(
-  PlainVariantNode object,
-  std::vector<VariantObjectEntry<PlainVariantNode>>& members) {
-  const auto object_data = object.GetNestedData();
-  for (idx_t i = 0; i < object_data.child_count; i++) {
-    const auto child = object_data.children_idx + i;
-    members.emplace_back(object.GetChildKey(child), object.GetChild(child));
-  }
-}
-
-void CollectMembers(const VariantNode& object,
-                    std::vector<VariantObjectEntry<VariantNode>>& members) {
-  for (const auto& entry : object.GetObjectChildren()) {
-    members.push_back(entry);
-  }
-}
-
 template<bool TEXT>
 struct JSONConverter {
   using result_type = void;
@@ -195,23 +178,18 @@ struct JSONConverter {
   template<typename NODE>
   static void VisitObject(const NODE& object, idx_t depth,
                           VariantJSONWriter& json) {
-    auto& members = json.Members<NODE>(depth);
-    members.clear();
-    CollectMembers(object, members);
-    const auto by_key = [](const auto& lhs, const auto& rhs) {
-      return lhs.key < rhs.key;
-    };
-    if (!absl::c_is_sorted(members, by_key)) {
-      absl::c_stable_sort(members, by_key);
-    }
+    const auto children = object.GetObjectChildren();
+    const auto keys =
+      SortVariantKeys(children, json.KeyBuffer(depth, children.size()));
     json.Writer().StartObject();
-    for (idx_t i = 0; i < members.size(); i++) {
-      const auto& [key, value] = members[i];
-      if (i + 1 < members.size() && members[i + 1].key == key) {
+    for (idx_t i = 0; i < keys.size(); i++) {
+      const auto& [key, position] = keys[i];
+      if (i + 1 < keys.size() && keys[i + 1].key == key) {
         continue;
       }
       json.Writer().Key(key.AsView());
-      VariantVisitor<JSONConverter<false>>::Visit(value, depth + 1, json);
+      VariantVisitor<JSONConverter<false>>::Visit(children.Value(position),
+                                                  depth + 1, json);
     }
     json.Writer().EndObject();
   }

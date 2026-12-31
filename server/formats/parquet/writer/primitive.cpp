@@ -581,32 +581,6 @@ idx_t PrimitiveColumnWriter::DictionarySize(PrimitiveColumnWriterState& state) {
 }
 
 void PrimitiveColumnWriter::WriteDictionary(
-  PrimitiveColumnWriterState& state, std::unique_ptr<MemoryStream> temp_writer,
-  idx_t row_count) {
-  D_ASSERT(temp_writer);
-  D_ASSERT(temp_writer->GetPosition() > 0);
-
-  auto write_info =
-    CreateDictionaryPageWriteInformation(temp_writer->GetPosition(), row_count);
-  write_info.temp_writer = std::move(temp_writer);
-
-  // compress the contents of the dictionary page
-  CompressPage(*write_info.temp_writer, write_info.compressed_size,
-               write_info.compressed_data, write_info.compressed_buf);
-  write_info.page_header.compressed_page_size =
-    UnsafeNumericCast<int32_t>(write_info.compressed_size);
-
-  if (write_info.compressed_buf.IsSet()) {
-    // if the data has been compressed, we no longer need the uncompressed data
-    D_ASSERT(write_info.compressed_buf.get() == write_info.compressed_data);
-    write_info.temp_writer.reset();
-  }
-
-  // insert the dictionary page as the first page to write for this column
-  state.write_info.insert(state.write_info.begin(), std::move(write_info));
-}
-
-void PrimitiveColumnWriter::WriteDictionary(
   PrimitiveColumnWriterState& state, PrimitiveDictionaryTargetData target_data,
   idx_t row_count) {
   D_ASSERT(target_data.data.IsSet());

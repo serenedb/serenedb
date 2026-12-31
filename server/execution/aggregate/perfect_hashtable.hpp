@@ -131,8 +131,13 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
     first_group = std::min(first_group, other.first_group);
     end_group = std::max(end_group, other.end_group);
   }
+  struct CombineVectors {
+    Vector source_addresses{LogicalType::POINTER};
+    Vector target_addresses{LogicalType::POINTER};
+    Vector created_addresses{LogicalType::POINTER};
+  };
   void CombineGroups(const PerfectAggregateHashTable& other, idx_t begin,
-                     idx_t end, ArenaAllocator& arena);
+                     idx_t end, ArenaAllocator& arena, CombineVectors& vectors);
   void TakeAllocator(PerfectAggregateHashTable& other);
   //! Destroy the perfect aggregate HT (called automatically by the destructor)
   void Destroy();

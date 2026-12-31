@@ -446,13 +446,11 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
 
 void PerfectAggregateHashTable::CombineGroups(
   const PerfectAggregateHashTable& other, const idx_t begin, const idx_t end,
-  ArenaAllocator& arena) {
+  ArenaAllocator& arena, CombineVectors& vectors) {
   D_ASSERT(total_groups == other.total_groups);
   D_ASSERT(tuple_size == other.tuple_size);
 
-  Vector source_addresses(LogicalType::POINTER);
-  Vector target_addresses(LogicalType::POINTER);
-  Vector created_addresses(LogicalType::POINTER);
+  auto& [source_addresses, target_addresses, created_addresses] = vectors;
   const auto sources = FlatVector::GetDataMutable<data_ptr_t>(source_addresses);
   const auto targets = FlatVector::GetDataMutable<data_ptr_t>(target_addresses);
   const auto created =
@@ -510,8 +508,9 @@ bool PerfectAggregateHashTable::CombinesQuickly() const {
 
 void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable& other) {
   AddRange(other);
-  CombineGroups(other, other.first_group, other.end_group,
-                *aggregate_allocator);
+  CombineVectors vectors;
+  CombineGroups(other, other.first_group, other.end_group, *aggregate_allocator,
+                vectors);
   TakeAllocator(other);
 }
 
@@ -539,8 +538,10 @@ void PerfectAggregateHashTable::Combine(
   irs::ParallelFor(workers, parts, [&](const idx_t part) {
     const auto begin = first_group + part * groups / parts;
     const auto end = first_group + (part + 1) * groups / parts;
+    CombineVectors vectors;
     for (const auto& other : others) {
-      CombineGroups(*other, begin, end, *stored_allocators[first + part]);
+      CombineGroups(*other, begin, end, *stored_allocators[first + part],
+                    vectors);
     }
   });
   for (const auto& other : others) {

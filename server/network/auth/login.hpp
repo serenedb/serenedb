@@ -78,6 +78,9 @@ std::optional<Credential> CredentialOf(std::string_view user);
 
 irs::pg::ScramVerifier MockScram(std::string_view user);
 
+bool PasswordMatches(hba::Method method, std::string_view user,
+                     std::string_view password);
+
 class LoginMark final {
  public:
   LoginMark();
@@ -100,7 +103,7 @@ enum class LoginStatus : uint8_t {
   kNoCertificateStore,
   kNoCertificate,
   kFailed,
-  kAnswered,
+  kClosed,
 };
 
 struct LoginResult {

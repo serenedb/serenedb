@@ -25,6 +25,7 @@
 #include "server/function/spatial/coordinate_systems.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/types.hpp"
+#include "server/function/spatial/util/geometry_predicate_stats.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 
@@ -194,47 +195,34 @@ static FilterPropagateResult IntersectsExtentFilterPrune(
   }
   const idx_t constant_idx = lhs_is_const ? 0 : 1;
 
-  auto column_stats = input.ChildStats(1 - constant_idx);
-  auto constant_stats = input.ChildStats(constant_idx);
-  if (!column_stats ||
-      column_stats->GetStatsType() != StatisticsType::GEOMETRY_STATS ||
-      !constant_stats ||
+  const auto column_stats = input.ChildStats(1 - constant_idx);
+  const auto constant_stats = input.ChildStats(constant_idx);
+  if (!column_stats || !constant_stats ||
       constant_stats->GetStatsType() != StatisticsType::GEOMETRY_STATS) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  if (!column_stats->CanHaveNoNull()) {
-    // no non-null values are possible: always false
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  const auto& col_extent = GeometryStats::GetExtent(*column_stats);
-  if (!col_extent.CanPruneXY()) {
-    // If neither axis is set (the extent is empty or fully unknown), we cannot
-    // prune.
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-
   const auto& const_extent = GeometryStats::GetExtent(*constant_stats);
   if (const_extent.IsEmptyXY()) {
     // An empty constant geometry never intersects anything.
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
-  if (!const_extent.IntersectsXY(col_extent)) {
-    // The column zonemap does not intersect the constant: no row can match.
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+  const auto result = ExecuteGeometryPredicatePrune(
+    GeometryZonemapCheck::COLUMN_INTERSECTS, const_extent, *column_stats);
+  if (result != FilterPropagateResult::NO_PRUNING_POSSIBLE ||
+      column_stats->GetStatsType() != StatisticsType::GEOMETRY_STATS) {
+    return result;
   }
-  if (const_extent.ContainsXY(col_extent)) {
-    // The constant fully covers the column zonemap, so every row that is
-    // represented in the zonemap matches. Rows that are not represented in it
-    // do not: NULL rows (the predicate evaluates to NULL for them) and empty
-    // geometries (which contribute no vertices, but never intersect anything).
-    // Only when neither can be present may we prune the filter away entirely.
-    if (column_stats->CanHaveNull() ||
-        GeometryStats::GetFlags(*column_stats).HasEmptyGeometry()) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    return FilterPropagateResult::FILTER_ALWAYS_TRUE;
-  }
-  return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  // When the constant fully covers the column zonemap, every row that is
+  // represented in the zonemap matches. Rows that are not represented in it do
+  // not: NULL rows (the predicate evaluates to NULL for them) and empty
+  // geometries (which contribute no vertices, but never intersect anything).
+  // Only when neither can be present may we prune the filter away entirely.
+  const auto& col_extent = GeometryStats::GetExtent(*column_stats);
+  return col_extent.HasXY() && const_extent.ContainsXY(col_extent) &&
+             !column_stats->CanHaveNull() &&
+             !GeometryStats::GetFlags(*column_stats).HasEmptyGeometry()
+           ? FilterPropagateResult::FILTER_ALWAYS_TRUE
+           : FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
 static ScalarFunction IntersectsExtent(bind_scalar_function_t bind) {

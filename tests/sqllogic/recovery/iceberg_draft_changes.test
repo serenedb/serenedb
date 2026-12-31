@@ -1,0 +1,173 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'Pudge'), (2, 'Chinchopa')) t(id, hero))
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 3);
+
+statement ok
+SET VARIABLE draft = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json'));
+
+statement ok
+SET VARIABLE first_pick = (getvariable('draft') ->> 'current-snapshot-id')::BIGINT;
+
+statement ok
+PREPARE publish AS COPY (
+  SELECT encode(json_object('/v1/namespaces/db/tables/events', json_object(
+    'metadata', json_merge_patch(getvariable('draft'), $1),
+    'config', json('{"scan-planning-mode":"client"}')
+  ))::VARCHAR)
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE publish('{}');
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS radiant (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+statement ok
+BEGIN;
+
+statement count 1
+INSERT INTO radiant.db.events VALUES (3, 'Roshan');
+
+query
+SELECT hero FROM radiant.db.events ORDER BY id;
+----
+hero
+Pudge
+Chinchopa
+Roshan
+
+statement ok
+TRUNCATE TABLE radiant.db.events;
+
+query
+SELECT count(*) AS picks FROM radiant.db.events;
+----
+picks
+0
+
+statement ok
+TRUNCATE TABLE radiant.db.events;
+
+statement count 1
+INSERT INTO radiant.db.events VALUES (4, 'Techies');
+
+query
+SELECT id, hero FROM radiant.db.events ORDER BY id;
+----
+id	hero
+4	Techies
+
+statement error
+CALL iceberg_rollback_to_snapshot('radiant.db.events', getvariable('first_pick'));
+----
+db error: ERROR: Cannot roll back table "db.events" after its rows were changed in the same transaction
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT id, hero FROM radiant.db.events ORDER BY id;
+----
+id	hero
+1	Pudge
+2	Chinchopa
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE radiant.db.events ADD COLUMN weather VARCHAR DEFAULT 'pord';
+
+statement ok
+ALTER TABLE radiant.db.events ALTER COLUMN weather SET DEFAULT 'sunny';
+
+statement count 1
+INSERT INTO radiant.db.events (id, hero) VALUES (3, 'Roshan');
+
+query
+SELECT hero, weather FROM radiant.db.events ORDER BY id;
+----
+hero	weather
+Pudge	pord
+Chinchopa	pord
+Roshan	sunny
+
+statement ok
+COMMENT ON TABLE radiant.db.events IS 'Fresh meat';
+
+query
+SELECT value FROM iceberg_table_properties('radiant.db.events') WHERE key = 'comment';
+----
+value
+Fresh meat
+
+statement ok
+COMMENT ON TABLE radiant.db.events IS NULL;
+
+query
+SELECT count(*) AS comments FROM iceberg_table_properties('radiant.db.events') WHERE key = 'comment';
+----
+comments
+0
+
+statement ok
+ROLLBACK;
+
+statement ok
+EXECUTE publish('{"current-snapshot-id":null,"refs":null}');
+
+statement error
+CALL iceberg_rollback_to_snapshot('radiant.db.events', getvariable('first_pick'));
+----
+db error: ERROR: Cannot roll back table with no current snapshot
+
+
+statement ok
+EXECUTE publish('{"last-column-id":null}');
+
+statement error
+ALTER TABLE radiant.db.events ADD COLUMN hooks INTEGER;
+----
+db error: ERROR: The metadata of table "events" has no last-column-id
+
+
+statement ok
+EXECUTE publish('{"format-version":1}');
+
+statement error
+TRUNCATE TABLE radiant.db.events;
+----
+db error: ERROR: Truncate Iceberg V1 tables
+
+
+statement ok
+EXECUTE publish('{"properties":{"write.parquet.row-group-size":"pord"}}');
+
+statement error
+INSERT INTO radiant.db.events VALUES (3, 'Roshan');
+----
+db error: ERROR: invalid 'write.parquet.row-group-size': "pord" is not a number of rows
+
+
+statement ok
+DEALLOCATE publish;
+
+statement ok
+DETACH radiant;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

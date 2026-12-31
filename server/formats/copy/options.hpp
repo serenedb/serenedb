@@ -228,19 +228,6 @@ void CheckCopyFormatOptions(const CopyFormatOptions& options, bool from);
 void NormalizeCopyErrorOptions(const Identifier& format,
                                identifier_map_t<std::vector<Value>>& options);
 
-template<typename Options>
-auto CopyOptionsByName(Options& options) {
-  std::vector<decltype(&*options.begin())> sorted;
-  sorted.reserve(options.size());
-  for (auto& option : options) {
-    sorted.push_back(&option);
-  }
-  absl::c_sort(sorted, [](const auto* lhs, const auto* rhs) {
-    return lhs->first < rhs->first;
-  });
-  return sorted;
-}
-
 std::vector<bool> CopyColumnMask(const CopyColumns& columns,
                                  std::span<const Identifier> names,
                                  const Identifier& option,

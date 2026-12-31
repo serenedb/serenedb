@@ -222,7 +222,9 @@ EOF
 | `GET /<index>/_doc/<id>` | the document under `_source`, with `"found": true`; a missing ID answers `404` with `"found": false` |
 | `HEAD /<index>/_doc/<id>` | `200` if the document exists, `404` if not |
 | `GET /<index>/_source/<id>` | the document alone; a missing ID answers `404` |
-| `POST /<index>/_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
+| `POST /<index>/_mget` | one answer for each entry of `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
+
+An entry of `docs` can name another index with `_index`, and leave out the document with `"_source": false`. `POST /_mget` works without an index in the URL when every entry names one. The answer for an index that doesn't exist has an `error` instead of `found`; the other entries are answered as usual.
 
 `_source` is the document exactly as it was sent. `_version` is always `1` and `_seq_no` always `0`, since a document never changes after it is written.
 
@@ -306,7 +308,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `search_after`, `fields` or `collapse`.
 
-In the URL, `size` and `from` apply unless the body sets them, `explain=true` explains each hit unless the body sets `explain`, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. Every other URL parameter is ignored, `q` and `sort` included: `/articles/_search?q=title:wire` returns every document.
+In the URL, `size` and `from` apply unless the body sets them, `explain=true` explains each hit unless the body sets `explain`, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number, also on the pages of a scroll. Every other URL parameter is ignored, `q` and `sort` included: `/articles/_search?q=title:wire` returns every document.
 
 `_count` accepts only `query` in its body.
 
@@ -392,6 +394,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - Documents without a value sort last in both directions.
 - Each hit carries its `sort` values, with dates as epoch milliseconds.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
+- Documents with the same sort values come in the order the index stores them, and so do all documents of a search without `sort` and full-text clause. The pages of a search with `from` and `size` hold each document once, unless the index changes between two requests: a write or the [compaction](../search/visibility-and-maintenance.md#background-compaction) after it can move documents.
 - `from` and `size` reach at most 10000 hits deep. Use a [scroll](#scroll) to read further.
 
 ### Aggregations
@@ -427,7 +430,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 | Type | Parameters | Result |
 |---|---|---|
-| `terms` | `field`, `size` (10 by default, at most 10000) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest |
+| `terms` | `field`, `size` (from 1 to 10000, 10 by default) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest |
 | `date_histogram` | `field`, `calendar_interval` | `buckets` with `key` in epoch milliseconds and `key_as_string` |
 | `min`, `max` | `field` | `value`, with dates as epoch milliseconds |
 | `avg`, `sum` | `field` | `value`, with dates as epoch milliseconds |

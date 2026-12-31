@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+CREATE TABLE wards (geometry GEOMETRY, hero VARCHAR, charges INTEGER);
+
+statement ok
+PREPARE ward_map AS COPY (
+  SELECT encode('{"type":"FeatureCollection","features":[' ||
+      '{"type":"Feature","geometry":{"type":"Point","coordinates":[3,2]},"properties":{"hero":"Pudge","charges":1}},' ||
+      '{"type":"Feature","geometry":{"type":"Point","coordinates":[4,2]},"properties":' || $1 || '}]}')
+) TO '${__TEST_DIR__}/mid.geojson' (FORMAT blob);
+
+statement ok
+EXECUTE ward_map('["Chinchopa",322]');
+
+statement error
+COPY wards FROM '${__TEST_DIR__}/mid.geojson' (FORMAT geojson);
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/mid.geojson", in record/value 2: Expected OBJECT, but got ARRAY: ["Chinchopa",322]
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+statement ok
+EXECUTE ward_map('{"hero":"Pudge","hero":"Chinchopa","charges":322}');
+
+statement error
+COPY wards FROM '${__TEST_DIR__}/mid.geojson' (FORMAT geojson);
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/mid.geojson", in record/value 2: Object {"hero":"Pudge","hero":"Chinchopa","charges":322} has duplicate key "hero"
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+query
+SELECT count(*) AS partial FROM wards;
+----
+partial
+0
+
+statement ok
+EXECUTE ward_map('null');
+
+statement count 2
+COPY wards FROM '${__TEST_DIR__}/mid.geojson' (FORMAT geojson);
+
+query
+SELECT ST_AsText(geometry) AS spot, hero, charges FROM wards ORDER BY spot;
+----
+spot	hero	charges
+POINT (3 2)	Pudge	1
+POINT (4 2)	NULL	NULL

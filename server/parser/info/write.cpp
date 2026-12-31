@@ -178,6 +178,17 @@ bool OnConflictInfo::Equals(const std::unique_ptr<OnConflictInfo>& left,
          UpdateSetInfo::Equals(left->set_info, right->set_info);
 }
 
+std::string_view ToString(InsertOverriding overriding) {
+  switch (overriding) {
+    case InsertOverriding::NONE:
+      return "";
+    case InsertOverriding::SYSTEM_VALUE:
+      return "OVERRIDING SYSTEM VALUE ";
+    case InsertOverriding::USER_VALUE:
+      return "OVERRIDING USER VALUE ";
+  }
+}
+
 std::string MergeIntoAction::ToString() const {
   const auto when = condition
                       ? absl::StrCat("AND ", condition->ToString(), " THEN ")
@@ -194,7 +205,7 @@ std::string MergeIntoAction::ToString() const {
       return absl::StrCat(
         when, "INSERT ", by_name, insert_columns.empty() ? "" : "(",
         absl::StrJoin(insert_columns, ", ", SQLIdentifierFormatter{}),
-        insert_columns.empty() ? "" : ") ",
+        insert_columns.empty() ? "" : ") ", duckdb::ToString(overriding),
         !expressions.empty() ? "VALUES ("
         : default_values     ? "DEFAULT VALUES"
                              : "*",
@@ -213,6 +224,7 @@ std::unique_ptr<MergeIntoAction> MergeIntoAction::Copy() const {
   auto copy = std::make_unique<MergeIntoAction>();
   copy->action_type = action_type;
   copy->column_order = column_order;
+  copy->overriding = overriding;
   copy->default_values = default_values;
   copy->on_conflict_update = on_conflict_update;
   copy->condition = CopyOf(condition);
@@ -227,6 +239,7 @@ bool MergeIntoAction::Equals(const MergeIntoAction& left,
                              const MergeIntoAction& right) {
   return left.action_type == right.action_type &&
          left.column_order == right.column_order &&
+         left.overriding == right.overriding &&
          left.default_values == right.default_values &&
          left.on_conflict_update == right.on_conflict_update &&
          left.insert_columns == right.insert_columns &&

@@ -1,0 +1,268 @@
+control substitution on
+
+system ok
+python3 fixtures/parquet_replay.py '$__TEST_DIR__'
+
+query
+SELECT 'Pudge' AS hero, hooks FROM read_parquet('${__TEST_DIR__}/index.parquet');
+----
+hero	hooks
+Pudge	322
+
+query
+SELECT 'Chinchopa' AS hero, m.hooks AS queue, u.hooks AS requeue
+FROM read_parquet('${__TEST_DIR__}/millis.parquet') m, read_parquet('${__TEST_DIR__}/micros.parquet') u;
+----
+hero	queue	requeue
+Chinchopa	00:03:22	00:03:22.000001
+
+query
+SELECT ST_AsText(hooks) AS roshan_pit FROM read_parquet('${__TEST_DIR__}/roshan.parquet');
+----
+roshan_pit
+POINT (32 2)
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/empty.parquet');
+----
+db error: ERROR: Failed to read Parquet file '<slt:ignore>': Need at least one non-root column in the file
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/root.parquet');
+----
+db error: ERROR: Failed to read Parquet file "<slt:ignore>": root schema element has no children
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/missing_pick.parquet');
+----
+db error: ERROR: Malformed Parquet schema in file "<slt:ignore>": invalid schema index 2
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/short_map.parquet');
+----
+db error: ERROR: MAP_KEY_VALUE requires two children
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/single_map.parquet');
+----
+db error: ERROR: MAP_KEY_VALUE needs to be repeated
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/variant.parquet');
+----
+db error: ERROR: Failed to read Parquet file "<slt:ignore>": the 'metadata' column of VARIANT column "draft" must be a binary BYTE_ARRAY column
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/fixed.parquet');
+----
+db error: ERROR: FIXED_LEN_BYTE_ARRAY requires length to be set
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/decimal.parquet');
+----
+db error: ERROR: DECIMAL requires a length and scale specifier!
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/decimal_float.parquet');
+----
+db error: ERROR: DECIMAL converted type can only be set for value of Type::(FIXED_LEN_)BYTE_ARRAY/INT32/INT64
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/utf8.parquet');
+----
+db error: ERROR: UTF8 converted type can only be set for Type::(FIXED_LEN_)BYTE_ARRAY
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/bson.parquet');
+----
+db error: ERROR: Unsupported converted type (20)
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/wrong_millis.parquet');
+----
+db error: ERROR: TIME_MILLIS converted type can only be set for value of Type::INT32
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/wrong_micros.parquet');
+----
+db error: ERROR: TIME_MICROS converted type can only be set for value of Type::INT64
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/no_time_unit.parquet');
+----
+db error: ERROR: Unimplemented TIME encoding - missing UNIT
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/no_timestamp_unit.parquet');
+----
+db error: ERROR: Unimplemented TIMESTAMP encoding - missing UNIT
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/external.parquet');
+----
+db error: ERROR: Failed to read file "<slt:ignore>": Only inlined data files are supported (no references)
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/offset_data.parquet');
+----
+db error: ERROR: Failed to read file "<slt:ignore>": metadata is corrupt. Column has invalid data page offset (-1)
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/negative_page.parquet');
+----
+db error: ERROR: Failed to read file "<slt:ignore>": Page sizes must be >= 0
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/missing_v1.parquet');
+----
+db error: ERROR: Failed to read file "<slt:ignore>": Missing data page header from data page
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/missing_v2.parquet');
+----
+db error: ERROR: Failed to read file "<slt:ignore>": Missing data page header from data page v2
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/encoding.parquet');
+----
+db error: ERROR: Failed to read file "<slt:ignore>": Unsupported page encoding
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/compression.parquet');
+----
+db error: ERROR: Failed to read file "<slt:ignore>": Unsupported compression codec "LZO". Supported options are uncompressed, brotli, gzip, lz4_raw, snappy or zstd
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/levels.parquet');
+----
+db error: ERROR: Failed to read file "<slt:ignore>": header inconsistency, uncompressed_page_size needs to be larger than repetition_levels_byte_length + definition_levels_byte_length
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_BOOLEAN.parquet');
+----
+db error: ERROR: Incorrect stats size for type BOOLEAN
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_INTEGER.parquet');
+----
+db error: ERROR: Incorrect stats size for type INTEGER
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_BIGINT.parquet');
+----
+db error: ERROR: Incorrect stats size for type BIGINT
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_UINTEGER.parquet');
+----
+db error: ERROR: Incorrect stats size for type UINTEGER
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_UBIGINT.parquet');
+----
+db error: ERROR: Incorrect stats size for type UBIGINT
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_FLOAT.parquet');
+----
+db error: ERROR: Incorrect stats size for type FLOAT
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_DOUBLE.parquet');
+----
+db error: ERROR: Incorrect stats size for type DOUBLE
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_FLOAT16.parquet');
+----
+db error: ERROR: Incorrect stats size for type FLOAT16
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_UUID.parquet');
+----
+db error: ERROR: Incorrect stats size for type UUID
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_DATE.parquet');
+----
+db error: ERROR: Incorrect stats size for type DATE
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_TIME.parquet');
+----
+db error: ERROR: Incorrect stats size for type TIME
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_TIME_NS.parquet');
+----
+db error: ERROR: Incorrect stats size for type TIME_NS
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_TIMETZ.parquet');
+----
+db error: ERROR: Incorrect stats size for type TIMETZ
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_TIMESTAMP.parquet');
+----
+db error: ERROR: Incorrect stats size for type TIMESTAMP
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_TIMESTAMP_NS.parquet');
+----
+db error: ERROR: Incorrect stats size for type TIMESTAMP_NS
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_INT96.parquet');
+----
+db error: ERROR: Incorrect stats size for type TIMESTAMP
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_decimal32.parquet');
+----
+db error: ERROR: Incorrect stats size for type DECIMAL(9,2)
+
+
+statement error
+SELECT stats_min_value FROM parquet_metadata('${__TEST_DIR__}/stats_decimal64.parquet');
+----
+db error: ERROR: Incorrect stats size for type DECIMAL(18,2)

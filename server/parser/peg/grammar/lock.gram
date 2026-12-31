@@ -1,0 +1,3 @@
+LockStatement <- 'LOCK' 'TABLE'? List(TruncateTarget) LockMode? 'NOWAIT'?
+LockMode <- 'IN' LockModeWord+ 'MODE'
+LockModeWord <- 'ACCESS' / 'ROW' / 'SHARE' / 'UPDATE' / 'EXCLUSIVE'

@@ -108,3 +108,151 @@ DROP DATABASE cdii_dst_${__DATABASE__};
 
 statement ok
 DROP DATABASE cdii_schema_${__DATABASE__};
+
+
+# The index of a view holds the copied rows, also when it reads another index whose name comes later.
+
+statement ok
+DROP DATABASE IF EXISTS cdii_views_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS cdii_filled_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS cdii_empty_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cdii_views_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cdii_filled_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cdii_empty_${__DATABASE__};
+
+
+statement ok
+USE cdii_views_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE docs (id INT, body TEXT);
+
+
+statement ok
+INSERT INTO docs VALUES (1, 'pudge goes mid'), (2, 'anchin reads manga'), (3, 'pudge plays again');
+
+
+statement ok
+CREATE VIEW of_table AS SELECT id, body, 12 / (id - 4) AS part FROM docs;
+
+
+statement ok
+CREATE INDEX z_first ON of_table USING inverted (id, body) INCLUDE (id, body, part);
+
+
+statement ok
+CREATE VIEW of_index AS SELECT id, body FROM z_first WHERE id > 1;
+
+
+statement ok
+CREATE INDEX a_second ON of_index USING inverted (id, body) INCLUDE (id, body);
+
+
+statement ok
+CREATE SCHEMA a_schema;
+
+
+statement ok
+CREATE VIEW a_schema.of_second AS SELECT id FROM a_second;
+
+
+statement ok
+CREATE INDEX a_third ON a_schema.of_second USING inverted (id) INCLUDE (id);
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE cdii_views_${__DATABASE__} TO cdii_filled_${__DATABASE__};
+
+
+query
+SELECT id, part FROM cdii_filled_${__DATABASE__}.public.z_first ORDER BY id;
+----
+id	part
+1	-4
+2	-6
+3	-12
+
+
+query
+SELECT id FROM cdii_filled_${__DATABASE__}.public.a_second WHERE body @@ 'pudge plays again';
+----
+id
+3
+
+
+query
+SELECT id FROM cdii_filled_${__DATABASE__}.a_schema.a_third ORDER BY id;
+----
+id
+2
+3
+
+
+statement ok
+COPY FROM DATABASE cdii_views_${__DATABASE__} TO cdii_empty_${__DATABASE__} (SCHEMA);
+
+
+query
+SELECT (SELECT count(*) FROM cdii_empty_${__DATABASE__}.public.docs) AS rows, (SELECT count(*) FROM cdii_empty_${__DATABASE__}.public.z_first) AS indexed;
+----
+rows	indexed
+0	0
+
+
+statement ok
+DROP DATABASE cdii_empty_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cdii_empty_${__DATABASE__};
+
+
+# A view that fails on one of the rows fails the copy, which leaves nothing.
+
+statement ok
+INSERT INTO cdii_views_${__DATABASE__}.public.docs VALUES (4, 'lina burns');
+
+
+statement error
+COPY FROM DATABASE cdii_views_${__DATABASE__} TO cdii_empty_${__DATABASE__};
+----
+<REGEX>:(?i).*division by zero.*
+
+
+query
+SELECT count(*) AS relations FROM sdb_tables() WHERE database_name = 'cdii_empty_${__DATABASE__}';
+----
+relations
+0
+
+
+statement ok
+DROP DATABASE cdii_views_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cdii_filled_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cdii_empty_${__DATABASE__};

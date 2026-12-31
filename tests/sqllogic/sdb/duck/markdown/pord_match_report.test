@@ -1,0 +1,62 @@
+query
+SELECT style, replace(md_blocks_to_md([
+    {kind: 'inline', element_type: 'bold', content: 'Bans', level: 1, encoding: 'text', attributes: NULL, element_order: 0},
+    {kind: 'block', element_type: 'list', content: NULL, level: 1, encoding: 'text',
+     attributes: MAP{'list_type': 'ordered', 'start': first_pick, 'number_style': style, 'number_delim': 'OneParen'}, element_order: 1},
+    {kind: 'block', element_type: 'list_item', content: 'Pudge', level: 2, encoding: 'text', attributes: NULL, element_order: 2},
+    {kind: 'block', element_type: 'list_item', content: NULL, level: 2, encoding: 'text', attributes: NULL, element_order: 3},
+    {kind: 'block', element_type: 'list_item', content: 'Chinchopa', level: 2, encoding: 'text', attributes: NULL, element_order: 4}
+]), chr(10), '|') AS draft
+FROM (VALUES ('LowerAlpha', '26'), ('UpperRoman', '9')) AS picks(style, first_pick)
+ORDER BY style;
+----
+style	draft
+LowerAlpha	**Bans**||z) Pudge|aa) |ab) Chinchopa||
+UpperRoman	**Bans**||IX) Pudge|X) |XI) Chinchopa||
+
+query
+WITH notes AS (
+    SELECT md_blocks_to_md([
+        {kind: 'block', element_type: 'heading', content: 'Pord weather', level: 2, encoding: 'text',
+         attributes: MAP{'heading_level': NULL::VARCHAR}, element_order: 0},
+        {kind: 'value', element_type: 'map', content: NULL, level: 1, encoding: 'text',
+         attributes: MAP{'key': 'patch notes'}, element_order: 1},
+        {kind: 'inline', element_type: 'text', content: 'spoiler', level: 2, encoding: 'text', attributes: NULL, element_order: 2},
+        {kind: 'value', element_type: 'string',
+         content: 'Pudge' || chr(92) || 'GG' || chr(13) || chr(9) || 'Chinchopa' || chr(1) || 'AFK',
+         level: 2, encoding: 'text', attributes: MAP{'key': 'patch_7.3-b'}, element_order: 3}
+    ]) AS report
+)
+SELECT replace(replace(report, chr(10), '|'), chr(92), '~') AS source,
+       replace(sdb_md_to_ansi(report, 0, false, NULL), chr(10), '|') AS visible
+FROM notes;
+----
+source	visible
+---|"patch notes":|  patch_7.3-b: "Pudge~~GG~r~tChinchopa AFK"|---||## Pord weather||	## Pord weather|
+
+query
+SELECT tick, replace(replace(sdb_md_to_ansi(chat, width, true, NULL), chr(27), '^'), chr(10), '|') AS rendered
+FROM (VALUES (1, 'Pudge **GG**!', 8), (2, 'A **GG**!!!!!', 5)) AS replay(tick, chat, width)
+ORDER BY tick;
+----
+tick	rendered
+1	Pudge|^[1mGG^[0m!|
+2	A ^[1mGG^[0m|!!!!!|
+
+query
+WITH chat AS (SELECT repeat('> ', 34) AS indent)
+SELECT trim(regexp_replace(replace(sdb_md_to_ansi(
+    indent || E'**Pudge**  \n' || indent || E'<i>missed</i>\n' || indent || E'again\n' ||
+    indent || E'~~~\n' || indent || E'Chinchopa\n' || indent || '~~~',
+    0, false, NULL), repeat('> ', 32), ''), '\s+', ' ', 'g')) AS reply
+FROM chat;
+----
+reply
+Pudge <i>missed</i> again Chinchopa
+
+query
+SELECT rtrim(sdb_md_to_ansi('[Pudge](/mid/index.md#hook) [gg](../../../duel.mdx) [TP](scroll.png)',
+                            0, false, 'dire/notes.md#gg'), chr(10)) AS links;
+----
+links
+Pudge (mid/index.md) gg (duel.mdx) TP

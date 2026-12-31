@@ -327,6 +327,7 @@ void SetCopyRowsCallbacks(CopyFunction& function) {
   function.prepare_batch = PrepareBatch;
   function.flush_batch = FlushBatch;
   function.desired_batch_size = DesiredBatchSize;
+  function.batch_content = CopyBatchContent::ROWS;
   SetCopyFileCallbacks(function);
   function.parallel_sink = true;
 }

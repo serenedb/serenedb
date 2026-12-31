@@ -315,6 +315,15 @@ SELECT octet_length(ST_AsMVT({'geom': g})) > 0 AS v FROM (VALUES ('POINT(1 1)'::
 v
 t
 
+# a value that many features have is in the tile once, NaN too
+query
+SELECT octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 'nan'::DOUBLE}::STRUCT(geom GEOMETRY, half DOUBLE), 'layer')) - octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 1.5::DOUBLE}::STRUCT(geom GEOMETRY, half DOUBLE), 'layer')) AS doubles,
+       octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 'nan'::FLOAT}::STRUCT(geom GEOMETRY, half FLOAT), 'layer')) - octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 1.5::FLOAT}::STRUCT(geom GEOMETRY, half FLOAT), 'layer')) AS floats
+FROM range(1000) r(i);
+----
+doubles	floats
+0	0
+
 # --- table functions ---
 
 query

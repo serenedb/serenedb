@@ -97,10 +97,12 @@ std::vector<uint32_t> SetOf(std::vector<uint32_t> columns) {
   return columns;
 }
 
-[[noreturn]] void ThrowDeferred() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                  ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot "
-                          "be ON CONFLICT targets"));
+[[noreturn]] void ThrowDeferrable() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+    ERR_MSG("ON CONFLICT does not support deferrable unique "
+            "constraints/exclusion constraints as arbiters"),
+    ERR_HINT("Name the columns of a constraint that is not deferrable."));
 }
 
 std::vector<RelationKey> ArbitersOf(const CatalogView& view,
@@ -111,12 +113,8 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
   const auto* local = std::get_if<LocalRelation>(&target.relation);
   if (conflict.target.empty()) {
     if (absl::c_any_of(keys,
-                       [](const RelationKey& key) { return key.deferred; })) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-        ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON "
-                "CONFLICT targets, specify the ON CONFLICT columns of a "
-                "constraint that is not DEFERRED"));
+                       [](const RelationKey& key) { return key.deferrable; })) {
+      ThrowDeferrable();
     }
     return local && conflict.action_type == OnConflictAction::NOTHING
              ? sdb::connector::ArbitersOf(view, *local->object, named.form)
@@ -128,8 +126,8 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
   const auto wanted = SetOf(named.columns);
   std::erase_if(
     keys, [&](const RelationKey& key) { return SetOf(key.columns) != wanted; });
-  const auto deferred =
-    std::erase_if(keys, [](const RelationKey& key) { return key.deferred; });
+  const auto deferrable =
+    std::erase_if(keys, [](const RelationKey& key) { return key.deferrable; });
   auto arbiters =
     local ? sdb::connector::ArbitersOf(view, *local->object, named.form)
           : std::move(keys);
@@ -142,8 +140,8 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
   if (!arbiters.empty()) {
     return arbiters;
   }
-  if (deferred != 0) {
-    ThrowDeferred();
+  if (deferrable != 0) {
+    ThrowDeferrable();
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
@@ -169,8 +167,8 @@ RelationKey KeyNamed(const WriteTarget& target, std::string_view constraint) {
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("constraint in ON CONFLICT clause has no associated index"));
   }
-  if (key->deferred) {
-    ThrowDeferred();
+  if (key->deferrable) {
+    ThrowDeferrable();
   }
   return std::move(*key);
 }
@@ -590,6 +588,14 @@ std::vector<uint32_t> Binder::BindInsertColumns(
   return columns;
 }
 
+void Binder::Omit(const WriteTarget& target, uint32_t column,
+                  RowIndexes& indexes) {
+  for (auto next = indexes.size(); next < target.rows.size(); ++next) {
+    indexes.push_back(next);
+  }
+  indexes[PhysicalIndex{target.columns[column].in_row}] = kOmitted;
+}
+
 void Binder::OmitServerDefaults(
   const WriteTarget& target, std::span<const uint32_t> columns,
   std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
@@ -603,10 +609,7 @@ void Binder::OmitServerDefaults(
         return row[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT;
       }));
     if (defaults == rows.size()) {
-      for (auto next = indexes.size(); next < target.rows.size(); ++next) {
-        indexes.push_back(next);
-      }
-      indexes[PhysicalIndex{target.columns[columns[i]].in_row}] = kOmitted;
+      Omit(target, columns[i], indexes);
     } else if (defaults != 0 && target.HasUnknownDefault(columns[i])) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -619,6 +622,7 @@ void Binder::OmitServerDefaults(
 
 void Binder::BindValuesList(ExpressionListRef& values,
                             const WriteTarget& target,
+                            InsertOverriding overriding,
                             std::span<const uint32_t> columns,
                             RowIndexes& indexes) {
   SDB_ASSERT(!values.values.empty());
@@ -640,7 +644,9 @@ void Binder::BindValuesList(ExpressionListRef& values,
         if (target.IsGenerated(column)) {
           target.RefuseInsert(column);
         }
-        continue;
+        if (!target.KeepsOwnValue(column, overriding)) {
+          continue;
+        }
       }
       if (!default_value) {
         default_value = DefaultOf(target, column);
@@ -1167,11 +1173,14 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   }
   auto indexes = IndexesOf(target, columns);
   if (values) {
-    BindValuesList(*values, target, columns, indexes);
+    BindValuesList(*values, target, node.overriding, columns, indexes);
   } else if (node.select_statement) {
     for (const auto column : columns) {
       if (target.IsGenerated(column)) {
         target.RefuseInsert(column);
+      }
+      if (target.KeepsOwnValue(column, node.overriding)) {
+        Omit(target, column, indexes);
       }
     }
   }
@@ -1230,6 +1239,7 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       return result;
     }
   }
+  scope->writes.push_back(insert->table_index);
   RequireIndexCalls(target, nullptr);
 
   insert->AddChild(bind_rows());

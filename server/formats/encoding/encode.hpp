@@ -30,7 +30,7 @@
 
 namespace duckdb {
 
-std::optional<TextEncoding> CopyOutputEncoding(const std::string& name);
+std::optional<TextEncoding> CopyOutputEncoding(std::string_view name);
 
 class CopyEncoder {
  public:

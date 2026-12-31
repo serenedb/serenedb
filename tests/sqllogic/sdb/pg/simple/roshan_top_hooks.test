@@ -1,0 +1,72 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    ('Pudge', 1, 'dire', 3, 322, true),
+    ('Chinchopa', 2, 'dire', 2, 200, true),
+    ('Riki', 3, 'radiant', 0, 500, false)
+) t(hero, slot, team, hooks, gold, visible))
+TO '${__TEST_DIR__}/draft_a.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    ('Rubick', 4, 'radiant', 1, 150, true),
+    ('Venge', 5, 'radiant', 2, 100, true),
+    ('Invoker', 6, 'dire', 0, 40, true)
+) t(hero, slot, team, hooks, gold, visible))
+TO '${__TEST_DIR__}/draft_b.parquet' (FORMAT parquet);
+
+statement ok
+CREATE TABLE highlights (slot INT, votes INT);
+
+statement ok
+INSERT INTO highlights VALUES (1, 100), (1, 90), (2, 80), (4, 10), (5, 50), (6, 20);
+
+query
+SELECT hero, slot, team, hooks, gold, row_number() OVER (PARTITION BY team ORDER BY gold DESC NULLS LAST) AS place
+FROM read_parquet('${__TEST_DIR__}/draft_*.parquet')
+WHERE visible QUALIFY place <= 2 ORDER BY team, place;
+----
+hero	slot	team	hooks	gold	place
+Pudge	1	dire	3	322	1
+Chinchopa	2	dire	2	200	2
+Rubick	4	radiant	1	150	1
+Venge	5	radiant	2	100	2
+
+query
+SELECT d.hero, d.team, d.hooks, d.gold
+FROM read_parquet('${__TEST_DIR__}/draft_*.parquet') d JOIN highlights h ON d.slot = h.slot
+QUALIFY row_number() OVER (PARTITION BY d.team ORDER BY h.votes DESC NULLS LAST) <= 2
+ORDER BY d.team, d.hero;
+----
+hero	team	hooks	gold
+Pudge	dire	3	322
+Pudge	dire	3	322
+Rubick	radiant	1	150
+Venge	radiant	2	100
+
+statement ok
+SET disabled_optimizers = 'filter_pushdown,projection_pullup';
+
+query
+SELECT team, hero, gold, hooks, place FROM (
+    SELECT team, hero, gold, hooks, row_number() OVER (PARTITION BY team ORDER BY gold DESC NULLS LAST) AS place
+    FROM read_parquet('${__TEST_DIR__}/draft_*.parquet') WHERE visible
+) ranked WHERE place < 3 ORDER BY team, place;
+----
+team	hero	gold	hooks	place
+dire	Pudge	322	3	1
+dire	Chinchopa	200	2	2
+radiant	Rubick	150	1	1
+radiant	Venge	100	2	2
+
+query
+SELECT team, hero, points FROM (
+    SELECT team, hero, gold + hooks AS points,
+           row_number() OVER (PARTITION BY team ORDER BY gold DESC NULLS LAST) AS place
+    FROM read_parquet('${__TEST_DIR__}/draft_*.parquet') WHERE visible
+) ranked WHERE place = 1 ORDER BY team;
+----
+team	hero	points
+dire	Pudge	325
+radiant	Rubick	151

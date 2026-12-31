@@ -12,6 +12,7 @@
 #include "server/parser/query_node/set_operation.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <utility>
@@ -154,18 +155,11 @@ void SetOpAliasGatherer::GatherAliases(BoundStatement& stmt,
       continue;
     }
     idx_t index = reorder_idx[i];
-    // now check if the node is already in the set of expressions
-    auto expr_entry = bind_state.projection_map.find(*expr);
-    if (expr_entry != bind_state.projection_map.end()) {
-      // the node is in there
-      // repeat the same as with the alias: if there is an ambiguity we insert
-      // "-1"
-      if (expr_entry->second != index) {
-        bind_state.projection_map[*expr] = DConstants::INVALID_INDEX;
-      }
-    } else {
-      // not in there yet, just place it in there
-      bind_state.projection_map[*expr] = index;
+    const auto [entry, inserted] =
+      bind_state.projection_map.try_emplace(ExpressionKey(*expr), index);
+    // if there is an ambiguity we insert "-1"
+    if (!inserted && entry->second != index) {
+      entry->second = DConstants::INVALID_INDEX;
     }
   }
 }
@@ -233,19 +227,17 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
     identifier_map_t<ProjectionIndex> node_name_map;
     for (idx_t i = 0; i < child_names.size(); ++i) {
       auto& col_name = child_names[i];
-      if (node_name_map.find(col_name) != node_name_map.end()) {
+      if (!node_name_map.try_emplace(col_name, i).second) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("UNION (ALL) BY NAME operation doesn't support duplicate "
                   "names in the SELECT list - the name \"",
                   col_name.GetIdentifierName(), "\" occurs multiple times"));
       }
-      if (global_name_set.find(col_name) == global_name_set.end()) {
+      if (global_name_set.insert(col_name).second) {
         // column is not yet present in the result
         result.names.emplace_back(col_name);
-        global_name_set.insert(col_name);
       }
-      node_name_map[col_name] = ProjectionIndex(i);
     }
     node_name_maps.push_back(std::move(node_name_map));
   }
@@ -480,6 +472,11 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
     return BindNode(*wrapped);
   }
   BoundSetOperationNode result;
+  const absl::Cleanup keep_scans = [&] {
+    for (auto& child : result.bound_children) {
+      Reads().Keep(std::move(child.plan));
+    }
+  };
   result.setop_type = statement.setop_type;
   result.setop_all = statement.setop_all;
 

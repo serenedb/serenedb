@@ -2422,27 +2422,27 @@ ac6a4fed7ec93982
 	oid	relname	relnamespace	reltype	reloftype	relowner	relam	reltablespace	relhasindex	relisshared	relpersistence	relkind	relnatts	relchecks	relhasrules	relhastriggers	relhassubclass	relrowsecurity	relforcerowsecurity	relispopulated	relreplident	relispartition	relrewrite	relacl	reloptions	relpartbound
 	active_customers	active_customers	public	active_customers	-	postgres	0	0	f	f	p	v	3	0	t	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 	app.address	address	app	app.address	-	postgres	0	0	f	f	p	c	3	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
-	app.all_types	all_types	app	app.all_types	-	postgres	16685	0	t	f	p	r	22	0	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
+	app.all_types	all_types	app	app.all_types	-	postgres	8301	0	t	f	p	r	22	0	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
 	app.all_types_pkey	all_types_pkey	app	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 	app.all_types_varchar_idx	all_types_varchar_idx	app	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
-	app.child_tab	child_tab	app	app.child_tab	-	postgres	16685	0	t	f	p	r	2	0	f	t	f	f	f	t	d	f	0	NULL	NULL	NULL
+	app.child_tab	child_tab	app	app.child_tab	-	postgres	8301	0	t	f	p	r	2	0	f	t	f	f	f	t	d	f	0	NULL	NULL	NULL
 	app.child_tab_pkey	child_tab_pkey	app	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
-	app.json_tab	json_tab	app	app.json_tab	-	postgres	16685	0	t	f	p	r	2	0	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
+	app.json_tab	json_tab	app	app.json_tab	-	postgres	8301	0	t	f	p	r	2	0	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
 	app.json_tab_pkey	json_tab_pkey	app	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 	app.order_totals	order_totals	app	app.order_totals	-	postgres	0	0	f	f	p	v	3	0	t	f	f	f	f	t	n	f	0	conf_reader=r/postgres,postgres=arwdDxtm/postgres	NULL	NULL
 	app.ticket_seq	ticket_seq	app	-	-	postgres	0	0	f	f	p	S	3	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
-	app.unique_tab	unique_tab	app	app.unique_tab	-	postgres	16685	0	t	f	p	r	3	1	f	t	f	f	f	t	d	f	0	NULL	NULL	NULL
+	app.unique_tab	unique_tab	app	app.unique_tab	-	postgres	8301	0	t	f	p	r	3	1	f	t	f	f	f	t	d	f	0	NULL	NULL	NULL
 	app.unique_tab_code_key	unique_tab_code_key	app	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 	app.unique_tab_pkey	unique_tab_pkey	app	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
-	customers	customers	public	customers	-	postgres	16685	0	t	f	p	r	7	0	f	t	f	f	f	t	d	f	0	conf_reader=r/postgres,postgres=arwdDxtm/postgres	NULL	NULL
+	customers	customers	public	customers	-	postgres	8301	0	t	f	p	r	7	0	f	t	f	f	f	t	d	f	0	conf_reader=r/postgres,postgres=arwdDxtm/postgres	NULL	NULL
 	customers_email_key	customers_email_key	public	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 	customers_id_seq	customers_id_seq	public	-	-	postgres	0	0	f	f	p	S	3	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 	customers_name_email_idx	customers_name_email_idx	public	-	-	postgres	NULL	0	f	f	p	i	2	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 	customers_pkey	customers_pkey	public	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
-	order_items	order_items	public	order_items	-	postgres	16685	0	t	f	p	r	5	1	f	t	f	f	f	t	d	f	0	NULL	NULL	NULL
+	order_items	order_items	public	order_items	-	postgres	8301	0	t	f	p	r	5	1	f	t	f	f	f	t	d	f	0	NULL	NULL	NULL
 	order_items_pkey	order_items_pkey	public	-	-	postgres	NULL	0	f	f	p	i	2	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 	order_items_sku_idx	order_items_sku_idx	public	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
-	orders	orders	public	orders	-	postgres	16685	0	t	f	p	r	7	2	f	t	f	f	f	t	d	f	0	conf_reader=ar/postgres,postgres=arwdDxtm/postgres	NULL	NULL
+	orders	orders	public	orders	-	postgres	8301	0	t	f	p	r	7	2	f	t	f	f	f	t	d	f	0	conf_reader=ar/postgres,postgres=arwdDxtm/postgres	NULL	NULL
 	orders_amount_desc_idx	orders_amount_desc_idx	public	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 	orders_customer_idx	orders_customer_idx	public	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 	orders_id_seq	orders_id_seq	public	-	-	postgres	0	0	f	f	p	S	3	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
@@ -4652,12 +4652,12 @@ b1122532f619df7b
 	app.unique_tab	app.unique_tab	unique_tab	app	app.unique_tab	0	postgres	2	0	t	f	p	r	3	1	f	t	f	f	f	t	d	f	0	NULL	NULL	f	NULL	NULL	NULL
 de86eabfbff0e806
 	oid	oid	relname	relnamespace	reltype	reloftype	relowner	relam	reltablespace	relhasindex	relisshared	relpersistence	relkind	relnatts	relchecks	relhasrules	relhastriggers	relhassubclass	relrowsecurity	relforcerowsecurity	relispopulated	relreplident	relispartition	relrewrite	relacl	reloptions	relpartbound	description	partition_expr	partition_key
-	app.all_types	app.all_types	all_types	app	app.all_types	0	postgres	16685	0	t	f	p	r	22	0	f	f	f	f	f	t	d	f	0	NULL	NULL	f	NULL	NULL	NULL
-	app.child_tab	app.child_tab	child_tab	app	app.child_tab	0	postgres	16685	0	t	f	p	r	2	0	f	t	f	f	f	t	d	f	0	NULL	NULL	f	NULL	NULL	NULL
-	app.json_tab	app.json_tab	json_tab	app	app.json_tab	0	postgres	16685	0	t	f	p	r	2	0	f	f	f	f	f	t	d	f	0	NULL	NULL	f	NULL	NULL	NULL
+	app.all_types	app.all_types	all_types	app	app.all_types	0	postgres	8301	0	t	f	p	r	22	0	f	f	f	f	f	t	d	f	0	NULL	NULL	f	NULL	NULL	NULL
+	app.child_tab	app.child_tab	child_tab	app	app.child_tab	0	postgres	8301	0	t	f	p	r	2	0	f	t	f	f	f	t	d	f	0	NULL	NULL	f	NULL	NULL	NULL
+	app.json_tab	app.json_tab	json_tab	app	app.json_tab	0	postgres	8301	0	t	f	p	r	2	0	f	f	f	f	f	t	d	f	0	NULL	NULL	f	NULL	NULL	NULL
 	app.order_totals	app.order_totals	order_totals	app	app.order_totals	0	postgres	0	0	f	f	p	v	3	0	t	f	f	f	f	t	n	f	0	conf_reader=r/postgres,postgres=arwdDxtm/postgres	NULL	f	NULL	NULL	NULL
 	app.ticket_seq	app.ticket_seq	ticket_seq	app	-	0	postgres	0	0	f	f	p	S	3	0	f	f	f	f	f	t	n	f	0	NULL	NULL	f	Ticket numbers	NULL	NULL
-	app.unique_tab	app.unique_tab	unique_tab	app	app.unique_tab	0	postgres	16685	0	t	f	p	r	3	1	f	t	f	f	f	t	d	f	0	NULL	NULL	f	NULL	NULL	NULL
+	app.unique_tab	app.unique_tab	unique_tab	app	app.unique_tab	0	postgres	8301	0	t	f	p	r	3	1	f	t	f	f	f	t	d	f	0	NULL	NULL	f	NULL	NULL	NULL
 4db31275868b73cc
 	oid	oid	typname	typnamespace	typowner	typlen	typbyval	typtype	typcategory	typispreferred	typisdefined	typdelim	typrelid	typsubscript	typelem	typarray	typinput	typoutput	typreceive	typsend	typmodin	typmodout	typanalyze	typalign	typstorage	typnotnull	typbasetype	typtypmod	typndims	typcollation	typdefaultbin	typdefault	typacl	relkind	base_type_name	description
 	app.mood[]	app.mood[]	_mood	app	postgres	-1	f	b	A	f	t	,	-	array_subscript_handler	app.mood	-	array_in	array_out	array_recv	array_send	-	-	array_typanalyze	i	x	f	0	-1	0	0	f	NULL	NULL	NULL	NULL	NULL
@@ -6659,11 +6659,15 @@ e06c2a80ce792b16
 	pgonly.parent_pkey	parent_pkey	pgonly	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 519befdde85d1883
 	oid	relname	relnamespace	reltype	reloftype	relowner	relam	reltablespace	relhasindex	relisshared	relpersistence	relkind	relnatts	relchecks	relhasrules	relhastriggers	relhassubclass	relrowsecurity	relforcerowsecurity	relispopulated	relreplident	relispartition	relrewrite	relacl	reloptions	relpartbound
-	pgonly.domain_tab	domain_tab	pgonly	pgonly.domain_tab	-	postgres	16685	0	t	f	p	r	2	0	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
+	pgonly.domain_tab	domain_tab	pgonly	pgonly.domain_tab	-	postgres	8301	0	t	f	p	r	2	0	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
 	pgonly.domain_tab_pkey	domain_tab_pkey	pgonly	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
-	pgonly.json_tab	json_tab	pgonly	pgonly.json_tab	-	postgres	16685	0	t	f	p	r	2	0	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
+	pgonly.identity_tab	identity_tab	pgonly	pgonly.identity_tab	-	postgres	8301	0	t	f	p	r	3	1	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
+	pgonly.identity_tab_code_key	identity_tab_code_key	pgonly	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
+	pgonly.identity_tab_id_seq	identity_tab_id_seq	pgonly	-	-	postgres	0	0	f	f	p	S	3	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
+	pgonly.identity_tab_pkey	identity_tab_pkey	pgonly	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
+	pgonly.json_tab	json_tab	pgonly	pgonly.json_tab	-	postgres	8301	0	t	f	p	r	2	0	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
 	pgonly.json_tab_pkey	json_tab_pkey	pgonly	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
-	pgonly.parent	parent	pgonly	pgonly.parent	-	postgres	16685	0	t	f	p	r	1	0	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
+	pgonly.parent	parent	pgonly	pgonly.parent	-	postgres	8301	0	t	f	p	r	1	0	f	f	f	f	f	t	d	f	0	NULL	NULL	NULL
 	pgonly.parent_pkey	parent_pkey	pgonly	-	-	postgres	NULL	0	f	f	p	i	1	0	f	f	f	f	f	t	n	f	0	NULL	NULL	NULL
 53ca594c340968ac
 	attrelid	attname	attlen	attnum	attndims	attbyval	attalign	attstorage	attcompression	attnotnull	atthasdef	atthasmissing	attidentity	attgenerated	attisdropped	attislocal	attinhcount	attcollation	attstattarget	attacl	attoptions	attfdwoptions
@@ -6691,6 +6695,14 @@ b1dc158b24a552b1
 	pgonly.domain_tab	id	4	1	0	t	i	p	(empty)	t	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
 	pgonly.domain_tab	qty	4	2	0	t	i	p	(empty)	f	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
 	pgonly.domain_tab_pkey	id	4	1	0	t	i	p	(empty)	f	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
+	pgonly.identity_tab	id	8	1	0	t	d	p	(empty)	t	f	f	a	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
+	pgonly.identity_tab	code	-1	2	0	f	i	x	(empty)	f	f	f	(empty)	(empty)	f	t	0	100	NULL	NULL	NULL	NULL
+	pgonly.identity_tab	qty	4	3	0	t	i	p	(empty)	f	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
+	pgonly.identity_tab_code_key	code	-1	1	0	f	i	x	(empty)	f	f	f	(empty)	(empty)	f	t	0	100	NULL	NULL	NULL	NULL
+	pgonly.identity_tab_id_seq	last_value	8	1	0	t	d	p	(empty)	t	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
+	pgonly.identity_tab_id_seq	log_cnt	8	2	0	t	d	p	(empty)	t	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
+	pgonly.identity_tab_id_seq	is_called	1	3	0	t	c	p	(empty)	t	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
+	pgonly.identity_tab_pkey	id	8	1	0	t	d	p	(empty)	f	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
 	pgonly.json_tab	id	4	1	0	t	i	p	(empty)	t	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
 	pgonly.json_tab	doc	-1	2	0	f	i	x	(empty)	f	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
 	pgonly.json_tab_pkey	id	4	1	0	t	i	p	(empty)	f	f	f	(empty)	(empty)	f	t	0	0	NULL	NULL	NULL	NULL
@@ -6722,6 +6734,14 @@ f49712438f5ec800
 	pgonly.domain_tab	1	integer	-1
 	pgonly.domain_tab	2	pgonly.positive_int	-1
 	pgonly.domain_tab_pkey	1	integer	-1
+	pgonly.identity_tab	1	bigint	-1
+	pgonly.identity_tab	2	text	-1
+	pgonly.identity_tab	3	integer	-1
+	pgonly.identity_tab_code_key	1	text	-1
+	pgonly.identity_tab_id_seq	1	bigint	-1
+	pgonly.identity_tab_id_seq	2	bigint	-1
+	pgonly.identity_tab_id_seq	3	boolean	-1
+	pgonly.identity_tab_pkey	1	bigint	-1
 	pgonly.json_tab	1	integer	-1
 	pgonly.json_tab	2	json	-1
 	pgonly.json_tab_pkey	1	integer	-1
@@ -6745,6 +6765,8 @@ a507aa10ba405f76
 	oid	typname	typnamespace	typowner	typlen	typbyval	typtype	typcategory	typispreferred	typisdefined	typdelim	typrelid	typsubscript	typelem	typarray	typinput	typoutput	typreceive	typsend	typmodin	typmodout	typanalyze	typalign	typstorage	typnotnull	typbasetype	typtypmod	typndims	typcollation	typdefault	typacl
 	pgonly.domain_tab	domain_tab	pgonly	postgres	-1	f	c	C	f	t	,	pgonly.domain_tab	-	-	pgonly.domain_tab[]	record_in	record_out	record_recv	record_send	-	-	-	d	x	f	-	-1	0	0	NULL	NULL
 	pgonly.domain_tab[]	_domain_tab	pgonly	postgres	-1	f	b	A	f	t	,	-	array_subscript_handler	pgonly.domain_tab	-	array_in	array_out	array_recv	array_send	-	-	array_typanalyze	d	x	f	-	-1	0	0	NULL	NULL
+	pgonly.identity_tab	identity_tab	pgonly	postgres	-1	f	c	C	f	t	,	pgonly.identity_tab	-	-	pgonly.identity_tab[]	record_in	record_out	record_recv	record_send	-	-	-	d	x	f	-	-1	0	0	NULL	NULL
+	pgonly.identity_tab[]	_identity_tab	pgonly	postgres	-1	f	b	A	f	t	,	-	array_subscript_handler	pgonly.identity_tab	-	array_in	array_out	array_recv	array_send	-	-	array_typanalyze	d	x	f	-	-1	0	0	NULL	NULL
 	pgonly.json_tab	json_tab	pgonly	postgres	-1	f	c	C	f	t	,	pgonly.json_tab	-	-	pgonly.json_tab[]	record_in	record_out	record_recv	record_send	-	-	-	d	x	f	-	-1	0	0	NULL	NULL
 	pgonly.json_tab[]	_json_tab	pgonly	postgres	-1	f	b	A	f	t	,	-	array_subscript_handler	pgonly.json_tab	-	array_in	array_out	array_recv	array_send	-	-	array_typanalyze	d	x	f	-	-1	0	0	NULL	NULL
 	pgonly.parent	parent	pgonly	postgres	-1	f	c	C	f	t	,	pgonly.parent	-	-	pgonly.parent[]	record_in	record_out	record_recv	record_send	-	-	-	d	x	f	-	-1	0	0	NULL	NULL
@@ -6771,6 +6793,10 @@ a507aa10ba405f76
 	conname	connamespace	contype	condeferrable	condeferred	conenforced	convalidated	conrelid	contypid	conindid	conparentid	confrelid	confupdtype	confdeltype	confmatchtype	conislocal	coninhcount	connoinherit	conperiod	conkey	confkey	conpfeqop	conppeqop	conffeqop	confdelsetcols	conexclop	conbin
 	domain_tab_id_not_null	pgonly	n	f	f	t	t	pgonly.domain_tab	-	-	t	-	_	_	_	t	0	f	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL	NULL
 	domain_tab_pkey	pgonly	p	f	f	t	t	pgonly.domain_tab	-	pgonly.domain_tab_pkey	t	-	_	_	_	t	0	t	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+	identity_tab_code_key	pgonly	u	f	f	t	t	pgonly.identity_tab	-	pgonly.identity_tab_code_key	t	-	_	_	_	t	0	t	f	{2}	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+	identity_tab_id_not_null	pgonly	n	f	f	t	t	pgonly.identity_tab	-	-	t	-	_	_	_	t	0	f	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+	identity_tab_pkey	pgonly	p	f	f	t	t	pgonly.identity_tab	-	pgonly.identity_tab_pkey	t	-	_	_	_	t	0	t	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+	identity_tab_qty_check	pgonly	c	f	f	t	t	pgonly.identity_tab	-	-	t	-	_	_	_	t	0	f	f	{3}	NULL	NULL	NULL	NULL	NULL	NULL	(qty BETWEEN 1 AND 100)
 	json_tab_id_not_null	pgonly	n	f	f	t	t	pgonly.json_tab	-	-	t	-	_	_	_	t	0	f	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL	NULL
 	json_tab_pkey	pgonly	p	f	f	t	t	pgonly.json_tab	-	pgonly.json_tab_pkey	t	-	_	_	_	t	0	t	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL	NULL
 	parent_id_not_null	pgonly	n	f	f	t	t	pgonly.parent	-	-	t	-	_	_	_	t	0	f	f	{1}	NULL	NULL	NULL	NULL	NULL	NULL	NULL
@@ -6781,6 +6807,7 @@ a507aa10ba405f76
 	pgonly.identity_tab_id_seq	bigint	1	1	9223372036854775807	1	1	f
 4d5932bae14f0e74
 	seqrelid	seqtypid	seqstart	seqincrement	seqmax	seqmin	seqcache	seqcycle
+	pgonly.identity_tab_id_seq	bigint	1	1	9223372036854775807	1	1	f
 03d6ac184fd98b26
 	objoid	classoid	objsubid	description
 	identity_tab_qty_check on pgonly.identity_tab	pg_constraint	0	Allowed quantities
@@ -6788,6 +6815,7 @@ a507aa10ba405f76
 	pgonly.touch()	pg_proc	0	Trigger function
 eea8b17aacede6cb
 	objoid	classoid	objsubid	description
+	identity_tab_qty_check on pgonly.identity_tab	pg_constraint	0	Allowed quantities
 	pgonly	pg_namespace	0	Objects SereneDB cannot create yet
 e6f6b41914025ec6
 	classid	objid	objsubid	refclassid	refobjid	refobjsubid	deptype
@@ -6849,12 +6877,22 @@ e6f6b41914025ec6
 	pg_class	pgonly.domain_tab	0	pg_namespace	pgonly	0	n
 	pg_class	pgonly.domain_tab	2	pg_type	pgonly.positive_int	0	n
 	pg_class	pgonly.domain_tab_pkey	0	pg_constraint	domain_tab_pkey on pgonly.domain_tab	0	i
+	pg_class	pgonly.identity_tab	0	pg_namespace	pgonly	0	n
+	pg_class	pgonly.identity_tab_code_key	0	pg_constraint	identity_tab_code_key on pgonly.identity_tab	0	i
+	pg_class	pgonly.identity_tab_id_seq	0	pg_class	pgonly.identity_tab	1	i
+	pg_class	pgonly.identity_tab_id_seq	0	pg_namespace	pgonly	0	n
+	pg_class	pgonly.identity_tab_pkey	0	pg_constraint	identity_tab_pkey on pgonly.identity_tab	0	i
 	pg_class	pgonly.json_tab	0	pg_namespace	pgonly	0	n
 	pg_class	pgonly.json_tab_pkey	0	pg_constraint	json_tab_pkey on pgonly.json_tab	0	i
 	pg_class	pgonly.parent	0	pg_namespace	pgonly	0	n
 	pg_class	pgonly.parent_pkey	0	pg_constraint	parent_pkey on pgonly.parent	0	i
 	pg_constraint	domain_tab_id_not_null on pgonly.domain_tab	0	pg_class	pgonly.domain_tab	1	a
 	pg_constraint	domain_tab_pkey on pgonly.domain_tab	0	pg_class	pgonly.domain_tab	1	a
+	pg_constraint	identity_tab_code_key on pgonly.identity_tab	0	pg_class	pgonly.identity_tab	2	a
+	pg_constraint	identity_tab_id_not_null on pgonly.identity_tab	0	pg_class	pgonly.identity_tab	1	a
+	pg_constraint	identity_tab_pkey on pgonly.identity_tab	0	pg_class	pgonly.identity_tab	1	a
+	pg_constraint	identity_tab_qty_check on pgonly.identity_tab	0	pg_class	pgonly.identity_tab	3	a
+	pg_constraint	identity_tab_qty_check on pgonly.identity_tab	0	pg_class	pgonly.identity_tab	3	n
 	pg_constraint	json_tab_id_not_null on pgonly.json_tab	0	pg_class	pgonly.json_tab	1	a
 	pg_constraint	json_tab_pkey on pgonly.json_tab	0	pg_class	pgonly.json_tab	1	a
 	pg_constraint	parent_id_not_null on pgonly.parent	0	pg_class	pgonly.parent	1	a
@@ -6862,6 +6900,8 @@ e6f6b41914025ec6
 	pg_constraint	positive_int_check on pgonly.positive_int	0	pg_type	pgonly.positive_int	0	a
 	pg_type	pgonly.domain_tab	0	pg_class	pgonly.domain_tab	0	i
 	pg_type	pgonly.domain_tab[]	0	pg_type	pgonly.domain_tab	0	i
+	pg_type	pgonly.identity_tab	0	pg_class	pgonly.identity_tab	0	i
+	pg_type	pgonly.identity_tab[]	0	pg_type	pgonly.identity_tab	0	i
 	pg_type	pgonly.json_tab	0	pg_class	pgonly.json_tab	0	i
 	pg_type	pgonly.json_tab[]	0	pg_type	pgonly.json_tab	0	i
 	pg_type	pgonly.parent	0	pg_class	pgonly.parent	0	i
@@ -6899,6 +6939,9 @@ aa01e099f1b9b28e
 	table_catalog	table_schema	table_name	column_name	ordinal_position	is_nullable	numeric_precision	numeric_precision_radix	numeric_scale	datetime_precision	interval_type	interval_precision	character_set_catalog	character_set_schema	character_set_name	collation_catalog	collation_schema	collation_name	domain_catalog	domain_schema	domain_name	udt_catalog	udt_schema	scope_catalog	scope_schema	scope_name	maximum_cardinality	dtd_identifier	is_self_referencing	is_identity	identity_generation	identity_start	identity_increment	identity_maximum	identity_minimum	identity_cycle	is_generated	generation_expression	is_updatable
 	db	pgonly	domain_tab	id	1	NO	32	2	0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	1	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
 	db	pgonly	domain_tab	qty	2	YES	32	2	0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pgonly	positive_int	db	pg_catalog	NULL	NULL	NULL	NULL	2	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
+	db	pgonly	identity_tab	code	2	YES	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	2	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
+	db	pgonly	identity_tab	id	1	NO	64	2	0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	1	NO	YES	ALWAYS	1	1	9223372036854775807	1	NO	NEVER	NULL	YES
+	db	pgonly	identity_tab	qty	3	YES	32	2	0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	3	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
 	db	pgonly	json_tab	doc	2	YES	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	2	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
 	db	pgonly	json_tab	id	1	NO	32	2	0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	1	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
 	db	pgonly	parent	id	1	NO	32	2	0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	1	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
@@ -6918,6 +6961,9 @@ aa01e099f1b9b28e
 	table_schema	table_name	column_name	column_default	data_type	character_maximum_length	character_octet_length	udt_name
 	pgonly	domain_tab	id	NULL	integer	NULL	NULL	int4
 	pgonly	domain_tab	qty	NULL	integer	NULL	NULL	int4
+	pgonly	identity_tab	code	NULL	text	NULL	1073741824	text
+	pgonly	identity_tab	id	NULL	bigint	NULL	NULL	int8
+	pgonly	identity_tab	qty	NULL	integer	NULL	NULL	int4
 	pgonly	json_tab	doc	NULL	json	NULL	NULL	json
 	pgonly	json_tab	id	NULL	integer	NULL	NULL	int4
 	pgonly	parent	id	NULL	integer	NULL	NULL	int4
@@ -7002,20 +7048,6 @@ bd83596f0add5e47
 	cascade_fk
 	FOREIGN KEY (parent_id) REFERENCES pgonly.parent(id) ON DELETE CASCADE
 7cb1fbe7d2c703ba	error	db error: ERROR: relation "pgonly.cascade_child" does not exist
-8f52345b5a35d690
-	identity_sequence
-	pgonly.identity_tab_id_seq
-217440443bc786e8	error	db error: ERROR: relation "pgonly.identity_tab" does not exist
-dce82cc0d17d7dd5
-	identity_column
-	a
-09501b18912d62d4	error	db error: ERROR: relation "pgonly.identity_tab" does not exist
-bb41b80e4c21972f
-	constraint_description
-	Allowed quantities
-d53e38bc8de70bf9
-	constraint_description
-	NULL
 3152e687c0c67e81
 	functiondef
 	CREATE OR REPLACE FUNCTION pgonly.touch() RETURNS trigger LANGUAGE plpgsql AS $function$ BEGIN RETURN NEW; END $function$
@@ -7024,6 +7056,15 @@ d53e38bc8de70bf9
 	function_description
 	Trigger function
 ffba9fe1b08930fe	error	db error: ERROR: function "pgonly.touch()" does not exist
+0c048f3b03eabe52
+	identity_sequence
+	pgonly.identity_tab_id_seq
+bea88203ae03672f
+	identity_column
+	a
+69fb120af629d98f
+	constraint_description
+	Allowed quantities
 30500f23a9840570
 	name	format_type	default	not_null	table_name	comment	generated	identity_options
 	code	character varying(10)	NULL	f	identity_tab	NULL	(empty)	NULL
@@ -7031,6 +7072,9 @@ ffba9fe1b08930fe	error	db error: ERROR: function "pgonly.touch()" does not exist
 	qty	integer	NULL	f	identity_tab	NULL	(empty)	NULL
 f8a42eb6ffcb4bff
 	name	format_type	default	not_null	table_name	comment	generated	identity_options
+	code	text	NULL	f	identity_tab	NULL	(empty)	NULL
+	id	bigint	NULL	t	identity_tab	NULL	(empty)	{"always":true,"start":1,"increment":1,"minvalue":1,"maxvalue":9223372036854775807,"cache":1,"cycle":false}
+	qty	integer	NULL	f	identity_tab	NULL	(empty)	NULL
 88cef6ef8bf524c9
 	attype	nullable	name	visible	schema	default	collname
 	integer	t	positive_int	f	pgonly	NULL	NULL

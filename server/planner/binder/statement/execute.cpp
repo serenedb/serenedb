@@ -50,6 +50,7 @@
 #include "server/planner/planner.hpp"
 #include "server/planner/routine.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/planned_ahead.hpp"
 #include "server/session/prepared_statement.hpp"
 #include "server/session/prepared_statement_data.hpp"
 
@@ -271,25 +272,30 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
 
   auto prepared = stored;
   std::unique_ptr<LogicalOperator> plan;
-  const auto reads = stored->TakeReads(context);
+  if (const auto ahead = sdb::ConnectionContext::Get(context).TakePlannedAhead(
+        stored->unbound_statement->query)) {
+    if (ahead->plan && ahead->statement == stored) {
+      TakeOver(*ahead->binder);
+      plan = std::move(ahead->plan);
+    } else {
+      TakeReads(*ahead->binder, std::move(ahead->plan));
+    }
+  }
   const auto plan_again = [&](const Arguments* given, bool keep) {
     Planner planner{context};
-    if (reads) {
-      reads->next = 0;
-      planner.binder->UseReads(reads);
-    }
+    planner.binder->TakeReads(*this, std::move(plan));
     if (given) {
       planner.parameter_data = *given;
     }
     planner.parameter_type_hints = stored->parameter_type_hints;
     auto planned =
       planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
+    TakeOver(*planner.binder);
+    plan = std::move(planner.plan);
     if (!planned->properties.bound_all_parameters) {
       return false;
     }
     prepared = std::move(planned);
-    plan = std::move(planner.plan);
-    TakeTables(*planner.binder);
     return true;
   };
   const auto has_other_columns = [&] {
@@ -300,9 +306,9 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   const auto changes_result = [&] {
     return has_other_columns() && FixesResultTypes(*stored, arguments);
   };
-  bool is_custom = stored->RequireRebind(context, arguments);
+  bool is_custom = !plan && stored->RequireRebind(context, arguments);
   bool replaces_plan = false;
-  if ((!is_custom || HasNewFields(*stored, arguments)) &&
+  if (!plan && (!is_custom || HasNewFields(*stored, arguments)) &&
       !stored->IsCurrent(context)) {
     replaces_plan =
       plan_again(nullptr, true) && !prepared->RequireRebind(context, arguments);

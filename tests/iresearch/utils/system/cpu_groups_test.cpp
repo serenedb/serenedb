@@ -101,7 +101,7 @@ TEST(CpuGroupsTest, SomeCpusOfEveryCache) {
   ExpectSeat(groups, 9, 1, 0, 1);
 }
 
-TEST(CpuGroupsTest, AThreadOnAnUnknownCpuKeepsItsSeat) {
+TEST(CpuGroupsTest, AnUnknownCpuAlwaysHasTheSameSeat) {
   const CpuGroups groups{
     {{.id = 0, .core = 0, .cache = 0}, {.id = 1, .core = 1, .cache = 1}}, 100};
   const auto seat = groups.SeatOf(77);

@@ -24,9 +24,12 @@
 
 #include <cstring>
 
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/formats/values/serialize.hpp"
 #include "server/shell/renderer.hpp"
 #include "server/shell/state.hpp"
@@ -156,13 +159,7 @@ class PsqlAlignedRenderer : public PsqlRenderer {
   bool RequireMaterializedResult() const override { return true; }
 
   void Analyze(RenderingQueryResult& result) override {
-    while (result.TryConvertChunk()) {
-      if (state.seenInterrupt) {
-        return;
-      }
-    }
     column_count = result.ColumnCount();
-    row_count = result.loaded_row_count;
     column_widths.assign(column_count, 0);
     right_align.assign(column_count, false);
     PsqlLine line;
@@ -178,11 +175,15 @@ class PsqlAlignedRenderer : public PsqlRenderer {
       header_width = std::max(header_width, column_widths[c]);
       right_align[c] = result.metadata.types[c].IsNumeric();
     }
-    for (auto& chunk : result.chunks) {
+    while (result.TryConvertChunk()) {
+      if (state.seenInterrupt) {
+        return;
+      }
+      auto& chunk = *result.chunks.back();
       for (idx_t c = 0; c < column_count; c++) {
-        auto& vector = chunk->data[c];
+        auto& vector = chunk.data[c];
         auto strings = duckdb::FlatVector::GetData<duckdb::string_t>(vector);
-        for (idx_t r = 0; r < chunk->size(); r++) {
+        for (idx_t r = 0; r < chunk.size(); r++) {
           StartCell(cell, vector, strings, r);
           idx_t line_count = 0;
           while (cell.Next(line)) {
@@ -194,6 +195,7 @@ class PsqlAlignedRenderer : public PsqlRenderer {
         }
       }
     }
+    row_count = result.loaded_row_count;
     expanded = expanded_mode == PsqlExpanded::ON;
     if (expanded_mode == PsqlExpanded::AUTO && column_count > 1 &&
         state.stdout_is_console && state.outfile.empty()) {

@@ -48,6 +48,8 @@
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value_map.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/types/variant/comparison.hpp"
+#include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -346,27 +348,23 @@ void MapKeyCheck(value_set_t& unique_keys, const Value& key) {
   }
 
   // Duplicate key check.
-  if (unique_keys.find(key) != unique_keys.end()) {
+  if (!unique_keys.insert(key).second) {
     MapVector::EvalMapInvalidReason(MapInvalidReason::DUPLICATE_KEY);
   }
-  unique_keys.insert(key);
 }
 
 Value Value::MAP(const LogicalType& child_type,
                  std::vector<Value> values) {  // NOLINT
   std::vector<Value> map_keys;
   std::vector<Value> map_values;
-  value_set_t unique_keys;
+  map_keys.reserve(values.size());
+  map_values.reserve(values.size());
 
   for (auto& val : values) {
     D_ASSERT(val.type().InternalType() == PhysicalType::STRUCT);
     auto& children = StructValue::GetChildren(val);
     D_ASSERT(children.size() == 2);
-
-    auto& key = children[0];
-    MapKeyCheck(unique_keys, key);
-
-    map_keys.push_back(key);
+    map_keys.push_back(children[0]);
     map_values.push_back(children[1]);
   }
 
@@ -712,18 +710,47 @@ Value Value::Numeric(const LogicalType& type, uhugeint_t value) {
 //===--------------------------------------------------------------------===//
 // Hash
 //===--------------------------------------------------------------------===//
-hash_t Value::Hash() const {
-  if (IsNull()) {
-    return 0;
-  }
-  Vector input(*this, count_t(1));
-  Vector result(LogicalType::HASH, 1);
-  VectorOperations::Hash(input, result);
+void Value::HashTo(absl::HashState state) const {
+  HashDataTo(absl::HashState::combine(std::move(state), type_));
+}
 
-  if (result.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    return *ConstantVector::GetData<hash_t>(result);
+absl::HashState Value::HashDataTo(absl::HashState state) const {
+  state = absl::HashState::combine(std::move(state), is_null);
+  if (is_null) {
+    return state;
   }
-  return FlatVector::GetData<hash_t>(result)[0];
+  const auto combine_children = [&](const std::vector<Value>& children) {
+    StackDepth::Check();
+    for (const auto& child : children) {
+      state = child.HashDataTo(std::move(state));
+    }
+    return absl::HashState::combine(std::move(state), children.size());
+  };
+  return irs::ResolveOr<FixedWidthTypes>(
+    type_.InternalType(),
+    [&]<typename T> {
+      return absl::HashState::combine(std::move(state),
+                                      value_.GetReferenceUnsafe<T>());
+    },
+    [&] {
+      switch (type_.InternalType()) {
+        case PhysicalType::VARCHAR:
+          return absl::HashState::combine(
+            std::move(state), std::string_view{StringValue::Get(*this)});
+        case PhysicalType::STRUCT:
+          if (type_.id() == LogicalTypeId::VARIANT) {
+            return absl::HashState::combine(std::move(state),
+                                            VariantValue::GetKey(*this));
+          }
+          return combine_children(StructValue::GetChildren(*this));
+        case PhysicalType::LIST:
+          return combine_children(ListValue::GetChildren(*this));
+        case PhysicalType::ARRAY:
+          return combine_children(ArrayValue::GetChildren(*this));
+        default:
+          return std::move(state);
+      }
+    });
 }
 
 std::string Value::ToString() const {
@@ -975,6 +1002,14 @@ Value VariantValue::GetValue(const Value& variant_val) {
   Vector::RecursiveToUnifiedFormat(tmp, format);
   UnifiedVariantVectorData vector_data(format);
   return VariantUtils::ConvertVariantToValue(vector_data, 0, 0);
+}
+
+std::string VariantValue::GetKey(const Value& variant_val) {
+  D_ASSERT(variant_val.type().id() == LogicalTypeId::VARIANT &&
+           !variant_val.IsNull());
+  const Vector vector(variant_val, count_t(1));
+  VariantKeyEncoder encoder;
+  return std::string(encoder.Encode(vector.Values<VectorVariantType>()[0]));
 }
 
 hugeint_t IntegralValue::Get(const Value& value) {

@@ -1,0 +1,19 @@
+query
+SELECT xmlagg('<pause/>'::XML)::TEXT AS replay,
+       mode('Pudge') AS captain,
+       decimal_average(322.50::DECIMAL(7,2)) AS fee,
+       avg(TIMETZ '03:22:00+02') = TIMETZ '01:22:00+00' AS same_instant,
+       avg(TIMESTAMP '2024-02-29 03:22:00') AS paused_at,
+       sum(INTERVAL '30 seconds') AS delay
+FROM range(3);
+----
+replay	captain	fee	same_instant	paused_at	delay
+<pause/><pause/><pause/>	Pudge	322.50	t	2024-02-29 03:22:00	00:01:30
+
+query
+SELECT mode(pick) AS most_played, reservoir_quantile(wait_time, [0.25, 0.75], 4) AS waits
+FROM (VALUES ({'hero': 'Chinchopa'}, 30)) t(pick, wait_time)
+WHERE wait_time > 322;
+----
+most_played	waits
+NULL	NULL

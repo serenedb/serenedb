@@ -196,7 +196,7 @@ TEST(PreparedHandleTest,
 
 auto BindOne(Connection& con, std::string_view sql) {
   auto statements = con.ExtractStatements(sql);
-  return con.context->BindStatement(std::move(statements.at(0)));
+  return con.context->DescribeExecution(std::move(statements.at(0)), nullptr);
 }
 
 TEST(PreparedHandleTest, BindReportsSchemaWithoutExecuting) {

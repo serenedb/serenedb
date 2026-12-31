@@ -25,12 +25,14 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/io/files/file_range.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "server/formats/arrow/arrow.hpp"
 #include "server/formats/arrow/flatbuffer.hpp"
+#include "server/formats/arrow/format.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 #include "server/formats/arrow/wrapper.hpp"
 
@@ -58,7 +60,6 @@ enum class BlockCodec : uint8_t;
 
 //! The block codec of a compressed IPC body
 BlockCodec ArrowIpcBlockCodec(ArrowIpcCodec codec);
-const char* ArrowIpcCodecName(ArrowIpcCodec codec);
 
 enum class ArrowIpcValidation : uint8_t {
   //! Buffer spans, buffer sizes and child lengths, which bound every read a
@@ -69,7 +70,13 @@ enum class ArrowIpcValidation : uint8_t {
   FULL,
 };
 
-static constexpr uint32_t ARROW_IPC_CONTINUATION = 0xFFFFFFFF;
+inline constexpr uint32_t ARROW_IPC_CONTINUATION = 0xFFFFFFFF;
+
+struct ArrowIpcMessagePrefix {
+  uint32_t continuation_token;
+  int32_t metadata_size;
+};
+
 static constexpr int16_t ARROW_IPC_METADATA_V4 = 3;
 static constexpr int16_t ARROW_IPC_METADATA_V5 = 4;
 
@@ -183,6 +190,7 @@ enum class ArrowIpcLayout : uint8_t {
 
 struct ArrowIpcField {
   ArrowIpcLayout layout;
+  ArrowFormatKind kind;
   //! Bytes per value of a FIXED field, values per list of a FIXED_LIST
   idx_t width = 0;
   //! How a big endian value of a FIXED field is swapped: bytes per swapped
@@ -258,7 +266,7 @@ class ArrowIpcDecoder {
   //! The body ranges [begin, end) the buffers of these top level columns occupy
   void ColumnRanges(const ArrowIpcMessage& message,
                     std::span<const idx_t> columns,
-                    std::vector<std::pair<idx_t, idx_t>>& ranges) const;
+                    std::vector<FileRange>& ranges) const;
 
   //! The dictionaries decoded so far, which decoders of the same stream share
   const std::shared_ptr<ArrowIpcDictionaries>& Dictionaries() const {

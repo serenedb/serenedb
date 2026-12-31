@@ -388,9 +388,7 @@ void RowRanges::FoundEnd(idx_t end) {
     }
     WakeAllParked(wake);
   }
-  for (auto& state : wake) {
-    state.Callback();
-  }
+  CallbackAll(wake);
 }
 
 bool RowRanges::Parks(const TableFunctionInput& input) const {
@@ -655,9 +653,7 @@ void RowRanges::PassRead(idx_t to) {
     source.Release(to);
     WakeParked(wake);
   }
-  for (auto& state : wake) {
-    state.Callback();
-  }
+  CallbackAll(wake);
 }
 
 bool RowRanges::Idle(idx_t range, idx_t read_to) const {
@@ -667,11 +663,7 @@ bool RowRanges::Idle(idx_t range, idx_t read_to) const {
 
 bool RowRanges::ClaimCut(idx_t range, RowClaim& claim) {
   std::vector<InterruptState> wake;
-  absl::Cleanup notify = [&wake] {
-    for (auto& state : wake) {
-      state.Callback();
-    }
-  };
+  absl::Cleanup notify = [&wake] { CallbackAll(wake); };
   const auto turn = [&] {
     return failed || intake_drained || serving == range;
   };
@@ -714,11 +706,7 @@ void RowRanges::PassCut(idx_t end, std::shared_ptr<RowBytes> rest,
                         std::vector<RowView> views, idx_t read_to,
                         CSVState origin, idx_t line_end) {
   std::vector<InterruptState> wake;
-  absl::Cleanup notify = [&wake] {
-    for (auto& state : wake) {
-      state.Callback();
-    }
-  };
+  absl::Cleanup notify = [&wake] { CallbackAll(wake); };
   const absl::MutexLock guard(&lock);
   intake_begin = end;
   intake_carry = std::move(rest);
@@ -738,11 +726,7 @@ void RowRanges::PassCarry(std::shared_ptr<RowBytes> rest,
                           std::vector<RowView> views, idx_t read_to,
                           const RowSearch& search, bool idle) {
   std::vector<InterruptState> wake;
-  absl::Cleanup notify = [&wake] {
-    for (auto& state : wake) {
-      state.Callback();
-    }
-  };
+  absl::Cleanup notify = [&wake] { CallbackAll(wake); };
   const absl::MutexLock guard(&lock);
   intake_carry = std::move(rest);
   intake_views = std::move(views);
@@ -764,9 +748,7 @@ void RowRanges::FailIntake() {
     WakeAllParked(wake);
   }
   source.Nudge();
-  for (auto& state : wake) {
-    state.Callback();
-  }
+  CallbackAll(wake);
 }
 
 bool RowRanges::Failed() const {
@@ -1219,38 +1201,37 @@ idx_t RowWindow::FindLast(char byte, idx_t from) const {
   return DConstants::INVALID_INDEX;
 }
 
-bool RowWindow::Contains(char byte, idx_t from, idx_t to) const {
+template<typename Stops>
+bool RowWindow::AnySpan(idx_t from, idx_t to, Stops&& stops) const {
   to = std::min(to, parts_end);
-  if (byte == '\0' || from >= to) {
+  if (from >= to) {
     return false;
   }
   for (idx_t index = PartIndex(from);
        index < parts.size() && parts[index].offset < to; index++) {
     const auto& part = parts[index];
     const idx_t begin = std::max(part.offset, from);
-    if (memchr(part.data + (begin - part.offset), byte,
-               std::min(part.offset + part.size, to) - begin)) {
+    if (stops(std::string_view(
+          part.data + (begin - part.offset),
+          std::min(part.offset + part.size, to) - begin))) {
       return true;
     }
   }
   return false;
 }
 
+bool RowWindow::Contains(char byte, idx_t from, idx_t to) const {
+  return byte != '\0' && AnySpan(from, to, [&](std::string_view span) {
+           return span.contains(byte);
+         });
+}
+
 bool RowWindow::Odd(char byte, idx_t from, idx_t to) const {
-  to = std::min(to, parts_end);
   bool odd = false;
-  if (from >= to) {
-    return odd;
-  }
-  for (idx_t index = PartIndex(from);
-       index < parts.size() && parts[index].offset < to; index++) {
-    const auto& part = parts[index];
-    const idx_t begin = std::max(part.offset, from);
-    odd = odd != OddCount(std::string_view(
-                            part.data + (begin - part.offset),
-                            std::min(part.offset + part.size, to) - begin),
-                          byte);
-  }
+  AnySpan(from, to, [&](std::string_view span) {
+    odd = odd != OddCount(span, byte);
+    return false;
+  });
   return odd;
 }
 

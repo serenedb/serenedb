@@ -358,6 +358,8 @@ class RowWindow {
     return Cursor().Read(data, count, offset);
   }
   void AppendParts(std::span<RowView> views);
+  template<typename Stops>
+  bool AnySpan(idx_t from, idx_t to, Stops&& stops) const;
   bool Pull(idx_t want);
   idx_t PartIndex(idx_t position) const;
   void Present(idx_t index, idx_t from);

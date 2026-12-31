@@ -39,7 +39,6 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/index/column_info.hpp"
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/cache/object_cache.hpp"
@@ -67,10 +66,7 @@
 #include "server/catalog/session.hpp"
 #include "server/catalog/static_strings.hpp"
 #include "server/catalog/transactions.hpp"
-#include "server/catalog/trigger_type.hpp"
 #include "server/catalog/types/logical.hpp"
-#include "server/function/types/bytea.hpp"
-#include "server/function/types/xml.hpp"
 #include "server/network/auth/hba.hpp"
 #include "server/network/auth/ident_map.hpp"
 #include "server/network/http/client.hpp"
@@ -625,17 +621,15 @@ void SessionAuthorizationSetting::OnSet(SettingCallbackInfo& info,
   conn.SetSetting(RoleSetting::Name, "none");
 }
 
-namespace {
-
 #ifdef DEBUG
-void SetDebugVerification(SettingCallbackInfo&, Value& input) {
+void DebugVerificationSetting::OnSet(SettingCallbackInfo&, Value& input) {
   g_debug_verify_enabled.store(input.GetValue<bool>(),
                                std::memory_order_relaxed);
 }
 #endif
 
 #ifdef SDB_FAULT_INJECTION
-void SetFaults(SettingCallbackInfo& info, Value& input) {
+void SdbFaultsSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   if (info.is_reset) {
     FaultPoints::Clear();
     return;
@@ -648,8 +642,7 @@ void SetFaults(SettingCallbackInfo& info, Value& input) {
   // session-scoped and superuser-gated -- and the gate is what makes the
   // mismatch safe: only a superuser can reach the global registry.
   if (info.scope == SetScope::LOCAL) {
-    Settings::ThrowInvalid("parameter \"", info.option.name,
-                           "\" cannot be set locally");
+    Settings::ThrowInvalid("parameter \"", Name, "\" cannot be set locally");
   }
   if (info.only_checks) {
     return;
@@ -670,156 +663,27 @@ void SetFaults(SettingCallbackInfo& info, Value& input) {
 }
 #endif
 
-void StackTraceTimeout(SettingCallbackInfo& info, Value& input) {
+Value SdbJobHistorySizeSetting::GetDefault() {
+  return Value::UBIGINT(sdb::utils::kDefaultRunHistorySize);
+}
+
+Value SdbReindexHistorySizeSetting::GetDefault() {
+  return Value::UBIGINT(sdb::utils::kDefaultRunHistorySize);
+}
+
+void SdbStackTraceTimeoutSetting::OnSet(SettingCallbackInfo& info,
+                                        Value& input) {
   constexpr uint32_t kMost = 10000;
   RejectZero(info, input);
   if (input.GetValue<uint32_t>() > kMost) {
-    Settings::ThrowInvalid("invalid value for parameter \"", info.option.name,
-                           "\": \"", input.ToString(),
-                           "\": it must be at most ", kMost);
+    Settings::ThrowInvalid("invalid value for parameter \"", Name, "\": \"",
+                           input.ToString(), "\": it must be at most ", kMost);
   }
 }
 
-}  // namespace
 }  // namespace duckdb
 namespace sdb {
 namespace {
-
-using duckdb::LogicalTypeId;
-
-struct VariableDescription {
-  duckdb::SettingAccess access;
-  LogicalTypeId type;
-  std::string_view description;
-  duckdb::Value (*default_value)() = nullptr;
-  decltype(duckdb::ConfigurationOption::set_callback) set_callback = nullptr;
-  duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
-  decltype(duckdb::ConfigurationOption::number) number = nullptr;
-};
-
-struct NamedVariable {
-  std::string_view name;
-  VariableDescription variable;
-};
-
-constexpr duckdb::SettingAccess kUserSetting{duckdb::SettingContext::USER};
-constexpr duckdb::SettingAccess kSuperuserSetting{
-  duckdb::SettingContext::SUPERUSER};
-[[maybe_unused]] constexpr duckdb::SettingAccess kHiddenSetting{
-  duckdb::SettingContext::SUPERUSER, false, true};
-
-constexpr NamedVariable kSettings[] = {
-#ifdef SDB_FAULT_INJECTION
-  {
-    "sdb_faults",
-    {
-      kHiddenSetting,
-      LogicalTypeId::VARCHAR,
-      "Fault injection control. SET sdb_faults = 'name' to add a failure "
-      "point, SET sdb_faults = 'name=value' to add one with a value in "
-      "place of its earlier value, SET sdb_faults = '-name' to remove one, "
-      "RESET sdb_faults to clear all and release parked threads. Superuser "
-      "only: the "
-      "failure-point registry is "
-      "process-global, so an armed point fires for every session.",
-      [] { return duckdb::Value{""}; },
-      duckdb::SetFaults,
-      duckdb::SetScope::SESSION,
-    },
-  },
-#endif
-#ifdef DEBUG
-  {
-    "debug_verification",
-    {
-      kHiddenSetting,
-      LogicalTypeId::BOOLEAN,
-      "Toggle the engine's debug Verify() calls. SET debug_verification = "
-      "false to disable verification projections in EXPLAIN and speed "
-      "up tests in debug builds. Default: false.",
-      [] { return duckdb::Value::BOOLEAN(false); },
-      duckdb::SetDebugVerification,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-#endif
-  // Logging knobs (level, type filters, storage, on/off) live in duckdb's
-  // built-in settings: logging_level / enable_logging / enabled_log_types
-  // / disabled_log_types / logging_storage / logging_mode. The previous
-  // sdb_log_level extension option was dropped in favour of those.
-  {
-    "sdb_job_history_size",
-    {
-      kSuperuserSetting,
-      LogicalTypeId::UBIGINT,
-      "Number of recent job runs, across all jobs, that sdb_job_runs() "
-      "returns; the oldest run is dropped first. 0 keeps none. Default "
-      "1024. Server-global.",
-      [] { return duckdb::Value::UBIGINT(utils::kDefaultRunHistorySize); },
-      nullptr,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-  {
-    "sdb_reindex_history_size",
-    {
-      kSuperuserSetting,
-      LogicalTypeId::UBIGINT,
-      "Number of recent REINDEX passes, across all indexes, that "
-      "sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps "
-      "none. Default 1024. Server-global.",
-      [] { return duckdb::Value::UBIGINT(utils::kDefaultRunHistorySize); },
-      nullptr,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-  {
-    "sdb_job_max_depth",
-    {
-      kSuperuserSetting,
-      LogicalTypeId::UINTEGER,
-      "Maximum number of job runs in one chain of EXECUTE JOB calls, where "
-      "a job's body executes another job; a run that would go deeper fails. "
-      "Default 16. Server-global.",
-      [] { return duckdb::Value::UINTEGER(16); },
-      nullptr,
-      duckdb::SetScope::GLOBAL,
-    },
-  },
-  {
-    "sdb_stack_trace_timeout",
-    {
-      kUserSetting,
-      LogicalTypeId::UINTEGER,
-      "How long sdb_stack_trace() waits for each thread to report its "
-      "stack, in milliseconds, from 1 to 10000; a thread that does not "
-      "report in time is returned with no frames. Default: 100.",
-      [] { return duckdb::Value::UINTEGER(100); },
-      duckdb::StackTraceTimeout,
-    },
-  },
-};
-
-decltype(duckdb::ConfigurationOption::number) NumberOf(
-  const VariableDescription& setting) {
-  if (setting.number) {
-    return setting.number;
-  }
-  switch (setting.type) {
-    case LogicalTypeId::BOOLEAN:
-      return duckdb::SettingNumber<bool>;
-    case LogicalTypeId::INTEGER:
-      return duckdb::SettingNumber<int32_t>;
-    case LogicalTypeId::UINTEGER:
-      return duckdb::SettingNumber<uint32_t>;
-    case LogicalTypeId::UBIGINT:
-      return duckdb::SettingNumber<uint64_t>;
-    case LogicalTypeId::DOUBLE:
-      return duckdb::SettingNumber<double>;
-    default:
-      return nullptr;
-  }
-}
 
 void SetAsyncThreads(duckdb::SettingCallbackInfo& info, duckdb::Value& input) {
   duckdb::AsyncThreadsSetting::OnSet(info, input);
@@ -835,27 +699,6 @@ std::vector<duckdb::ConfigurationOption> ServerSettings() {
   settings[duckdb::AsyncThreadsSetting::SettingIndex].set_callback =
     SetAsyncThreads;
   settings.append_range(std::views::as_rvalue(duckdb::GeneratedSettings()));
-  settings.reserve(settings.size() + std::size(kSettings));
-  for (const auto& [name, setting] : kSettings) {
-    settings.push_back({
-      .name = name,
-      .description = setting.description,
-      .type = setting.type,
-      .scope = setting.scope == duckdb::SetScope::GLOBAL
-                 ? duckdb::SettingScopeTarget::GLOBAL_ONLY
-                 : duckdb::SettingScopeTarget::LOCAL_DEFAULT,
-      .access = setting.access,
-      .no_reset_all =
-        setting.access.context == duckdb::SettingContext::INTERNAL ||
-        setting.access.session_identity,
-      .survives_rollback = setting.scope == duckdb::SetScope::SESSION,
-      .refuses_null = true,
-      .initial = {.value = setting.default_value ? setting.default_value()
-                                                 : duckdb::Value{}},
-      .number = NumberOf(setting),
-      .set_callback = setting.set_callback,
-    });
-  }
   return settings;
 }
 

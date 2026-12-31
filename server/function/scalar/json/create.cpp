@@ -31,8 +31,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/serializer/deserializer.hpp"
-#include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -1410,16 +1408,6 @@ static void ToJSONFunction(DataChunk& args, ExpressionState& state,
   ToJSONFunctionInternal(args.data[0], args.size(), result, lstate, options);
 }
 
-static void JSONCopyToJSONFunction(DataChunk& args, ExpressionState& state,
-                                   Vector& result) {
-  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-  auto& info = downCast<JSONCopyToJSONFunctionData>(*func_expr.BindInfo());
-  auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
-  auto options = info.GetFormatOptions(state.GetContext());
-
-  ToJSONFunctionInternal(args.data[0], args.size(), result, lstate, options);
-}
-
 //===--------------------------------------------------------------------===//
 // COPY ... TO ... (FORMAT GEOJSON)
 //===--------------------------------------------------------------------===//
@@ -1654,48 +1642,6 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
     geometry_index, id_index, std::move(property_indices), write_bbox);
 }
 
-static void JSONCopyToJSONSerialize(Serializer& serializer,
-                                    optional_ptr<FunctionData> bind_data,
-                                    const BoundScalarFunction&) {
-  if (!bind_data) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG(JSON_COPY_TO_JSON_INTERNAL_NAME,
-                            " is missing bind data during serialization"));
-  }
-  auto& data = downCast<JSONCopyToJSONFunctionData>(*bind_data);
-  serializer.WriteProperty(100, "has_date_format", data.has_date_format);
-  serializer.WriteProperty(101, "date_format", data.date_format_string);
-  serializer.WriteProperty(102, "has_timestamp_format",
-                           data.has_timestamp_format);
-  serializer.WriteProperty(103, "timestamp_format",
-                           data.timestamp_format_string);
-}
-
-static std::unique_ptr<FunctionData> JSONCopyToJSONDeserialize(
-  Deserializer& deserializer, BoundScalarFunction& function) {
-  auto has_date_format =
-    deserializer.ReadProperty<bool>(100, "has_date_format");
-  auto date_format_string =
-    deserializer.ReadProperty<std::string>(101, "date_format");
-  auto has_timestamp_format =
-    deserializer.ReadProperty<bool>(102, "has_timestamp_format");
-  auto timestamp_format_string =
-    deserializer.ReadProperty<std::string>(103, "timestamp_format");
-
-  auto& arguments = function.GetArguments();
-  if (arguments.size() != 3) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG(JSON_COPY_TO_JSON_INTERNAL_NAME,
-              " must have exactly three arguments during deserialization"));
-  }
-
-  auto& context = deserializer.Get<ClientContext&>();
-  return CreateJSONCopyToJSONFunctionData(
-    context, has_date_format, std::move(date_format_string),
-    has_timestamp_format, std::move(timestamp_format_string));
-}
-
 LogicalType JSONFunctions::GetJSONCopyPayloadType(const LogicalType& type) {
   return GetJSONType(CastFunctionSet::Get(), type, JSONFor::FILE);
 }
@@ -1771,15 +1717,12 @@ ScalarFunction JSONFunctions::GetJSONCopyToJSONFunction() {
   ScalarFunction fun(
     JSON_COPY_TO_JSON_INTERNAL_NAME,
     {LogicalType::ANY, LogicalType::VARCHAR, LogicalType::VARCHAR},
-    LogicalType::JSON(), JSONCopyToJSONFunction, JSONCopyToJSONBind, nullptr,
-    JSONFunctionLocalState::Init);
+    LogicalType::JSON(), nullptr, JSONCopyToJSONBind);
   fun.GetSignature().GetParameter(0).SetName("value");
   fun.GetSignature().GetParameter(1).SetName("date_format");
   fun.GetSignature().GetParameter(2).SetName("timestamp_format");
   fun.SetFallible();
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  fun.SetSerializeCallback(JSONCopyToJSONSerialize);
-  fun.SetDeserializeCallback(JSONCopyToJSONDeserialize);
   return fun;
 }
 

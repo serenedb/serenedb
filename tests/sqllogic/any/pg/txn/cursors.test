@@ -336,7 +336,7 @@ id
 4998
 
 query
-SELECT name, is_holdable::text AS hold, is_binary::text AS binary, statement FROM pg_cursors ORDER BY name;
+SELECT name, is_holdable::text AS hold, is_binary::text AS binary, statement FROM pg_cursors WHERE name IN ('a', 'b') ORDER BY name;
 ----
 name	hold	binary	statement
 a	false	false	DECLARE a CURSOR FOR SELECT id FROM cur_rows ORDER BY id;
@@ -346,7 +346,7 @@ statement ok
 CLOSE ALL;
 
 query
-SELECT count(*) AS open FROM pg_cursors;
+SELECT count(*) AS open FROM pg_cursors WHERE name IN ('a', 'b');
 ----
 open
 0

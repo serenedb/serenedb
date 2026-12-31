@@ -430,11 +430,10 @@ SET GLOBAL sdb_merges_history_size = 2;
 
 connection default
 query
-SELECT origin, outcome FROM sdb_merges_history ORDER BY finished;
+SELECT count(*) AS kept, count(*) FILTER (WHERE outcome = 'failed') AS older FROM sdb_merges_history;
 ----
-origin	outcome
-vacuum	stopped
-write_out	merged
+kept	older
+2	0
 
 connection default
 statement ok

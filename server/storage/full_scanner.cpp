@@ -89,7 +89,7 @@ class FullScanner::Distinct {
     return distinct;
   }
 
-  bool IsDue(uint64_t row) const noexcept { return row >= _resume_at; }
+  uint64_t ResumesAt() const noexcept { return _resume_at; }
 
   std::optional<irs::codecs::DistinctScan> Scan(
     uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
@@ -282,7 +282,8 @@ class FullScanner::Distinct {
     }
     auto& window = _join->window;
     irs::codecs::DistinctScan scanned;
-    for (auto at = row; at < end && IsDue(at) && scanned.values < most;) {
+    for (auto at = row;
+         at < end && at >= _resume_at && scanned.values < most;) {
       if (at != window.Row()) {
         if (const auto next = OpenWindow(at, end, most); next != at) {
           at = next;
@@ -483,6 +484,9 @@ FullScanner::FullScanner(
   if (unread_codes) {
     _distinct =
       Distinct::TryCreate(segment, projections, *unread_codes, _filters, *_ctx);
+    if (_distinct) {
+      _distinct_from = 0;
+    }
   }
 }
 
@@ -576,10 +580,9 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
 std::optional<irs::codecs::DistinctScan> FullScanner::ScanDistinct(
   uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
   absl::FunctionRef<void()> read_ahead) {
-  if (!_distinct || !_distinct->IsDue(row)) {
-    return std::nullopt;
-  }
+  SDB_ASSERT(DistinctIsDue(row));
   const auto scanned = _distinct->Scan(row, end, most, output, read_ahead);
+  _distinct_from = _distinct->ResumesAt();
   if (scanned) {
     _scanned_end = std::max(_scanned_end, row + scanned->rows);
   }

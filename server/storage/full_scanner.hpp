@@ -23,6 +23,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -95,6 +96,10 @@ class FullScanner {
     return _selection;
   }
 
+  bool DistinctIsDue(uint64_t row) const noexcept {
+    return row >= _distinct_from;
+  }
+
   std::optional<irs::codecs::DistinctScan> ScanDistinct(
     uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
     absl::FunctionRef<void()> read_ahead);
@@ -134,6 +139,7 @@ class FullScanner {
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
   std::unique_ptr<Distinct> _distinct;
+  uint64_t _distinct_from = std::numeric_limits<uint64_t>::max();
 };
 
 void ScanLiveRows(duckdb::ClientContext& context,

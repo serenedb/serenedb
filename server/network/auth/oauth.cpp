@@ -353,20 +353,6 @@ struct TokenClaims {
   Names scp;
 };
 
-template<typename T>
-bool ReadJson(utils::JsonParser& json, std::string_view text, T& out) {
-  if (json.Parse(text) != simdjson::SUCCESS) {
-    return false;
-  }
-  try {
-    utils::JsonSource source{json.Document()};
-    irs::utils::ReadObject(source, out);
-    return true;
-  } catch (const irs::SqlError&) {
-    return false;
-  }
-}
-
 template<typename F>
 bool ForEachField(simdjson::ondemand::document& doc, F&& read) {
   simdjson::ondemand::object object;
@@ -454,7 +440,7 @@ bool SignsWith(std::string_view type, std::string_view curve,
 bool ParseKeys(std::string_view jwks, bool secrets, std::vector<Jwk>& keys) {
   utils::JsonParser json;
   WebKeySet set;
-  if (jwks.empty() || !ReadJson(json, jwks, set) || !set.keys) {
+  if (jwks.empty() || !utils::ReadJson(json, jwks, set) || !set.keys) {
     return false;
   }
   for (const auto& [entry] : *set.keys) {
@@ -502,8 +488,9 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
   DiscoveryDocument document;
   auto& issuer = document.issuer.value;
   const auto& jwks_uri = document.jwks_uri.value;
-  if (discovery.body.empty() || !ReadJson(json, discovery.body, document) ||
-      issuer.empty() || jwks_uri.empty()) {
+  if (discovery.body.empty() ||
+      !utils::ReadJson(json, discovery.body, document) || issuer.empty() ||
+      jwks_uri.empty()) {
     SDB_INFO(GENERAL, "OAuth discovery document \"", discovery_url,
              "\" does not name an issuer and a jwks_uri");
     return nullptr;
@@ -1006,7 +993,7 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
     return reject("the signature does not verify");
   }
   TokenClaims claims;
-  if (!ReadJson(json, payload, claims)) {
+  if (!utils::ReadJson(json, payload, claims)) {
     return reject("the token payload is malformed");
   }
   const double now = std::chrono::duration<double>(

@@ -295,9 +295,12 @@ add_library(
     utils/debug/assert_test.cpp
     utils/distance/string_distance_test.cpp
     utils/distance/vector_kernels_test.cpp
+    utils/encoding/best_width_test.cpp
     utils/encoding/code_book_test.cpp
+    utils/encoding/kept_entries_test.cpp
     utils/encoding/numbers_test.cpp
     utils/encoding/packed_block_test.cpp
+    utils/encoding/packed_line_test.cpp
     utils/encoding/row_set_test.cpp
     utils/encoding/shared_index_test.cpp
     utils/encoding/texts_test.cpp

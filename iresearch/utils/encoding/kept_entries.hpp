@@ -59,6 +59,10 @@ class KeptEntries {
 
   template<typename C>
   void Mask(const C* codes, size_t count, uint64_t* mask) const noexcept {
+    if (_count == 0) {
+      std::fill_n(mask, (count + 63) / 64, uint64_t{0});
+      return;
+    }
     if (_range) {
       const auto first = static_cast<C>(_first);
       const auto last = static_cast<C>(_count - 1);

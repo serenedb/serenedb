@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <random>
 #include <string>
@@ -411,6 +412,21 @@ inline std::vector<FilterForm> FilterForms(const duckdb::LogicalType& type,
   return forms;
 }
 
+struct FilterWalk {
+  uint64_t first = 0;
+  duckdb::idx_t span = STANDARD_VECTOR_SIZE;
+  duckdb::idx_t stride = 1;
+  bool every_row_at_times = false;
+};
+
+inline constexpr std::array kFilterWalks{
+  FilterWalk{},
+  FilterWalk{.stride = 5},
+  FilterWalk{.stride = 5, .every_row_at_times = true},
+  FilterWalk{.first = 37, .span = 1400, .stride = 3},
+  FilterWalk{.first = 611, .span = 1999, .stride = 700},
+};
+
 inline void CheckFilter(const ColumnUnderTest& c, const FilterForm& form,
                         bool filter_only = false) {
   std::vector<bool> expected(c.Rows());
@@ -418,17 +434,15 @@ inline void CheckFilter(const ColumnUnderTest& c, const FilterForm& form,
     expected[g] = form.passes(c.rows[g]);
   }
   const auto filter_state = form.filter.State();
-  for (const duckdb::idx_t strides :
-       {duckdb::idx_t{1}, duckdb::idx_t{5}, duckdb::idx_t{0}}) {
+  for (const auto& walk : kFilterWalks) {
     auto state = c.Open();
     state.st.filter_only = filter_only;
-    for (uint64_t anchor = 0; anchor < c.Rows();
-         anchor += STANDARD_VECTOR_SIZE) {
-      const duckdb::idx_t stride = strides != 0 ? strides
-                                   : anchor / STANDARD_VECTOR_SIZE % 4 != 3 ? 5
-                                                                            : 1;
-      const auto span =
-        std::min<uint64_t>(c.Rows() - anchor, STANDARD_VECTOR_SIZE);
+    for (uint64_t anchor = walk.first; anchor < c.Rows();
+         anchor += walk.span) {
+      const bool every_row =
+        walk.every_row_at_times && anchor / walk.span % 4 == 3;
+      const duckdb::idx_t stride = every_row ? 1 : walk.stride;
+      const auto span = std::min<uint64_t>(c.Rows() - anchor, walk.span);
       duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
       duckdb::idx_t count = 0;
       for (duckdb::idx_t i = 0; i < span; i += stride) {

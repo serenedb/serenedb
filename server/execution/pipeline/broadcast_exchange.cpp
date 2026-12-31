@@ -125,11 +125,6 @@ struct PipelineBroadcastExchange::ChunkPool
 struct PipelineBroadcastExchange::BroadcastSpoolReader {
   explicit BroadcastSpoolReader(BroadcastSpool& spool);
 
-  bool Contains(idx_t row_idx) const {
-    return scan_state.current_row_index <= row_idx &&
-           row_idx < scan_state.next_row_index;
-  }
-
   ColumnDataScanState scan_state;
   DataChunk scan_chunk;
   idx_t observed_generation = 0;
@@ -238,7 +233,7 @@ struct PipelineBroadcastExchange::BroadcastSpool {
   idx_t SeekLocked(idx_t position, const ChunkEntry& entry, idx_t row_idx,
                    BroadcastSpoolReader& reader) {
     if (reader.observed_generation != append_generation &&
-        !reader.Contains(row_idx)) {
+        !reader.scan_state.Contains(row_idx)) {
       ResetReaderLocked(reader);
     }
     if (!collection.Seek(row_idx, reader.scan_state, reader.scan_chunk)) {

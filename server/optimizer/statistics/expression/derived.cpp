@@ -20,6 +20,8 @@
 
 #include "server/optimizer/statistics/expression/derived.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -140,6 +142,29 @@ DerivedStatistics::DerivedStatistics(const Expression& expr, idx_t column_count)
       break;
     }
   }
+}
+
+bool DerivedStatistics::CanDerive() const {
+  switch (_kind) {
+    case Kind::Unknown:
+      return false;
+    case Kind::Column:
+    case Kind::Constant:
+      return true;
+    case Kind::Invoke:
+      return _children.back().CanDerive();
+    case Kind::Coalesce:
+      return !_children.empty() && _children.front().CanDerive();
+    case Kind::Barrier:
+    case Kind::Cast:
+    case Kind::Field:
+    case Kind::Function:
+    case Kind::Case:
+      return absl::c_all_of(_children, [](const DerivedStatistics& child) {
+        return child.CanDerive();
+      });
+  }
+  SDB_UNREACHABLE();
 }
 
 optional_ptr<const BaseStatistics> DerivedStatistics::Derive(

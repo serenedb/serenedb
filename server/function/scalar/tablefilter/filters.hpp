@@ -310,8 +310,7 @@ struct DynamicFilterFunctionData : public FunctionData {
 //! FunctionData for optional filter internal function (always returns TRUE,
 //! used for statistics only)
 struct OptionalFilterFunctionData : public FunctionData {
-  //! The child filter expression, used for CheckStatistics via
-  //! FilterPruneCallback
+  //! The child filter expression, used for CheckStatistics
   std::unique_ptr<Expression> child_filter_expr;
 
   explicit OptionalFilterFunctionData(
@@ -367,8 +366,6 @@ struct DynamicFilterScalarFun : public TableFilterDynamicFun {
   using TableFilterDynamicFun::GetFunction;
   static constexpr const char* NAME = TableFilterDynamicFun::Name;
   static ScalarFunction GetFunction(const LogicalType& input_type);
-  static FilterPropagateResult FilterPrune(
-    const FunctionStatisticsPruneInput& input);
   static std::string ToString(
     const std::string& column_name,
     optional_ptr<const DynamicFilterData> filter_data);
@@ -379,8 +376,6 @@ struct OptionalFilterScalarFun : public TableFilterOptionalFun {
   using TableFilterOptionalFun::GetFunction;
   static constexpr const char* NAME = TableFilterOptionalFun::Name;
   static ScalarFunction GetFunction(const LogicalType& input_type);
-  static FilterPropagateResult FilterPrune(
-    const FunctionStatisticsPruneInput& input);
   static std::string ToString(std::string_view child_filter_string);
 };
 

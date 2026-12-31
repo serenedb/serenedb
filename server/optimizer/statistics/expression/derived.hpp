@@ -38,6 +38,8 @@ class DerivedStatistics {
  public:
   DerivedStatistics(const Expression& expr, idx_t column_count);
 
+  bool CanDerive() const;
+
   optional_ptr<const BaseStatistics> Derive(
     optional_ptr<ClientContext> context,
     std::span<const BaseStatistics> columns);

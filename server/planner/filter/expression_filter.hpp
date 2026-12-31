@@ -12,7 +12,6 @@
 #pragma once
 
 #include <optional>
-#include <span>
 
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -103,27 +102,11 @@ class ExpressionFilter : public TableFilter {
   static std::optional<LengthComparison> GetLengthComparison(
     const Expression& expr);
   static bool IsSimpleFilterColumnRef(const Expression& expr);
-  static bool IsInListWithNull(const Expression& expr);
   //! Flips comparison_type for a constant on the left
   static optional_ptr<const BoundConstantExpression>
   TryGetColumnConstantComparison(const BoundFunctionExpression& comparison,
                                  ExpressionType& comparison_type);
 
-  //! Enhanced CheckStatistics that recognizes standard expression patterns
-  static FilterPropagateResult CheckBooleanStatistics(
-    const BaseStatistics& stats, bool negated);
-  static FilterPropagateResult CheckExpressionStatistics(
-    const Expression& expr, const BaseStatistics& stats) {
-    return CheckExpressionStatistics(nullptr, expr, std::span(&stats, 1));
-  }
-  static FilterPropagateResult CheckExpressionStatistics(
-    optional_ptr<ClientContext> context_p, const Expression& expr,
-    const BaseStatistics& stats) {
-    return CheckExpressionStatistics(context_p, expr, std::span(&stats, 1));
-  }
-  static FilterPropagateResult CheckExpressionStatistics(
-    optional_ptr<ClientContext> context_p, const Expression& expr,
-    std::span<const BaseStatistics> input_stats);
   //! Whether statistics can be propagated through this filter expression
   static bool CanPropagateExpressionStatistics(const Expression& expr);
   //! Check if an expression tree contains an internal function with the given

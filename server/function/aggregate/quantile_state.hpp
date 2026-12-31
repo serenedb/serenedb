@@ -330,7 +330,7 @@ struct QuantileOperation {
     state.~STATE();
   }
 
-  template<typename STATE, typename INPUT_TYPE>
+  template<typename STATE>
   static void WindowInit(AggregateInputData& aggr_input_data,
                          const WindowPartitionInput& partition,
                          data_ptr_t g_state) {
@@ -339,33 +339,11 @@ struct QuantileOperation {
     const auto threads =
       std::max<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1);
     auto& state = *reinterpret_cast<STATE*>(g_state);
-    state.window_tree = std::make_unique<QuantileWindowTree<INPUT_TYPE>>(
-      partition.count, threads);
+    state.window_tree =
+      std::make_unique<QuantileWindowTree<typename STATE::InputType>>(
+        partition.count, threads);
   }
 };
-
-//! Creates a quantile aggregate that buffers the input values in a linked list,
-//! sharing the "list" aggregate callbacks for update/combine - the operation
-//! only provides the finalizer. Quantiles ignore NULL values, so they are
-//! filtered out while appending. The quantile parameter is folded into the bind
-//! data by the bind, but stays part of the expression tree - the update
-//! callback is handed it along with the input and simply does not read it
-template<typename STATE, typename RESULT_TYPE, typename OP>
-AggregateFunction QuantileBufferingAggregate(const LogicalType& input_type,
-                                             const LogicalType& result_type) {
-  AggregateFunction fun(
-    {}, result_type, AggregateFunction::StateSize<STATE>,
-    AggregateFunction::StateInitialize<STATE, OP,
-                                       AggregateDestructorType::LEGACY>,
-    ListUpdateFunction<true>, ListCombineFunction<OP>,
-    AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>,
-    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, nullptr,
-    AggregateFunction::StateDestroy<STATE, OP>);
-  fun.GetSignature().AddParameter("x", input_type);
-  fun.SetInitLocalStateFinalizeCallback(
-    FlattenedQuantileValues<typename STATE::InputType>::Init);
-  return fun;
-}
 
 template<typename T>
 struct QuantileWindowLess {
@@ -608,11 +586,11 @@ struct WindowQuantileState {
 
 template<typename INPUT_TYPE>
 struct QuantileWindowFrame {
-  const QuantileSortTree<INPUT_TYPE>* tree;
+  const QuantileSortTree<INPUT_TYPE>* tree = nullptr;
   const QuantileWindowValues<INPUT_TYPE>& values;
   WindowColumnCursor<INPUT_TYPE>& data;
   const WindowIncludedRows<INPUT_TYPE>& included;
-  bool desc;
+  bool desc = false;
   std::span<const FrameBounds> bounds{};
   QuantileSortTree<INPUT_TYPE>::Ranges ranges{};
   idx_t count = 0;
@@ -766,6 +744,33 @@ AggregateStateLayout QuantileStateLayout(AggregateLayoutInput& input) {
       1, QuantileParameterValue(bind_data, function.GetArguments()[1]));
   }
   return layout;
+}
+
+//! Creates a quantile aggregate that buffers the input values in a linked list,
+//! sharing the "list" aggregate callbacks for update/combine - the operation
+//! only provides the finalizer and the window version. Quantiles ignore NULL
+//! values, so they are filtered out while appending. The quantile parameter is
+//! folded into the bind data by the bind, but stays part of the expression tree
+//! - the update callback is handed it along with the input and simply does not
+//! read it
+template<typename STATE, typename RESULT_TYPE, typename OP>
+AggregateFunction QuantileBufferingAggregate(const LogicalType& input_type,
+                                             const LogicalType& result_type) {
+  AggregateFunction fun(
+    {}, result_type, AggregateFunction::StateSize<STATE>,
+    AggregateFunction::StateInitialize<STATE, OP,
+                                       AggregateDestructorType::LEGACY>,
+    ListUpdateFunction<true>, ListCombineFunction<OP>,
+    AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>,
+    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, nullptr,
+    AggregateFunction::StateDestroy<STATE, OP>);
+  fun.GetSignature().AddParameter("x", input_type);
+  fun.SetInitLocalStateFinalizeCallback(
+    FlattenedQuantileValues<typename STATE::InputType>::Init);
+  fun.SetStructStateExport(QuantileStateLayout<STATE>);
+  fun.SetWindowBatchCallback(OP::template Window<STATE>);
+  fun.SetWindowInitCallback(OP::template WindowInit<STATE>);
+  return fun;
 }
 
 }  // namespace duckdb

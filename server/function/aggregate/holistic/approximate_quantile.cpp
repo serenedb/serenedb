@@ -456,12 +456,7 @@ struct ApproxQuantileFunction {
   static AggregateFunction GetImplementation(const LogicalType& type) {
     const auto result_type = PercentileType<LIST>(type);
     if (type.id() == LogicalTypeId::DECIMAL && !type.HasParameters()) {
-      // stub function - the actual function is set during bind or deserialize
-      AggregateFunction decimal({}, result_type, nullptr, nullptr, nullptr,
-                                nullptr, nullptr,
-                                FunctionNullHandling::DEFAULT_NULL_HANDLING);
-      decimal.GetSignature().AddParameter("x", type);
-      return decimal;
+      return QuantileStub(type, result_type, FunctionParameterKind::STANDARD);
     }
     const auto make = [&]<typename T> {
       return AggregateFunction::UnaryAggregate<

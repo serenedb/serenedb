@@ -25,6 +25,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
+#include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
 
@@ -37,6 +38,16 @@ struct PercentileErrors {
 std::vector<double> ReadPercentiles(const BindAggregateFunctionInput& input,
                                     double least,
                                     const PercentileErrors& errors);
+
+// stub function - the actual function is set during bind or deserialize
+inline AggregateFunction QuantileStub(const LogicalType& type,
+                                      const LogicalType& result_type,
+                                      const FunctionParameterKind kind) {
+  AggregateFunction stub({}, result_type, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, FunctionNullHandling::DEFAULT_NULL_HANDLING);
+  stub.GetSignature().AddParameter("x", type, {}, kind);
+  return stub;
+}
 
 inline std::vector<idx_t> PercentileOrder(std::span<const double> percentiles) {
   auto order = irs::Indexes<idx_t>(percentiles.size());

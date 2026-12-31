@@ -359,10 +359,8 @@ struct ReservoirQuantileFunction {
   static AggregateFunction GetImplementation(const LogicalType& type) {
     const auto result_type = PercentileType<LIST>(type);
     if (type.id() == LogicalTypeId::DECIMAL && !type.HasParameters()) {
-      // stub function - the actual function is set during bind or deserialize
-      return AggregateFunction({type}, result_type, nullptr, nullptr, nullptr,
-                               nullptr, nullptr,
-                               FunctionNullHandling::DEFAULT_NULL_HANDLING);
+      return QuantileStub(type, result_type,
+                          FunctionParameterKind::POSITIONAL_ONLY);
     }
     return irs::Resolve<DecimalTypes::With<int8_t, float, double>>(
       type.InternalType(), [&]<typename T> {

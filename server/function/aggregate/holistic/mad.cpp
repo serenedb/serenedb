@@ -225,7 +225,7 @@ void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool next,
   }
 }
 
-template<typename MEDIAN_TYPE>
+template<typename MEDIAN_TYPE, typename RESULT_TYPE>
 struct MedianAbsoluteDeviationOperation : QuantileOperation {
   static constexpr idx_t kMaxScannedDeviations = 32;
   static constexpr idx_t kDeviationSelects = 8;
@@ -282,13 +282,14 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     }
   }
 
-  template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
+  template<typename STATE>
   static void Window(AggregateInputData& aggr_input_data,
                      const WindowPartitionInput& partition,
                      const_data_ptr_t g_state, data_ptr_t l_state,
                      const SubFrames* subframes_per_row, idx_t count,
                      Vector& result, idx_t row_idx) {
-    using MAD = MadAccessor<INPUT_TYPE, RESULT_TYPE, MEDIAN_TYPE>;
+    using MAD =
+      MadAccessor<typename STATE::InputType, RESULT_TYPE, MEDIAN_TYPE>;
 
     D_ASSERT(!partition.all_valid.empty());
     // Paged chunks do not track this but it is really necessary for performance
@@ -370,107 +371,75 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
   }
 };
 
-template<typename INPUT_TYPE, typename MEDIAN_TYPE, typename TARGET_TYPE>
-AggregateFunction GetTypedMedianAbsoluteDeviationAggregateFunction(
-  const LogicalType& input_type, const LogicalType& target_type) {
-  using STATE = QuantileState<INPUT_TYPE>;
-  using OP = MedianAbsoluteDeviationOperation<MEDIAN_TYPE>;
-  auto fun =
-    QuantileBufferingAggregate<STATE, TARGET_TYPE, OP>(input_type, target_type);
-  fun.SetBindCallback(QuantileBindData::BindMedian);
-  fun.SetStructStateExport(QuantileStateLayout<STATE>);
-  fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-  fun.SetIsHolistic(true);
-  fun.SetWindowBatchCallback(
-    OP::template Window<STATE, INPUT_TYPE, TARGET_TYPE>);
-  fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-  return fun;
-}
-
-AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
-  const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::FLOAT:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<float, float,
-                                                              float>(type,
-                                                                     type);
-    case LogicalTypeId::DOUBLE:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<double, double,
-                                                              double>(type,
-                                                                      type);
-    case LogicalTypeId::DECIMAL:
-      return irs::ResolveOr<DecimalTypes>(
-        type.InternalType(),
-        [&]<typename T> {
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<T, T, T>(
-            type, type);
-        },
-        [&] {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INTERNAL_ERROR),
-            ERR_MSG(
-              "Unimplemented Median Absolute Deviation DECIMAL aggregate"));
-        });
-
-    case LogicalTypeId::DATE:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<
-        date_t, timestamp_t, interval_t>(type, LogicalType::INTERVAL);
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<
-        timestamp_t, timestamp_t, interval_t>(type, LogicalType::INTERVAL);
-    case LogicalTypeId::TIME:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<dtime_t, dtime_t,
-                                                              interval_t>(
-        type, LogicalType::INTERVAL);
-    case LogicalTypeId::TIME_TZ:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<
-        dtime_tz_t, dtime_t, interval_t>(type, LogicalType::INTERVAL);
-
-    default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("Unimplemented Median Absolute Deviation aggregate"));
+struct MadFunction {
+  static AggregateFunction Get(const LogicalType& type) {
+    auto fun = GetImplementation(type);
+    fun.SetName("mad");
+    fun.SetBindCallback(Bind);
+    fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+    fun.SetIsHolistic(true);
+    fun.SetFallible();
+    return fun;
   }
-}
 
-AggregateFunction GetMedianAbsoluteDeviationAggregateFunction(
-  const LogicalType& type) {
-  auto result = GetMedianAbsoluteDeviationAggregateFunctionInternal(type);
-  result.SetFallible();
-  return result;
-}
+  static AggregateFunction GetImplementation(const LogicalType& type) {
+    if (type.id() == LogicalTypeId::DECIMAL && !type.HasParameters()) {
+      return QuantileStub(type, type, FunctionParameterKind::STANDARD);
+    }
+    switch (type.id()) {
+      case LogicalTypeId::FLOAT:
+      case LogicalTypeId::DOUBLE:
+      case LogicalTypeId::DECIMAL:
+        return irs::Resolve<DecimalTypes::With<float, double>>(
+          type.InternalType(),
+          [&]<typename T> { return Make<T, T, T>(type, type); });
+      case LogicalTypeId::DATE:
+        return Make<date_t, timestamp_t, interval_t>(type,
+                                                     LogicalType::INTERVAL);
+      case LogicalTypeId::TIMESTAMP:
+      case LogicalTypeId::TIMESTAMP_TZ:
+        return Make<timestamp_t, timestamp_t, interval_t>(
+          type, LogicalType::INTERVAL);
+      case LogicalTypeId::TIME:
+        return Make<dtime_t, dtime_t, interval_t>(type, LogicalType::INTERVAL);
+      case LogicalTypeId::TIME_TZ:
+        return Make<dtime_tz_t, dtime_t, interval_t>(type,
+                                                     LogicalType::INTERVAL);
+      default:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unimplemented Median Absolute Deviation aggregate"));
+    }
+  }
 
-std::unique_ptr<FunctionData> BindMedianAbsoluteDeviationDecimal(
-  BindAggregateFunctionInput& input) {
-  auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  auto impl =
-    GetMedianAbsoluteDeviationAggregateFunction(arguments[0]->GetReturnType());
-  function.ReplaceImplementation(impl);
-  function.SetName("mad");
-  function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-  function.SetIsHolistic(true);
-  return QuantileBindData::BindMedian(input);
-}
+  template<typename INPUT_TYPE, typename MEDIAN_TYPE, typename TARGET_TYPE>
+  static AggregateFunction Make(const LogicalType& input_type,
+                                const LogicalType& target_type) {
+    return QuantileBufferingAggregate<
+      QuantileState<INPUT_TYPE>, TARGET_TYPE,
+      MedianAbsoluteDeviationOperation<MEDIAN_TYPE, TARGET_TYPE>>(input_type,
+                                                                  target_type);
+  }
+
+  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
+    auto& function = input.GetBoundFunction();
+    if (function.GetArguments()[0].id() == LogicalTypeId::DECIMAL) {
+      function.ReplaceImplementation(
+        Get(input.GetArguments()[0]->GetReturnType()));
+    }
+    return QuantileBindData::BindMedian(input);
+  }
+};
 
 }  // namespace
 
 AggregateFunctionSet MadFun::GetFunctions() {
   AggregateFunctionSet mad("mad");
-  AggregateFunction decimal_mad({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
-                                nullptr, nullptr, nullptr,
-                                FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                                nullptr, BindMedianAbsoluteDeviationDecimal);
-  decimal_mad.GetSignature().AddParameter("x", LogicalTypeId::DECIMAL);
-  mad.AddFunction(decimal_mad);
-
-  const std::vector<LogicalType> MAD_TYPES = {
-    LogicalType::FLOAT,     LogicalType::DOUBLE, LogicalType::DATE,
-    LogicalType::TIMESTAMP, LogicalType::TIME,   LogicalType::TIMESTAMP_TZ,
-    LogicalType::TIME_TZ};
-  for (const auto& type : MAD_TYPES) {
-    mad.AddFunction(GetMedianAbsoluteDeviationAggregateFunction(type));
+  for (const LogicalTypeId type :
+       {LogicalTypeId::DECIMAL, LogicalTypeId::FLOAT, LogicalTypeId::DOUBLE,
+        LogicalTypeId::DATE, LogicalTypeId::TIMESTAMP, LogicalTypeId::TIME,
+        LogicalTypeId::TIMESTAMP_TZ, LogicalTypeId::TIME_TZ}) {
+    mad.AddFunction(MadFunction::Get(type));
   }
   return mad;
 }

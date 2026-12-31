@@ -9,7 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/str_cat.h>
+#include <optional>
 
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/statistics/base.hpp"
@@ -29,100 +29,78 @@
 namespace duckdb {
 namespace {
 
-// length returns the number of unicode codepoints
-struct StringLengthOperator {
-  template<typename TA, typename TR>
-  static TR Operation(const TA& input) {
-    return Length<TA, TR>(input);
-  }
+constexpr auto kSizeInCodepoints = [](const string_t& input) {
+  return Length<string_t, int64_t>(input);
+};
+constexpr auto kSizeInGraphemes = [](const string_t& input) {
+  return GraphemeCount<string_t, int64_t>(input);
+};
+constexpr auto kSizeInBytes = [](const string_t& input) {
+  return UnsafeNumericCast<int64_t>(input.GetSize());
+};
+constexpr auto kSizeInBits = [](const string_t& input) {
+  return UnsafeNumericCast<int64_t>(8 * input.GetSize());
+};
+constexpr auto kBitsOfBitString = [](const string_t& input) {
+  return UnsafeNumericCast<int64_t>(Bit::BitLength(input));
+};
+constexpr auto kBytesOfBitString = [](const string_t& input) {
+  return UnsafeNumericCast<int64_t>(Bit::OctetLength(input));
 };
 
-struct GraphemeCountOperator {
-  template<typename TA, typename TR>
-  static TR Operation(const TA& input) {
-    return GraphemeCount<TA, TR>(input);
-  }
-};
-
-// strlen returns the size in bytes
-struct StrLenOperator {
-  template<typename TA, typename TR>
-  static TR Operation(const TA& input) {
-    return UnsafeNumericCast<TR>(input.GetSize());
-  }
-};
-
-struct OctetLenOperator {
-  template<typename TA, typename TR>
-  static TR Operation(const TA& input) {
-    return UnsafeNumericCast<TR>(Bit::OctetLength(input));
-  }
-};
-
-// bitlen returns the size in bits
-struct BitLenOperator {
-  template<typename TA, typename TR>
-  static TR Operation(const TA& input) {
-    return UnsafeNumericCast<TR>(8 * input.GetSize());
-  }
-};
-
-// bitstringlen returns the amount of bits in a bitstring
-struct BitStringLenOperator {
-  template<typename TA, typename TR>
-  static TR Operation(const TA& input) {
-    return UnsafeNumericCast<TR>(Bit::BitLength(input));
-  }
-};
-
-template<bool COUNTS_CODEPOINTS>
-std::unique_ptr<BaseStatistics> LengthPropagateStats(
-  ClientContext& context, FunctionStatisticsInput& input) {
-  auto& child_stats = input.child_stats;
-  auto& expr = input.expr;
-  D_ASSERT(child_stats.size() == 1);
-  if (COUNTS_CODEPOINTS && !StringStats::CanContainUnicode(child_stats[0])) {
-    expr.FunctionMutable().SetFunctionCallback(
-      ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>);
-  }
-  auto result = NumericStats::CreateUnknown(expr.GetReturnType());
-  if (auto range = StringStats::TryGetCodePointRange(child_stats[0])) {
-    if constexpr (!COUNTS_CODEPOINTS) {
-      range->min = std::min<idx_t>(range->min, 1);
-    }
-    NumericStats::SetMin(result,
-                         Value::BIGINT(NumericCast<int64_t>(range->min)));
-    NumericStats::SetMax(result,
-                         Value::BIGINT(NumericCast<int64_t>(range->max)));
-  }
-  result.CopyValidity(child_stats[0]);
-  return result.ToUnique();
+template<auto SIZE_OF>
+void SizeFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  UnaryExecutor::Execute<string_t, int64_t>(args.data[0], result, SIZE_OF);
 }
 
-std::unique_ptr<BaseStatistics> StringSizePropagateStats(
-  FunctionStatisticsInput& input, int64_t multiplier) {
-  auto& child_stats = input.child_stats;
-  auto& expr = input.expr;
-  D_ASSERT(child_stats.size() == 1);
-  auto result = NumericStats::CreateUnknown(expr.GetReturnType());
-  if (const auto bytes = StringStats::TryGetLengthRange(child_stats[0])) {
+template<typename RANGE>
+std::unique_ptr<BaseStatistics> SizeStats(FunctionStatisticsInput& input,
+                                          const std::optional<RANGE>& range,
+                                          int64_t units) {
+  auto result = NumericStats::CreateUnknown(input.expr.GetReturnType());
+  if (range) {
     NumericStats::SetMin(
-      result, Value::BIGINT(NumericCast<int64_t>(bytes->min) * multiplier));
+      result, Value::BIGINT(NumericCast<int64_t>(range->min) * units));
     NumericStats::SetMax(
-      result, Value::BIGINT(NumericCast<int64_t>(bytes->max) * multiplier));
+      result, Value::BIGINT(NumericCast<int64_t>(range->max) * units));
   }
-  result.CopyValidity(child_stats[0]);
+  result.CopyValidity(input.child_stats[0]);
   return result.ToUnique();
 }
 
-std::unique_ptr<BaseStatistics> ByteLengthPropagateStats(
+std::unique_ptr<BaseStatistics> CodepointsPropagateStats(
   ClientContext&, FunctionStatisticsInput& input) {
-  return StringSizePropagateStats(input, /*multiplier=*/1);
+  const auto& child = input.child_stats[0];
+  if (!StringStats::CanContainUnicode(child)) {
+    input.expr.FunctionMutable().SetFunctionCallback(
+      SizeFunction<kSizeInBytes>);
+  }
+  return SizeStats(input, StringStats::TryGetCodePointRange(child), 1);
 }
 
-std::unique_ptr<BaseStatistics> BitLengthPropagateStats(
+std::unique_ptr<BaseStatistics> GraphemesPropagateStats(
   ClientContext&, FunctionStatisticsInput& input) {
-  return StringSizePropagateStats(input, /*multiplier=*/8);
+  auto range = StringStats::TryGetCodePointRange(input.child_stats[0]);
+  if (range) {
+    range->min = std::min<idx_t>(range->min, 1);
+  }
+  return SizeStats(input, range, 1);
+}
+
+template<int64_t UNITS_PER_BYTE>
+std::unique_ptr<BaseStatistics> BytesPropagateStats(
+  ClientContext&, FunctionStatisticsInput& input) {
+  return SizeStats(input, StringStats::TryGetLengthRange(input.child_stats[0]),
+                   UNITS_PER_BYTE);
+}
+
+ScalarFunction MakeSizeFunction(Identifier parameter, const LogicalType& type,
+                                scalar_function_t function,
+                                function_statistics_t statistics = nullptr) {
+  ScalarFunction result({}, LogicalType::BIGINT, std::move(function), nullptr,
+                        statistics);
+  result.GetSignature().AddParameter(std::move(parameter), type);
+  return result;
 }
 
 //------------------------------------------------------------------
@@ -275,18 +253,11 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(
 ScalarFunctionSet LengthFun::GetFunctions() {
   ScalarFunctionSet length("length");
 
-  ScalarFunction string_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<string_t, int64_t, StringLengthOperator>,
-    nullptr, LengthPropagateStats<true>);
-  string_fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-  length.AddFunction(string_fun);
-
-  ScalarFunction bit_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<string_t, int64_t, BitStringLenOperator>);
-  bit_fun.GetSignature().AddParameter("bit", LogicalType::BIT);
-  length.AddFunction(bit_fun);
+  length.AddFunction(MakeSizeFunction("string", LogicalType::VARCHAR,
+                                      SizeFunction<kSizeInCodepoints>,
+                                      CodepointsPropagateStats));
+  length.AddFunction(MakeSizeFunction("bit", LogicalType::BIT,
+                                      SizeFunction<kBitsOfBitString>));
 
   ScalarFunction list_fun({}, LogicalType::BIGINT, nullptr,
                           ArrayOrListLengthBind);
@@ -294,24 +265,18 @@ ScalarFunctionSet LengthFun::GetFunctions() {
                                        LogicalType::LIST(LogicalType::ANY));
   length.AddFunction(list_fun);
 
-  ScalarFunction blob_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>, nullptr,
-    ByteLengthPropagateStats);
-  blob_fun.GetSignature().AddParameter("blob", LogicalType::BLOB);
-  length.AddFunction(blob_fun);
+  length.AddFunction(MakeSizeFunction("blob", LogicalType::BLOB,
+                                      SizeFunction<kSizeInBytes>,
+                                      BytesPropagateStats<1>));
 
   return (length);
 }
 
 ScalarFunctionSet LengthGraphemeFun::GetFunctions() {
   ScalarFunctionSet length_grapheme("length_grapheme");
-  ScalarFunction fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<string_t, int64_t, GraphemeCountOperator>,
-    nullptr, LengthPropagateStats<false>);
-  fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-  length_grapheme.AddFunction(fun);
+  length_grapheme.AddFunction(MakeSizeFunction("string", LogicalType::VARCHAR,
+                                               SizeFunction<kSizeInGraphemes>,
+                                               GraphemesPropagateStats));
   return (length_grapheme);
 }
 
@@ -335,56 +300,33 @@ ScalarFunctionSet ArrayLengthFun::GetFunctions() {
 }
 
 ScalarFunction StrlenFun::GetFunction() {
-  ScalarFunction fun(
-    "strlen", {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>, nullptr,
-    ByteLengthPropagateStats);
-  fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-  return fun;
+  return MakeSizeFunction("string", LogicalType::VARCHAR,
+                          SizeFunction<kSizeInBytes>, BytesPropagateStats<1>);
 }
 
 ScalarFunctionSet BitLengthFun::GetFunctions() {
   ScalarFunctionSet bit_length("bit_length");
-
-  ScalarFunction string_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<string_t, int64_t, BitLenOperator>, nullptr,
-    BitLengthPropagateStats);
-  string_fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-  bit_length.AddFunction(string_fun);
-
-  ScalarFunction bit_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<string_t, int64_t, BitStringLenOperator>);
-  bit_fun.GetSignature().AddParameter("bit", LogicalType::BIT);
-  bit_length.AddFunction(bit_fun);
-
+  bit_length.AddFunction(MakeSizeFunction("string", LogicalType::VARCHAR,
+                                          SizeFunction<kSizeInBits>,
+                                          BytesPropagateStats<8>));
+  bit_length.AddFunction(MakeSizeFunction("blob", LogicalType::BLOB,
+                                          SizeFunction<kSizeInBits>,
+                                          BytesPropagateStats<8>));
+  bit_length.AddFunction(MakeSizeFunction("bit", LogicalType::BIT,
+                                          SizeFunction<kBitsOfBitString>));
   return (bit_length);
 }
 
 ScalarFunctionSet OctetLengthFun::GetFunctions() {
   ScalarFunctionSet octet_length("octet_length");
-
-  ScalarFunction string_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>, nullptr,
-    ByteLengthPropagateStats);
-  string_fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-  octet_length.AddFunction(string_fun);
-
-  ScalarFunction blob_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>, nullptr,
-    ByteLengthPropagateStats);
-  blob_fun.GetSignature().AddParameter("blob", LogicalType::BLOB);
-  octet_length.AddFunction(blob_fun);
-
-  ScalarFunction bitstring_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<string_t, int64_t, OctetLenOperator>);
-  bitstring_fun.GetSignature().AddParameter("bitstring", LogicalType::BIT);
-  octet_length.AddFunction(bitstring_fun);
-
+  octet_length.AddFunction(MakeSizeFunction("string", LogicalType::VARCHAR,
+                                            SizeFunction<kSizeInBytes>,
+                                            BytesPropagateStats<1>));
+  octet_length.AddFunction(MakeSizeFunction("blob", LogicalType::BLOB,
+                                            SizeFunction<kSizeInBytes>,
+                                            BytesPropagateStats<1>));
+  octet_length.AddFunction(MakeSizeFunction("bitstring", LogicalType::BIT,
+                                            SizeFunction<kBytesOfBitString>));
   return (octet_length);
 }
 

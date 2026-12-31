@@ -69,6 +69,7 @@
 #include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
+#include "server/function/scalar/string/roman.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -135,15 +136,6 @@ constexpr std::string_view kMeridiemShort[] = {"am", "pm", "AM", "PM"};
 constexpr std::string_view kMeridiemLong[] = {"a.m.", "p.m.", "A.M.", "P.M."};
 constexpr std::string_view kEraShort[] = {"ad", "bc", "AD", "BC"};
 constexpr std::string_view kEraLong[] = {"a.d.", "b.c.", "A.D.", "B.C."};
-constexpr std::string_view kRomanOnes[] = {
-  "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX",
-};
-constexpr std::string_view kRomanTens[] = {
-  "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC",
-};
-constexpr std::string_view kRomanHundreds[] = {
-  "C", "CC", "CCC", "CD", "D", "DC", "DCC", "DCCC", "CM",
-};
 constexpr std::string_view kUtcZoneIds[] = {
   "UTC",       "Etc/UTC",       "UCT",  "Etc/UCT",
   "Universal", "Etc/Universal", "Zulu", "Etc/Zulu",
@@ -2610,29 +2602,11 @@ duckdb::hugeint_t DecimalToStorage(DecimalNumber number, uint8_t width,
   return number.negative ? -value : value;
 }
 
-std::string IntToRoman(int32_t number) {
-  if (number > 3999 || number < 1) {
-    return std::string(kMaxRomanLength, '#');
-  }
-  std::string result;
-  const auto digits = absl::StrCat(number);
-  auto position = digits.size();
-  for (const char digit : digits) {
-    const int32_t index = digit - '1';
-    if (index >= 0) {
-      if (position == 4) {
-        result.append(index + 1, 'M');
-      } else if (position == 3) {
-        result.append(kRomanHundreds[index]);
-      } else if (position == 2) {
-        result.append(kRomanTens[index]);
-      } else {
-        result.append(kRomanOnes[index]);
-      }
-    }
-    --position;
-  }
-  return result;
+template<typename T>
+std::string ToRoman(T number) {
+  return number >= 1 && number <= 3999
+           ? irs::RomanNumeral(static_cast<int32_t>(number))
+           : std::string(kMaxRomanLength, '#');
 }
 
 int32_t RomanValue(char c) {
@@ -3260,7 +3234,7 @@ void AppendZeroFraction(NumberText& text, const NumDesc& num) {
 NumberText PrepareDecimal(DecimalNumber number, NumDesc& num) {
   NumberText text;
   if (num.Has(kNumRoman)) {
-    text.number = IntToRoman(RoundToInt32(std::move(number)));
+    text.number = ToRoman(RoundToInt32(std::move(number)));
     return text;
   }
   if (num.Has(kNumEeee)) {
@@ -3281,7 +3255,7 @@ NumberText PrepareDecimal(DecimalNumber number, NumDesc& num) {
 NumberText PrepareInt32(int32_t value, NumDesc& num) {
   NumberText text;
   if (num.Has(kNumRoman)) {
-    text.number = IntToRoman(value);
+    text.number = ToRoman(value);
     return text;
   }
   if (num.Has(kNumEeee)) {
@@ -3313,10 +3287,7 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
 NumberText PrepareInt64(int64_t value, NumDesc& num) {
   NumberText text;
   if (num.Has(kNumRoman)) {
-    const bool fits = value >= std::numeric_limits<int32_t>::min() &&
-                      value <= std::numeric_limits<int32_t>::max();
-    text.number = IntToRoman(fits ? static_cast<int32_t>(value)
-                                  : std::numeric_limits<int32_t>::max());
+    text.number = ToRoman(value);
     return text;
   }
   if (num.Has(kNumEeee)) {
@@ -3345,12 +3316,7 @@ NumberText PrepareFloat(T value, NumDesc& num) {
   constexpr int32_t max_digits = std::numeric_limits<T>::digits10;
   NumberText text;
   if (num.Has(kNumRoman)) {
-    const T rounded = static_cast<T>(std::rint(value));
-    const auto lower = static_cast<T>(std::numeric_limits<int32_t>::min());
-    const bool fits =
-      !std::isnan(rounded) && rounded >= lower && rounded < -lower;
-    text.number = IntToRoman(fits ? static_cast<int32_t>(rounded)
-                                  : std::numeric_limits<int32_t>::max());
+    text.number = ToRoman(std::rint(value));
     return text;
   }
   if (num.Has(kNumEeee)) {

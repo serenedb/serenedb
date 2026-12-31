@@ -294,9 +294,8 @@ RegexRowPattern::RegexRowPattern(ExpressionState& state) {
   if (downCast<RegexpBaseBindData>(
         *downCast<BoundFunctionExpression>(state.expr).BindInfo())
         .constant_pattern) {
-    auto& regex = downCast<RegexLocalState>(local);
-    constant = &regex.constant_pattern;
-    literal = regex.literal ? &*regex.literal : nullptr;
+    constant = &downCast<RegexLocalState>(local);
+    literal = constant->literal ? &*constant->literal : nullptr;
   } else {
     cache = &downCast<RegexPatternCacheState>(local).cache;
   }

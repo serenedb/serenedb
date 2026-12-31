@@ -22,6 +22,13 @@
 namespace duckdb {
 namespace regexp_util {
 
+inline re2::RE2::Options MakeOptions() {
+  re2::RE2::Options options{re2::RE2::Quiet};
+  options.set_thread_safe(false);
+  options.set_valid_utf8(true);
+  return options;
+}
+
 bool TryParseConstantPattern(std::optional<Value> pattern_value,
                              std::string& constant_string);
 void ParseRegexOptions(const std::string& options, re2::RE2::Options& result,
@@ -69,9 +76,6 @@ inline re2::StringPiece CreateStringPiece(const string_t& input) {
 struct RegexpExtractAll {
   static void Execute(DataChunk& args, ExpressionState& state, Vector& result);
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
-  static std::unique_ptr<FunctionLocalState> InitLocalState(
-    ExpressionState& state, const BoundFunctionExpression& expr,
-    FunctionData* bind_data);
 };
 
 struct RegexpSubstring {
@@ -118,9 +122,6 @@ struct RegexpExtractAllStructBindData : public RegexpBaseBindData {
 struct RegexpExtractAllStruct {
   static void Execute(DataChunk& args, ExpressionState& state, Vector& result);
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
-  static std::unique_ptr<FunctionLocalState> InitLocalState(
-    ExpressionState& state, const BoundFunctionExpression& expr,
-    FunctionData* bind_data);
 };
 
 struct RegexpMatchesBindData : public RegexpBaseBindData {
@@ -180,56 +181,9 @@ struct RegexpExtractBindData : public RegexpBaseBindData {
   bool Equals(const FunctionData& other_p) const override;
 };
 
-struct RegexStringPieceArgs {
-  RegexStringPieceArgs() {}
-  void Init(idx_t size) {
-    this->size = size;
-    // Allocate for one extra, for the all-encompassing match group
-    this->capacity = size + 1;
-    group_buffer = AllocateArray<re2::StringPiece>(capacity);
-  }
-  void SetSize(idx_t size) {
-    this->size = size;
-    if (size + 1 > capacity) {
-      Clear();
-      Init(size);
-    }
-  }
-
-  RegexStringPieceArgs& operator=(RegexStringPieceArgs&& other) noexcept {
-    this->size = other.size;
-    this->capacity = other.capacity;
-    this->group_buffer = other.group_buffer;
-    other.size = 0;
-    other.capacity = 0;
-    other.group_buffer = nullptr;
-    return *this;
-  }
-
-  ~RegexStringPieceArgs() { Clear(); }
-
- private:
-  void Clear() {
-    DeleteArray<re2::StringPiece>(group_buffer, capacity);
-    group_buffer = nullptr;
-
-    size = 0;
-    capacity = 0;
-  }
-
- public:
-  idx_t size{0};
-  //! The currently allocated capacity for the groups
-  idx_t capacity{0};
-  //! Used by ExtractAll to pre-allocate the storage for the groups
-  re2::StringPiece* group_buffer{nullptr};
-};
-
 class RegexLiteral {
  public:
   static std::optional<RegexLiteral> FromPattern(const re2::RE2& pattern);
-
-  bool IsAnchored() const { return at_start || at_end; }
 
   IRS_FORCE_INLINE bool MatchAnchored(const re2::StringPiece& input,
                                       idx_t& position,
@@ -261,6 +215,15 @@ class RegexLiteral {
     };
   }
 
+  template<typename FUNC>
+  auto WithSearch(FUNC&& func) const {
+    if (at_start || at_end) {
+      return func([this](auto&... args)
+                    IRS_FORCE_INLINE { return MatchAnchored(args...); });
+    }
+    return func(Search());
+  }
+
  private:
   RegexLiteral(std::string text, bool at_start, bool at_end)
     : segment(std::move(text)),
@@ -279,19 +242,16 @@ class RegexLiteral {
   bool at_end;
 };
 
-struct RegexLocalState : public FunctionLocalState {
-  explicit RegexLocalState(RegexpBaseBindData& info, bool extract_all = false)
-    : constant_pattern(re2::StringPiece(info.constant_string.c_str(),
-                                        info.constant_string.size()),
-                       info.options) {
+struct RegexBuffers : public FunctionLocalState {
+  std::string rewrite;
+  std::string replaced;
+};
+
+struct RegexLocalState final : public RegexBuffers {
+  explicit RegexLocalState(const RegexpBaseBindData& info)
+    : constant_pattern(info.constant_string, info.options) {
     if (!constant_pattern.ok()) {
       regexp_util::ThrowPatternError(constant_pattern);
-    }
-    if (extract_all) {
-      auto group_count_p = constant_pattern.NumberOfCapturingGroups();
-      if (group_count_p != -1) {
-        group_buffer.Init(NumericCast<idx_t>(group_count_p));
-      }
     }
     D_ASSERT(info.constant_pattern);
     literal = RegexLiteral::FromPattern(constant_pattern);
@@ -308,10 +268,6 @@ struct RegexLocalState : public FunctionLocalState {
 
   RE2 constant_pattern;
   std::optional<RegexLiteral> literal;
-  //! Used by regexp_extract_all to pre-allocate the args
-  RegexStringPieceArgs group_buffer;
-  std::string rewrite;
-  std::string replaced;
   std::unique_ptr<RE2::SequentialMatcher> matcher;
   int matcher_submatches = 0;
 };
@@ -331,15 +287,13 @@ class RegexPatternCache {
   idx_t next_replaced = 0;
 };
 
-struct RegexPatternCacheState : public FunctionLocalState {
+struct RegexPatternCacheState final : public RegexBuffers {
   explicit RegexPatternCacheState(const RegexpBaseBindData& info)
     : cache(info.options) {
     D_ASSERT(!info.constant_pattern);
   }
 
   RegexPatternCache cache;
-  std::string rewrite;
-  std::string replaced;
 };
 
 std::unique_ptr<FunctionLocalState> RegexInitLocalState(
@@ -350,30 +304,29 @@ class RegexRowPattern {
  public:
   explicit RegexRowPattern(ExpressionState& state);
 
+  RegexLocalState* Constant() const { return constant; }
+
   re2::RE2& Get(const string_t& pattern) {
-    return constant ? *constant
+    return constant ? constant->constant_pattern
                     : cache->Get(regexp_util::CreateStringPiece(pattern));
   }
 
   template<typename FUNC>
-  auto WithNextMatch(const string_t& pattern, FUNC&& func) {
-    if (!literal) {
-      return func([&regex = Get(pattern)](const auto& input, auto& position,
-                                          auto& match) IRS_FORCE_INLINE {
-        return regexp_util::NextMatch(regex, input, position, &match, 1);
-      });
+  auto WithNextMatch(const re2::RE2& regex, FUNC&& func) {
+    if (literal) {
+      return literal->WithSearch(func);
     }
-    if (literal->IsAnchored()) {
-      return func([&text = *literal](auto&... args)
-                    IRS_FORCE_INLINE { return text.MatchAnchored(args...); });
-    }
-    return func(literal->Search());
+    return func([&regex](const auto& input, auto& position, auto& match)
+                  IRS_FORCE_INLINE {
+                    return regexp_util::NextMatch(regex, input, position,
+                                                  &match, 1);
+                  });
   }
 
  private:
-  optional_ptr<re2::RE2> constant;
-  optional_ptr<const RegexLiteral> literal;
-  optional_ptr<RegexPatternCache> cache;
+  RegexLocalState* constant = nullptr;
+  const RegexLiteral* literal = nullptr;
+  RegexPatternCache* cache = nullptr;
 };
 
 std::unique_ptr<FunctionData> RegexpMatchesBind(BindScalarFunctionInput& input);

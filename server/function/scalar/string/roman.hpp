@@ -20,18 +20,30 @@
 
 #pragma once
 
-#include "server/function/scalar/string/regexp.hpp"
+#include <cstdint>
+#include <string>
+#include <string_view>
 
-namespace duckdb {
+#include "iresearch/utils/debug/assert.hpp"
 
-//! First-match regexp_replace with a constant pattern and a constant
-//! replacement: the replacement is validated once (on the first non-NULL row,
-//! as the per-row path does), rows without a match are returned as-is without a
-//! copy, and a match is rewritten into a reused buffer instead of copying the
-//! whole input.
-struct RegexpReplaceConstant {
-  static void Execute(const Vector& strings, string_t replace,
-                      RegexLocalState& lstate, Vector& result);
-};
+namespace irs {
 
-}  // namespace duckdb
+inline std::string RomanNumeral(int32_t number) {
+  static constexpr std::string_view kHundreds[] = {
+    "", "C", "CC", "CCC", "CD", "D", "DC", "DCC", "DCCC", "CM",
+  };
+  static constexpr std::string_view kTens[] = {
+    "", "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC",
+  };
+  static constexpr std::string_view kOnes[] = {
+    "", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX",
+  };
+  SDB_ASSERT(number > 0);
+  std::string numeral(number / 1000, 'M');
+  numeral += kHundreds[number / 100 % 10];
+  numeral += kTens[number / 10 % 10];
+  numeral += kOnes[number % 10];
+  return numeral;
+}
+
+}  // namespace irs

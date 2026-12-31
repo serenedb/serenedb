@@ -64,7 +64,7 @@ std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get) {
   }
   const sdb::connector::NotNullColumns not_null{table->constraints};
   for (const auto& key : sdb::connector::KeysOf(*get.relation)) {
-    if (key.deferred) {
+    if (key.deferrable) {
       continue;
     }
     column_binding_set_t bindings;

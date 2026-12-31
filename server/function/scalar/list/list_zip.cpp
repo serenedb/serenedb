@@ -178,7 +178,6 @@ static std::unique_ptr<FunctionData> ListZipBind(
     }
   }
 
-  identifier_set_t struct_names;
   for (idx_t i = 0; i < size; i++) {
     auto& child = arguments[i];
     switch (child->GetReturnType().id()) {

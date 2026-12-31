@@ -1,0 +1,40 @@
+statement ok
+SET threads = 1;
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+CREATE SEQUENCE hooks;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+statement error
+SELECT * FROM (
+    PIVOT (SELECT 'Pudge' AS hero, nextval('hooks') AS attempts
+           UNION ALL SELECT 'Chinchopa', nextval('hooks'))
+    ON hero USING sum(attempts)
+) AS scoreboard ORDER BY ALL;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL cannot retain source chunks for an effectful consumer
+
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT currval('hooks') AS attempts;
+----
+attempts
+2
+
+query
+SELECT Pudge + Chinchopa AS total FROM (
+    PIVOT (SELECT 'Pudge' AS hero, nextval('hooks') AS attempts
+           UNION ALL SELECT 'Chinchopa', nextval('hooks'))
+    ON hero USING sum(attempts)
+) AS scoreboard;
+----
+total
+7

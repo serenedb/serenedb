@@ -17,8 +17,8 @@
 
 #include <algorithm>
 #include <map>
+#include <vector>
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -584,13 +584,11 @@ void ShellState::RenderTableMetadata(std::span<ShellTableInfo> tables) {
       });
 
       // try to colocate different tables on the same lines in a greedy manner
-      irs::containers::FlatHashSet<idx_t> displayed_tables;
+      std::vector<bool> is_displayed(result.size());
       for (idx_t table_idx = 0; table_idx < result.size(); table_idx++) {
-        if (displayed_tables.find(table_idx) != displayed_tables.end()) {
-          // already displayed
+        if (is_displayed[table_idx]) {
           continue;
         }
-        displayed_tables.insert(table_idx);
         auto& initial_table = result[table_idx];
         TableMetadataDisplayInfo metadata_display;
         // the first line always has only one table (this table)
@@ -608,6 +606,9 @@ void ShellState::RenderTableMetadata(std::span<ShellTableInfo> tables) {
         // now for each table, check if we can co-locate it
         for (idx_t next_idx = table_idx + 1; next_idx < result.size();
              next_idx++) {
+          if (is_displayed[next_idx]) {
+            continue;
+          }
           auto& current_table = result[next_idx];
           auto render_width = current_table.render_width;
           auto render_height = current_table.LineCount();
@@ -686,9 +687,7 @@ void ShellState::RenderTableMetadata(std::span<ShellTableInfo> tables) {
             }
           }
           if (added) {
-            // we added this table for rendering - add to the displayed tables
-            // list
-            displayed_tables.insert(next_idx);
+            is_displayed[next_idx] = true;
           }
         }
         absl::c_sort(metadata_display.display_lines,

@@ -1,0 +1,74 @@
+statement ok
+CREATE TYPE receipt_hero AS ENUM ('Pudge', 'Chinchopa');
+
+statement ok
+CREATE TYPE receipt_team AS ENUM ('radiant', 'dire');
+
+statement ok
+CREATE FUNCTION first_bounty() RETURNS integer LANGUAGE sql AS 'SELECT 322';
+
+statement ok
+CREATE DOMAIN bounty AS integer DEFAULT first_bounty() NOT NULL;
+
+statement ok
+CREATE TABLE first_blood (ticket SMALLINT, winner STRUCT(hero receipt_hero, team receipt_team), gold bounty);
+
+statement ok
+CREATE VIEW hall_of_fame AS SELECT ticket, winner.hero AS hero FROM first_blood;
+
+statement error
+CREATE SEQUENCE receipt_numbers AS TEXT;
+----
+db error: ERROR: sequence type must be smallint, integer, or bigint
+
+
+statement error
+CREATE SEQUENCE receipt_numbers AS SMALLINT MINVALUE -32769;
+----
+db error: ERROR: MINVALUE (-32769) is out of range for sequence data type smallint
+
+
+statement error
+CREATE SEQUENCE receipt_numbers AS SMALLINT MINVALUE 32768;
+----
+db error: ERROR: MINVALUE (32768) is out of range for sequence data type smallint
+
+
+statement error
+CREATE SEQUENCE receipt_numbers OWNED BY hall_of_fame.ticket;
+----
+db error: ERROR: sequence cannot be owned by relation "hall_of_fame"
+DETAIL: This operation is only supported for tables.
+
+
+statement ok
+CREATE SEQUENCE receipt_numbers AS SMALLINT MINVALUE -32768 START -32768 OWNED BY first_blood.ticket;
+
+statement count 1
+INSERT INTO first_blood(ticket, winner) VALUES (nextval('receipt_numbers'), {hero: 'Pudge', team: 'radiant'});
+
+query
+SELECT ticket, winner.hero AS hero, winner.team AS team, gold FROM first_blood ORDER BY ticket;
+----
+ticket	hero	team	gold
+-32768	Pudge	radiant	322
+
+query
+SELECT refobjid::regtype AS field_type, deptype
+FROM pg_depend
+WHERE classid = 'pg_class'::regclass AND objid = 'first_blood'::regclass AND objsubid = 2
+  AND refclassid = 'pg_type'::regclass
+ORDER BY refobjid::regtype::text;
+----
+field_type	deptype
+receipt_hero	n
+receipt_team	n
+
+query
+SELECT count(*) FILTER (WHERE classid = 'pg_constraint'::regclass AND refobjid = 'bounty'::regtype AND deptype = 'a') AS required,
+       count(*) FILTER (WHERE objid = 'bounty'::regtype AND refobjid = 'first_bounty()'::regprocedure AND deptype = 'n') AS payout,
+       count(*) FILTER (WHERE objid = 'receipt_numbers'::regclass AND refobjid = 'first_blood'::regclass AND refobjsubid = 1 AND deptype = 'a') AS owned
+FROM pg_depend;
+----
+required	payout	owned
+1	1	1

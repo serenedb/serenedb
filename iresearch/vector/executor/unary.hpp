@@ -140,8 +140,7 @@ struct UnaryExecutor {
  private:
   struct ExecutePolicy {
     static constexpr bool SPECIALIZE_FLAT = true;
-    static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = false;
-    static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = false;
+    static constexpr bool SPECIALIZE_GENERIC_SELECTIONS = false;
     static constexpr bool PRESERVE_RESULT_VALIDITY = true;
   };
 

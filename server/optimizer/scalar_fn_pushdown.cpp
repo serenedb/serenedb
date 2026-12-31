@@ -169,12 +169,10 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
     worth_pushing.insert(binding->column_index);
   }
 
-  if (auto it = col_to_expr.find(binding->column_index);
-      it == col_to_expr.end()) {
-    // This is the first time we see the column used by a single function.
-    col_to_expr.emplace(binding->column_index, &expr);
-  } else if (it->second && !ExpressionFilter::GetColumnFunction(*it->second)
-                              ->Computes(*function)) {
+  const auto [it, is_new] =
+    col_to_expr.try_emplace(binding->column_index, &expr);
+  if (!is_new && it->second &&
+      !ExpressionFilter::GetColumnFunction(*it->second)->Computes(*function)) {
     it->second = nullptr;
   }
 

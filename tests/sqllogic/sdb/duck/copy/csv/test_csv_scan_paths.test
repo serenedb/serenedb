@@ -59,6 +59,46 @@ SELECT user_arguments FROM reject_scans;
 header=false, store_rejects=true
 
 statement ok
+COPY copied FROM '${__TEST_DIR__}/bignum.csv' (FORMAT csv, STORE_REJECTS true);
+
+query
+SELECT user_arguments FROM reject_scans WHERE user_arguments NOT LIKE 'header%';
+----
+store_rejects=true
+
+# The options of the statement win over the defaults of a COPY, and the defaults aren't detected
+statement ok
+COPY (SELECT encode('x|y' || chr(10) || '5|''a|b''' || chr(10) || '6|''c''''d''' || chr(10) || 'z|1')) TO '${__TEST_DIR__}/given.csv' (FORMAT blob);
+
+statement ok
+CREATE TABLE given (x INTEGER, y VARCHAR);
+
+statement ok
+COPY given FROM '${__TEST_DIR__}/given.csv' (FORMAT csv, HEADER, DELIMITER '|', QUOTE '''', STORE_REJECTS true);
+
+query
+SELECT * FROM given ORDER BY x;
+----
+5	a|b
+6	c'd
+
+query
+SELECT user_arguments FROM reject_scans WHERE user_arguments LIKE '%delimiter%';
+----
+delimiter='|', header=true, quote='''', store_rejects=true
+
+statement count 0
+COPY given FROM '${__TEST_DIR__}/given.csv' (FORMAT csv, STORE_REJECTS true);
+
+query
+SELECT line, error_message FROM reject_errors WHERE column_name = 'x' AND error_message LIKE '%|%' ORDER BY line;
+----
+1	invalid input syntax for type integer: "x|y"
+2	invalid input syntax for type integer: "5|'a|b'"
+3	invalid input syntax for type integer: "6|'c''d'"
+4	invalid input syntax for type integer: "z|1"
+
+statement ok
 COPY (SELECT encode('1,a' || chr(10) || '2,b' || chr(10) || '3,"abc')) TO '${__TEST_DIR__}/unterminated_tail.csv' (FORMAT blob);
 
 # serened keeps the whole value after an unterminated quote at the end of the file, as DuckDB's own test expects

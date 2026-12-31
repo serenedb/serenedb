@@ -14,8 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 
 namespace duckdb {
@@ -43,6 +43,23 @@ bool ParsedExpression::HasParameter() const {
 bool ParsedExpression::HasSubquery() const {
   return ParsedExpressionIterator::AnyChild(
     *this, [](const ParsedExpression& child) { return child.HasSubquery(); });
+}
+
+hash_t ParsedExpression::Hash() const { return absl::HashOf(*this); }
+
+idx_t ParsedExpression::CountNodes(const idx_t limit) const {
+  StackDepth::Check();
+  idx_t nodes = 1;
+  if (nodes > limit) {
+    return nodes;
+  }
+  for (const auto& child : Children()) {
+    nodes += child.CountNodes(limit - nodes);
+    if (nodes > limit) {
+      break;
+    }
+  }
+  return nodes;
 }
 
 bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression>& left,

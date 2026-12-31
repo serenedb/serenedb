@@ -1,0 +1,29 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY replay_words AS split_text(case := 'lower') WITH (frequency, position, offset);
+
+query
+SELECT tick, ts_offsets('replay_words', chat, websearch_to_tsquery('OR pudge -   '), NULL) AS hooks
+FROM (VALUES (1, 'Pudge missed Pudge'), (2, NULL), (3, 'pord weather')) t(tick, chat)
+ORDER BY tick;
+----
+tick	hooks
+1	{0,5,13,18}
+2	{}
+3	{}
+
+statement error
+SELECT ts_offsets('replay_words', 'Chinchopa', ts_phrase('Chinchopa'), -1);
+----
+db error: ERROR: ts_offsets(): limit must be >= 0
+
+
+statement error
+SELECT list_aggregate(['Pudge', 'Chinchopa'], 'ts_dict_agg');
+----
+db error: ERROR: ts_dict_agg() family requires an inverted index scan in the same sub-query (call it over an inverted-indexed column).
+
+
+statement error
+SELECT list_aggregate([]::TEXT[], 'ts_dict_count');
+----
+db error: ERROR: ts_dict_agg() family requires an inverted index scan in the same sub-query (call it over an inverted-indexed column).

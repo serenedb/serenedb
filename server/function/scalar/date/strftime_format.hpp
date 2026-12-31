@@ -17,6 +17,10 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar_function.hpp"
@@ -139,8 +143,14 @@ struct StrTimeFormat {
 
 struct StrfTimeFormat
   : public StrTimeFormat {  // NOLINT: work-around bug in clang-tidy
-  string_t FormatRow(date_t date, int32_t data[8], const char* tz_name,
-                     StringHeap& heap) const;
+  IRS_FORCE_INLINE string_t FormatRow(date_t date, int32_t data[8],
+                                      const char* tz_name,
+                                      StringHeap& heap) const {
+    string_t target = heap.EmptyString(GetLength(date, data, tz_name));
+    FormatString(date, data, tz_name, target.GetDataWriteable());
+    target.Finalize();
+    return target;
+  }
 
   static std::string Format(timestamp_t timestamp, const std::string& format);
 

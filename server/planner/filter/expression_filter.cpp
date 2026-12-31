@@ -1120,18 +1120,11 @@ optional_ptr<const Expression> ExpressionFilter::GetOptionalFilterChild(
     return nullptr;
   }
   auto& func = downCast<BoundFunctionExpression>(expr);
-  if (!func.BindInfo()) {
+  if (!func.BindInfo() || !IsOptionalInternalFunction(func)) {
     return nullptr;
   }
-  if (func.Function().GetName() == OptionalFilterScalarFun::NAME) {
-    return downCast<OptionalFilterFunctionData>(*func.BindInfo())
-      .child_filter_expr.get();
-  }
-  if (func.Function().GetName() == SelectivityOptionalFilterScalarFun::NAME) {
-    return downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo())
-      .child_filter_expr.get();
-  }
-  return nullptr;
+  return downCast<OptionalFilterFunctionData>(*func.BindInfo())
+    .child_filter_expr.get();
 }
 
 bool ExpressionFilter::IsOptionalFilter(const TableFilter& filter) {
@@ -1211,7 +1204,8 @@ std::string ExpressionFilter::InternalFunctionToString(
         downCast<DynamicFilterFunctionData>(*bind_data).filter_data.get();
     }
     return DynamicFilterScalarFun::ToString(column_name, filter_data);
-  } else if (func_name == OptionalFilterScalarFun::NAME) {
+  } else if (func_name == OptionalFilterScalarFun::NAME ||
+             func_name == SelectivityOptionalFilterScalarFun::NAME) {
     std::string child_filter_string;
     if (bind_data) {
       auto& data = downCast<OptionalFilterFunctionData>(*bind_data);
@@ -1221,16 +1215,6 @@ std::string ExpressionFilter::InternalFunctionToString(
       }
     }
     return OptionalFilterScalarFun::ToString(child_filter_string);
-  } else if (func_name == SelectivityOptionalFilterScalarFun::NAME) {
-    std::string child_filter_string;
-    if (bind_data) {
-      auto& data = downCast<SelectivityOptionalFilterFunctionData>(*bind_data);
-      if (data.child_filter_expr) {
-        child_filter_string =
-          ExpressionToFriendlyString(*data.child_filter_expr, column_name);
-      }
-    }
-    return SelectivityOptionalFilterScalarFun::ToString(child_filter_string);
   }
   return std::string();
 }

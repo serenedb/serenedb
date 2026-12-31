@@ -17,7 +17,6 @@
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar/tablefilter/helpers.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 
@@ -80,17 +79,9 @@ std::unique_ptr<FunctionData> SelectivityOptionalFilterFunctionData::Copy()
 bool SelectivityOptionalFilterFunctionData::Equals(
   const FunctionData& other_p) const {
   auto& other = downCast<SelectivityOptionalFilterFunctionData>(other_p);
-  if (selectivity_threshold != other.selectivity_threshold ||
-      n_vectors_to_check != other.n_vectors_to_check) {
-    return false;
-  }
-  if (!child_filter_expr && !other.child_filter_expr) {
-    return true;
-  }
-  if (!child_filter_expr || !other.child_filter_expr) {
-    return false;
-  }
-  return child_filter_expr->Equals(*other.child_filter_expr);
+  return selectivity_threshold == other.selectivity_threshold &&
+         n_vectors_to_check == other.n_vectors_to_check &&
+         OptionalFilterFunctionData::Equals(other);
 }
 
 static void SelectivityOptionalFilterSerialize(
@@ -99,9 +90,8 @@ static void SelectivityOptionalFilterSerialize(
   if (!bind_data) {
     return;
   }
+  OptionalFilterSerialize(serializer, bind_data, function);
   auto& data = downCast<SelectivityOptionalFilterFunctionData>(*bind_data);
-  serializer.WritePropertyWithDefault<std::unique_ptr<Expression>>(
-    200, "child_filter_expr", data.child_filter_expr);
   serializer.WritePropertyWithDefault<float>(201, "selectivity_threshold",
                                              data.selectivity_threshold);
   serializer.WritePropertyWithDefault<idx_t>(202, "n_vectors_to_check",
@@ -176,33 +166,10 @@ ScalarFunction SelectivityOptionalFilterScalarFun::GetFunction(
   func.SetInitStateCallback(SelectivityOptionalFilterInitLocalState);
   func.SetSelectCallback(SelectivityOptionalFilterSelect);
   func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  func.SetFilterPruneCallback(SelectivityOptionalFilterScalarFun::FilterPrune);
+  func.SetFilterPruneCallback(OptionalFilterScalarFun::FilterPrune);
   func.SetSerializeCallback(SelectivityOptionalFilterSerialize);
   func.SetToStringCallback(TableFilterFunctionToString);
   return func;
-}
-
-FilterPropagateResult SelectivityOptionalFilterScalarFun::FilterPrune(
-  const FunctionStatisticsPruneInput& input) {
-  if (!input.bind_data) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& data =
-    downCast<SelectivityOptionalFilterFunctionData>(*input.bind_data);
-  if (!data.child_filter_expr) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto column_stats = input.ChildStats(0);
-  if (!column_stats) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return ExpressionFilter::CheckExpressionStatistics(*data.child_filter_expr,
-                                                     *column_stats);
-}
-
-std::string SelectivityOptionalFilterScalarFun::ToString(
-  const std::string& child_filter_string) {
-  return FormatOptionalFilterString(child_filter_string);
 }
 
 ScalarFunction TableFilterSelectivityOptionalFun::GetFunction() {

@@ -11,7 +11,10 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include <limits>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/formats/column/filter/dynamic_filter_data.hpp"
@@ -323,23 +326,22 @@ struct OptionalFilterFunctionData : public FunctionData {
   bool Equals(const FunctionData& other) const override;
 };
 
-//! FunctionData for selectivity-optional filter internal function
-struct SelectivityOptionalFilterFunctionData : public FunctionData {
-  //! The child filter expression, executed only while it remains selective
-  //! enough
-  std::unique_ptr<Expression> child_filter_expr;
+//! FunctionData for selectivity-optional filter internal function: the child
+//! filter expression is also executed, only while it remains selective enough
+struct SelectivityOptionalFilterFunctionData final
+  : public OptionalFilterFunctionData {
   float selectivity_threshold;
   idx_t n_vectors_to_check;
 
   SelectivityOptionalFilterFunctionData(
     std::unique_ptr<Expression> child_filter_expr_p,
     float selectivity_threshold_p, idx_t n_vectors_to_check_p)
-    : child_filter_expr(std::move(child_filter_expr_p)),
+    : OptionalFilterFunctionData(std::move(child_filter_expr_p)),
       selectivity_threshold(selectivity_threshold_p),
       n_vectors_to_check(n_vectors_to_check_p) {}
 
-  std::unique_ptr<FunctionData> Copy() const override;
-  bool Equals(const FunctionData& other) const override;
+  std::unique_ptr<FunctionData> Copy() const final;
+  bool Equals(const FunctionData& other) const final;
 };
 
 //! Factory for bloom filter internal function
@@ -387,7 +389,7 @@ struct OptionalFilterScalarFun : public TableFilterOptionalFun {
   static ScalarFunction GetFunction(const LogicalType& input_type);
   static FilterPropagateResult FilterPrune(
     const FunctionStatisticsPruneInput& input);
-  static std::string ToString(const std::string& child_filter_string);
+  static std::string ToString(std::string_view child_filter_string);
 };
 
 //! Factory for selectivity-optional filter internal function
@@ -396,9 +398,6 @@ struct SelectivityOptionalFilterScalarFun
   using TableFilterSelectivityOptionalFun::GetFunction;
   static constexpr const char* NAME = TableFilterSelectivityOptionalFun::Name;
   static ScalarFunction GetFunction(const LogicalType& input_type);
-  static FilterPropagateResult FilterPrune(
-    const FunctionStatisticsPruneInput& input);
-  static std::string ToString(const std::string& child_filter_string);
 };
 
 }  // namespace duckdb

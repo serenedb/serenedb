@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
@@ -149,12 +147,8 @@ void TableFilterFunctionSerialize(Serializer& serializer,
 //! (e.g. "optional: Dynamic Filter (col)" instead of the raw function call).
 std::string TableFilterFunctionToString(FunctionToStringInput& input);
 
-inline std::string FormatOptionalFilterString(
-  std::string_view child_filter_string) {
-  if (child_filter_string.empty()) {
-    return "optional";
-  }
-  return absl::StrCat("optional: ", child_filter_string);
-}
+void OptionalFilterSerialize(Serializer& serializer,
+                             const optional_ptr<FunctionData> bind_data,
+                             const BoundScalarFunction& function);
 
 }  // namespace duckdb

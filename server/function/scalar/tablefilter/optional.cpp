@@ -9,9 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar/tablefilter/helpers.hpp"
+#include "server/planner/expression/expression.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
@@ -23,18 +26,12 @@ std::unique_ptr<FunctionData> OptionalFilterFunctionData::Copy() const {
 
 bool OptionalFilterFunctionData::Equals(const FunctionData& other_p) const {
   auto& other = downCast<OptionalFilterFunctionData>(other_p);
-  if (!child_filter_expr && !other.child_filter_expr) {
-    return true;
-  }
-  if (!child_filter_expr || !other.child_filter_expr) {
-    return false;
-  }
-  return child_filter_expr->Equals(*other.child_filter_expr);
+  return Expression::Equals(child_filter_expr, other.child_filter_expr);
 }
 
-static void OptionalFilterSerialize(Serializer& serializer,
-                                    const optional_ptr<FunctionData> bind_data,
-                                    const BoundScalarFunction& function) {
+void OptionalFilterSerialize(Serializer& serializer,
+                             const optional_ptr<FunctionData> bind_data,
+                             const BoundScalarFunction& function) {
   if (!bind_data) {
     return;
   }
@@ -87,8 +84,11 @@ FilterPropagateResult OptionalFilterScalarFun::FilterPrune(
 }
 
 std::string OptionalFilterScalarFun::ToString(
-  const std::string& child_filter_string) {
-  return FormatOptionalFilterString(child_filter_string);
+  std::string_view child_filter_string) {
+  if (child_filter_string.empty()) {
+    return "optional";
+  }
+  return absl::StrCat("optional: ", child_filter_string);
 }
 
 ScalarFunction TableFilterOptionalFun::GetFunction() {

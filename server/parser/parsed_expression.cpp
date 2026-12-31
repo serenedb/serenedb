@@ -67,17 +67,6 @@ bool ParsedExpression::Equals(const BaseExpression& other) const {
          Equals(static_cast<const ParsedExpression&>(other));
 }
 
-bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression>& left,
-                              const std::unique_ptr<ParsedExpression>& right) {
-  if (left.get() == right.get()) {
-    return true;
-  }
-  if (!left || !right) {
-    return false;
-  }
-  return left->Equals(*right);
-}
-
 bool ParsedExpression::NamedListEquals(
   const std::vector<std::unique_ptr<ParsedExpression>>& left,
   const std::vector<std::unique_ptr<ParsedExpression>>& right) {

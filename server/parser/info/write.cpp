@@ -27,6 +27,7 @@
 #include <span>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -72,7 +73,7 @@ size_t UpdateSetInfo::FieldsOfRow(size_t first) const {
   }
   auto end = first + 1;
   while (end < expressions.size() &&
-         ParsedExpression::Equals(expressions[first], expressions[end])) {
+         irs::utils::AreEqual(expressions[first], expressions[end])) {
     ++end;
   }
   return end - first;

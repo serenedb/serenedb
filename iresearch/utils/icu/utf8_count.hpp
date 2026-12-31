@@ -17,6 +17,7 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -53,11 +54,10 @@ IRS_FORCE_INLINE void VisitUtf8Leads(const char* input, idx_t n,
   } else if (n >= 8) {
     VisitUtf8Lanes<8>(input, n, visit);
   } else {
-    uint64_t leads = 0;
-    for (idx_t i = 0; i < n; i++) {
-      leads |= uint64_t(!irs::utf8_utils::IsContinuation(input[i])) << i;
-    }
-    visit(0, leads);
+    const auto bytes = std::bit_cast<irs::simd::Vec<int8_t, 8>>(
+      irs::LoadPartial64(reinterpret_cast<const uint8_t*>(input), n));
+    visit(0,
+          irs::simd::MoveMask(bytes >= int8_t(-64)) & ((uint64_t{1} << n) - 1));
   }
 }
 

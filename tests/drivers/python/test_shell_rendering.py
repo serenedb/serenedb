@@ -143,6 +143,18 @@ def test_duckbox_hidden_rows(shell):
         "  12 rows (4 shown) 3 columns",
     ])
 
+def test_duckbox_last_rows_of_two_chunks(shell):
+    test = (
+        ShellTest(shell)
+        .statement("SELECT i AS id, CASE WHEN i <> 2040 THEN 'row ' || i END AS name FROM range(2058) t(i)")
+    )
+
+    result = test.run()
+    result.check_stdout([
+        *(f"│  {i} │ {'NULL' if i == 2040 else f'row {i}':<8} │" for i in range(2038, 2058)),
+        "└───────┴──────────┘",
+    ])
+
 def test_duckbox_hidden_columns(shell):
     test = (
         ShellTest(shell)

@@ -179,6 +179,7 @@ struct BoxRendererImplementation : public BoxRendererState {
 
  private:
   BoxRendererConfig config;
+  idx_t null_render_length = irs::utf8_utils::RenderWidth(config.null_value);
   BoxRendererContext& context;
   std::vector<std::string> column_names;
   std::vector<LogicalType> result_types;
@@ -210,8 +211,9 @@ struct BoxRendererImplementation : public BoxRendererState {
     optional_idx render_width = optional_idx(), const char* vertical = nullptr);
   std::string RenderType(const LogicalType& type);
   void ConvertRenderVector(Vector& vector, Vector& render_lengths, idx_t count,
-                           const LogicalType& original_type,
-                           idx_t null_render_length);
+                           const LogicalType& original_type);
+  void AppendRows(RenderDataCollection& collection, DataChunk& insert_result,
+                  const DataChunk& rows, idx_t count);
   void FetchTopCollection(RenderDataCollection& top_collection,
                           const ColumnDataCollectionRenderInterface& result,
                           idx_t chunk_idx, idx_t row_idx, idx_t top_rows,
@@ -623,7 +625,7 @@ std::string BoxRendererImplementation::TryFormatLargeNumber(
 
 void BoxRendererImplementation::ConvertRenderVector(
   Vector& vector, Vector& render_lengths, idx_t count,
-  const LogicalType& original_type, idx_t null_render_length) {
+  const LogicalType& original_type) {
   vector.Flatten();
   auto input_values = vector.Values<string_t>();
   auto& validity = FlatVector::ValidityMutable(vector);
@@ -660,6 +662,24 @@ void RenderDataCollection::InitializeChunk(DataChunk& chunk) {
   chunk.Initialize(context.GetAllocator(), render_values->Types());
 }
 
+void BoxRendererImplementation::AppendRows(RenderDataCollection& collection,
+                                           DataChunk& insert_result,
+                                           const DataChunk& rows, idx_t count) {
+  // cast all columns to varchar
+  for (idx_t c = 0; c < rows.ColumnCount(); c++) {
+    auto& source_vector = rows.data[c];
+    auto& target_vector = collection.Values(insert_result, c);
+    auto& render_lengths = collection.RenderLengths(insert_result, c);
+    context.CastToVarchar(source_vector, target_vector, count);
+    ConvertRenderVector(target_vector, render_lengths, count,
+                        source_vector.GetType());
+  }
+  insert_result.SetChildCardinality(count);
+
+  // construct the render collection
+  collection.render_values->Append(insert_result);
+}
+
 void BoxRendererImplementation::FetchTopCollection(
   RenderDataCollection& top_collection,
   const ColumnDataCollectionRenderInterface& result, idx_t chunk_idx,
@@ -671,8 +691,6 @@ void BoxRendererImplementation::FetchTopCollection(
 
   DataChunk insert_result;
   top_collection.InitializeChunk(insert_result);
-
-  idx_t null_render_length = irs::utf8_utils::RenderWidth(config.null_value);
 
   current_chunk_idx = optional_idx();
   current_row_idx = optional_idx();
@@ -687,19 +705,7 @@ void BoxRendererImplementation::FetchTopCollection(
     idx_t insert_count =
       std::min<idx_t>(fetch_result.size(), top_rows - row_idx);
 
-    // cast all columns to varchar
-    for (idx_t c = 0; c < column_count; c++) {
-      auto& source_vector = fetch_result.data[c];
-      auto& target_vector = top_collection.Values(insert_result, c);
-      auto& render_lengths = top_collection.RenderLengths(insert_result, c);
-      context.CastToVarchar(source_vector, target_vector, insert_count);
-      ConvertRenderVector(target_vector, render_lengths, insert_count,
-                          source_vector.GetType(), null_render_length);
-    }
-    insert_result.SetChildCardinality(insert_count);
-
-    // construct the render collection
-    top_collection.render_values->Append(insert_result);
+    AppendRows(top_collection, insert_result, fetch_result, insert_count);
 
     // if we have are constructing a footer
     if (config.large_number_rendering == LargeNumberRendering::FOOTER) {
@@ -759,15 +765,10 @@ void BoxRendererImplementation::FetchBottomCollection(
   if (bottom_rows == 0) {
     return;
   }
-  auto column_count = result.ColumnCount();
-
-  DataChunk fetch_result;
-  fetch_result.Initialize(context.GetAllocator(), result.Types());
 
   DataChunk insert_result;
   bottom_collection.InitializeChunk(insert_result);
 
-  idx_t null_render_length = irs::utf8_utils::RenderWidth(config.null_value);
   // fetch the bottom rows from the ColumnDataCollection
   // first fetch all required chunks
   idx_t fetched_row_count = 0;
@@ -811,17 +812,7 @@ void BoxRendererImplementation::FetchBottomCollection(
       chunk.Flatten();
     }
 
-    for (idx_t c = 0; c < column_count; c++) {
-      auto& source_vector = chunk.data[c];
-      auto& target_vector = bottom_collection.Values(insert_result, c);
-      auto& render_lengths = bottom_collection.RenderLengths(insert_result, c);
-      context.CastToVarchar(source_vector, target_vector, insert_count);
-      ConvertRenderVector(target_vector, render_lengths, insert_count,
-                          source_vector.GetType(), null_render_length);
-    }
-    insert_result.SetChildCardinality(insert_count);
-    // construct the render collection
-    bottom_collection.render_values->Append(insert_result);
+    AppendRows(bottom_collection, insert_result, chunk, insert_count);
   }
 }
 

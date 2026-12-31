@@ -1692,7 +1692,8 @@ TEST_F(ColumnReaderTest, SharedBeginningsGatherForEverySmallSelection) {
       }
       duckdb::Vector scanned{col->Type(), STANDARD_VECTOR_SIZE};
       const uint64_t next = anchor + STANDARD_VECTOR_SIZE;
-      uint64_t cursor = next;
+      uint64_t cursor = col->GatherCursor(state);
+      ASSERT_LE(cursor, next);
       ScanRuns(*col, state, cursor, next, sel, hits, scanned);
       for (duckdb::idx_t i = 0; i < hits; ++i) {
         const auto row = next + sel.get_index(i);
@@ -2457,11 +2458,17 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheirPoolOfPiecesUnlessLengthsAnswer) {
   ASSERT_EQ(3, blocks.size());
   ASSERT_TRUE(absl::c_all_of(
     blocks, [](const auto& block) { return block.shared_size != 0; }));
-  ASSERT_EQ(blocks.front().shared_offset, blocks.back().shared_offset);
-  const auto prefetches = [&](const irs::ColumnBlockMeta& block) {
+  const auto pool = blocks.front().shared_offset;
+  const auto pool_end = pool + blocks.front().shared_size;
+  ASSERT_TRUE(absl::c_all_of(blocks, [&](const auto& block) {
+    return block.shared_offset == pool &&
+           block.shared_offset + block.shared_size == pool_end;
+  }));
+  constexpr uint64_t kPage = duckdb::PageResidency::kPageSize;
+  ASSERT_GT(pool_end - pool, 2 * kPage);
+  const auto asked = [&](uint64_t page) {
     return absl::c_count_if(prefetched, [&](const PrefetchRange& p) {
-      return p.offset <= block.shared_offset &&
-             block.shared_offset + block.shared_size <= p.offset + p.size;
+      return p.offset / kPage <= page && page * kPage < p.offset + p.size;
     });
   };
 
@@ -2471,7 +2478,9 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheirPoolOfPiecesUnlessLengthsAnswer) {
     irs::ColumnReader::PointReader reader{r, col};
     ASSERT_TRUE(reader.FetchRow(kRows - 1, out, 0));
   }
-  EXPECT_EQ(prefetches(blocks.back()), 1);
+  for (auto page = pool / kPage; page * kPage < pool_end; ++page) {
+    EXPECT_EQ(asked(page), 1) << "page " << page;
+  }
 
   prefetched.clear();
   ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
@@ -2480,7 +2489,9 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheirPoolOfPiecesUnlessLengthsAnswer) {
     duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     col.Scan(state, result, STANDARD_VECTOR_SIZE);
   }
-  EXPECT_NE(prefetches(blocks.front()), 0);
+  for (auto page = pool / kPage; page * kPage < pool_end; ++page) {
+    EXPECT_NE(asked(page), 0) << "page " << page;
+  }
 
   prefetched.clear();
   ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
@@ -2503,8 +2514,8 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheirPoolOfPiecesUnlessLengthsAnswer) {
                              irs::NullCheckKind::None, scratch);
   }
   EXPECT_EQ(kept, kRows);
-  for (const auto& block : blocks) {
-    EXPECT_EQ(prefetches(block), 0);
+  for (auto page = pool / kPage + 1; page * kPage < pool_end; ++page) {
+    EXPECT_EQ(asked(page), 0) << "page " << page;
   }
 }
 

@@ -201,15 +201,15 @@ constexpr bool HasCaseFrom(uint32_t first) {
 }
 
 template<bool ToLower>
-inline constexpr auto kCasedLeads = [] {
-  uint64_t leads[4]{};
+inline constexpr ByteClassifier kCasedLeads = [] {
+  ByteSet leads;
   const auto add = [&](const auto& table) {
     for (const auto& m : table) {
       if (m.cp >= 0x80 && m.to != m.cp) {
         const uint32_t lead = m.cp < 0x800     ? 0xC0 | (m.cp >> 6)
                               : m.cp < 0x10000 ? 0xE0 | (m.cp >> 12)
                                                : 0xF0 | (m.cp >> 18);
-        leads[lead / 64] |= uint64_t{1} << (lead % 64);
+        leads.Add(static_cast<byte_type>(lead));
       }
     }
   };
@@ -218,9 +218,8 @@ inline constexpr auto kCasedLeads = [] {
   } else {
     add(utf8_utils::kSimpleUpperTable);
   }
-  return classify::NibbleClasses::FromBits(leads);
+  return *ByteClassifier::Of(leads);
 }();
-static_assert(kCasedLeads<true>.Blockable() && kCasedLeads<false>.Blockable());
 
 template<typename Block>
 struct ScriptBlock {

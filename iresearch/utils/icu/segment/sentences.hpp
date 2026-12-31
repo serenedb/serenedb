@@ -25,10 +25,12 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/segment/sentence_tables.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs::analysis::segment {
 namespace sentence {
@@ -41,17 +43,8 @@ inline constexpr auto kAsciiProps = [] {
   return t;
 }();
 
-template<std::size_t N>
-constexpr classify::NibbleClasses LeadSet(const std::array<uint8_t, N>& leads) {
-  classify::NibbleClasses set;
-  for (const uint8_t lead : leads) {
-    set.Add(lead, 0);
-  }
-  return set;
-}
-
-inline constexpr auto kEndLeads = LeadSet(kSbEndLeads);
-static_assert(kEndLeads.Blockable());
+inline constexpr ByteClassifier kEndLeads =
+  *ByteClassifier::Of(bytes_view{kSbEndLeads.data(), kSbEndLeads.size()});
 
 inline constexpr auto kEndPairs =
   classify::BuildPairClasses([](byte_type lead) -> uint64_t {

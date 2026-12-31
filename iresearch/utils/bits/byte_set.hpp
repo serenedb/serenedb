@@ -49,6 +49,12 @@ struct ByteSet {
   alignas(16) std::array<uint64_t, 4> words{};
 };
 
+constexpr void AddBytes(ByteSet& to, bytes_view bytes) noexcept {
+  for (const auto b : bytes) {
+    to.Add(b);
+  }
+}
+
 template<typename Bytes>
 IRS_FORCE_INLINE inline Bytes LookupNibbles(
   const std::array<byte_type, 16>& low, const std::array<byte_type, 16>& high,
@@ -96,6 +102,12 @@ class ByteClassifier {
     return classifier;
   }
 
+  static constexpr std::optional<ByteClassifier> Of(bytes_view bytes) noexcept {
+    ByteSet set;
+    AddBytes(set, bytes);
+    return Of(set);
+  }
+
   template<typename Bytes>
   IRS_FORCE_INLINE Bytes Hits(Bytes bytes) const noexcept {
     return LookupNibbles(_low, _high, bytes);
@@ -115,12 +127,6 @@ inline void AddAll(ByteSet& to, const ByteSet& from) noexcept {
 inline void KeepCommon(ByteSet& to, const ByteSet& from) noexcept {
   for (size_t i = 0; i != to.words.size(); ++i) {
     to.words[i] &= from.words[i];
-  }
-}
-
-inline void AddBytes(ByteSet& to, bytes_view bytes) noexcept {
-  for (const auto b : bytes) {
-    to.Add(b);
   }
 }
 

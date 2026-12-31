@@ -304,6 +304,7 @@ add_library(
     utils/hash/scatter_test.cpp
     utils/icu/collator_test.cpp
     utils/icu/normalize_test.cpp
+    utils/icu/segment/block_masks_test.cpp
     utils/icu/segment/case_test.cpp
     utils/icu/segment/sentences_test.cpp
     utils/icu/segment/words_test.cpp

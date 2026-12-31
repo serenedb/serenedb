@@ -186,6 +186,28 @@ TEST_F(S3ListingTest, a_throttled_parallel_prefix_is_reissued_once) {
   }
 }
 
+TEST_F(S3ListingTest, a_question_mark_before_an_asterisk_matches_a_character) {
+  Server server{[](const std::string& head, const std::string&) {
+    EXPECT_TRUE(head.contains("prefix=a ")) << head;
+    std::string page = "<ListBucketResult>";
+    for (const std::string_view key :
+         {"a1/x1.csv", "a1/y1.csv", "a12/x2.csv", "a?/x3.csv"}) {
+      absl::StrAppend(&page, "<Contents><Key>", key, "</Key></Contents>");
+    }
+    return Respond("200 OK", absl::StrCat(page, "</ListBucketResult>"));
+  }};
+  connection.context->RunFunctionInTransaction([&] {
+    const ListingGlob glob{
+      {LocalStore(server), "s3://bucket/"}, "a?/x*.csv", &opener};
+    std::vector<std::string> paths;
+    for (const auto& file : glob.GetAllFiles()) {
+      paths.push_back(file.path);
+    }
+    EXPECT_EQ(paths, (std::vector<std::string>{"s3://bucket/a1/x1.csv",
+                                               "s3://bucket/a?/x3.csv"}));
+  });
+}
+
 TEST(S3ResponseTest, malformed_success_and_status_share_list_retry_budget) {
   for (bool throttle : {false, true}) {
     std::atomic<int> calls = 0;

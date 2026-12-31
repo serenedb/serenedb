@@ -23,14 +23,18 @@
 #include <fast_float/fast_float.h>
 
 #include <cstring>
-#include <stdexcept>
 #include <string_view>
 
 #include "iresearch/search/parser/lucene_parser.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 #pragma clang diagnostic ignored "-Wunused-function"
 #pragma clang diagnostic ignored "-Wunreachable-code-break"
-#define YY_FATAL_ERROR(msg) throw std::runtime_error(msg)
+#define YY_FATAL_ERROR(msg) \
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(msg))
 
 namespace {
 
@@ -47,6 +51,10 @@ bool ParseNumber(const char* begin, const char* end, auto& value) {
 %option bison-bridge
 %option reentrant
 %option never-interactive
+%option extra-type="duckdb::ArenaAllocator*"
+%option noyyalloc
+%option noyyrealloc
+%option noyyfree
 
 /* Inside quotes the words are words: `and` is a term there rather than an
    operator, and a phrase is a list of parts rather than one string to be
@@ -262,23 +270,20 @@ PWORD       ([^ \t\r\n"~*?\\]|{ESCAPED})
 
 %%
 
-namespace irs {
-
-Scanner::Scanner(std::string_view input) {
-    if (yylex_init(&yyscanner) != 0) {
-        throw std::runtime_error("cannot initialize the query scanner");
-    }
-    _buffer = yy_scan_bytes(input.data(), static_cast<int>(input.size()),
-                            yyscanner);
-    if (_buffer == nullptr) {
-        yylex_destroy(yyscanner);
-        throw std::runtime_error("cannot buffer the query");
-    }
+void* yyalloc(yy_size_t size, yyscan_t yyscanner) {
+    return yyget_extra(yyscanner)->AllocateAligned(size);
 }
 
-Scanner::~Scanner() {
-    yy_delete_buffer(static_cast<YY_BUFFER_STATE>(_buffer), yyscanner);
-    yylex_destroy(yyscanner);
+void* yyrealloc(void*, yy_size_t, yyscan_t) { SDB_UNREACHABLE(); }
+
+void yyfree(void*, yyscan_t) {}
+
+namespace irs {
+
+Scanner::Scanner(std::string_view input)
+    : _memory{duckdb::Allocator::DefaultAllocator()} {
+    yylex_init_extra(&_memory, &yyscanner);
+    yy_scan_bytes(input.data(), static_cast<int>(input.size()), yyscanner);
 }
 
 }  // namespace irs

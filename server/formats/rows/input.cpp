@@ -31,6 +31,9 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/csv/reader/buffer.hpp"
 #include "server/formats/rows/stream.hpp"
 
@@ -98,9 +101,9 @@ idx_t ReadFileToEnd(ClientContext& context, FileHandle& handle,
       handle.Read(context, data.get() + size, capacity - size));
     if (read == 0) {
       if (!until_end) {
-        throw IOException(
-          "Failed to read file '%s' at offset %llu, unexpected EOF", path,
-          size);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                        ERR_MSG("Failed to read file '", path, "' at offset ",
+                                size, ", unexpected EOF"));
       }
       break;
     }
@@ -325,18 +328,18 @@ void FileRowSource::Produce() const {
     }
     AllocatedData bytes;
     idx_t got = 0;
-    ErrorData failure;
+    std::exception_ptr failure;
     try {
       bytes = BufferAllocator::Get(manager.context)
                 .Allocate(STREAM_CHUNK_BYTES + RowWindow::PADDING);
       got =
         manager.ReadInOrder(char_ptr_cast(bytes.get()), STREAM_CHUNK_BYTES, at);
       memset(bytes.get() + got, 0, RowWindow::PADDING);
-    } catch (std::exception& ex) {
-      failure = ErrorData(ex);
+    } catch (...) {
+      failure = std::current_exception();
     }
     absl::MutexLock guard(ahead_lock);
-    if (failure.HasError()) {
+    if (failure) {
       error = std::move(failure);
       ended = true;
       producing = false;
@@ -359,7 +362,7 @@ void FileRowSource::Restart(idx_t offset) const {
   produced_to = offset;
   wanted_to = offset;
   ended = false;
-  error = ErrorData();
+  error = nullptr;
   started = true;
 }
 
@@ -414,8 +417,8 @@ idx_t FileRowSource::View(idx_t offset, idx_t want,
     }
     await(absl::Condition(&settled));
   }
-  if (error.HasError() && produced_to <= offset) {
-    error.Throw();
+  if (error && produced_to <= offset) {
+    std::rethrow_exception(error);
   }
   const idx_t end = offset + want;
   idx_t covered = 0;

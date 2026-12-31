@@ -529,7 +529,7 @@ int ShellState::DoBackslashCommand(std::string_view text,
       result =
         RunBackslashCommand(*this, command, line, query_buffer, query_consumed);
     } catch (const std::exception& ex) {
-      PrintDatabaseError(ErrorData(ex));
+      PrintDatabaseError(irs::pg::ToSqlError(ex));
     }
     if (result == MetadataResult::EXIT) {
       return 2;

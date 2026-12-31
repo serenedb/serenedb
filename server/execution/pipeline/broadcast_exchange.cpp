@@ -19,6 +19,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -162,8 +164,9 @@ struct PipelineBroadcastExchange::BroadcastSpool {
   void Read(idx_t position, DataChunk& result, BroadcastSpoolReader& reader) {
     absl::MutexLock guard(lock);
     if (position < base_position || position >= next_position) {
-      throw InternalException(
-        "Attempted to read retired pipeline broadcast spool chunk");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Attempted to read retired pipeline broadcast spool chunk"));
     }
     auto chunk_idx = position - base_position;
     D_ASSERT(chunk_idx < chunks.size());
@@ -213,8 +216,9 @@ struct PipelineBroadcastExchange::BroadcastSpool {
   idx_t BatchIndex(idx_t position) {
     absl::MutexLock guard(lock);
     if (position < base_position || position >= next_position) {
-      throw InternalException(
-        "Attempted to inspect retired pipeline broadcast spool chunk");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Attempted to inspect retired pipeline broadcast spool chunk"));
     }
     return chunks[position - base_position].batch_index;
   }
@@ -238,15 +242,15 @@ struct PipelineBroadcastExchange::BroadcastSpool {
       ResetReaderLocked(reader);
     }
     if (!collection.Seek(row_idx, reader.scan_state, reader.scan_chunk)) {
-      throw InternalException(
-        "Failed to read pipeline broadcast spool chunk (position=%llu, "
-        "base=%llu, next=%llu, row=%llu, "
-        "row_offset=%llu, row_count=%llu, current=%llu, next_row=%llu, "
-        "generation=%llu, observed=%llu)",
-        position, base_position, next_position, row_idx, entry.row_offset,
-        entry.row_count, reader.scan_state.current_row_index,
-        reader.scan_state.next_row_index, append_generation,
-        reader.observed_generation);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Failed to read pipeline broadcast spool chunk (position=", position,
+          ", base=", base_position, ", next=", next_position, ", row=", row_idx,
+          ", row_offset=", entry.row_offset, ", row_count=", entry.row_count,
+          ", current=", reader.scan_state.current_row_index, ", next_row=",
+          reader.scan_state.next_row_index, ", generation=", append_generation,
+          ", observed=", reader.observed_generation, ")"));
     }
     D_ASSERT(reader.scan_state.current_row_index <= row_idx);
     auto offset = row_idx - reader.scan_state.current_row_index;
@@ -359,8 +363,9 @@ struct PipelineBroadcastExchange::BufferState {
   const BatchRange& GetBatchRange(idx_t batch_sequence) const {
     if (batch_sequence < base_batch_sequence ||
         batch_sequence >= NextBatchSequence()) {
-      throw InternalException(
-        "Attempted to inspect retired pipeline broadcast batch");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Attempted to inspect retired pipeline broadcast batch"));
     }
     return batch_ranges[batch_sequence - base_batch_sequence];
   }
@@ -415,31 +420,36 @@ struct PipelineBroadcastExchange::BufferState {
     auto local_batch_index =
       producer_batch_index % PipelineBuildState::BATCH_INCREMENT;
     if (local_batch_index == 0) {
-      throw InternalException(
-        "Pipeline broadcast exchange received an uninitialized batch index");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Pipeline broadcast exchange received an uninitialized batch index"));
     }
     if (producer_pipeline_index == DConstants::INVALID_INDEX) {
       producer_pipeline_index = pipeline_index;
     } else if (pipeline_index != producer_pipeline_index) {
       if (pipeline_index < producer_pipeline_index) {
-        throw InternalException(
-          "Pipeline broadcast producer index decreased from %llu to %llu",
-          producer_pipeline_index, pipeline_index);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Pipeline broadcast producer index decreased from ",
+                  producer_pipeline_index, " to ", pipeline_index));
       }
       producer_pipeline_offset += max_local_batch_index;
       producer_pipeline_index = pipeline_index;
       max_local_batch_index = 0;
     }
     if (local_batch_index < max_local_batch_index) {
-      throw InternalException(
-        "Pipeline broadcast exchange emitted batch %llu after batch %llu",
-        local_batch_index, max_local_batch_index);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Pipeline broadcast exchange emitted batch ", local_batch_index,
+                " after batch ", max_local_batch_index));
     }
     max_local_batch_index = std::max(max_local_batch_index, local_batch_index);
     auto result = producer_pipeline_offset + local_batch_index - 1;
     if (result >= PipelineBuildState::BATCH_INCREMENT - 1) {
-      throw InternalException(
-        "Pipeline broadcast exchange exceeded the batch index range");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Pipeline broadcast exchange exceeded the batch index range"));
     }
     return result;
   }
@@ -532,9 +542,9 @@ struct PipelineBroadcastExchange::BufferState {
     D_ASSERT(position < next_position);
     if (shared_spool) {
       if (!shared_spool->HasPosition(position)) {
-        throw InternalException(
-          "Pipeline broadcast shared spool chunk was retired before it was "
-          "read");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Pipeline broadcast shared spool chunk was "
+                                "retired before it was read"));
       }
       if (!reader) {
         reader = std::make_shared<BroadcastSpoolReader>(*shared_spool);
@@ -1049,8 +1059,10 @@ SinkNextBatchType PipelineBroadcastExchangeLocalState::NextBatch(
   const InterruptState& interrupt_state) {
   auto source_min_batch_index = GetSourceMinBatchIndex(partition_info);
   if (!partition_info.batch_index.IsValid()) {
-    throw InternalException(
-      "Batch-indexed pipeline broadcast exchange received no batch index");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Batch-indexed pipeline broadcast exchange received no batch index"));
   }
   auto batch_index = partition_info.batch_index.GetIndex();
   auto max_batch_index =
@@ -1135,20 +1147,24 @@ PipelineBroadcastExchangeLocalState::GetSourcePartitionData(
     return result;
   }
   if (!partition_info.batch_index.IsValid()) {
-    throw InternalException(
-      "Batch-indexed pipeline broadcast exchange received no batch index");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Batch-indexed pipeline broadcast exchange received no batch index"));
   }
   auto batch_index = partition_info.batch_index.GetIndex();
   if (batch_index <= producer_base_batch_index) {
-    throw InternalException(
-      "Pipeline broadcast exchange received invalid producer batch index %llu",
-      batch_index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Pipeline broadcast exchange received invalid producer batch index ",
+        batch_index));
   }
   result.batch_index = batch_index - producer_base_batch_index - 1;
   if (result.batch_index >= PipelineBuildState::BATCH_INCREMENT - 2) {
-    throw InternalException(
-      "Pipeline broadcast exchange received producer batch index outside its "
-      "pipeline");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Pipeline broadcast exchange received producer "
+                            "batch index outside its pipeline"));
   }
   return result;
 }
@@ -1159,30 +1175,29 @@ optional_idx PipelineBroadcastExchangeLocalState::GetSourceMinBatchIndex(
     return optional_idx();
   }
   if (!partition_info.min_batch_index.IsValid()) {
-    throw InternalException(
-      "Batch-indexed pipeline broadcast exchange received no minimum batch "
-      "index");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Batch-indexed pipeline broadcast exchange "
+                            "received no minimum batch index"));
   }
   auto producer_min_batch_index = partition_info.min_batch_index.GetIndex();
   if (producer_min_batch_index < producer_base_batch_index) {
-    throw InternalException(
-      "Pipeline broadcast exchange received invalid producer minimum batch "
-      "index %llu",
-      producer_min_batch_index);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Pipeline broadcast exchange received invalid "
+                            "producer minimum batch index ",
+                            producer_min_batch_index));
   }
   if (partition_info.batch_index.IsValid() &&
       producer_min_batch_index > partition_info.batch_index.GetIndex()) {
-    throw InternalException(
-      "Pipeline broadcast exchange received invalid producer minimum batch "
-      "index %llu",
-      producer_min_batch_index);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Pipeline broadcast exchange received invalid "
+                            "producer minimum batch index ",
+                            producer_min_batch_index));
   }
   auto result = producer_min_batch_index - producer_base_batch_index;
   if (result >= PipelineBuildState::BATCH_INCREMENT) {
-    throw InternalException(
-      "Pipeline broadcast exchange received producer minimum batch index "
-      "outside its "
-      "pipeline");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Pipeline broadcast exchange received producer "
+                            "minimum batch index outside its pipeline"));
   }
   return optional_idx(result);
 }
@@ -1538,10 +1553,10 @@ void PipelineBroadcastExchange::Finish() {
   {
     absl::MutexLock guard(lock);
     if (active_consumers > 0 && buffer->PendingCount() > 0) {
-      throw InternalException(
-        "Finishing ordered pipeline broadcast exchange with %llu pending "
-        "chunks",
-        buffer->PendingCount());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Finishing ordered pipeline broadcast exchange with ",
+                buffer->PendingCount(), " pending chunks"));
     }
     buffer->FinishBatches();
     if (producer_state == ProducerState::ACTIVE) {
@@ -2045,8 +2060,9 @@ PipelineBroadcastExchange::GetConsumerSummaryLocked() const {
         result.materialized++;
         break;
       default:
-        throw InternalException(
-          "Unknown pipeline broadcast exchange consumer mode");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unknown pipeline broadcast exchange consumer mode"));
     }
   }
   return result;
@@ -2213,8 +2229,9 @@ void PipelineBroadcastExchange::LogTransitions(
         case ExchangeLogEvent::CONSUMER_UNREGISTERED:
           return "ConsumerUnregistered";
         default:
-          throw InternalException(
-            "Unknown pipeline broadcast exchange log event");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unknown pipeline broadcast exchange log event"));
       }
     }();
     DUCKDB_LOG(context, PhysicalOperatorLogType, *log_operator,

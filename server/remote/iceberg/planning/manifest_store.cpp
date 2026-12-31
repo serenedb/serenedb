@@ -15,6 +15,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/single_attempt.hpp"
@@ -201,9 +203,10 @@ void IcebergManifestStore::LoadManifestList() {
               std::move(manifest_list_entry));
             break;
           default:
-            throw NotImplementedException(
-              "IcebergManifestContentType: %d",
-              static_cast<uint8_t>(manifest_list_entry.file.content));
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("IcebergManifestContentType: ",
+                      static_cast<int>(manifest_list_entry.file.content)));
         }
       }
       sequence_number++;
@@ -294,8 +297,9 @@ void IcebergManifestStore::ReadDeleteManifests(
       committed_manifest_count + transaction_delete_manifests.size();
     for (auto manifest_idx : manifest_indexes) {
       if (manifest_idx >= total_manifest_count) {
-        throw InternalException(
-          "Selected delete manifest index %llu is out of bounds", manifest_idx);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Selected delete manifest index ", manifest_idx,
+                                " is out of bounds"));
       }
       if (manifest_idx >= committed_manifest_count) {
         continue;
@@ -391,16 +395,18 @@ std::vector<IcebergDeleteFileReference> IcebergManifestStore::GetDeleteFiles(
     committed_manifest_count + transaction_delete_manifests.size();
   for (auto manifest_idx : manifest_indexes) {
     if (manifest_idx >= total_manifest_count) {
-      throw InternalException(
-        "Selected delete manifest index %llu is out of bounds", manifest_idx);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Selected delete manifest index ", manifest_idx,
+                              " is out of bounds"));
     }
     auto& manifest_list_entry =
       manifest_idx < committed_manifest_count
         ? committed_delete_manifests[manifest_idx]
         : transaction_delete_manifests[manifest_idx - committed_manifest_count];
     if (!manifest_list_entry.HasManifestEntries()) {
-      throw InternalException("Selected delete manifest %llu was not loaded",
-                              manifest_idx);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Selected delete manifest ", manifest_idx, " was not loaded"));
     }
     auto& manifest_entries = manifest_list_entry.GetManifestEntries();
     for (idx_t entry_idx = 0; entry_idx < manifest_entries.size();

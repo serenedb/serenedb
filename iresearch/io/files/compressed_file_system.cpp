@@ -18,6 +18,10 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
@@ -75,8 +79,9 @@ void FileStreamDecoder::Start(const FileCompressionType& type,
   if (type.IsCompressed()) {
     auto fs = codecs.GetCompressedFileSystem(type, {});
     if (!fs) {
-      throw NotImplementedException("Unsupported stream compression: %s",
-                                    type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unsupported stream compression: ", type.ToString()));
     }
     Start(*fs);
   }
@@ -112,11 +117,12 @@ idx_t FileStreamDecoder::Decode(std::string_view& input,
   std::string error;
   if (!decoder->Decode(in, left, out, room, error)) {
     if (error == "incorrect header check") {
-      throw IOException("Input is not a %s stream: %s", name,
-                        std::string(path));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Input is not a ", name, " stream: ", path));
     }
-    throw IOException("Failed to decode %s stream %s: %s", name,
-                      std::string(path), error);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Failed to decode ", name, " stream ", path, ": ", error));
   }
   bytes.remove_prefix(bytes.size() - left);
   drain = room == 0;
@@ -128,11 +134,12 @@ std::string_view FileStreamDecoder::Finish() const {
     return Detecting() ? std::string_view(prefix, size) : std::string_view{};
   }
   if (!decoder->Started()) {
-    throw IOException("Input is not a %s stream: %s", name, std::string(path));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Input is not a ", name, " stream: ", path));
   }
   if (decoder->InStream()) {
-    throw IOException("Unexpected end of %s stream: %s", name,
-                      std::string(path));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Unexpected end of ", name, " stream: ", path));
   }
   return {};
 }
@@ -195,8 +202,8 @@ void PieceCompressor::Compress(const_data_ptr_t data, idx_t size,
 }
 
 BlockCodec CompressedFileSystem::GetStreamCodec() const {
-  throw NotImplementedException("%s does not support stream decompression",
-                                GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), " does not support stream decompression"));
 }
 
 std::unique_ptr<PiecedFile> CreatePiecedFile(
@@ -244,12 +251,12 @@ CompressedFile::~CompressedFile() {
   } catch (std::exception& ex) {
     if (child_handle) {
       // FIXME: Make any log context available here.
-      ErrorData data(ex);
       try {
         if (const auto& logger = child_handle->logger) {
-          DUCKDB_LOG_ERROR(logger,
-                           absl::StrCat("CompressedFile::~CompressedFile()\t\t",
-                                        data.Message()));
+          DUCKDB_LOG_ERROR(
+            logger,
+            absl::StrCat("CompressedFile::~CompressedFile()\t\t",
+                         irs::pg::FullMessage(irs::pg::ToSqlError(ex))));
         }
       } catch (...) {  // NOLINT
       }
@@ -268,8 +275,9 @@ void CompressedFile::Initialize(QueryContext context, bool write) {
   if (write) {
     pieced = compressed_fs.CreatePieces(std::nullopt);
     if (!pieced) {
-      throw NotImplementedException(
-        "Writing is not supported for compressed file \"%s\"", path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Writing is not supported for compressed file \"", path, "\""));
     }
     compressor = pieced->CreateCompressor();
     auto head = pieced->Head();

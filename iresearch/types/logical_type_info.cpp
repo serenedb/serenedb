@@ -17,6 +17,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/iterative_delete.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -206,8 +208,9 @@ PhysicalType EnumTypeInfo::DictType(idx_t size) {
   } else if (size <= std::numeric_limits<uint32_t>::max()) {
     return PhysicalType::UINT32;
   } else {
-    throw InternalException(absl::StrCat("Enum size must be lower than ",
-                                         std::numeric_limits<uint32_t>::max()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("Enum size must be lower than ",
+                            std::numeric_limits<uint32_t>::max()));
   }
 }
 
@@ -338,7 +341,8 @@ IntegerLiteralTypeInfo::IntegerLiteralTypeInfo(Value constant_value_p)
   : LogicalTypeInfo(LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO),
     constant_value(std::move(constant_value_p)) {
   if (constant_value.IsNull()) {
-    throw InternalException("Integer literal cannot be NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Integer literal cannot be NULL"));
   }
 }
 

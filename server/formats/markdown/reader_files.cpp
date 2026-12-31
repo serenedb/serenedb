@@ -18,8 +18,11 @@
 #include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/file_readers.hpp"
 #include "server/formats/markdown/reader.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -39,15 +42,15 @@ std::optional<bool> ListedDirectory(const OpenFileInfo& file) {
 
 template<auto Probe>
 std::optional<bool> ExistsIfSupported(FileSystem& fs, const std::string& path) {
-  ErrorData error;
+  irs::pg::SqlErrorData error;
   const auto status = (fs.*Probe)(path, nullptr, &error);
-  if (!error.HasError()) {
+  if (!error.errcode) {
     return status == FileExistence::EXISTS;
   }
-  if (error.Type() == ExceptionType::NOT_IMPLEMENTED) {
+  if (error.errcode == ERRCODE_FEATURE_NOT_SUPPORTED) {
     return std::nullopt;
   }
-  error.Throw();
+  irs::ThrowSqlError(std::move(error));
 }
 
 }  // namespace
@@ -104,11 +107,14 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
       return;
     } else if (markdown_path.contains("://") &&
                !markdown_path.starts_with("file://")) {
-      throw InvalidInputException(
-        "Remote file does not exist or is not accessible: %s", markdown_path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FILE),
+        ERR_MSG("Remote file does not exist or is not accessible: ",
+                markdown_path));
     } else {
-      throw InvalidInputException("File or directory does not exist: %s",
-                                  markdown_path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FILE),
+        ERR_MSG("File or directory does not exist: ", markdown_path));
     }
   };
 
@@ -130,8 +136,8 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
                       kMarkdownExtensions) &&
         file.path != "/dev/stdin") {
       if (!ignore_errors) {
-        throw InvalidInputException("File is not a markdown file: %s",
-                                    file.path);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("File is not a markdown file: ", file.path));
       }
       context.WarnUser(
         absl::StrCat("Skipped ", file.path, ", it is not a markdown file"));
@@ -142,7 +148,8 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
           .value_or(true)) {
       markdown_files.push_back(std::move(file));
     } else if (!ignore_errors) {
-      throw InvalidInputException("File does not exist: %s", file.path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                      ERR_MSG("File does not exist: ", file.path));
     } else {
       context.WarnUser(
         absl::StrCat("Skipped ", file.path, ", it does not exist"));
@@ -165,7 +172,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(
     if (!fs.HasGlob(pattern)) {
       return result;
     }
-  } catch (const NotImplementedException&) {
+  } catch (const irs::FeatureNotSupported&) {
     return result;
   }
 
@@ -183,7 +190,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(
         result.push_back(std::move(file));
       }
     }
-  } catch (const NotImplementedException&) {
+  } catch (const irs::FeatureNotSupported&) {
     // No glob support
   }
   absl::c_sort(result);
@@ -210,7 +217,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(
   auto memory = source->Memory();
   const std::string_view content(memory.data, size);
   if (!Value::StringIsValid(content.data(), content.size())) {
-    throw ErrorManager::InvalidUnicodeError(content, "markdown file");
+    irs::utf8_utils::ThrowInvalid(content, "markdown file");
   }
 
   // Normalize content if requested

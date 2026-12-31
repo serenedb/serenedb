@@ -22,6 +22,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -266,8 +268,9 @@ std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(
 FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes,
                                               const idx_t location) {
   if (!CanSeek()) {
-    throw IOException("Positional read requires a seekable file: %s",
-                      path.path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Positional read requires a seekable file: ", path.path));
   }
   if (nr_bytes == 0) {
     return FileBufferHandleGroup();
@@ -401,7 +404,8 @@ void CachingFileHandle::RecordReadThroughput(double total_seconds,
 
 void CachingFileHandle::Seek(idx_t location) {
   if (!CanSeek()) {
-    throw IOException("Cannot seek in file: %s", path.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cannot seek in file: ", path.path));
   }
   position = location;
   std::shared_ptr<FileHandle> handle;

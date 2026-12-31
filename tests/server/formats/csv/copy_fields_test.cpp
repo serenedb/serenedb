@@ -40,7 +40,6 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/copy/from.hpp"
@@ -541,7 +540,7 @@ std::string ErrorOf(auto&& fn) {
   try {
     fn();
   } catch (const std::exception& ex) {
-    return duckdb::ErrorData{ex}.RawMessage();
+    return ex.what();
   }
   return "no error";
 }

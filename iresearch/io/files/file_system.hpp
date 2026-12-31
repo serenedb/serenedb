@@ -29,8 +29,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -459,7 +458,7 @@ class FileSystem {
   //! Check if a directory exists
   virtual FileExistence TryDirectoryExists(
     const std::string& directory, optional_ptr<FileOpener> opener = nullptr,
-    optional_ptr<ErrorData> error = nullptr);
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr);
   bool DirectoryExists(const std::string& directory,
                        optional_ptr<FileOpener> opener = nullptr);
   //! Create a directory if it does not exist
@@ -500,13 +499,13 @@ class FileSystem {
   virtual void CopyFile(const std::string& source, const std::string& target,
                         optional_ptr<FileOpener> opener = nullptr);
   //! Check if a file exists
-  virtual FileExistence TryFileExists(const std::string& filename,
-                                      optional_ptr<FileOpener> opener = nullptr,
-                                      optional_ptr<ErrorData> error = nullptr);
+  virtual FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener = nullptr,
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr);
   bool FileExists(const std::string& filename,
                   optional_ptr<FileOpener> opener = nullptr);
-  static FileExistence ClassifyExistenceFailure(const std::exception& ex,
-                                                optional_ptr<ErrorData> error);
+  static FileExistence ClassifyExistenceFailure(
+    const std::exception& ex, optional_ptr<irs::pg::SqlErrorData> error);
   //! Check if path is a pipe or character device
   virtual bool IsPipe(const std::string& filename,
                       optional_ptr<FileOpener> opener = nullptr);

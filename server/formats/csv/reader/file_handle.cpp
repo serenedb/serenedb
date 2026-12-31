@@ -14,7 +14,9 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/files/compressed_file_system.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/formats/copy/options.hpp"
@@ -104,16 +106,11 @@ idx_t CSVFileHandle::Read(void* buffer, idx_t nr_bytes) {
     try {
       bytes_read =
         encoder.Encode(*file_handle, static_cast<char*>(buffer), nr_bytes);
-    } catch (const InvalidInputException& ex) {
-      const ErrorData error(ex);
-      const auto reason = error.ExtraInfo().find("encoding_error");
-      if (reason == error.ExtraInfo().end()) {
-        throw;
-      }
-      ThrowCopyError("22021",
+    } catch (const irs::CharacterNotInRepertoire& error) {
+      ThrowCopyError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
                      absl::StrCat("invalid byte sequence for encoding \"",
                                   CopyEncodingTitle(encoder.encoding_name),
-                                  "\": ", reason->second));
+                                  "\": ", error.Error().errdetail));
     }
   }
   if (!finished) {

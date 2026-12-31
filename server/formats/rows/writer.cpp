@@ -25,6 +25,7 @@
 #include <cstring>
 #include <limits>
 
+#include "iresearch/types/text/value_text.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -316,34 +317,6 @@ void TextRows::Measure(std::span<const TextColumn> columns, idx_t begin_p,
 
 namespace {
 
-void WriteAffix(char** cursors, idx_t rows, std::string_view text) {
-  switch (text.size()) {
-    case 0:
-      return;
-    case 1: {
-      const char byte = text[0];
-      for (idx_t i = 0; i < rows; i++) {
-        *cursors[i]++ = byte;
-      }
-      return;
-    }
-    case 2: {
-      char pair[2];
-      memcpy(pair, text.data(), 2);
-      for (idx_t i = 0; i < rows; i++) {
-        memcpy(cursors[i], pair, 2);
-        cursors[i] += 2;
-      }
-      return;
-    }
-    default:
-      for (idx_t i = 0; i < rows; i++) {
-        memcpy(cursors[i], text.data(), text.size());
-        cursors[i] += text.size();
-      }
-  }
-}
-
 void WriteTag(char*& cursor, char tag, idx_t row_size) {
   cursor[0] = tag;
   absl::big_endian::Store32(cursor + 1, NumericCast<uint32_t>(row_size - 1));
@@ -436,12 +409,12 @@ void TextRows::WriteRows(std::span<const TextColumn> columns,
       WriteFieldCount(cursors[i], fields);
     }
   }
-  WriteAffix(cursors.data() + from, rows - from, shape.before);
+  value_text::WriteAffix(cursors.data() + from, rows - from, shape.before);
   for (idx_t column = 0; column < columns.size(); column++) {
     if (column > 0) {
-      WriteAffix(cursors.data(), rows, shape.delimiter);
+      value_text::WriteAffix(cursors.data(), rows, shape.delimiter);
     }
-    WriteAffix(cursors.data(), rows, columns[column].prefix);
+    value_text::WriteAffix(cursors.data(), rows, columns[column].prefix);
     if (columns[column].framed) {
       WriteFieldLengths(cursors.data(), rows,
                         field_sizes.data() + column * count + first,
@@ -449,7 +422,7 @@ void TextRows::WriteRows(std::span<const TextColumn> columns,
     }
     columns[column].write(columns[column], begin + first, rows, cursors.data());
   }
-  WriteAffix(cursors.data(), rows, shape.after);
+  value_text::WriteAffix(cursors.data(), rows, shape.after);
 }
 
 TextColumn TextNestedColumn::Bind(const std::vector<TextColumn>& members_p,

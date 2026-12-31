@@ -1,0 +1,62 @@
+query
+SELECT bool_and(list_bool_and([*COLUMNS(*)])) AS same FROM (
+	SELECT MAP {'k': COLUMNS(*)}::VARCHAR = MAP {'k': COLUMNS(*)::VARCHAR}::VARCHAR FROM (
+		SELECT COLUMNS(lambda c: NOT regexp_matches(c, 'array|struct|map|union|tuple')) FROM test_all_types()));
+----
+same
+t
+
+
+statement ok
+CREATE TABLE map_rows(id INTEGER, i MAP(VARCHAR, INTEGER), d MAP(VARCHAR, DATE), b MAP(VARCHAR, BOOLEAN), s MAP(VARCHAR, VARCHAR), k MAP(INTEGER, DOUBLE));
+
+statement ok
+INSERT INTO map_rows VALUES (1, MAP {'a': 1, 'b c': NULL, 'it''s': -3}, MAP {'': '2024-01-02'::DATE, 'null': '0044-03-15 (BC)'::DATE}, MAP {' x': true, 'back\slash': false}, MAP {'a': 'b', '=': 'c=d', 'e': NULL}, MAP {1: 0.5::DOUBLE, -2: NULL});
+
+statement ok
+INSERT INTO map_rows VALUES (2, MAP {}, MAP {}, MAP {}, MAP {}, MAP {});
+
+statement ok
+INSERT INTO map_rows VALUES (3, NULL, NULL, NULL, NULL, NULL);
+
+query
+SELECT id, i::VARCHAR AS i, d::VARCHAR AS d, b::VARCHAR AS b, s::VARCHAR AS s, k::VARCHAR AS k FROM map_rows ORDER BY id;
+----
+id	i	d	b	s	k
+1	{a=1, b c=NULL, 'it\\'s'=-3}	{''=2024-01-02, 'null'='0044-03-15 (BC)'}	{' x'=true, 'back\\\\slash'=false}	{a=b, '='='c=d', e=NULL}	{1=0.5, -2=NULL}
+2	{}	{}	{}	{}	{}
+3	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, i::VARCHAR AS i, s::VARCHAR AS s FROM map_rows WHERE id <> 2 ORDER BY id DESC;
+----
+id	i	s
+3	NULL	NULL
+1	{a=1, b c=NULL, 'it\\'s'=-3}	{a=b, '='='c=d', e=NULL}
+
+
+query
+SELECT i, {'m': MAP {'a': 1, 'b': NULL}, 'i': i}::VARCHAR AS s FROM range(3) r(i) ORDER BY i;
+----
+i	s
+0	{'m': {a=1, b=NULL}, 'i': 0}
+1	{'m': {a=1, b=NULL}, 'i': 1}
+2	{'m': {a=1, b=NULL}, 'i': 2}
+
+
+statement ok
+CREATE TABLE many_maps AS SELECT i % 100 AS g, map(list('it''s the key number ' || i ORDER BY i), list(CASE WHEN i % 7 = 0 THEN NULL ELSE i END ORDER BY i)) AS m FROM range(5000) r(i) GROUP BY i % 100;
+
+query
+SELECT count(*) AS maps, count(*) FILTER (WHERE m::VARCHAR = m::MAP(VARCHAR, VARCHAR)::VARCHAR) AS same FROM many_maps;
+----
+maps	same
+100	100
+
+
+query
+SELECT m::VARCHAR = m::MAP(VARCHAR, VARCHAR)::VARCHAR AS same FROM (SELECT map(list(i::VARCHAR ORDER BY i), list(i ORDER BY i)) AS m FROM range(50000) r(i));
+----
+same
+t

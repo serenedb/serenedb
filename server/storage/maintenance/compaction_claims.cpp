@@ -29,7 +29,8 @@
 namespace sdb::search {
 namespace {
 
-void KeepOneMerge(irs::Compaction& candidates) {
+void KeepOneMerge(irs::Compaction& candidates,
+                  CompactionClaims::GainsAlone gains_alone) {
   if (candidates.empty()) {
     return;
   }
@@ -44,8 +45,8 @@ void KeepOneMerge(irs::Compaction& candidates) {
     return candidate != least && fits(least->LiveDocs(), candidate);
   };
   if (absl::c_none_of(candidates, fits_another)) {
-    std::erase_if(candidates, [](const irs::SegmentView* candidate) {
-      return !candidate->HasChanges();
+    std::erase_if(candidates, [&](const irs::SegmentView* candidate) {
+      return !gains_alone(*candidate);
     });
     candidates.resize(std::min<size_t>(candidates.size(), 1));
     return;
@@ -120,7 +121,8 @@ bool CompactionClaims::AnyClaimed(std::span<const irs::SegmentView> segments,
 
 auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
                               std::span<const irs::SegmentView> segments,
-                              size_t inputs_max, Wanted wanted) -> Claim {
+                              size_t inputs_max, Wanted wanted,
+                              GainsAlone gains_alone) -> Claim {
   absl::MutexLock lock{&_mutex};
   irs::CompactingSegments unavailable = _segments;
   for (size_t i = 0; i != segments.size(); ++i) {
@@ -130,7 +132,7 @@ auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
   }
   irs::Compaction candidates;
   policy(candidates, segments, unavailable);
-  KeepOneMerge(candidates);
+  KeepOneMerge(candidates, gains_alone);
   if (candidates.size() > inputs_max) {
     candidates.resize(inputs_max);
   }

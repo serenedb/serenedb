@@ -368,6 +368,92 @@ TEST_F(RelatedColumnsTest, ColumnsOfDifferentTypesWithTheSameBytesReadBack) {
   }
 }
 
+Value NumberOf(const LogicalType& type, int64_t value) {
+  return type.id() == duckdb::LogicalTypeId::DECIMAL
+           ? Value::DECIMAL(value, 18, 2)
+           : Value::BIGINT(value).DefaultCastAs(type);
+}
+
+TEST_F(RelatedColumnsTest, NumbersNearAnotherColumnReadBack) {
+  struct Kind {
+    LogicalType type;
+    int64_t least;
+    int64_t most;
+  };
+  const std::vector<Kind> kinds{
+    {LogicalType::SMALLINT, -15000, 15000},
+    {LogicalType::USMALLINT, 0, 30000},
+    {LogicalType::INTEGER, -900000000, 900000000},
+    {LogicalType::UINTEGER, 0, 3000000000},
+    {LogicalType::BIGINT, -4000000000000000000, 4000000000000000000},
+    {LogicalType::UBIGINT, 0, 8000000000000000000},
+    {LogicalType::DECIMAL(18, 2), -99999999999999999, 99999999999999999},
+  };
+  for (const auto& source : kinds) {
+    for (const auto& near : kinds) {
+      const int64_t least = std::max(source.least, near.least);
+      const auto most =
+        static_cast<uint64_t>(std::min(source.most, near.most) - least);
+      const auto at = [&](uint64_t row) {
+        return least + 1000 + static_cast<int64_t>(Mix(row) % (most - 2000));
+      };
+      const auto apart = [](uint64_t row) {
+        return static_cast<int64_t>(Mix(row + 1) % 50);
+      };
+      Table table{
+        {"source", source.type,
+         RowsOf(kAllRows,
+                [&](uint64_t row) { return NumberOf(source.type, at(row)); })},
+        {"above it", near.type,
+         RowsOf(kAllRows,
+                [&](uint64_t row) {
+                  return NumberOf(near.type, at(row) + apart(row));
+                })},
+        {"around it, with nulls", near.type,
+         RowsOf(kAllRows,
+                [&](uint64_t row) {
+                  return Mix(row + 2) % 9 == 0
+                           ? Value{near.type}
+                           : NumberOf(near.type, at(row) + apart(row) - 25);
+                })},
+        {"now and then far from it", near.type,
+         RowsOf(kAllRows,
+                [&](uint64_t row) {
+                  return NumberOf(near.type, Mix(row + 3) % 50 == 0
+                                               ? at(row + 7)
+                                               : at(row) - apart(row));
+                })},
+      };
+      for (const auto compression : kCompressions) {
+        for (const bool source_has_nulls : {false, true}) {
+          SCOPED_TRACE(absl::StrCat(near.type.ToString(), " near ",
+                                    source.type.ToString(),
+                                    source_has_nulls ? " with nulls, " : ", ",
+                                    magic_enum::enum_name(compression)));
+          auto written = table;
+          if (source_has_nulls) {
+            for (uint64_t row = 0; row != kAllRows; ++row) {
+              if (Mix(row + 4) % 10 == 0) {
+                written.front().rows[row] = Value{source.type};
+              }
+            }
+          }
+          Compress(written, compression);
+          tests::IndexDir dir{TestEnv::MemoryRoot()};
+          WriteTable(dir, kSeg, written);
+          irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
+          if (compression == Compression::Compact && !source_has_nulls) {
+            EXPECT_LT(2, DependentOf(reader, written));
+          }
+          ASSERT_NO_FATAL_FAILURE(CheckTable(
+            reader, written,
+            compression == Compression::Compact && source.type == near.type));
+        }
+      }
+    }
+  }
+}
+
 TEST_F(RelatedColumnsTest, ADependencyThatEndsInsideARowGroupLosesNothing) {
   for (const auto& source : Sources()) {
     for (const uint64_t percent : {99, 94, 88, 85, 80, 50, 10}) {

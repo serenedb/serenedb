@@ -48,7 +48,7 @@ namespace irs::encoding {
 namespace {
 
 inline constexpr unsigned kDeepest = 4;
-inline constexpr double kMissed = 1.2;
+inline constexpr double kMissed = 1.1;
 inline constexpr double kLeastGain = 1.03;
 
 constexpr uint32_t Bit(NumberKind kind) noexcept {
@@ -212,11 +212,37 @@ bool IsLine(std::span<const U> values, const Facts<U>& facts) noexcept {
   return true;
 }
 
-template<typename U>
-Sample SampleOf(std::span<const U> values, const Facts<U>& facts,
-                size_t pieces) {
+struct Drawn {
   Sample sample;
-  const size_t blocks = facts.least.size();
+  Outlook outlook;
+};
+
+template<typename U>
+Drawn Draw(std::span<const U> values, const Facts<U>& facts, size_t pieces) {
+  Drawn drawn{.outlook = {.type_bits = 8 * sizeof(U)}};
+  auto& sample = drawn.sample;
+  std::vector<uint32_t> busy;
+  size_t rows = 0;
+  size_t changes = 0;
+  for (size_t block = 0; block != facts.least.size(); ++block) {
+    if (facts.least[block] != facts.most[block]) {
+      busy.push_back(static_cast<uint32_t>(block));
+      rows += RowsOf(block, values.size());
+      changes += facts.changes_in[block];
+    }
+  }
+  if (busy.empty()) {
+    busy.resize(facts.least.size());
+    absl::c_iota(busy, 0U);
+    rows = values.size();
+    changes = facts.changes;
+  }
+  drawn.outlook.size = rows;
+  drawn.outlook.changes =
+    static_cast<double>(changes) / static_cast<double>(rows);
+  sample.idle =
+    static_cast<double>(values.size() - rows) / static_cast<double>(rows);
+  const size_t blocks = busy.size();
   const auto take = [&](size_t block) {
     const auto part =
       values.subspan(block * kBlockRows, RowsOf(block, values.size()));
@@ -224,27 +250,23 @@ Sample SampleOf(std::span<const U> values, const Facts<U>& facts,
     sample.ends.push_back(static_cast<uint32_t>(sample.values.size()));
   };
   if (blocks <= pieces) {
-    for (size_t block = 0; block != blocks; ++block) {
-      take(block);
-    }
-    return sample;
+    absl::c_for_each(busy, take);
+    return drawn;
   }
-  std::vector<uint32_t> order(blocks);
-  absl::c_iota(order, 0U);
-  absl::c_stable_sort(order, [&](uint32_t a, uint32_t b) {
+  absl::c_stable_sort(busy, [&](uint32_t a, uint32_t b) {
     return facts.changes_in[a] < facts.changes_in[b];
   });
   std::vector<uint32_t> chosen(pieces);
   for (size_t i = 0; i != pieces; ++i) {
-    chosen[i] = order[(2 * i + 1) * blocks / (2 * pieces)];
+    chosen[i] = busy[(2 * i + 1) * blocks / (2 * pieces)];
   }
   absl::c_sort(chosen);
   for (const uint32_t block : chosen) {
     take(block);
   }
-  sample.share = static_cast<double>(sample.values.size()) /
-                 static_cast<double>(values.size());
-  return sample;
+  sample.share =
+    static_cast<double>(sample.values.size()) / static_cast<double>(rows);
+  return drawn;
 }
 
 using ClassCounts = std::array<uint16_t, kMostBins>;
@@ -393,42 +415,106 @@ class BlockEntries {
   std::array<uint16_t, kSlots> _slots;
 };
 
-struct Outside {
-  std::vector<uint32_t> rows;
-  std::vector<uint64_t> highs;
+class Outside {
+ public:
+  bool Empty() const noexcept { return _rows.empty(); }
+
+  size_t Size() const noexcept { return _rows.size(); }
 
   template<typename U>
-  void Add(const U* rests, size_t first, size_t count, unsigned bits) {
-    const size_t before = rows.size();
-    rows.resize(before + count);
-    highs.resize(before + count);
-    auto* const to_rows = rows.data() + before;
-    auto* const to_highs = highs.data() + before;
+  void Add(const U* rests, size_t first, size_t count,
+           const PackedRange<U>& range) {
+    const unsigned bits = range.width.bits;
+    const uint64_t below = ~uint64_t{0} << (8 * sizeof(U) - bits - 1) << 1;
+    const size_t before = _rows.size();
+    _rows.resize(before + count);
+    _highs.resize(before + count);
+    auto* const to_rows = _rows.data() + before;
+    auto* const to_highs = _highs.data() + before;
     size_t found = 0;
     for (size_t i = 0; i != count; ++i) {
       const uint64_t high = uint64_t{rests[i]} >> bits;
       to_rows[found] = static_cast<uint32_t>(first + i);
-      to_highs[found] = high;
+      to_highs[found] = rests[i] > range.most ? high | below : high;
       found += high != 0 ? 1 : 0;
     }
-    rows.resize(before + found);
-    highs.resize(before + found);
+    _rows.resize(before + found);
+    _highs.resize(before + found);
+  }
+
+  void Finish(size_t size) {
+    if (_rows.empty()) {
+      return;
+    }
+    _least = *absl::c_min_element(_highs, [](uint64_t a, uint64_t b) {
+      return static_cast<int64_t>(a) < static_cast<int64_t>(b);
+    });
+    for (auto& high : _highs) {
+      high -= _least;
+    }
+    _ends.resize(BlocksOf(size) + 1);
+    ForEachBlock([&](size_t block, std::span<const uint64_t> highs) {
+      uint64_t any = 0;
+      for (const uint64_t high : highs) {
+        any |= high;
+      }
+      _ends[block + 1] = _ends[block] + highs.size() * WidthOf(any);
+    });
+  }
+
+  size_t Bytes(size_t size) const {
+    return _rows.empty() ? 0
+                         : RowSetBytes(_rows, size) + PackedLineBytes(_ends) +
+                             (_ends.back() + 7) / 8;
   }
 
   void Write(size_t size, Buffer& out) const {
-    if (!rows.empty()) {
-      WriteRowSet(rows, size, out);
-      WritePackedLine(highs, out);
+    if (_rows.empty()) {
+      return;
+    }
+    WriteRowSet(_rows, size, out);
+    PutVar(out, _least << 1 ^ (_least >> 63 != 0 ? ~uint64_t{0} : 0));
+    WritePackedLine(_ends, out);
+    const size_t begin = out.size();
+    out.resize(begin + _ends.back() / 8 + 16);
+    BitSink sink{out.data() + begin, 0};
+    ForEachBlock([&](size_t block, std::span<const uint64_t> highs) {
+      if (highs.empty()) {
+        return;
+      }
+      const auto width =
+        static_cast<unsigned>((_ends[block + 1] - _ends[block]) / highs.size());
+      for (const uint64_t high : highs) {
+        sink.Put(high, width);
+      }
+    });
+    out.resize(begin + (_ends.back() + 7) / 8);
+  }
+
+ private:
+  template<typename F>
+  void ForEachBlock(F&& f) const {
+    size_t at = 0;
+    for (size_t block = 0; block + 1 != _ends.size(); ++block) {
+      const size_t from = at;
+      while (at != _rows.size() && _rows[at] / kBlockRows == block) {
+        ++at;
+      }
+      f(block, std::span{_highs}.subspan(from, at - from));
     }
   }
+
+  std::vector<uint32_t> _rows;
+  std::vector<uint64_t> _highs;
+  std::vector<uint64_t> _ends;
+  uint64_t _least = 0;
 };
 
 template<typename U>
-unsigned WidthFor(const U* rests, size_t rows, unsigned top) noexcept {
-  return BestWidth(
-           rests, rows, top,
-           [&](size_t outside) { return 8.0 * ShapeOf(outside, rows).bytes; })
-    .bits;
+PackedRange<U> RangeFor(U* rests, size_t rows, U most) noexcept {
+  return BestRange(rests, rows, most, [&](size_t outside) {
+    return 8.0 * ShapeOf(outside, rows).bytes;
+  });
 }
 
 template<typename W>
@@ -550,19 +636,13 @@ struct NumberWriter::State {
     }
     auto inner = config;
     inner.off |= off;
-    const Outlook outlook{
-      .size = values.size(),
-      .changes =
-        static_cast<double>(facts.changes) / static_cast<double>(values.size()),
-      .type_bits = 8 * sizeof(U),
-      .floats = input.floats,
-      .dense = input.dense,
-    };
-    const auto options = Estimate(
-      SampleOf(values, facts, config.sampled_blocks), outlook, inner, depth);
+    auto drawn = Draw(values, facts, config.sampled_blocks);
+    drawn.outlook.floats = input.floats;
+    drawn.outlook.dense = input.dense;
+    const auto options = Estimate(drawn.sample, drawn.outlook, inner, depth);
     return config.looks_twice && depth == kDeepest
              ? WriteBest(input, facts, options, off, out)
-             : WriteAs(input, facts, options.front(), depth, off, out);
+             : WriteAs(input, facts, options, depth, off, out);
   }
 
   template<typename U>
@@ -576,18 +656,19 @@ struct NumberWriter::State {
               written.nanos / config.bit_price) /
              n;
     };
-    auto best = WriteAs(input, facts, options.front(), kDeepest, off, out);
+    auto best = WriteAs(input, facts, options.first(1), kDeepest, off, out);
     double least = score(best);
     if (least < options.front().Score(config.bit_price) * kMissed) {
       return best;
     }
-    for (const auto& option : options.subspan(1)) {
-      if (option.Score(config.bit_price) * kLeastGain >= least) {
+    for (size_t i = 1; i != options.size(); ++i) {
+      if (options[i].Score(config.bit_price) * kLeastGain >= least) {
         break;
       }
       const Buffer kept(out.begin() + static_cast<ptrdiff_t>(begin), out.end());
       out.resize(begin);
-      const auto written = WriteAs(input, facts, option, kDeepest, off, out);
+      const auto written =
+        WriteAs(input, facts, options.subspan(i, 1), kDeepest, off, out);
       if (const double found = score(written); found < least) {
         least = found;
         best = written;
@@ -601,16 +682,44 @@ struct NumberWriter::State {
 
   template<typename U>
   Written WriteAs(const NumberInput<U>& input, const Facts<U>& facts,
-                  const Option& option, unsigned depth, uint32_t off,
+                  std::span<const Option> options, unsigned depth, uint32_t off,
                   Buffer& out) {
+    const auto n = static_cast<double>(input.values.size());
+    const auto fits = [&](double bits) {
+      return options.size() == 1 ||
+             bits / n + options[0].nanos / config.bit_price <=
+               options[1].Score(config.bit_price) * kLeastGain;
+    };
+    const auto note = [&](size_t begin) {
+      if (traced) {
+        absl::StrAppendFormat(
+          &trace, "[%.2f/%.2f]", options[0].bits,
+          8.0 * static_cast<double>(out.size() - begin) / n);
+      }
+    };
     const size_t begin = out.size();
-    const auto written = WriteOption(input, facts, option, depth, off, out);
-    if (traced) {
-      const auto n = static_cast<double>(input.values.size());
-      absl::StrAppendFormat(&trace, "[%.2f/%.2f]", option.bits,
-                            8.0 * static_cast<double>(out.size() - begin) / n);
+    for (;; options = options.subspan(1)) {
+      if (options[0].kind == NumberKind::Delta) {
+        const auto plan = PlanDelta(input.values, facts);
+        if (fits(plan.Bits(input.values.size()))) {
+          const auto written = WriteDelta(input.values, plan, out);
+          note(begin);
+          return written;
+        }
+      } else if (options[0].kind == NumberKind::Packed) {
+        const auto plan = PlanPacked(input.values, facts);
+        if (fits(plan.Bits(input.values.size()))) {
+          const auto written = WritePacked(input.values, plan, out);
+          note(begin);
+          return written;
+        }
+      } else {
+        const auto written =
+          WriteOption(input, facts, options[0], depth, off, out);
+        note(begin);
+        return written;
+      }
     }
-    return written;
   }
 
   template<typename U>
@@ -618,8 +727,6 @@ struct NumberWriter::State {
                       const Option& option, unsigned depth, uint32_t off,
                       Buffer& out) {
     switch (option.kind) {
-      case NumberKind::Delta:
-        return WriteDelta(input.values, facts, out);
       case NumberKind::Bins:
         return WriteBins<false>(input, facts, option.based, out);
       case NumberKind::DeltaBins:
@@ -648,8 +755,9 @@ struct NumberWriter::State {
         [[fallthrough]];
       case NumberKind::Line:
       case NumberKind::Packed:
+      case NumberKind::Delta:
       case NumberKind::Elsewhere:
-        return WritePacked(input.values, facts, out);
+        break;
     }
     SDB_UNREACHABLE();
   }
@@ -664,35 +772,64 @@ struct NumberWriter::State {
     Note("line");
   }
 
-  template<typename U>
-  Written WritePacked(std::span<const U> values, const Facts<U>& facts,
-                      Buffer& out) {
-    const size_t blocks = facts.least.size();
-    std::vector<uint64_t> offsets(blocks + 1);
-    std::vector<uint64_t> bases(facts.least.begin(), facts.least.end());
+  struct PackedPlan {
+    std::vector<uint64_t> offsets;
+    std::vector<uint64_t> bases;
     Outside outside;
     unsigned widest = 0;
+
+    explicit PackedPlan(size_t blocks) : offsets(blocks + 1), bases(blocks) {}
+
+    double Bits(size_t rows) const {
+      const size_t last = bases.size() - 1;
+      const auto bits =
+        static_cast<unsigned>(offsets[last + 1] - offsets[last]);
+      return 8.0 * static_cast<double>(
+                     offsets[last] * (kBlockRows / 8) +
+                     bitpack::PackedBytes(RowsOf(last, rows), bits) +
+                     outside.Bytes(rows));
+    }
+  };
+
+  template<typename U>
+  static PackedPlan PlanPacked(std::span<const U> values,
+                               const Facts<U>& facts) {
+    const size_t blocks = facts.least.size();
+    PackedPlan plan{blocks};
+    auto& [offsets, bases, outside, widest] = plan;
     for (size_t block = 0; block != blocks; ++block) {
       const U* from = values.data() + block * kBlockRows;
       const size_t rows = RowsOf(block, values.size());
       const U base = facts.least[block];
-      const unsigned top = WidthOf(static_cast<U>(facts.most[block] - base));
-      unsigned bits = top;
-      if (top > 1) {
+      const auto most = static_cast<U>(facts.most[block] - base);
+      unsigned bits = WidthOf(most);
+      bases[block] = base;
+      if (bits != 0) {
         U rests[kBlockRows];
         for (size_t i = 0; i != rows; ++i) {
           rests[i] = static_cast<U>(from[i] - base);
         }
-        bits = WidthFor(rests, rows, top);
-        if (bits != top) {
-          outside.Add(rests, block * kBlockRows, rows, bits);
+        const auto range = RangeFor(rests, rows, most);
+        bits = range.width.bits;
+        bases[block] = static_cast<U>(base + range.low);
+        if (range.width.outside != 0) {
+          outside.Add(rests, block * kBlockRows, rows, range);
         }
       }
       widest = std::max(widest, bits);
       offsets[block + 1] = offsets[block] + bits;
     }
+    outside.Finish(values.size());
+    return plan;
+  }
+
+  template<typename U>
+  Written WritePacked(std::span<const U> values, const PackedPlan& plan,
+                      Buffer& out) {
+    const auto& [offsets, bases, outside, widest] = plan;
+    const size_t blocks = bases.size();
     const unsigned word = std::min(WordFor(widest), kWordOf<U>);
-    PutHead(out, NumberKind::Packed, word, outside.rows.empty() ? 0 : 1);
+    PutHead(out, NumberKind::Packed, word, outside.Empty() ? 0 : 1);
     WritePackedLine(offsets, out);
     WritePackedLine(bases, out);
     outside.Write(values.size(), out);
@@ -703,7 +840,7 @@ struct NumberWriter::State {
         const size_t rows = RowsOf(block, values.size());
         const auto bits =
           static_cast<unsigned>(offsets[block + 1] - offsets[block]);
-        const U base = facts.least[block];
+        const auto base = static_cast<U>(bases[block]);
         const auto mask =
           static_cast<W>(bits == 0 ? 0 : ~uint64_t{0} >> (64 - bits));
         W words[kBlockRows];
@@ -713,8 +850,8 @@ struct NumberWriter::State {
         PackWords(words, rows, bits, out);
       }
     });
-    Note(outside.rows.empty() ? "packed" : "packed+patch");
-    return {ForAll(ReadNanos::Packed, outside.rows.size(), values.size())};
+    Note(outside.Empty() ? "packed" : "packed+patch");
+    return {ForAll(ReadNanos::Packed, outside.Size(), values.size())};
   }
 
   template<typename U>
@@ -730,17 +867,27 @@ struct NumberWriter::State {
   }
 
   template<typename U>
-  Written WriteDelta(std::span<const U> values, const Facts<U>& facts,
-                     Buffer& out) {
+  struct DeltaPlan : PackedPlan {
+    std::vector<uint64_t> firsts;
+    std::vector<U> smooth;
+    uint64_t reach = 0;
+
+    explicit DeltaPlan(size_t blocks) : PackedPlan{blocks}, firsts(blocks) {}
+  };
+
+  template<typename U>
+  static DeltaPlan<U> PlanDelta(std::span<const U> values,
+                                const Facts<U>& facts) {
     using Signed = std::make_signed_t<U>;
     const size_t blocks = facts.least.size();
-    std::vector<uint64_t> offsets(blocks + 1);
-    std::vector<uint64_t> firsts(blocks);
-    std::vector<uint64_t> least(blocks);
-    std::vector<U> smooth;
-    Outside outside;
-    unsigned widest = 0;
-    uint64_t reach = 0;
+    DeltaPlan<U> plan{blocks};
+    auto& offsets = plan.offsets;
+    auto& firsts = plan.firsts;
+    auto& least = plan.bases;
+    auto& smooth = plan.smooth;
+    auto& outside = plan.outside;
+    auto& widest = plan.widest;
+    auto& reach = plan.reach;
     for (size_t block = 0; block != blocks; ++block) {
       const size_t begin = block * kBlockRows;
       const U* from = values.data() + begin;
@@ -757,20 +904,21 @@ struct NumberWriter::State {
       if (rows == 1) {
         low = high = 0;
       }
-      const unsigned top =
-        WidthOf(static_cast<U>(static_cast<U>(high) - static_cast<U>(low)));
-      least[block] = static_cast<uint64_t>(int64_t{low});
       U rests[kBlockRows];
-      rests[0] = 0;
       for (size_t i = 1; i != rows; ++i) {
         rests[i] = static_cast<U>(from[i] - from[i - 1] - static_cast<U>(low));
       }
-      const unsigned bits = WidthFor(rests, rows, top);
-      if (bits != top && smooth.empty()) {
-        smooth.assign(values.begin(), values.end());
-      }
-      if (bits != top) {
-        outside.Add(rests, begin, rows, bits);
+      const auto range =
+        RangeFor(rests + 1, rows - 1,
+                 static_cast<U>(static_cast<U>(high) - static_cast<U>(low)));
+      const unsigned bits = range.width.bits;
+      least[block] = static_cast<uint64_t>(int64_t{
+        static_cast<Signed>(static_cast<U>(static_cast<U>(low) + range.low))});
+      if (range.width.outside != 0) {
+        if (smooth.empty()) {
+          smooth.assign(values.begin(), values.end());
+        }
+        outside.Add(rests + 1, begin + 1, rows - 1, range);
         U sunk = 0;
         for (size_t i = 1; i != rows; ++i) {
           sunk = static_cast<U>(sunk + (rests[i] >> bits << bits));
@@ -787,9 +935,23 @@ struct NumberWriter::State {
       widest = std::max(widest, bits);
       offsets[block + 1] = offsets[block] + bits;
     }
-    const unsigned word = std::min(
-      std::max(WordFor(widest), WordFor(WidthOf(reach) + 1)), kWordOf<U>);
-    PutHead(out, NumberKind::Delta, word, outside.rows.empty() ? 0 : 1);
+    outside.Finish(values.size());
+    return plan;
+  }
+
+  template<typename U>
+  Written WriteDelta(std::span<const U> values, const DeltaPlan<U>& plan,
+                     Buffer& out) {
+    const auto& offsets = plan.offsets;
+    const auto& firsts = plan.firsts;
+    const auto& least = plan.bases;
+    const auto& smooth = plan.smooth;
+    const auto& outside = plan.outside;
+    const size_t blocks = firsts.size();
+    const unsigned word =
+      std::min(std::max(WordFor(plan.widest), WordFor(WidthOf(plan.reach) + 1)),
+               kWordOf<U>);
+    PutHead(out, NumberKind::Delta, word, outside.Empty() ? 0 : 1);
     WritePackedLine(offsets, out);
     WritePackedLine(firsts, out);
     WritePackedLine(least, out);
@@ -810,8 +972,8 @@ struct NumberWriter::State {
                               Grow(out, bitpack::PackedBytes(rows, bits)));
       }
     });
-    Note(outside.rows.empty() ? "delta" : "delta+patch");
-    return {ForAll(ReadNanos::Delta, outside.rows.size(), values.size())};
+    Note(outside.Empty() ? "delta" : "delta+patch");
+    return {ForAll(ReadNanos::Delta, outside.Size(), values.size())};
   }
 
   template<bool kDelta, typename U>
@@ -1336,14 +1498,12 @@ struct NumberWriter::State {
     if (facts.changes == 0) {
       return 8 * sizeof(U);
     }
-    const auto options =
-      Estimate(SampleOf(values, facts, config.sampled_blocks),
-               {.size = values.size(),
-                .changes = static_cast<double>(facts.changes) / n,
-                .type_bits = 8 * sizeof(U),
-                .floats = floats},
-               config, kDeepest - 1);
-    return options.front().bits * n;
+    auto drawn = Draw(values, facts, config.sampled_blocks);
+    drawn.outlook.floats = floats;
+    return Estimate(drawn.sample, drawn.outlook, config, kDeepest - 1)
+             .front()
+             .bits *
+           n;
   }
 
   template<typename U>
@@ -1371,32 +1531,43 @@ struct NumberWriter::State {
   }
 
   template<typename U>
+  void WriteBeside(const SourceNumbers& source, const NumberInput<U>& distance,
+                   Buffer& out) {
+    PutHead(out, NumberKind::Elsewhere,
+            static_cast<unsigned>(std::countr_zero(source.width)), 1);
+    PutVar(out, source.offset);
+    Write<U>(distance, kDeepest, 0, out);
+  }
+
+  template<typename U>
   Written WriteStride(std::span<const U> values, size_t stride, unsigned depth,
                       uint32_t off, Buffer& out) {
     using Signed = std::make_signed_t<U>;
     const size_t n = values.size();
-    const auto step = [&](size_t i) {
-      return static_cast<Signed>(
-        static_cast<U>(values[i] - values[i - stride]));
-    };
     auto least = std::numeric_limits<Signed>::max();
-    for (size_t i = 0; i != n; ++i) {
-      if (i % kBlockRows >= stride) {
-        least = std::min(least, step(i));
-      }
-    }
     std::vector<uint64_t> firsts(BlocksOf(n) * stride, values.back());
     std::vector<U> steps(n);
-    for (size_t i = 0; i != n; ++i) {
-      const size_t at = i % kBlockRows;
-      if (at >= stride) {
-        steps[i] = static_cast<U>(step(i) - least);
-        continue;
+    for (size_t block = 0; block != BlocksOf(n); ++block) {
+      const U* const from = values.data() + block * kBlockRows;
+      U* const to = steps.data() + block * kBlockRows;
+      const size_t rows = RowsOf(block, n);
+      for (size_t i = stride; i < rows; ++i) {
+        const auto step = static_cast<U>(from[i] - from[i - stride]);
+        to[i] = step;
+        least = std::min(least, static_cast<Signed>(step));
       }
-      firsts[i / kBlockRows * stride + at] = values[i];
-      steps[i] = i + stride < n && at + stride < kBlockRows
-                   ? static_cast<U>(step(i + stride) - least)
-                   : 0;
+    }
+    for (size_t block = 0; block != BlocksOf(n); ++block) {
+      const U* const from = values.data() + block * kBlockRows;
+      U* const to = steps.data() + block * kBlockRows;
+      const size_t rows = RowsOf(block, n);
+      for (size_t i = stride; i < rows; ++i) {
+        to[i] = static_cast<U>(to[i] - static_cast<U>(least));
+      }
+      for (size_t i = 0; i != std::min(stride, rows); ++i) {
+        firsts[block * stride + i] = from[i];
+        to[i] = i + stride < rows ? to[i + stride] : U{0};
+      }
     }
     PutHead(out, NumberKind::Stride);
     out.push_back(static_cast<byte_type>(stride - 1));
@@ -1408,7 +1579,7 @@ struct NumberWriter::State {
     const auto written = Write<U>({.values = steps}, Deeper(depth),
                                   off | Bit(NumberKind::Stride), out);
     Note(")");
-    return {ReadNanos::kStride * static_cast<double>(n) + written.nanos};
+    return {ReadNanos::Stride(stride) * static_cast<double>(n) + written.nanos};
   }
 
   template<typename U>
@@ -1628,11 +1799,19 @@ void NumberWriter::WriteGrouped(const GroupedValues<U>& grouped,
   _state->WriteGrouped<U>(grouped, index, rows, floats, out);
 }
 
+template<typename U>
+void NumberWriter::WriteBeside(const SourceNumbers& source,
+                               const NumberInput<U>& distance, Buffer& out) {
+  _state->WriteBeside<U>(source, distance, out);
+}
+
 #define IRS_NUMBER_WRITER_OF(U)                                            \
   template Written NumberWriter::Write<U>(const NumberInput<U>&, Buffer&); \
   template double NumberWriter::Bits<U>(std::span<const U>, bool);         \
   template void NumberWriter::WriteGrouped<U>(                             \
-    const GroupedValues<U>&, const SharedIndex&, size_t, bool, Buffer&);
+    const GroupedValues<U>&, const SharedIndex&, size_t, bool, Buffer&);   \
+  template void NumberWriter::WriteBeside<U>(const SourceNumbers&,         \
+                                             const NumberInput<U>&, Buffer&);
 
 IRS_NUMBER_WRITER_OF(uint8_t)
 IRS_NUMBER_WRITER_OF(uint16_t)

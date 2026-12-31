@@ -20,10 +20,12 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 #include "iresearch/utils/compiler.hpp"
@@ -72,24 +74,88 @@ WidthCounts CountWidths(const U* values, size_t rows) noexcept {
 
 template<typename U, typename SetBits>
 PackedWidth BestWidth(const U* values, size_t rows, unsigned top,
-                      SetBits&& set_bits) noexcept {
+                      unsigned reach, SetBits&& set_bits) noexcept {
   const auto n = static_cast<double>(rows);
-  PackedWidth best{top, 0, n * top};
-  if (top == 0 || CountWider(values, rows, top - 1) * 4 > rows) {
-    return best;
-  }
   const auto widths = CountWidths(values, rows);
   size_t outside = 0;
+  for (size_t width = widths.size(); --width > top;) {
+    outside += widths[width];
+  }
+  const auto cost_of = [&](unsigned bits) {
+    return n * bits + (outside == 0 ? 0.0 : set_bits(outside)) +
+           static_cast<double>(outside * (reach - bits));
+  };
+  PackedWidth best{top, outside, cost_of(top)};
   for (unsigned bits = top; bits-- != 0;) {
     outside += widths[bits + 1];
     if (outside * 4 > rows) {
       break;
     }
-    const double cost = n * bits + set_bits(outside) +
-                        static_cast<double>(outside * (top - bits));
-    if (cost < best.cost) {
+    if (const double cost = cost_of(bits); cost < best.cost) {
       best = {bits, outside, cost};
     }
+  }
+  return best;
+}
+
+template<typename U>
+struct PackedRange {
+  U low = 0;
+  U most = 0;
+  PackedWidth width;
+};
+
+template<typename U, typename SetBits>
+PackedRange<U> BestRange(U* rests, size_t rows, U most,
+                         SetBits&& set_bits) noexcept {
+  using Count = std::conditional_t<sizeof(U) == 1, uint16_t, U>;
+  const auto width_of = [](U value) {
+    return static_cast<unsigned>(std::bit_width(value));
+  };
+  const unsigned reach = width_of(most);
+  PackedRange<U> best{
+    .most = most,
+    .width = {reach, 0, static_cast<double>(rows) * reach},
+  };
+  if (reach == 0) {
+    return best;
+  }
+  size_t upper = CountWider(rests, rows, reach - 1);
+  if (upper * 4 <= rows) {
+    best.width = BestWidth(rests, rows, reach, reach, set_bits);
+    return best;
+  }
+  U low = 0;
+  U top = most;
+  while (upper * 4 >= rows * 3 && top != 0) {
+    auto half = static_cast<U>(U{1} << (width_of(top) - 1));
+    U least = std::numeric_limits<U>::max();
+    for (size_t i = 0; i != rows; ++i) {
+      const U rest = rests[i];
+      const U kept =
+        rest >= half && rest <= top ? rest : std::numeric_limits<U>::max();
+      least = std::min(least, kept);
+    }
+    low = static_cast<U>(low + least);
+    top = static_cast<U>(top - least);
+    half = static_cast<U>(top == 0 ? 0 : U{1} << (width_of(top) - 1));
+    Count count = 0;
+    for (size_t i = 0; i != rows; ++i) {
+      const auto rest = static_cast<U>(rests[i] - least);
+      rests[i] = rest;
+      count = static_cast<Count>(count + (rest >= half && rest <= top ? 1 : 0));
+    }
+    upper = count;
+  }
+  if (low == 0) {
+    return best;
+  }
+  const auto width = BestWidth(rests, rows, width_of(top), reach + 1, set_bits);
+  if (width.cost < best.width.cost) {
+    return {low, top, width};
+  }
+  for (size_t i = 0; i != rows; ++i) {
+    rests[i] = static_cast<U>(rests[i] + low);
   }
   return best;
 }

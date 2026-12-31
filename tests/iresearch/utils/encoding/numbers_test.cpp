@@ -95,6 +95,54 @@ std::vector<Pattern<U>> Patterns() {
          return gen() % 150 == 0 ? gen() : base + gen() % 60;
        });
      }},
+    {"narrow above a few low values",
+     [](size_t n, Random& gen) {
+       const auto base = uint64_t{std::numeric_limits<U>::max()} / 5 * 4;
+       return Fill<U>(n, [&](size_t) {
+         return gen() % 150 == 0 ? gen() % 9 : base + gen() % 12;
+       });
+     }},
+    {"outliers that differ from block to block",
+     [](size_t n, Random& gen) {
+       const auto base = gen();
+       return Fill<U>(n, [&](size_t i) {
+         const auto wide = i / kBlockRows % (8 * sizeof(U));
+         return gen() % 100 == 0 ? base - (gen() >> (63 - wide))
+                                 : base + gen() % 5;
+       });
+     }},
+    {"one bit in some blocks",
+     [](size_t n, Random& gen) {
+       return Fill<U>(n, [&](size_t i) {
+         return i / kBlockRows % 6 == 4 && gen() % 300 == 0 ? 0 : 1;
+       });
+     }},
+    {"scattered values in some blocks",
+     [](size_t n, Random& gen) {
+       const auto usual = gen();
+       return Fill<U>(n, [&](size_t i) {
+         return i / kBlockRows % 6 == 1 ? gen() % 7 * 1234567 : usual;
+       });
+     }},
+    {"ids with breaks",
+     [](size_t n, Random& gen) {
+       uint64_t at = gen();
+       return Fill<U>(
+         n, [&](size_t) { return at = gen() % 600 == 0 ? gen() : at + 1; });
+     }},
+    {"stretches of one step each",
+     [](size_t n, Random& gen) {
+       constexpr std::array<uint64_t, 3> kSteps{60, 600, 15};
+       uint64_t at = 0;
+       return Fill<U>(n, [&](size_t i) { return at += kSteps[i / 3700 % 3]; });
+     }},
+    {"few steps, one of them often",
+     [](size_t n, Random& gen) {
+       uint64_t at = gen();
+       return Fill<U>(n, [&](size_t i) {
+         return at += gen() % 4 != 0 ? 0 : gen() % 8 == 0 ? 25 : 1;
+       });
+     }},
     {"rising",
      [](size_t n, Random& gen) {
        uint64_t at = gen() % 1000;
@@ -431,13 +479,17 @@ TYPED_TEST(NumbersTest, EveryKindIsChosenForItsPattern) {
   expect("rising", "delta");
   expect("long runs", "runs");
   expect("mostly one value", "usual");
-  expect("skewed", sizeof(U) == 8 ? "bins" : "coded", small);
+  expect("ids with breaks", "stride1(");
+  expect("one bit in some blocks", "patch");
+  expect("skewed", "coded", small);
   expect("bits", "tuples", small);
   if (sizeof(U) >= 4) {
     expect("few values per block", "lists");
     expect("many scattered values", "dict");
     expect("multiples", "scale");
     expect("a repeating pattern", "stride");
+    expect("stretches of one step each", "stride1(runs(");
+    expect("few steps, one of them often", "stride1(tuples", small);
     expect("high and low halves", "cut", small);
   }
 }
@@ -464,6 +516,31 @@ TYPED_TEST(NumbersTest, DamagedStreamsOpenInsideTheirBytes) {
     };
     tests::OpenOtherRows(rows, open);
     tests::OpenFlippedBits(part, gen, [&] { open(rows); });
+  }
+}
+
+TYPED_TEST(NumbersTest, FewOutliersCostNextToNothing) {
+  using U = TypeParam;
+  Random gen{16};
+  const auto patterns = Patterns<U>();
+  const auto bits = [&](std::string_view name) {
+    const auto pattern =
+      std::find_if(patterns.begin(), patterns.end(),
+                   [&](const auto& one) { return one.name == name; });
+    EXPECT_NE(patterns.end(), pattern);
+    constexpr size_t kRows = 40 * kBlockRows;
+    const auto values = pattern->make(kRows, gen);
+    NumberWriter writer;
+    Buffer bytes;
+    writer.Write<U>({.values = values}, bytes);
+    return 8.0 * static_cast<double>(bytes.size()) / kRows;
+  };
+  constexpr double kOutlier = 8 * sizeof(U) + 10;
+  EXPECT_LT(bits("narrow above a few low values"), 4.1 + kOutlier / 150);
+  EXPECT_LT(bits("ids with breaks"), 0.2 + kOutlier / 600);
+  EXPECT_LT(bits("one bit in some blocks"), 0.05);
+  if (sizeof(U) >= 4) {
+    EXPECT_LT(bits("stretches of one step each"), 0.1);
   }
 }
 

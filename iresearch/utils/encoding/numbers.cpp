@@ -215,7 +215,11 @@ class Exceptions {
  public:
   void Open(PartCursor& in, size_t size) {
     _rows.Open(in, size);
-    _highs.Open(in, _rows->Size());
+    const uint64_t least = in.ReadVarint();
+    _least = least >> 1 ^ (uint64_t{0} - (least & 1));
+    const size_t blocks = BlocksOf(size);
+    _ends.Open(in, blocks + 1);
+    _highs = in.Take((_ends[blocks] + 7) / 8);
   }
 
   bool Any() const noexcept { return _rows->Size() != 0; }
@@ -227,21 +231,45 @@ class Exceptions {
     const size_t count = place.count;
     if (count != 0) {
       _rows->List(block, place, rows);
-      _highs.Copy(place.before, count, rises);
+      const auto [from, width] = Highs(block, count);
+      UnpackFrom(_highs, from, width, count, rises);
+      const auto least = static_cast<U>(_least);
       for (size_t i = 0; i != count; ++i) {
-        rises[i] = static_cast<U>(uint64_t{rises[i]} << bits);
+        rises[i] =
+          static_cast<U>(uint64_t{static_cast<U>(rises[i] + least)} << bits);
       }
     }
     return count;
   }
 
-  uint64_t At(size_t index) const noexcept {
-    return _rows->Contains(index) ? _highs[_rows->Rank(index)] : 0;
+  uint64_t At(size_t index) noexcept {
+    if (!_rows->Contains(index)) {
+      return 0;
+    }
+    const size_t block = index / kBlockRows;
+    const auto& place = _rows.At(block);
+    const auto [from, width] = Highs(block, place.count);
+    const size_t rank = _rows->Rank(index) - place.before;
+    return _least +
+           (width == 0 ? 0 : BitsAt(_highs, from + rank * width, width));
   }
 
  private:
+  struct Place {
+    uint64_t from;
+    unsigned width;
+  };
+
+  Place Highs(size_t block, size_t count) const noexcept {
+    const uint64_t from = _ends[block];
+    return {from, static_cast<unsigned>(
+                    std::min<uint64_t>((_ends[block + 1] - from) / count, 64))};
+  }
+
   RowSetWalk _rows;
-  PackedLine _highs;
+  PackedLine _ends;
+  const byte_type* _highs = nullptr;
+  uint64_t _least = 0;
 };
 
 template<typename U>
@@ -993,6 +1021,13 @@ class StrideNumbers final : public Numbers<U> {
   void Read(size_t block, U* out) final {
     const size_t rows = RowsOf(block, this->Size());
     _steps->Read(block, out);
+    if (_stride == 1) {
+      out[0] = 0;
+      PrefixSum<U, U, true>(reinterpret_cast<const uint8_t*>(out), rows,
+                            static_cast<U>(_firsts[block] + _bias - _least),
+                            _least, out);
+      return;
+    }
     const size_t firsts = std::min(rows, _stride);
     for (size_t i = 0; i != firsts; ++i) {
       out[i] = static_cast<U>(_firsts[block * _stride + i] + _bias);
@@ -1020,6 +1055,44 @@ class StrideNumbers final : public Numbers<U> {
   PackedLine _firsts;
   NumbersPtr<U> _steps;
   U _bias;
+};
+
+template<typename U, typename S>
+class BesideNumbers final : public Numbers<U> {
+ public:
+  BesideNumbers(PartCursor& in, size_t size, U bias) : Numbers<U>{size} {
+    auto there = in.TakeInSource();
+    _source = OpenNumbers<S>(there, size);
+    _distance = OpenNumbers<U>(in, size, bias);
+  }
+
+  void Read(size_t block, U* out) final {
+    alignas(64) S from[kBlockRows];
+    _source->Read(block, from);
+    _distance->Read(block, out);
+    for (size_t i = 0; i != RowsOf(block, this->Size()); ++i) {
+      out[i] = static_cast<U>(out[i] + static_cast<U>(from[i]));
+    }
+  }
+
+  U At(size_t index) final {
+    return static_cast<U>(_distance->At(index) +
+                          static_cast<U>(_source->At(index)));
+  }
+
+  size_t AloneRows() const noexcept final {
+    return std::min(_source->AloneRows(), _distance->AloneRows());
+  }
+
+  void Describe(std::string& out) const final {
+    out += "beside(";
+    _distance->Describe(out);
+    out += ")";
+  }
+
+ private:
+  NumbersPtr<S> _source;
+  NumbersPtr<U> _distance;
 };
 
 template<typename U, typename C>
@@ -1442,6 +1515,11 @@ NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
       }
       PartErrors::Throw("its numbers are wider than their type");
     case NumberKind::Elsewhere: {
+      if (other != 0) {
+        return WithWord<uint64_t>(word, [&]<typename S> -> NumbersPtr<U> {
+          return std::make_unique<BesideNumbers<U, S>>(in, size, bias);
+        });
+      }
       auto there = in.TakeInSource();
       const auto base = static_cast<U>(in.ReadVarint());
       return OpenNumbers<U>(there, size, static_cast<U>(bias - base));

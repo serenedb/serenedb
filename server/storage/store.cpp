@@ -964,6 +964,20 @@ ResultWithTime Store::CompactUnsafe(const irs::CompactionPolicy& policy,
   return {std::move(outcome.status), outcome.time_ms};
 }
 
+namespace {
+
+bool StoredAsChosen(const irs::SegmentView& segment,
+                    const IndexConfig& config) {
+  return absl::c_all_of(
+    segment.Base().Reader().Columns(), [&](const irs::ColumnReader* column) {
+      const auto* const meta = column->Meta();
+      return !meta || meta->compression ==
+                        config.GetColumnOptions(column->Id()).compression;
+    });
+}
+
+}  // namespace
+
 Store::Merge::Merge(std::shared_ptr<Store> owner, MergeOrigin origin,
                     const irs::CompactionPolicy& policy,
                     irs::MergeProgress progress, const irs::Workers& workers)
@@ -983,7 +997,11 @@ Store::Merge::Merge(std::shared_ptr<Store> owner, MergeOrigin origin,
     const auto before = store.CurrentLayout();
     _claim = store._claims.Select(
       policy, _cold->Segments(), MergeInputsMax(*before),
-      [&](size_t i) { return before->Complete(_cold->entries[i]->holds); });
+      [&](size_t i) { return before->Complete(_cold->entries[i]->holds); },
+      [&](const irs::SegmentView& segment) {
+        return segment.HasChanges() ||
+               !StoredAsChosen(segment, *before->Config());
+      });
     if (_claim.Empty()) {
       return;
     }
@@ -1109,20 +1127,6 @@ MergeOutcome Store::Merge::Commit() {
   }
   return outcome;
 }
-
-namespace {
-
-bool StoredAsChosen(const irs::SegmentView& segment,
-                    const IndexConfig& config) {
-  return absl::c_all_of(
-    segment.Base().Reader().Columns(), [&](const irs::ColumnReader* column) {
-      const auto* const meta = column->Meta();
-      return !meta || meta->compression ==
-                        config.GetColumnOptions(column->Id()).compression;
-    });
-}
-
-}  // namespace
 
 absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
                                   uint32_t target_segments) {

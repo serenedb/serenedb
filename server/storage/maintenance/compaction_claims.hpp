@@ -64,10 +64,11 @@ class CompactionClaims {
   };
 
   using Wanted = absl::FunctionRef<bool(size_t segment)>;
+  using GainsAlone = absl::FunctionRef<bool(const irs::SegmentView& segment)>;
 
   Claim Select(const irs::CompactionPolicy& policy,
                std::span<const irs::SegmentView> segments, size_t inputs_max,
-               Wanted wanted);
+               Wanted wanted, GainsAlone gains_alone);
   Claim Take(std::span<const irs::SegmentView> segments, uint64_t bytes_max,
              Wanted wanted);
   bool AnyClaimed(std::span<const irs::SegmentView> segments,

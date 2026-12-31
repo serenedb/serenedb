@@ -63,6 +63,11 @@ struct NumberInput {
   bool dense = false;
 };
 
+struct SourceNumbers {
+  size_t offset;
+  size_t width;
+};
+
 struct Written {
   double nanos = 0;
   bool holds_any = false;
@@ -84,6 +89,10 @@ class NumberWriter {
   template<typename U>
   void WriteGrouped(const GroupedValues<U>& grouped, const SharedIndex& index,
                     size_t rows, bool floats, Buffer& out);
+
+  template<typename U>
+  void WriteBeside(const SourceNumbers& source, const NumberInput<U>& distance,
+                   Buffer& out);
 
   const std::string& Trace() const noexcept;
 

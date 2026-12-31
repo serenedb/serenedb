@@ -44,6 +44,8 @@ constexpr auto kNoMax = std::numeric_limits<size_t>::max();
 
 bool Any(size_t) { return true; }
 
+bool Changed(const irs::SegmentView& segment) { return segment.HasChanges(); }
+
 const irs::CompactionPolicy& FullMerge() {
   static const auto kPolicy =
     irs::index_utils::MakePolicy(irs::index_utils::CompactionCount{kNoMax});
@@ -76,7 +78,7 @@ class CompactionClaimsTest : public ::testing::Test {
 
   size_t Compact(const irs::CompactionPolicy& policy) {
     const auto reader = _dir.Read();
-    const auto claim = _claims.Select(policy, reader, kNoMax, &Any);
+    const auto claim = _claims.Select(policy, reader, kNoMax, &Any, &Changed);
     return _dir.Merge(claim.Segments());
   }
 
@@ -97,7 +99,7 @@ TEST_F(CompactionClaimsTest, AClaimTakesAtMostTheInputsMax) {
   }
   const auto reader = _dir.Read();
   ASSERT_EQ(5, reader.size());
-  const auto claim = _claims.Select(FullMerge(), reader, 3, &Any);
+  const auto claim = _claims.Select(FullMerge(), reader, 3, &Any, &Changed);
   ASSERT_EQ(3, claim.Segments().size());
   EXPECT_EQ(3, _dir.Merge(claim.Segments()));
   EXPECT_EQ(3, _dir.Read().size());
@@ -109,8 +111,8 @@ TEST_F(CompactionClaimsTest, AClaimStaysWithinTheDocsAMergeTakes) {
   const tests::EmptySegment one{1};
   const tests::EmptySegment past{1};
   const std::vector<irs::SegmentView> segments{most, one, past};
-  const auto claim =
-    _claims.Select(BudgetedPolicy(segments.size()), segments, kNoMax, &Any);
+  const auto claim = _claims.Select(BudgetedPolicy(segments.size()), segments,
+                                    kNoMax, &Any, &Changed);
   ASSERT_EQ(2, claim.Segments().size());
   EXPECT_EQ(&segments[0], claim.Segments()[0]);
   EXPECT_EQ(&segments[1], claim.Segments()[1]);
@@ -121,8 +123,8 @@ TEST_F(CompactionClaimsTest, ASegmentThatDoesNotFitIsLeftOut) {
   const ::tests::EmptySegment two{2};
   const ::tests::EmptySegment one{1};
   const std::vector<irs::SegmentView> segments{most, two, one};
-  const auto claim =
-    _claims.Select(BudgetedPolicy(segments.size()), segments, kNoMax, &Any);
+  const auto claim = _claims.Select(BudgetedPolicy(segments.size()), segments,
+                                    kNoMax, &Any, &Changed);
   ASSERT_EQ(2, claim.Segments().size());
   EXPECT_EQ(&segments[0], claim.Segments()[0]);
   EXPECT_EQ(&segments[2], claim.Segments()[1]);
@@ -136,13 +138,14 @@ TEST_F(CompactionClaimsTest, TheSegmentsBehindFullOnesAreMerged) {
   const std::vector<irs::SegmentView> segments{full, most, two, three};
   const auto policy = BudgetedPolicy(segments.size());
   {
-    const auto claim = _claims.Select(policy, segments, kNoMax, &Any);
+    const auto claim = _claims.Select(policy, segments, kNoMax, &Any, &Changed);
     ASSERT_EQ(2, claim.Segments().size());
     EXPECT_EQ(&segments[2], claim.Segments()[0]);
     EXPECT_EQ(&segments[3], claim.Segments()[1]);
   }
   EXPECT_TRUE(
-    _claims.Select(policy, std::span{segments}.first(2), kNoMax, &Any).Empty());
+    _claims.Select(policy, std::span{segments}.first(2), kNoMax, &Any, &Changed)
+      .Empty());
 }
 
 TEST_F(CompactionClaimsTest, AFullSegmentWithDeletesIsRewrittenAlone) {
@@ -155,8 +158,8 @@ TEST_F(CompactionClaimsTest, AFullSegmentWithDeletesIsRewrittenAlone) {
   const std::vector<irs::SegmentView> segments{
     full,
     irs::SegmentView{full.Base(), &removed->groups.front().docs, nullptr, 0}};
-  const auto claim =
-    _claims.Select(BudgetedPolicy(segments.size()), segments, kNoMax, &Any);
+  const auto claim = _claims.Select(BudgetedPolicy(segments.size()), segments,
+                                    kNoMax, &Any, &Changed);
   ASSERT_EQ(1, claim.Segments().size());
   EXPECT_EQ(&segments[1], claim.Segments()[0]);
 }
@@ -186,6 +189,16 @@ TEST_F(CompactionClaimsTest, ASingleSegmentWithDeletesIsRewritten) {
   EXPECT_EQ(files, _dir.RemoveReleased());
 }
 
+TEST_F(CompactionClaimsTest, ASingleSegmentIsCompactedWhereItGainsAlone) {
+  Commit(1);
+  const auto reader = _dir.Read();
+  const auto claim =
+    _claims.Select(FullMerge(), reader, kNoMax, &Any,
+                   [](const irs::SegmentView&) { return true; });
+  ASSERT_EQ(1, claim.Segments().size());
+  EXPECT_EQ(&reader[0], claim.Segments()[0]);
+}
+
 TEST_F(CompactionClaimsTest, SegmentsThatAreNotWantedStay) {
   for (int64_t value = 0; value != 4; ++value) {
     Commit(value);
@@ -194,14 +207,15 @@ TEST_F(CompactionClaimsTest, SegmentsThatAreNotWantedStay) {
   for (const auto& policy : {FullMerge(), BudgetedPolicy(2)}) {
     const auto reader = _dir.Read();
     ASSERT_EQ(4, reader.size());
-    const auto claim = _claims.Select(policy, reader, kNoMax, wanted);
+    const auto claim = _claims.Select(policy, reader, kNoMax, wanted, &Changed);
     irs::Compaction taken{claim.Segments().begin(), claim.Segments().end()};
     absl::c_sort(taken);
     EXPECT_EQ(taken, (irs::Compaction{&reader[2], &reader[3]}));
   }
   {
     const auto reader = _dir.Read();
-    const auto claim = _claims.Select(FullMerge(), reader, kNoMax, wanted);
+    const auto claim =
+      _claims.Select(FullMerge(), reader, kNoMax, wanted, &Changed);
     ASSERT_EQ(2, _dir.Merge(claim.Segments()));
   }
   EXPECT_EQ(3, _dir.Read().size());
@@ -223,7 +237,8 @@ TEST_F(CompactionClaimsTest, AClaimedSegmentIsNotClaimedAgain) {
   const auto rest = _claims.Take(reader, 0, &Any);
   ASSERT_EQ(2, rest.Segments().size());
   EXPECT_TRUE(_claims.Take(reader, 0, &Any).Empty());
-  EXPECT_TRUE(_claims.Select(FullMerge(), reader, kNoMax, &Any).Empty());
+  EXPECT_TRUE(
+    _claims.Select(FullMerge(), reader, kNoMax, &Any, &Changed).Empty());
 
   const auto is_first = [](size_t i) { return i == 0; };
   EXPECT_TRUE(_claims.AnyClaimed(reader, is_first));

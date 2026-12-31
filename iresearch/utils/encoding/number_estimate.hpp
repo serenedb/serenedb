@@ -37,7 +37,6 @@ struct ReadNanos {
   static constexpr double kLists = 0.17;
   static constexpr double kTuples = 0.05;
   static constexpr double kCut = 0.05;
-  static constexpr double kStride = 0.25;
   static constexpr double kPowers = 0.09;
   static constexpr double kDivisor = 0.5;
   static constexpr double kPlain = 0.38;
@@ -56,6 +55,10 @@ struct ReadNanos {
     return std::min(0.08 + 1.1 * runs, 0.25);
   }
 
+  static constexpr double Stride(size_t rows) noexcept {
+    return rows == 1 ? kSum : 0.25;
+  }
+
   static constexpr double Usual(double others) noexcept {
     return 0.07 + kPlace * others;
   }
@@ -65,6 +68,7 @@ struct Sample {
   std::vector<uint64_t> values;
   std::vector<uint32_t> ends;
   double share = 1;
+  double idle = 0;
 
   size_t Size() const noexcept { return values.size(); }
 

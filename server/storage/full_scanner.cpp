@@ -114,7 +114,8 @@ void FullScanner::AllowAnyOrder() noexcept {
   const auto* const only = !_bound.empty()    ? _bound.front().reader
                            : !filters.empty() ? filters.front().reader
                                               : nullptr;
-  if (!_multi.empty() || !_filters.TestsColumnsOnly() ||
+  if (!only || only->Patched() || !_multi.empty() ||
+      !_filters.TestsColumnsOnly() ||
       absl::c_any_of(_bound,
                      [&](const Binding& bound) {
                        return bound.extract || bound.reader != only;

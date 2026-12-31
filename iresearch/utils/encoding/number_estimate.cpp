@@ -48,6 +48,7 @@ inline constexpr size_t kMostPicks = 4096 + 2;
 inline constexpr uint64_t kFlip = uint64_t{1} << 63;
 inline constexpr double kFar = std::numeric_limits<double>::max();
 inline constexpr double kLeastInBins = 0.1;
+inline constexpr double kFewBits = 0.3;
 inline constexpr double kCoded = ReadNanos::kPlain + ReadNanos::kTree;
 inline constexpr double kBinned = ReadNanos::kPlain + ReadNanos::kTree / 2;
 
@@ -199,14 +200,14 @@ class Estimator {
     PackedWidth packed;
     PackedWidth delta;
     std::vector<uint64_t> rests;
-    const auto add = [&](PackedWidth& to, unsigned top) {
+    const auto add = [&](PackedWidth& to, uint64_t top) {
       const auto here =
-        BestWidth(rests.data(), rests.size(), top, [&](size_t outside) {
+        BestRange(rests.data(), rests.size(), top, [&](size_t outside) {
           const auto size = static_cast<double>(rests.size());
           return PlacesBits(static_cast<double>(outside) / size) * size;
         });
-      to.cost += here.cost;
-      to.outside += here.outside;
+      to.cost += here.width.cost;
+      to.outside += here.width.outside;
     };
     double narrow = 0;
     double narrow_steps = 0;
@@ -228,22 +229,22 @@ class Estimator {
       most_rise = std::max(most_rise, high_step);
       least = std::min(least, low);
       most = std::max(most, high);
-      const unsigned top = WidthOf(high - low);
-      narrow += static_cast<double>(piece.size()) * top;
+      narrow += static_cast<double>(piece.size()) * WidthOf(high - low);
       rests.resize(piece.size());
       for (size_t i = 0; i != piece.size(); ++i) {
         rests[i] = piece[i] - low;
       }
-      add(packed, top);
+      add(packed, high - low);
       if (piece.size() > 1) {
-        const unsigned steps_top =
-          WidthOf(static_cast<uint64_t>(high_step - low_step));
-        narrow_steps += static_cast<double>(piece.size()) * steps_top;
-        rests[0] = 0;
+        const auto top =
+          static_cast<uint64_t>(high_step) - static_cast<uint64_t>(low_step);
+        narrow_steps += static_cast<double>(piece.size()) * WidthOf(top);
+        rests.pop_back();
         for (size_t i = 1; i != piece.size(); ++i) {
-          rests[i] = piece[i] - piece[i - 1] - static_cast<uint64_t>(low_step);
+          rests[i - 1] =
+            piece[i] - piece[i - 1] - static_cast<uint64_t>(low_step);
         }
-        add(delta, steps_top);
+        add(delta, top);
       }
     });
     const auto share = [&](const PackedWidth& from) {
@@ -280,7 +281,8 @@ class Estimator {
         }
         at += piece.size();
       });
-      offer({NumberKind::Bins, BitsInBins() + _directory * 2, kBinned, based});
+      offer({NumberKind::Bins, BitsInBins() + _directory * 2 + sample.idle,
+             kBinned, based});
       if (_config.Allows(NumberKind::DeltaBins) &&
           narrow_steps / n < WidthOf(most - least) + 2 && sample.Size() > 64) {
         _picks.clear();
@@ -290,7 +292,8 @@ class Estimator {
           }
         });
         if (!_picks.empty()) {
-          offer({NumberKind::DeltaBins, BitsInBins() + _directory * 2,
+          offer({NumberKind::DeltaBins,
+                 BitsInBins() + _directory * 2 + sample.idle,
                  kBinned + ReadNanos::kSum});
         }
       }
@@ -307,6 +310,13 @@ class Estimator {
                   .based = leaf.based});
     if (depth == 0 || sample.Size() < 32) {
       return;
+    }
+    if (leaf.kind == NumberKind::Delta && leaf.bits < kFewBits &&
+        _config.Allows(NumberKind::Stride)) {
+      to.push_back({.kind = NumberKind::Stride,
+                    .bits = leaf.bits + _directory,
+                    .nanos = ReadNanos::Stride(1) + leaf.nanos,
+                    .stride = 1});
     }
     if (leaf.bits < 0.05) {
       return;
@@ -482,6 +492,7 @@ class Estimator {
     const std::span<const uint64_t> picks{_picks};
     const size_t n = picks.size();
     double bits = 0;
+    size_t most = 0;
     for (size_t at = 0; at != n;) {
       size_t to = std::min(n, at + kCell);
       const uint64_t last = picks[to - 1];
@@ -501,7 +512,15 @@ class Estimator {
       if (range != 0) {
         bits += count * std::log2(range * count / (count - 1) + 1);
       }
+      most = std::max(most, to - at);
       at = to;
+    }
+    if (2 * most > n) {
+      const auto share = static_cast<double>(most) / static_cast<double>(n);
+      const double coded = most == n ? 0
+                                     : -share * std::log2(share) -
+                                         (1 - share) * std::log2(1 - share);
+      bits += static_cast<double>(n) * (1 - coded);
     }
     return bits / static_cast<double>(n) + kLeastInBins;
   }
@@ -594,6 +613,7 @@ class Estimator {
     Sample codes;
     codes.ends = sample.ends;
     codes.share = sample.share;
+    codes.idle = sample.idle;
     codes.values.resize(sample.Size());
     for (size_t i = 0; i != places.size(); ++i) {
       codes.values[i] =
@@ -653,6 +673,7 @@ class Estimator {
     Sample entries;
     index.ends = sample.ends;
     index.share = sample.share;
+    index.idle = sample.idle;
     entries.share = sample.share;
     index.values.resize(sample.Size());
     const size_t words = numbered.values.size() / 64 + 1;
@@ -743,7 +764,7 @@ class Estimator {
         static_cast<double>(arity * (WidthOf(counts.size()) + 1));
       to.push_back(
         {.kind = NumberKind::Tuples,
-         .bits = bits / static_cast<double>(arity) +
+         .bits = (bits + sample.idle) / static_cast<double>(arity) +
                  table / static_cast<double>(outlook.size) + 0.01,
          .nanos = ReadNanos::kTuples + kCoded / static_cast<double>(arity),
          .log2 = static_cast<uint8_t>(log2)});
@@ -752,7 +773,7 @@ class Estimator {
 
   void AddStride(const Sample& sample, const Leaf& leaf, unsigned depth,
                  std::vector<Option>& to) {
-    if (leaf.bits < 0.3 || !_config.Allows(NumberKind::Stride)) {
+    if (leaf.bits < kFewBits || !_config.Allows(NumberKind::Stride)) {
       return;
     }
     const auto piece = std::span{sample.values}.first(
@@ -769,7 +790,8 @@ class Estimator {
       return equal;
     };
     size_t best = 0;
-    size_t most = std::max(n / 4, repeats(1));
+    const size_t steady = repeats(1);
+    size_t most = std::max(n / 4, steady);
     for (size_t stride = 2; stride <= 64 && 4 * stride < n; ++stride) {
       const size_t equal = repeats(stride);
       if (equal > most + n / 64) {
@@ -777,15 +799,24 @@ class Estimator {
         best = stride;
       }
     }
-    if (best == 0) {
-      return;
+    if (best != 0) {
+      AddSteps(sample, leaf, best, depth, to);
     }
+    if (steady > n / 4 && (leaf.kind == NumberKind::Delta ||
+                           leaf.kind == NumberKind::DeltaBins)) {
+      AddSteps(sample, leaf, 1, depth, to);
+    }
+  }
+
+  void AddSteps(const Sample& sample, const Leaf& leaf, size_t stride,
+                unsigned depth, std::vector<Option>& to) {
     Sample steps;
     steps.share = sample.share;
+    steps.idle = sample.idle;
     int64_t least = std::numeric_limits<int64_t>::max();
     sample.ForEachPiece([&](std::span<const uint64_t> from) {
-      for (size_t i = best; i < from.size(); ++i) {
-        const uint64_t step = from[i] - from[i - best];
+      for (size_t i = stride; i < from.size(); ++i) {
+        const uint64_t step = from[i] - from[i - stride];
         least = std::min(least, static_cast<int64_t>(step));
         steps.values.push_back(step);
       }
@@ -800,10 +831,10 @@ class Estimator {
     const auto child =
       deeper.Best(steps, {.size = steps.Size() * 8, .changes = 1}, depth - 1);
     to.push_back({.kind = NumberKind::Stride,
-                  .bits = child.bits + static_cast<double>(best) * leaf.bits /
+                  .bits = child.bits + static_cast<double>(stride) * leaf.bits /
                                          static_cast<double>(kBlockRows),
-                  .nanos = ReadNanos::kStride + child.nanos,
-                  .stride = static_cast<uint32_t>(best)});
+                  .nanos = ReadNanos::Stride(stride) + child.nanos,
+                  .stride = static_cast<uint32_t>(stride)});
   }
 
   struct CutAt {
@@ -822,8 +853,10 @@ class Estimator {
     Halves halves;
     halves.high.ends = sample.ends;
     halves.high.share = sample.share;
+    halves.high.idle = sample.idle;
     halves.low.ends = sample.ends;
     halves.low.share = sample.share;
+    halves.low.idle = sample.idle;
     const size_t n = sample.Size();
     halves.high.values.resize(n);
     halves.low.values.resize(n);
@@ -909,6 +942,7 @@ class Estimator {
     }
     Sample few;
     few.share = sample.share;
+    few.idle = sample.idle;
     const size_t each = kFew / sample.ends.size();
     sample.ForEachPiece([&](std::span<const uint64_t> piece) {
       const auto part = piece.first(std::min(each, piece.size()));
@@ -1249,6 +1283,7 @@ void Estimator::AddDecimals(const Sample& sample, const Outlook& outlook,
       Sample whole;
       whole.ends = sample.ends;
       whole.share = sample.share;
+      whole.idle = sample.idle;
       std::vector<int64_t> numbers(sample.Size());
       int64_t least = std::numeric_limits<int64_t>::max();
       size_t failed = 0;
@@ -1433,9 +1468,15 @@ std::vector<Option> Estimate(const Sample& sample, const Outlook& outlook,
   const double directory =
     16.0 / static_cast<double>(std::min<size_t>(outlook.size, kBlockRows)) +
     64.0 / static_cast<double>(std::max<size_t>(outlook.size, 1));
-  Estimator estimator{config, directory};
+  const double busy = 1 / (1 + sample.idle);
+  NumberConfig inner = config;
+  inner.bit_price *= busy;
+  Estimator estimator{inner, directory};
   std::vector<Option> options;
   estimator.Options(sample, outlook, std::min(depth, 2U), options);
+  for (auto& option : options) {
+    option.bits *= busy;
+  }
   absl::c_stable_sort(options, [&](const Option& a, const Option& b) {
     return a.Score(config.bit_price) < b.Score(config.bit_price);
   });

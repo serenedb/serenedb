@@ -648,25 +648,6 @@ struct QuantileWindowFrame {
   }
 };
 
-template<typename CHILD_TYPE, typename SCALAR>
-void WriteQuantileList(Vector& list, const idx_t lidx,
-                       const QuantileBindData& bind_data, SCALAR&& scalar) {
-  // Result is a constant LIST<CHILD_TYPE> with a fixed length
-  auto ldata = FlatVector::GetDataMutable<list_entry_t>(list);
-  auto& lentry = ldata[lidx];
-  lentry.offset = ListVector::GetListSize(list);
-  lentry.length = bind_data.quantiles.size();
-
-  ListVector::Reserve(list, lentry.offset + lentry.length);
-  ListVector::SetListSize(list, lentry.offset + lentry.length);
-  auto& result = ListVector::GetChildMutable(list);
-  auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
-
-  for (const auto& q : bind_data.order) {
-    rdata[lentry.offset + q] = scalar(bind_data.quantiles[q], result);
-  }
-}
-
 //! Regular aggregation buffers the values in the linked list of the
 //! ListAggState base, shared with the "list" aggregate callbacks
 template<typename INPUT_TYPE>

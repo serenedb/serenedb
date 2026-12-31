@@ -118,10 +118,10 @@ string_t QuantileCast::Operation(const string_t& src, Vector& result) {
 }
 
 //===--------------------------------------------------------------------===//
-// Scalar Quantile
+// Quantile Operations
 //===--------------------------------------------------------------------===//
-template<bool DISCRETE>
-struct QuantileScalarOperation : public QuantileOperation {
+template<typename RESULT, bool DISCRETE, bool LIST>
+struct QuantilePercentileOperation : QuantileOperation {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -129,31 +129,50 @@ struct QuantileScalarOperation : public QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
+    D_ASSERT(finalize_data.input.bind_data);
+    const auto& quantiles =
+      downCast<QuantileBindData>(*finalize_data.input.bind_data).quantiles;
+    D_ASSERT(LIST || quantiles.size() == 1);
     using INPUT = STATE::InputType;
-    SelectQuantiles<INPUT, DISCRETE>(
-      finalize_data, state.linked_list,
-      [&](idx_t, const auto& interp, const INPUT* values) {
-        target =
-          interp.template Extract<INPUT, T>(values, finalize_data.result);
+    WritePercentiles<RESULT, LIST>(
+      finalize_data.result, target, LIST ? quantiles.size() : 1,
+      [&](Vector& result, RESULT* values) {
+        SelectQuantiles<INPUT, DISCRETE>(
+          finalize_data, state.linked_list,
+          [&](const idx_t q, const auto& interp, const INPUT* selected) {
+            values[q] =
+              interp.template Extract<INPUT, RESULT>(selected, result);
+          });
       });
   }
 
-  template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
+  template<typename STATE>
   static void Window(AggregateInputData& aggr_input_data,
                      const WindowPartitionInput& partition,
                      const_data_ptr_t g_state, data_ptr_t l_state,
                      const SubFrames* subframes_per_row, idx_t count,
                      Vector& result, idx_t row_idx) {
     D_ASSERT(aggr_input_data.bind_data);
-    auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
-    const auto& quantile = bind_data.quantiles[0];
-    auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
+    const auto& bind_data =
+      downCast<QuantileBindData>(*aggr_input_data.bind_data);
+    D_ASSERT(LIST || bind_data.quantiles.size() == 1);
+    const idx_t percentiles = LIST ? bind_data.quantiles.size() : 1;
+    auto targets =
+      FlatVector::GetDataMutable<PercentileResult<RESULT, LIST>>(result);
 
     ForEachQuantileFrame<STATE>(
       aggr_input_data, partition, g_state, l_state, subframes_per_row, count,
-      DISCRETE ? 1 : 2, result, [&](const idx_t ridx, const auto& frame) {
-        rdata[ridx] =
-          frame.template Percentile<RESULT_TYPE, DISCRETE>(quantile, result);
+      percentiles * (DISCRETE ? 1 : 2), result,
+      [&](const idx_t row, const auto& frame) {
+        WritePercentiles<RESULT, LIST>(
+          result, targets[row], percentiles,
+          [&](Vector& owner, RESULT* values) {
+            for (idx_t i = 0; i < percentiles; ++i) {
+              const idx_t q = LIST ? bind_data.order[i] : 0;
+              values[q] = frame.template Percentile<RESULT, DISCRETE>(
+                bind_data.quantiles[q], owner);
+            }
+          });
       });
   }
 };
@@ -227,7 +246,7 @@ static void DecodeQuantileSortKey(AggregateFinalizeData& finalize_data,
 }
 
 template<bool COLLATED>
-struct QuantileScalarFallback : QuantileOperation {
+struct QuantileSortKeyOperation : QuantileOperation {
   //! The fallback buffers sort keys instead of the input values
   static LogicalType GetElementType(AggregateInputData&) {
     return LogicalType::BLOB;
@@ -239,80 +258,8 @@ struct QuantileScalarFallback : QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-    SelectQuantiles<string_t, true>(
-      finalize_data, state.linked_list,
-      [&](idx_t, const auto&, const string_t* sort_key) {
-        DecodeQuantileSortKey<COLLATED>(finalize_data, *sort_key,
-                                        finalize_data.result,
-                                        finalize_data.result_idx);
-      });
-  }
-};
-
-//===--------------------------------------------------------------------===//
-// Quantile List
-//===--------------------------------------------------------------------===//
-template<typename CHILD_TYPE, bool DISCRETE>
-struct QuantileListOperation : QuantileOperation {
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    if (state.linked_list.total_capacity == 0) {
-      finalize_data.ReturnNull();
-      return;
-    }
-
-    D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data =
-      downCast<QuantileBindData>(*finalize_data.input.bind_data);
-
-    auto& result = ListVector::GetChildMutable(finalize_data.result);
-    auto ridx = ListVector::GetListSize(finalize_data.result);
-    ListVector::Reserve(finalize_data.result,
-                        ridx + bind_data.quantiles.size());
-    auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
-
-    using INPUT = STATE::InputType;
-    SelectQuantiles<INPUT, DISCRETE>(
-      finalize_data, state.linked_list,
-      [&](const idx_t q, const auto& interp, const INPUT* values) {
-        rdata[ridx + q] =
-          interp.template Extract<INPUT, CHILD_TYPE>(values, result);
-      });
-
-    target = {ridx, bind_data.quantiles.size()};
-    ListVector::SetListSize(finalize_data.result,
-                            ridx + bind_data.quantiles.size());
-  }
-
-  template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
-  static void Window(AggregateInputData& aggr_input_data,
-                     const WindowPartitionInput& partition,
-                     const_data_ptr_t g_state, data_ptr_t l_state,
-                     const SubFrames* subframes_per_row, idx_t count,
-                     Vector& list, idx_t row_idx) {
-    D_ASSERT(aggr_input_data.bind_data);
-    auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
-
-    ForEachQuantileFrame<STATE>(
-      aggr_input_data, partition, g_state, l_state, subframes_per_row, count,
-      bind_data.quantiles.size() * (DISCRETE ? 1 : 2), list,
-      [&](const idx_t lidx, const auto& frame) {
-        WriteQuantileList<CHILD_TYPE>(
-          list, lidx, bind_data,
-          [&](const QuantileValue& quantile, Vector& result) {
-            return frame.template Percentile<CHILD_TYPE, DISCRETE>(quantile,
-                                                                   result);
-          });
-      });
-  }
-};
-
-template<bool COLLATED>
-struct QuantileListFallback : QuantileOperation {
-  //! The fallback buffers sort keys instead of the input values
-  static LogicalType GetElementType(AggregateInputData&) {
-    return LogicalType::BLOB;
+    Decode(state, finalize_data, finalize_data.result,
+           finalize_data.result_idx);
   }
 
   template<typename T, typename STATE>
@@ -322,26 +269,25 @@ struct QuantileListFallback : QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data =
-      downCast<QuantileBindData>(*finalize_data.input.bind_data);
+    target = AppendPercentiles(
+      finalize_data.result,
+      downCast<QuantileBindData>(*finalize_data.input.bind_data)
+        .quantiles.size(),
+      [&](Vector& child, const idx_t begin) {
+        Decode(state, finalize_data, child, begin);
+      });
+  }
 
-    auto& result = ListVector::GetChildMutable(finalize_data.result);
-    auto ridx = ListVector::GetListSize(finalize_data.result);
-    ListVector::Reserve(finalize_data.result,
-                        ridx + bind_data.quantiles.size());
-
+  static void Decode(const QuantileState<string_t>& state,
+                     AggregateFinalizeData& finalize_data, Vector& result,
+                     const idx_t begin) {
     SelectQuantiles<string_t, true>(
       finalize_data, state.linked_list,
       [&](const idx_t q, const auto&, const string_t* sort_key) {
         DecodeQuantileSortKey<COLLATED>(finalize_data, *sort_key, result,
-                                        ridx + q);
+                                        begin + q);
       });
-
-    target = {ridx, bind_data.quantiles.size()};
-    ListVector::SetListSize(finalize_data.result,
-                            ridx + bind_data.quantiles.size());
   }
 };
 
@@ -361,57 +307,10 @@ struct ScalarDiscreteQuantile {
   template<typename INPUT_TYPE>
   static AggregateFunction GetFunction(const LogicalType& type) {
     using STATE = QuantileState<INPUT_TYPE>;
-    using OP = QuantileScalarOperation<true>;
+    using OP = QuantilePercentileOperation<INPUT_TYPE, true, false>;
     auto fun = QuantileBufferingAggregate<STATE, INPUT_TYPE, OP>(type, type);
     fun.SetStructStateExport(QuantileStateLayout<STATE>);
-    fun.SetWindowBatchCallback(OP::Window<STATE, INPUT_TYPE, INPUT_TYPE>);
-    fun.SetWindowInitCallback(OP::WindowInit<STATE, INPUT_TYPE>);
-    return fun;
-  }
-
-  static AggregateFunction GetFallback(const LogicalType& type) {
-    auto fun = GetSortKeyFunction<false>(type);
-    fun.SetStructStateExport(
-      QuantileStateLayout<QuantileState<string_t>,
-                          StateListType<StateSortKey<StateInputType<0>>>>);
-    return fun;
-  }
-
-  static AggregateFunction GetCollated(const LogicalType& type) {
-    return GetSortKeyFunction<true>(type);
-  }
-
-  template<bool COLLATED>
-  static AggregateFunction GetSortKeyFunction(const LogicalType& type) {
-    using STATE = QuantileState<string_t>;
-    using OP = QuantileScalarFallback<COLLATED>;
-
-    AggregateFunction fun(
-      {type}, type, AggregateFunction::StateSize<STATE>,
-      AggregateFunction::StateInitialize<STATE, OP,
-                                         AggregateDestructorType::LEGACY>,
-      COLLATED ? QuantileCollatedSortKeyUpdate : QuantileSortKeyUpdate,
-      ListCombineFunction<OP>, AggregateFunction::StateVoidFinalize<STATE, OP>,
-      nullptr, nullptr, AggregateFunction::StateDestroy<STATE, OP>);
-    fun.SetInitLocalStateFinalizeCallback(
-      COLLATED ? CollatedQuantileValues::Init
-               : FlattenedQuantileValues<string_t>::Init);
-    return fun;
-  }
-};
-
-struct ListDiscreteQuantile {
-  template<typename INPUT_TYPE>
-  static AggregateFunction GetFunction(const LogicalType& type) {
-    using STATE = QuantileState<INPUT_TYPE>;
-    using OP = QuantileListOperation<INPUT_TYPE, true>;
-    auto fun = QuantileBufferingAggregate<STATE, list_entry_t, OP>(
-      type, LogicalType::LIST(type));
-    fun.SetStructStateExport(QuantileStateLayout<STATE>);
-    fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-    fun.SetIsHolistic(true);
-    fun.SetWindowBatchCallback(
-      OP::template Window<STATE, INPUT_TYPE, list_entry_t>);
+    fun.SetWindowBatchCallback(OP::template Window<STATE>);
     fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
     return fun;
   }
@@ -431,7 +330,53 @@ struct ListDiscreteQuantile {
   template<bool COLLATED>
   static AggregateFunction GetSortKeyFunction(const LogicalType& type) {
     using STATE = QuantileState<string_t>;
-    using OP = QuantileListFallback<COLLATED>;
+    using OP = QuantileSortKeyOperation<COLLATED>;
+
+    AggregateFunction fun(
+      {type}, type, AggregateFunction::StateSize<STATE>,
+      AggregateFunction::StateInitialize<STATE, OP,
+                                         AggregateDestructorType::LEGACY>,
+      COLLATED ? QuantileCollatedSortKeyUpdate : QuantileSortKeyUpdate,
+      ListCombineFunction<OP>, AggregateFunction::StateVoidFinalize<STATE, OP>,
+      nullptr, nullptr, AggregateFunction::StateDestroy<STATE, OP>);
+    fun.SetInitLocalStateFinalizeCallback(
+      COLLATED ? CollatedQuantileValues::Init
+               : FlattenedQuantileValues<string_t>::Init);
+    return fun;
+  }
+};
+
+struct ListDiscreteQuantile {
+  template<typename INPUT_TYPE>
+  static AggregateFunction GetFunction(const LogicalType& type) {
+    using STATE = QuantileState<INPUT_TYPE>;
+    using OP = QuantilePercentileOperation<INPUT_TYPE, true, true>;
+    auto fun = QuantileBufferingAggregate<STATE, list_entry_t, OP>(
+      type, LogicalType::LIST(type));
+    fun.SetStructStateExport(QuantileStateLayout<STATE>);
+    fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+    fun.SetIsHolistic(true);
+    fun.SetWindowBatchCallback(OP::template Window<STATE>);
+    fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
+    return fun;
+  }
+
+  static AggregateFunction GetFallback(const LogicalType& type) {
+    auto fun = GetSortKeyFunction<false>(type);
+    fun.SetStructStateExport(
+      QuantileStateLayout<QuantileState<string_t>,
+                          StateListType<StateSortKey<StateInputType<0>>>>);
+    return fun;
+  }
+
+  static AggregateFunction GetCollated(const LogicalType& type) {
+    return GetSortKeyFunction<true>(type);
+  }
+
+  template<bool COLLATED>
+  static AggregateFunction GetSortKeyFunction(const LogicalType& type) {
+    using STATE = QuantileState<string_t>;
+    using OP = QuantileSortKeyOperation<COLLATED>;
 
     AggregateFunction fun(
       {type}, LogicalType::LIST(type), AggregateFunction::StateSize<STATE>,
@@ -548,14 +493,13 @@ struct ScalarContinuousQuantile {
   static AggregateFunction GetFunction(const LogicalType& input_type,
                                        const LogicalType& target_type) {
     using STATE = QuantileState<INPUT_TYPE>;
-    using OP = QuantileScalarOperation<false>;
+    using OP = QuantilePercentileOperation<TARGET_TYPE, false, false>;
     auto fun = QuantileBufferingAggregate<STATE, TARGET_TYPE, OP>(input_type,
                                                                   target_type);
     fun.SetStructStateExport(QuantileStateLayout<STATE>);
     fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
     fun.SetIsHolistic(true);
-    fun.SetWindowBatchCallback(
-      OP::template Window<STATE, INPUT_TYPE, TARGET_TYPE>);
+    fun.SetWindowBatchCallback(OP::template Window<STATE>);
     fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
     return fun;
   }
@@ -566,14 +510,13 @@ struct ListContinuousQuantile {
   static AggregateFunction GetFunction(const LogicalType& input_type,
                                        const LogicalType& target_type) {
     using STATE = QuantileState<INPUT_TYPE>;
-    using OP = QuantileListOperation<TARGET_TYPE, false>;
+    using OP = QuantilePercentileOperation<TARGET_TYPE, false, true>;
     auto fun = QuantileBufferingAggregate<STATE, list_entry_t, OP>(
       input_type, LogicalType::LIST(target_type));
     fun.SetStructStateExport(QuantileStateLayout<STATE>);
     fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
     fun.SetIsHolistic(true);
-    fun.SetWindowBatchCallback(
-      OP::template Window<STATE, INPUT_TYPE, list_entry_t>);
+    fun.SetWindowBatchCallback(OP::template Window<STATE>);
     fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
     return fun;
   }

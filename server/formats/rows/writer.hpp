@@ -20,11 +20,15 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
@@ -198,10 +202,13 @@ class TextRows {
   void Measure(std::span<const TextColumn> columns, idx_t begin, idx_t count,
                const TextRowShape& shape);
   idx_t RowSize(idx_t row) const { return row_sizes[row]; }
+  idx_t TotalSize() const { return absl::c_accumulate(row_sizes, idx_t{0}); }
   idx_t Write(std::span<const TextColumn> columns, const TextRowShape& shape,
               idx_t first, idx_t last, char* base);
   void WriteAt(std::span<const TextColumn> columns, const TextRowShape& shape,
                idx_t first, idx_t last, char** row_cursors);
+  void Append(std::span<const TextColumn> columns, idx_t rows,
+              const TextRowShape& shape, message::Buffer& out);
 
  private:
   void WriteRows(std::span<const TextColumn> columns, const TextRowShape& shape,

@@ -364,6 +364,16 @@ void TextRows::WriteAt(std::span<const TextColumn> columns,
   }
 }
 
+void TextRows::Append(std::span<const TextColumn> columns, idx_t rows,
+                      const TextRowShape& shape, message::Buffer& out) {
+  Measure(columns, 0, rows, shape);
+  message::Writer writer(out);
+  writer.Write(TotalSize(), [&](uint8_t* data) {
+    return Write(columns, shape, 0, rows, char_ptr_cast(data));
+  });
+  writer.Commit(false);
+}
+
 void TextRows::WriteRows(std::span<const TextColumn> columns,
                          const TextRowShape& shape, idx_t first, idx_t rows) {
   if (!null_rows.empty()) {

@@ -1010,10 +1010,7 @@ static JSONTexts AssembleMembers(JSONEncodeContext& ctx,
   }
   TextRows rows;
   rows.Measure(columns, 0, count, shape);
-  idx_t total = 0;
-  for (idx_t i = 0; i < count; i++) {
-    total += rows.RowSize(i);
-  }
+  const auto total = rows.TotalSize();
   JSONTextsWriter texts(ctx.arena, text_arena, count, total);
   char* base = texts.Reserve(total);
   rows.Write(columns, shape, 0, count, base);
@@ -1724,17 +1721,7 @@ void JSONFunctions::WriteJSONCopyRows(ClientContext& context,
   shape.before = before;
   shape.after = "}";
   TextRows rows;
-  rows.Measure(member_columns.columns, 0, count, shape);
-  idx_t total = 0;
-  for (idx_t i = 0; i < count; i++) {
-    total += rows.RowSize(i);
-  }
-  message::Writer writer(out);
-  writer.Write(total, [&](uint8_t* data) {
-    return rows.Write(member_columns.columns, shape, 0, count,
-                      reinterpret_cast<char*>(data));
-  });
-  writer.Commit(false);
+  rows.Append(member_columns.columns, count, shape, out);
 }
 
 ScalarFunctionSet JSONFunctions::GetObjectFunction() {

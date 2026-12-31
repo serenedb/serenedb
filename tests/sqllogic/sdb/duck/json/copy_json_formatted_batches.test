@@ -1,0 +1,65 @@
+control substitution on
+
+
+# COPY writes a column of dates with strftime. The JSON writer formats the dates inside of structs, lists and maps itself, and each text has to be the one strftime gives. The first format is written for many rows at a time, the second one row by row. Some dates are NULL, infinite, or in years without four digits.
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+statement ok
+CREATE TABLE moments AS
+SELECT i::INTEGER AS i,
+       CASE WHEN i % 97 = 5
+            THEN (['infinity', '-infinity', NULL, '10000-01-01 00:00:00.5', '0044-03-15 (BC) 09:05:03.04'])[1 + i // 97 % 5]::TIMESTAMP
+            ELSE TIMESTAMP '1950-01-01' + to_microseconds(i * 1234567890123) END AS t
+FROM range(3000) r(i);
+
+
+statement ok
+CREATE TABLE nested AS
+SELECT i, {'d': t::DATE, 't': t, 's': t::TIMESTAMP_S, 'ms': t::TIMESTAMP_MS, 'ns': TRY_CAST(t AS TIMESTAMP_NS), 'tz': t::TIMESTAMPTZ} AS v,
+       [t::DATE, NULL, DATE '2024-02-29'] AS l,
+       CASE WHEN t IS NOT NULL THEN map([t::DATE], [t]) END AS m
+FROM moments;
+
+
+foreach format '%d.%m.%YT%H:%M:%S.%f' '%j/%U/%YT%I:%M%p'
+
+statement ok
+COPY nested TO '${__TEST_DIR__}/nested.json' (FORMAT JSON, DATEFORMAT ${format}, TIMESTAMPFORMAT ${format});
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE (w.v).d IS DISTINCT FROM strftime((n.v).d, ${format})) AS d,
+       count(*) FILTER (WHERE (w.v).t IS DISTINCT FROM strftime((n.v).t, ${format})) AS t,
+       count(*) FILTER (WHERE (w.v).s IS DISTINCT FROM strftime((n.v).s::TIMESTAMP, ${format})) AS s,
+       count(*) FILTER (WHERE (w.v).ms IS DISTINCT FROM strftime((n.v).ms::TIMESTAMP, ${format})) AS ms,
+       count(*) FILTER (WHERE (w.v).ns IS DISTINCT FROM strftime((n.v).ns, ${format})) AS ns,
+       count(*) FILTER (WHERE (w.v).tz IS DISTINCT FROM strftime((n.v).tz, ${format})) AS tz,
+       count(*) FILTER (WHERE w.l IS DISTINCT FROM [strftime((n.v).d, ${format}), NULL, strftime(DATE '2024-02-29', ${format})]) AS l,
+       count(*) FILTER (WHERE w.m IS DISTINCT FROM CASE WHEN (n.v).d IS NOT NULL THEN map([strftime((n.v).d, ${format})], [strftime((n.v).t, ${format})]) END) AS m
+FROM read_json('${__TEST_DIR__}/nested.json', columns = {'i': 'INTEGER', 'v': 'STRUCT(d VARCHAR, t VARCHAR, s VARCHAR, ms VARCHAR, ns VARCHAR, tz VARCHAR)', 'l': 'VARCHAR[]', 'm': 'MAP(VARCHAR, VARCHAR)'}) w
+JOIN nested n ON w.i = n.i;
+----
+rows	d	t	s	ms	ns	tz	l	m
+3000	0	0	0	0	0	0	0	0
+
+endloop
+
+
+# the same date in every row
+statement ok
+COPY (SELECT {'d': DATE '2024-02-29', 't': TIMESTAMP '2024-02-29 13:05:09.25', 'n': NULL::DATE} AS v FROM range(2500)) TO '${__TEST_DIR__}/constant.json' (FORMAT JSON, DATEFORMAT '%d.%m.%Y', TIMESTAMPFORMAT '%I:%M:%S %p');
+
+query
+SELECT (v).d AS d, (v).t AS t, (v).n AS n, count(*) AS rows
+FROM read_json('${__TEST_DIR__}/constant.json', columns = {'v': 'STRUCT(d VARCHAR, t VARCHAR, n VARCHAR)'})
+GROUP BY ALL;
+----
+d	t	n	rows
+29.02.2024	01:05:09 PM	NULL	2500
+
+
+statement ok
+RESET TimeZone;

@@ -176,7 +176,6 @@ class TaskScheduler {
   //! The account whose interrupt ends the waits of the running task: its own
   //! unless an InterruptScope sets another, none outside a task
   static std::shared_ptr<SchedulerAccount> CurrentAccount();
-  static int64_t BlockedTicks();
   static bool YieldsDisk() noexcept;
 
   void SetThreads(idx_t total, idx_t external);

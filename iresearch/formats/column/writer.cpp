@@ -33,7 +33,6 @@
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
-#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
@@ -61,7 +60,6 @@ using enum duckdb::CompressionType;
 uint64_t AppendBytes(ReadContext& source, uint64_t offset, uint64_t size,
                      ColFileWriter& out) {
   if (const auto* bytes = source.TryReadStable(offset, size)) {
-    source.File()->Await(offset, size);
     const std::string_view part{reinterpret_cast<const char*>(bytes), size};
     return out.AppendAligned({&part, 1});
   }
@@ -890,7 +888,6 @@ void BlockReadAhead::At(size_t block) {
   }
   _next = from + (end - from) / 2;
   _end = end;
-  const duckdb::TaskScheduler::BlockingScope blocking;
   _file->Prefetch(ranges);
 }
 

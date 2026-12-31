@@ -33,7 +33,6 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/system/time_point.hpp"
 
 namespace irs {
 namespace {
@@ -102,36 +101,7 @@ void MergeRun::Finish(const Worker& worker, bool ok) {
     }
   }
   _waker->Wake();
-  WakeSpare();
   _admission->Wake();
-}
-
-void MergeRun::Resize(bool computed) {
-  if (_width == (computed ? _threads : 1)) {
-    return;
-  }
-  {
-    Guard guard{_blocked.lock};
-    _width = computed ? std::min(_width + 1, _threads)
-                      : std::max<size_t>(_width - 1, 1);
-  }
-  if (computed) {
-    WakeSpare();
-  }
-}
-
-void MergeRun::WakeSpare() {
-  std::vector<duckdb::InterruptState> woken;
-  {
-    Guard guard{_blocked.lock};
-    if (_plan.Aborted() || _stages.Done()) {
-      woken.swap(_spare);
-    } else if (_plan.Memory().Units() < _width && !_spare.empty()) {
-      woken.push_back(std::move(_spare.back()));
-      _spare.pop_back();
-    }
-  }
-  duckdb::CallbackAll(woken);
 }
 
 duckdb::SourceResultType MergeRun::Step(
@@ -148,7 +118,6 @@ duckdb::SourceResultType MergeRun::Step(
       return _blocked.BlockSource(interrupt);
     }
     _works = true;
-    _width = 1;
   }
   absl::Cleanup rest = [&]() noexcept {
     Guard guard{_blocked.lock};
@@ -169,28 +138,21 @@ bool MergeRun::Rests(Clock::time_point now) const {
 
 duckdb::SourceResultType MergeRun::Work(
   Worker& worker, const duckdb::InterruptState& interrupt) {
-  const bool starts = !worker.item;
-  if (starts) {
+  if (!worker.item) {
     Guard guard{_blocked.lock};
     if (_plan.Aborted() || _stages.Done()) {
       return duckdb::SourceResultType::FINISHED;
-    }
-    auto& memory = _plan.Memory();
-    if (memory.Units() >= _width) {
-      _spare.push_back(interrupt);
-      return duckdb::SourceResultType::BLOCKED;
     }
     const auto next = _stages.Pick();
     if (!next) {
       SDB_ASSERT(_stages.Running());
       if (!_stages.Running()) [[unlikely]] {
         _plan.Abort();
-        duckdb::CallbackAll(_spare);
-        _spare.clear();
         return duckdb::SourceResultType::FINISHED;
       }
       return _blocked.BlockSource(interrupt);
     }
+    auto& memory = _plan.Memory();
     memory.Request(memory.Demand(_stages.Memory(*next), _threads));
     SDB_IF_FAILURE("irs::ExecuteMerge::NoMemory") { memory.SetReservation(0); }
     const bool idle = memory.Units() == 0;
@@ -213,16 +175,11 @@ duckdb::SourceResultType MergeRun::Work(
     memory.Open(worker.memory);
   }
   absl::Cleanup failed = [&] noexcept { Finish(worker, false); };
-  if (starts) {
-    WakeSpare();
+  if (!worker.item) {
     worker.item = StartStageUnit(_plan, worker.unit, _threads);
   }
-  const auto begin = duckdb::TimePoint::Now();
-  const auto blocked = duckdb::TaskScheduler::BlockedTicks();
   const bool more = worker.item->Step();
   std::move(failed).Cancel();
-  Resize(2 * (duckdb::TaskScheduler::BlockedTicks() - blocked) <
-         duckdb::TimePoint::Now() - begin);
   if (_plan.Memory().TakeReleased()) {
     _waker->Wake();
     _admission->Wake();

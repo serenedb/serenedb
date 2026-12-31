@@ -87,6 +87,4 @@ constexpr bool IsUnsigned(ArrowFormatKind kind) {
          kind == ArrowFormatKind::UInt32 || kind == ArrowFormatKind::UInt64;
 }
 
-std::string_view TextOf(ArrowFormatKind kind);
-
 }  // namespace duckdb

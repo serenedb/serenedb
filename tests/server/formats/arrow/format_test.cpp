@@ -33,14 +33,41 @@ using duckdb::ArrowFormatKind;
 
 }  // namespace
 
-TEST(ArrowFormatTest, FormatsWithoutParametersKeepTheirText) {
-  for (const auto text : {"n",  "b",  "c",  "C",   "s",   "S",  "i",  "I", "l",
-                          "L",  "e",  "f",  "g",   "z",   "Z",  "vz", "u", "U",
-                          "vu", "+l", "+L", "+vl", "+vL", "+s", "+m", "+r"}) {
+TEST(ArrowFormatTest, FormatsWithoutParameters) {
+  using enum ArrowFormatKind;
+  constexpr std::pair<std::string_view, ArrowFormatKind> kFormats[] = {
+    {"n", Null},
+    {"b", Bool},
+    {"c", Int8},
+    {"C", UInt8},
+    {"s", Int16},
+    {"S", UInt16},
+    {"i", Int32},
+    {"I", UInt32},
+    {"l", Int64},
+    {"L", UInt64},
+    {"e", Half},
+    {"f", Float},
+    {"g", Double},
+    {"z", Binary},
+    {"Z", LargeBinary},
+    {"vz", BinaryView},
+    {"u", Utf8},
+    {"U", LargeUtf8},
+    {"vu", Utf8View},
+    {"+l", List},
+    {"+L", LargeList},
+    {"+vl", ListView},
+    {"+vL", LargeListView},
+    {"+s", Struct},
+    {"+m", Map},
+    {"+r", RunEnd},
+  };
+  for (const auto& [text, kind] : kFormats) {
     SCOPED_TRACE(text);
     const auto format = ArrowFormat::Parse(text);
     ASSERT_TRUE(format);
-    EXPECT_EQ(text, duckdb::TextOf(format->kind));
+    EXPECT_EQ(kind, format->kind);
   }
 }
 

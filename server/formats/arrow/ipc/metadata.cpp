@@ -130,23 +130,6 @@ constexpr idx_t MAX_DEPTH = 64;
 constexpr std::string_view kTimeUnits = "smun";
 constexpr std::string_view kIntervalUnits = "MDn";
 
-constexpr std::pair<TypeId, ArrowFormatKind> kPlainTypes[] = {
-  {TYPE_NULL, ArrowFormatKind::Null},
-  {TYPE_BINARY, ArrowFormatKind::Binary},
-  {TYPE_UTF8, ArrowFormatKind::Utf8},
-  {TYPE_BOOL, ArrowFormatKind::Bool},
-  {TYPE_LIST, ArrowFormatKind::List},
-  {TYPE_STRUCT, ArrowFormatKind::Struct},
-  {TYPE_LARGE_BINARY, ArrowFormatKind::LargeBinary},
-  {TYPE_LARGE_UTF8, ArrowFormatKind::LargeUtf8},
-  {TYPE_LARGE_LIST, ArrowFormatKind::LargeList},
-  {TYPE_RUN_END, ArrowFormatKind::RunEnd},
-  {TYPE_BINARY_VIEW, ArrowFormatKind::BinaryView},
-  {TYPE_UTF8_VIEW, ArrowFormatKind::Utf8View},
-  {TYPE_LIST_VIEW, ArrowFormatKind::ListView},
-  {TYPE_LARGE_LIST_VIEW, ArrowFormatKind::LargeListView},
-};
-
 std::string_view UnitIn(std::string_view units, int16_t unit) {
   if (unit < 0 || static_cast<size_t>(unit) >= units.size()) {
     ThrowIpc("a time unit is invalid");
@@ -254,12 +237,35 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
       return "+m";
     case TYPE_DURATION:
       return absl::StrCat("tD", UnitIn(kTimeUnits, type.Scalar<int16_t>(0, 1)));
+    case TYPE_NULL:
+      return "n";
+    case TYPE_BINARY:
+      return "z";
+    case TYPE_UTF8:
+      return "u";
+    case TYPE_BOOL:
+      return "b";
+    case TYPE_LIST:
+      return "+l";
+    case TYPE_STRUCT:
+      return "+s";
+    case TYPE_LARGE_BINARY:
+      return "Z";
+    case TYPE_LARGE_UTF8:
+      return "U";
+    case TYPE_LARGE_LIST:
+      return "+L";
+    case TYPE_RUN_END:
+      return "+r";
+    case TYPE_BINARY_VIEW:
+      return "vz";
+    case TYPE_UTF8_VIEW:
+      return "vu";
+    case TYPE_LIST_VIEW:
+      return "+vl";
+    case TYPE_LARGE_LIST_VIEW:
+      return "+vL";
     default:
-      for (const auto& [id, kind] : kPlainTypes) {
-        if (id == type_id) {
-          return std::string{TextOf(kind)};
-        }
-      }
       ThrowIpc(absl::StrCat("type ", type_id, " is not supported"),
                ERRCODE_FEATURE_NOT_SUPPORTED);
   }
@@ -1774,12 +1780,35 @@ Ref EncodeType(FlatBufferBuilder& builder, const ArrowSchema& schema,
       builder.AddOffset(1, ids_ref);
       return builder.EndTable();
     }
-    default:
-      break;
+    case Null:
+      return table(TYPE_NULL);
+    case Bool:
+      return table(TYPE_BOOL);
+    case Binary:
+      return table(TYPE_BINARY);
+    case LargeBinary:
+      return table(TYPE_LARGE_BINARY);
+    case BinaryView:
+      return table(TYPE_BINARY_VIEW);
+    case Utf8:
+      return table(TYPE_UTF8);
+    case LargeUtf8:
+      return table(TYPE_LARGE_UTF8);
+    case Utf8View:
+      return table(TYPE_UTF8_VIEW);
+    case List:
+      return table(TYPE_LIST);
+    case LargeList:
+      return table(TYPE_LARGE_LIST);
+    case ListView:
+      return table(TYPE_LIST_VIEW);
+    case LargeListView:
+      return table(TYPE_LARGE_LIST_VIEW);
+    case Struct:
+      return table(TYPE_STRUCT);
+    case RunEnd:
+      return table(TYPE_RUN_END);
   }
-  const auto* const plain = absl::c_find_if(
-    kPlainTypes, [&](const auto& type) { return type.second == format.kind; });
-  return table(plain->first);
 }
 
 Ref EncodeField(FlatBufferBuilder& builder, const ArrowSchema& schema) {

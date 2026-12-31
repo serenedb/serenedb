@@ -29,8 +29,6 @@
 #include <array>
 #include <utility>
 
-#include "iresearch/utils/debug/d_assert.hpp"
-
 namespace duckdb {
 namespace {
 
@@ -156,13 +154,6 @@ std::optional<ArrowFormat> ArrowFormat::Parse(std::string_view text) {
     return std::nullopt;
   }
   return format;
-}
-
-std::string_view TextOf(ArrowFormatKind kind) {
-  const auto* const it = absl::c_find_if(
-    kPlainFormats, [&](const auto& plain) { return plain.second == kind; });
-  D_ASSERT(it != std::end(kPlainFormats));
-  return it->first;
 }
 
 }  // namespace duckdb

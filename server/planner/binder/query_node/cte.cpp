@@ -61,6 +61,7 @@
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/insert.hpp"
 #include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/merge_into.hpp"
 #include "server/planner/operator/repeatability.hpp"
 #include "server/planner/operator/row_id_handling.hpp"
 #include "server/planner/operator/visitor.hpp"
@@ -177,6 +178,19 @@ bool ReachesRows(const LogicalWrite& write) {
          downCast<LogicalInsert>(write).action_type != OnConflictAction::THROW;
 }
 
+// Whether a new row may take the key that a row had before the write
+bool FreesKeys(const LogicalWrite& write) {
+  switch (write.type) {
+    case LogicalOperatorType::LOGICAL_UPDATE:
+    case LogicalOperatorType::LOGICAL_DELETE:
+      return true;
+    case LogicalOperatorType::LOGICAL_MERGE_INTO:
+      return downCast<LogicalMergeInto>(write).conflict_target.Empty();
+    default:
+      return false;
+  }
+}
+
 bool ReachesSharedRows(LogicalOperator& plan) {
   StackDepth::Check();
   const auto* write = WriteOfTable(plan);
@@ -271,12 +285,22 @@ void Binder::OrderWrites(std::span<const BoundCTEData> ctes, size_t first_write,
   const auto table_of = [](const LogicalWrite& write) {
     return std::get<LocalRelation>(write.relation).object->header.oid;
   };
-  irs::containers::FlatHashMap<sdb::catalog::Oid, size_t> writers;
+  struct Writers {
+    size_t reaching_rows = 0;
+    bool free_keys = false;
+  };
+  irs::containers::FlatHashMap<sdb::catalog::Oid, Writers> writers;
   for (const auto* write : writes) {
-    writers[table_of(*write)] += ReachesRows(*write);
+    auto& table = writers[table_of(*write)];
+    table.reaching_rows += ReachesRows(*write);
+    table.free_keys |= FreesKeys(*write);
   }
-  std::erase_if(writes, [&](const LogicalWrite* write) {
-    return writers[table_of(*write)] < 2;
+  std::erase_if(writes, [&](LogicalWrite* write) {
+    const auto& table = writers[table_of(*write)];
+    if (table.free_keys && !ReachesRows(*write)) {
+      write->row_id_handling = RowIdHandling::KEEP_FIRST_OF_STATEMENT;
+    }
+    return table.reaching_rows < 2;
   });
   if (writes.empty()) {
     return;

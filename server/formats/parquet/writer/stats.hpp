@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <functional>
 #include <span>
 
 #include "iresearch/types/limits.hpp"
@@ -44,7 +45,7 @@ class ColumnWriterStatistics {
                              duckdb_parquet::GeospatialStatistics& stats);
 };
 
-template<typename T>
+template<typename T, auto ENCODE = std::identity{}>
 class MinMaxStatistics : public ColumnWriterStatistics {
  public:
   explicit MinMaxStatistics(const T& highest = NumericLimits<T>::Maximum(),
@@ -71,33 +72,9 @@ class MinMaxStatistics : public ColumnWriterStatistics {
 
  private:
   static std::string Encode(const T& value) {
-    return std::string(const_char_ptr_cast(&value), sizeof(T));
+    const auto encoded = ENCODE(value);
+    return std::string(const_char_ptr_cast(&encoded), sizeof(encoded));
   }
-};
-
-template<typename OP, typename TGT>
-class WideStatistics final : public ColumnWriterStatistics {
- public:
-  void Update(std::span<const hugeint_t> values) {
-    irs::ExtendMinMax(_min, _max, values.size(),
-                      [&](size_t i) -> const hugeint_t& { return values[i]; });
-  }
-
-  bool HasStats() final { return _min <= _max; }
-  std::string GetMinValue() final { return Encode(_min); }
-  std::string GetMaxValue() final { return Encode(_max); }
-
- private:
-  std::string Encode(hugeint_t value) {
-    if (!HasStats()) {
-      return {};
-    }
-    const auto encoded = OP::template Operation<hugeint_t, TGT>(value);
-    return {const_char_ptr_cast(encoded.bytes), sizeof(encoded)};
-  }
-
-  hugeint_t _min = NumericLimits<hugeint_t>::Maximum();
-  hugeint_t _max = NumericLimits<hugeint_t>::Minimum();
 };
 
 template<typename SRC, typename T>

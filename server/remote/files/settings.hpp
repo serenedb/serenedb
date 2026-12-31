@@ -45,6 +45,8 @@ S::RETURN_TYPE Setting(duckdb::optional_ptr<duckdb::FileOpener> opener) {
                  : duckdb::Settings::Get<S>(Runtime::Get().Config());
 }
 
+bool OpensAnyFile(duckdb::optional_ptr<duckdb::FileOpener> opener);
+
 void ApplyEnvironment(duckdb::RuntimeConfig& config);
 
 }  // namespace irs::httpfs

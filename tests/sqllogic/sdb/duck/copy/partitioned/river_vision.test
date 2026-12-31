@@ -1,0 +1,59 @@
+control substitution on
+
+statement ok
+SET threads = 2;
+
+statement ok
+SET SESSION async_threads = 0;
+
+statement ok
+SET SESSION partitioned_write_flush_threshold = 3072;
+
+statement ok
+SET SESSION partitioned_write_max_open_files = 2;
+
+query
+WITH sighted AS (
+    COPY (
+        SELECT CASE WHEN i % 4 = 0 THEN 'Pudge' ELSE 'Chinchopa' END AS hero,
+               CASE WHEN i % 3 = 0 THEN 'mid' ELSE 'river' END AS lane, i AS ward
+        FROM range(24576) t(i)
+    ) TO '${__TEST_DIR__}/vision'
+    (FORMAT parquet, PARTITION_BY (hero, lane), PARTITION_PATH hero || '/' || lane,
+     WRITE_PARTITION_COLUMNS, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1,
+     FILENAME_PATTERN 'ward_{i}', RETURN_STATS)
+)
+SELECT partition_keys['hero'] AS hero, partition_keys['lane'] AS lane, sum("count") AS wards,
+       bool_and(ends_with(filename, '.parquet') AND contains(filename, '/' || hero || '/' || lane || '/ward_')) AS named,
+       bool_and(extra_info['row_group_count']::INT = 1) AS one_group
+FROM sighted GROUP BY ALL ORDER BY hero, lane;
+----
+hero	lane	wards	named	one_group
+Chinchopa	mid	6144	t	t
+Chinchopa	river	12288	t	t
+Pudge	mid	2048	t	t
+Pudge	river	4096	t	t
+
+query
+WITH restock AS (
+    COPY (SELECT 'Pudge' AS hero, 'mid' AS lane, 32200::BIGINT AS ward)
+    TO '${__TEST_DIR__}/vision'
+    (FORMAT parquet, PARTITION_BY (hero, lane), PARTITION_PATH hero || '/' || lane,
+     WRITE_PARTITION_COLUMNS, APPEND, FILENAME_PATTERN 'sentry_{uuidv7}', RETURN_FILES)
+)
+SELECT "Count" AS new_wards, len("Files") AS clips, "Files"[1] LIKE '%/Pudge/mid/sentry_%.parquet' AS named
+FROM restock;
+----
+new_wards	clips	named
+1	1	t
+
+query
+SELECT hero, lane, count(*) AS wards, count(DISTINCT ward) AS distinct_wards, max(ward) AS last_seen
+FROM read_parquet('${__TEST_DIR__}/vision/*/*/*.parquet', hive_partitioning = false)
+GROUP BY ALL ORDER BY hero, lane;
+----
+hero	lane	wards	distinct_wards	last_seen
+Chinchopa	mid	6144	6144	24573
+Chinchopa	river	12288	12288	24575
+Pudge	mid	2049	2049	32200
+Pudge	river	4096	4096	24572

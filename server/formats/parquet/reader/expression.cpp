@@ -11,6 +11,7 @@
 
 #include "server/formats/parquet/reader/expression.hpp"
 
+#include <ranges>
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -36,22 +37,17 @@ ExpressionColumnReader::ExpressionColumnReader(
   ClientContext& context_p,
   std::vector<std::unique_ptr<ColumnReader>> child_readers_p,
   std::unique_ptr<Expression> expr_p, const ParquetColumnSchema& schema_p)
-  : ColumnReader(child_readers_p[0]->Reader(), schema_p),
-    child_readers(std::move(child_readers_p)),
+  : GroupColumnReader{child_readers_p[0]->Reader(), schema_p,
+                      std::move(child_readers_p)},
     expr(std::move(expr_p)),
     executor(context_p, expr.get()),
     context(context_p) {
-  if (child_readers.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Can't instantiate an ExpressionColumnReader with 0 children"));
-  }
-  for (auto& child : child_readers) {
-    if (child) {
-      child->SetParent(*this);
-    }
-  }
-  InitializeChunk();
+  const std::vector<LogicalType> intermediate_types{
+    std::from_range,
+    std::views::transform(
+      child_readers,
+      [](const auto& child) -> const LogicalType& { return child->Type(); })};
+  intermediate_chunk.Initialize(reader.allocator, intermediate_types);
 }
 
 ExpressionColumnReader::ExpressionColumnReader(
@@ -59,40 +55,9 @@ ExpressionColumnReader::ExpressionColumnReader(
   std::vector<std::unique_ptr<ColumnReader>> child_readers_p,
   std::unique_ptr<Expression> expr_p,
   std::unique_ptr<ParquetColumnSchema> owned_schema_p)
-  : ColumnReader(child_readers_p[0]->Reader(), *owned_schema_p),
-    child_readers(std::move(child_readers_p)),
-    expr(std::move(expr_p)),
-    executor(context_p, expr.get()),
-    owned_schema(std::move(owned_schema_p)),
-    context(context_p) {
-  if (child_readers.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Can't instantiate an ExpressionColumnReader with 0 children"));
-  }
-  for (auto& child : child_readers) {
-    if (child) {
-      child->SetParent(*this);
-    }
-  }
-  InitializeChunk();
-}
-
-void ExpressionColumnReader::InitializeChunk() {
-  std::vector<LogicalType> intermediate_types;
-  for (auto& child_reader : child_readers) {
-    intermediate_types.push_back(child_reader->Type());
-  };
-  intermediate_chunk.Initialize(reader.allocator, intermediate_types);
-}
-
-void ExpressionColumnReader::InitializeRead(
-  idx_t row_group_idx_p, idx_t row_group_num_rows,
-  const ArenaSpan<ColumnChunk>& columns, ThriftFileTransport& transport_p) {
-  for (auto& child_reader : child_readers) {
-    child_reader->InitializeRead(row_group_idx_p, row_group_num_rows, columns,
-                                 transport_p);
-  }
+  : ExpressionColumnReader(context_p, std::move(child_readers_p),
+                           std::move(expr_p), *owned_schema_p) {
+  owned_schema = std::move(owned_schema_p);
 }
 
 std::unique_ptr<BaseStatistics> ExpressionColumnReader::Stats(
@@ -188,12 +153,6 @@ idx_t ExpressionColumnReader::Read(ColumnReaderInput& input, Vector& result) {
   intermediate_chunk.SetChildCardinality(amount.GetIndex());
   executor.ExecuteExpression(intermediate_chunk, result);
   return amount.GetIndex();
-}
-
-void ExpressionColumnReader::Skip(idx_t num_values) {
-  for (auto& child_reader : child_readers) {
-    child_reader->Skip(num_values);
-  }
 }
 
 }  // namespace duckdb

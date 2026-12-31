@@ -360,8 +360,8 @@ void GroupedAggregateHashTable::SampleKeys(const idx_t keys) {
   key_sample.emplace().Start(keys);
 }
 
-irs::KeySample GroupedAggregateHashTable::TakeKeySample() {
-  return *std::exchange(key_sample, std::nullopt);
+std::optional<irs::KeySample> GroupedAggregateHashTable::TakeKeySample() {
+  return std::exchange(key_sample, std::nullopt);
 }
 
 idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {

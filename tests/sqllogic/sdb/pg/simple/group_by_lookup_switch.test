@@ -64,3 +64,18 @@ x	c	first	last
 2	1488	2	1966002
 
 endloop
+
+foreach first_key 0 10000000 20000000
+
+query
+SELECT count(*) AS groups, sum(n) AS counted_rows, max(n) AS most
+FROM (
+  SELECT CASE WHEN i < 40960 THEN i // 2 WHEN i >= 400000 AND i % 12 = 0 THEN i - 5 ELSE i END + ${first_key} AS k, count(*) AS n
+  FROM (SELECT unnest(generate_series(0, 1199999)) AS i)
+  GROUP BY k
+)
+----
+groups	counted_rows	most
+1112854	1200000	2
+
+endloop

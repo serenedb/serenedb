@@ -367,7 +367,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! Enable/disable HLL
   void EnableHLL(bool enable) { enable_hll = enable; }
   void SampleKeys(idx_t keys);
-  irs::KeySample TakeKeySample();
+  std::optional<irs::KeySample> TakeKeySample();
   //! Get HLL count
   idx_t GetHLLUpperBound() const;
 

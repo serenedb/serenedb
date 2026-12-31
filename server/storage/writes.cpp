@@ -68,7 +68,6 @@
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/index/sink_writer.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config.hpp"
 #include "server/session/settings/settings.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
 #include "server/storage/keys/row_rules.hpp"
@@ -1776,7 +1775,8 @@ void Writes::KeepReferences(duckdb::ClientContext& context,
                             std::span<const connector::ColumnId> column_ids,
                             const duckdb::Vector& row_ids,
                             std::span<const connector::ColumnId> assigned) {
-  if (GetReplicationRole(context) == duckdb::ReplicationRole::REPLICA) {
+  if (duckdb::Settings::Get<duckdb::SessionReplicationRoleSetting>(context) ==
+      duckdb::ReplicationRole::REPLICA) {
     return;
   }
   const auto layout = LayoutToWrite(*store);
@@ -1917,7 +1917,8 @@ void Writes::CheckKeys(duckdb::ClientContext& context, StoreWrites& w,
   }
   const bool checks_all = w.keyed_rows == 0 && w.checked_segments == 0;
   const bool replica =
-    GetReplicationRole(context) == duckdb::ReplicationRole::REPLICA;
+    duckdb::Settings::Get<duckdb::SessionReplicationRoleSetting>(context) ==
+    duckdb::ReplicationRole::REPLICA;
   duckdb::StringHeap heap;
   std::vector<std::vector<duckdb::string_t>> fresh(w.keys.size());
   std::vector<KeyedRow> keyed;
@@ -2739,7 +2740,8 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
     }
   }
   const bool replica =
-    GetReplicationRole(context) == duckdb::ReplicationRole::REPLICA;
+    duckdb::Settings::Get<duckdb::SessionReplicationRoleSetting>(context) ==
+    duckdb::ReplicationRole::REPLICA;
   for (const auto& spec : w.keys) {
     if (replica || spec.kind != KeyKind::Reference) {
       continue;

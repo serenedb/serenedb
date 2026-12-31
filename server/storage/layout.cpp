@@ -38,7 +38,7 @@
 #include "server/catalog/table_columns.hpp"
 #include "server/optimizer/search/scorer_options.hpp"
 #include "server/parser/expression/columnref.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::search {
 namespace {
@@ -404,17 +404,18 @@ StoreOptions OptionsOf(const catalog::Options& options) {
       value = it->second.GetValue<T>();
     }
   };
-  read(kRowGroupSizeSetting, result.row_group_size);
-  read(kBlockSizeSetting, result.block_size);
-  read(kCompactionIntervalSetting, result.compaction_interval_ms);
-  read(kCompactionMaxSegmentsSetting, result.compaction_max_segments);
-  read(kCompactionMaxSegmentsBytesSetting,
+  read(duckdb::RowGroupSizeSetting::Name, result.row_group_size);
+  read(kBlockSizeOption, result.block_size);
+  read(duckdb::CompactionIntervalSetting::Name, result.compaction_interval_ms);
+  read(duckdb::CompactionMaxSegmentsSetting::Name,
+       result.compaction_max_segments);
+  read(duckdb::CompactionMaxSegmentsBytesSetting::Name,
        result.compaction_max_segments_bytes);
-  read(kCompactionFloorSegmentBytesSetting,
+  read(duckdb::CompactionFloorSegmentBytesSetting::Name,
        result.compaction_floor_segment_bytes);
-  read(kSegmentMemoryMaxSetting, result.segment_memory_max);
-  read(kSegmentDocsMaxSetting, result.segment_docs_max);
-  read(kOptimizeTopKSetting, result.optimize_top_k);
+  read(duckdb::SegmentMemoryMaxSetting::Name, result.segment_memory_max);
+  read(duckdb::SegmentDocsMaxSetting::Name, result.segment_docs_max);
+  read(kOptimizeTopKOption, result.optimize_top_k);
   return result;
 }
 

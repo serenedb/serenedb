@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -77,7 +78,7 @@ class MergeRun {
   MergePlan& _plan;
   duckdb::StateWithBlockableTasks& _blocked;
   size_t _threads;
-  size_t _width = 1;
+  std::atomic<size_t> _width = 1;
   std::vector<duckdb::InterruptState> _spare;
   MergeStages _stages;
   std::unique_ptr<duckdb::TemporaryMemoryState> _reservation;

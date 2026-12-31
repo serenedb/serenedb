@@ -107,15 +107,17 @@ void MergeRun::Finish(const Worker& worker, bool ok) {
 }
 
 void MergeRun::Resize(bool computed) {
+  if (_width == (computed ? _threads : 1)) {
+    return;
+  }
   {
     Guard guard{_blocked.lock};
-    if (!computed) {
-      _width = std::max<size_t>(_width - 1, 1);
-      return;
-    }
-    _width = std::min(_width + 1, _threads);
+    _width = computed ? std::min(_width + 1, _threads)
+                      : std::max<size_t>(_width - 1, 1);
   }
-  WakeSpare();
+  if (computed) {
+    WakeSpare();
+  }
 }
 
 void MergeRun::WakeSpare() {

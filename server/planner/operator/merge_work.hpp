@@ -20,14 +20,10 @@
 
 #pragma once
 
+#include "iresearch/index/merge/plan.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "server/planner/operator/operator.hpp"
 
-namespace irs {
-
-class MergePlan;
-
-}  // namespace irs
 namespace duckdb {
 
 class LogicalMergeWork final : public LogicalOperator {

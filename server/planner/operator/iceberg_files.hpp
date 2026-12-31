@@ -29,12 +29,8 @@
 #include "iresearch/types/table_index.hpp"
 #include "server/planner/column_binding.hpp"
 #include "server/planner/operator/operator.hpp"
+#include "server/remote/iceberg/execution/files_job.hpp"
 
-namespace sdb::remote {
-
-class IcebergFilesJob;
-
-}  // namespace sdb::remote
 namespace duckdb {
 
 class LogicalIcebergFiles final : public LogicalOperator {

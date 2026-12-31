@@ -19,7 +19,24 @@ statement ok
 INSERT INTO offsets_mixed VALUES
     (1, 'red fox', 'quick brown fox jumps'),
     (2, 'fox den', 'a fox and a fox'),
-    (3, 'no match', 'nothing here');
+    (3, 'no match', 'nothing here'),
+    (4, NULL, 'nothing here');
+
+query
+SELECT id, ts_offsets(a) AS ao FROM offsets_mixed_idx WHERE a IS NULL;
+----
+id	ao
+4	{}
+
+query
+SELECT id, ts_offsets(a) AS ao, ts_highlight(a) AS ah
+FROM offsets_mixed_idx
+WHERE b @@ 'fox'
+ORDER BY id;
+----
+id	ao	ah
+1	{}	red fox
+2	{}	fox den
 
 query
 SELECT id, ts_offsets(a) AS ao, ts_offsets(b) AS bo

@@ -30,8 +30,8 @@
 #include <utility>
 #include <variant>
 
-#include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
@@ -50,105 +50,10 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/offsets_writer.hpp"
+#include "server/function/search/highlight/memory_posting.hpp"
 
 namespace sdb::connector::highlight {
 namespace {
-
-template<typename T>
-T At(T* const* blocks, uint32_t i) noexcept {
-  return blocks[i >> irs::ScatterScratch::kBlockShift]
-               [i & irs::ScatterScratch::kBlockMask];
-}
-
-class MemoryPosition final : public irs::PosAttr {
- public:
-  void Bind(const irs::ScatteredField& rows, uint32_t begin, uint32_t end) {
-    _rows = &rows;
-    _begin = begin;
-    _end = end;
-    reset();
-  }
-
-  irs::Attribute* GetMutable(irs::TypeInfo::type_id id) noexcept final {
-    return id == irs::Type<irs::OffsAttr>::id() ? &_offsets : nullptr;
-  }
-
-  uint32_t DocFreq() const noexcept { return _end - _begin; }
-
-  void reset() final {
-    _next = _begin;
-    _value = irs::pos_limits::invalid();
-  }
-
-  bool next() final {
-    if (_next == _end) {
-      _value = irs::pos_limits::eof();
-      return false;
-    }
-    _value = At(_rows->PosBlocks(), _next);
-    _offsets.start = At(_rows->OffsStartBlocks(), _next);
-    _offsets.end = At(_rows->OffsEndBlocks(), _next++);
-    return true;
-  }
-
-  value_t seek(value_t target) final {
-    while (_value < target && next()) {
-    }
-    return _value;
-  }
-
- private:
-  const irs::ScatteredField* _rows = nullptr;
-  irs::OffsAttr _offsets;
-  uint32_t _begin = 0;
-  uint32_t _next = 0;
-  uint32_t _end = 0;
-};
-
-class MemoryPosting {
- public:
-  using Position = MemoryPosition;
-  static constexpr bool kOffsets = true;
-
-  MemoryPosting() = default;
-  MemoryPosting(const irs::ScatteredField& rows, const irs::PostingMeta& meta)
-    : _rows{&rows},
-      _next{static_cast<uint32_t>(meta.doc_start)},
-      _end{_next + meta.freq} {}
-
-  irs::doc_id_t Value() const noexcept { return _doc; }
-  const irs::doc_id_t& ValueRef() const noexcept { return _doc; }
-  MemoryPosition& Positions() noexcept { return _positions; }
-
-  irs::doc_id_t Probe(irs::doc_id_t target) { return Seek(target); }
-
-  irs::doc_id_t Seek(irs::doc_id_t target) {
-    if (target <= _doc) {
-      return _doc;
-    }
-    const auto docs = _rows->DocBlocks();
-    while (_next < _end && At(docs, _next) < target) {
-      ++_next;
-    }
-    if (_next == _end) {
-      return _doc = irs::doc_limits::kEOF;
-    }
-    const auto begin = _next;
-    _doc = At(docs, _next++);
-    while (_next < _end && At(docs, _next) == _doc) {
-      ++_next;
-    }
-    _positions.Bind(*_rows, begin, _next);
-    return _doc;
-  }
-
- private:
-  MemoryPosition _positions;
-  const irs::ScatteredField* _rows = nullptr;
-  uint32_t _next = 0;
-  uint32_t _end = 0;
-  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
-};
 
 irs::offsets::Root::ptr MatchPositions(const irs::ScatteredField& rows,
                                        const irs::PhraseQuery& query) {
@@ -235,7 +140,7 @@ LightweightMemoryIndex LightweightMemoryIndex::Create(
     return true;
   };
   if (!bind.operator()<irs::ByTerm>() && !bind.operator()<irs::ByPrefix>() &&
-      !bind.operator()<irs::ByRange>() && !bind.operator()<irs::ByPrefixes>()) {
+      !bind.operator()<irs::ByRange>()) {
     bind.operator()<irs::AutomatonFilter>();
   }
   return {std::move(filter), id, std::move(predicate), lower};
@@ -268,18 +173,17 @@ void LightweightMemoryIndex::Prepare(uint32_t count) {
     const auto end = static_cast<uint32_t>(_rows.TermEnd(i));
     irs::PostingMeta meta{.docs_count = 1,
                           .freq = end - begin,
-                          .first = At(docs, begin),
-                          .last = At(docs, begin),
+                          .first = irs::PostingRows::At(docs, begin),
+                          .last = irs::PostingRows::At(docs, begin),
                           .doc_start = begin};
     for (auto j = begin + 1; j < end; ++j) {
-      const auto doc = At(docs, j);
+      const auto doc = irs::PostingRows::At(docs, j);
       meta.docs_count += doc != meta.last;
       meta.last = doc;
     }
     terms.Add(_rows.TermAt(i).AsBytesView(), {.meta = meta});
   }
-  reader->SealPiece(terms, _field->Log().DocTokens().Size(),
-                    _field->Log().Size());
+  reader->SealPiece(terms, _rows.DocsCount(), _field->Log().Size());
   const irs::Segment segment{0, count, 0, std::move(reader)};
   const irs::SegmentView view{segment, nullptr, nullptr, 0};
   FieldEntry field{.id = _id};
@@ -319,11 +223,14 @@ void LightweightMemoryIndex::Write(uint32_t count, size_t limit,
     }
   }
   const auto sources = _terms.size() + _positional.entries.size();
+  const auto docs = _rows.DocBlocks();
+  const auto starts = _rows.OffsStartBlocks();
+  const auto ends = _rows.OffsEndBlocks();
   _heads.assign(count, 0);
   const auto enqueue = [&](uint32_t id) {
     auto& cursor = _terms[id - 1];
     if (cursor.at < cursor.end) {
-      const auto doc = At(_rows.DocBlocks(), cursor.at);
+      const auto doc = irs::PostingRows::At(docs, cursor.at);
       cursor.next = std::exchange(_heads[doc], id);
     }
   };
@@ -339,11 +246,12 @@ void LightweightMemoryIndex::Write(uint32_t count, size_t limit,
       do {
         const auto i = cursor.at++;
         if (i - first < limit) {
-          _hits.emplace_back(At(_rows.OffsStartBlocks(), i),
-                             At(_rows.OffsEndBlocks(), i));
+          _hits.emplace_back(irs::PostingRows::At(starts, i),
+                             irs::PostingRows::At(ends, i));
         }
-      } while (cursor.at < cursor.end && At(_rows.DocBlocks(), cursor.at) ==
-                                           static_cast<irs::doc_id_t>(row));
+      } while (cursor.at < cursor.end &&
+               irs::PostingRows::At(docs, cursor.at) ==
+                 static_cast<irs::doc_id_t>(row));
       enqueue(id);
       id = next;
     }

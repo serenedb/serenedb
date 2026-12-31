@@ -1736,9 +1736,9 @@ void ArrowIpcDecoder::ColumnStarts(const ArrowIpcMessage& message,
   starts[count] = {state.node, state.buffer, state.variadic};
 }
 
-void ArrowIpcDecoder::ColumnRanges(
-  const ArrowIpcMessage& message, std::span<const idx_t> columns,
-  std::vector<std::pair<idx_t, idx_t>>& ranges) const {
+void ArrowIpcDecoder::ColumnRanges(const ArrowIpcMessage& message,
+                                   std::span<const idx_t> columns,
+                                   std::vector<FileRange>& ranges) const {
   if (columns.empty()) {
     return;
   }
@@ -1755,7 +1755,7 @@ void ArrowIpcDecoder::ColumnRanges(
         CheckedSpan(message, i, static_cast<idx_t>(message.body_length));
       if (span.length > 0) {
         ranges.emplace_back(static_cast<idx_t>(span.offset),
-                            static_cast<idx_t>(span.offset + span.length));
+                            static_cast<idx_t>(span.length));
       }
     }
   }

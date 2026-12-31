@@ -25,6 +25,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/io/files/file_range.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -263,7 +264,7 @@ class ArrowIpcDecoder {
   //! The body ranges [begin, end) the buffers of these top level columns occupy
   void ColumnRanges(const ArrowIpcMessage& message,
                     std::span<const idx_t> columns,
-                    std::vector<std::pair<idx_t, idx_t>>& ranges) const;
+                    std::vector<FileRange>& ranges) const;
 
   //! The dictionaries decoded so far, which decoders of the same stream share
   const std::shared_ptr<ArrowIpcDictionaries>& Dictionaries() const {

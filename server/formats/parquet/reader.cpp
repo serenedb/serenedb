@@ -255,8 +255,7 @@ using duckdb_parquet::Type;
 
 static std::unique_ptr<ThriftFileTransport> CreateThriftFileTransport(
   QueryContext context, CachingFileHandle& file_handle, bool prefetch_mode,
-  uint64_t accepted_column_gap =
-    ReadHeadComparator::DEFAULT_ACCEPTED_COLUMN_GAP) {
+  uint64_t accepted_column_gap = ReadAheadBuffer::kDefaultGap) {
   return std::make_unique<ThriftFileTransport>(
     context, file_handle, prefetch_mode, accepted_column_gap);
 }
@@ -274,7 +273,7 @@ static bool ShouldAndCanPrefetch(ClientContext& context,
 //! or chosen by the cost model
 static uint64_t DetermineAcceptedColumnGap(ClientContext& context,
                                            ParquetReaderScanState& state) {
-  uint64_t gap = ReadHeadComparator::DEFAULT_ACCEPTED_COLUMN_GAP;
+  uint64_t gap = ReadAheadBuffer::kDefaultGap;
   if (!state.prefetch_mode) {
     return gap;
   }
@@ -2506,10 +2505,9 @@ AsyncResult ParquetReader::ScheduleRowGroupReads(
   std::vector<std::unique_ptr<AsyncTask>> io_tasks;
   switch (strategy) {
     case ParquetPrefetchStrategy::PREFETCH_FILTERS:
-      // schedule only the filter columns' I/O, they are last in our list
-      io_tasks = CollectIOTasks(trans, state.file_handle,
-                                read_head_count - state.filter_head_count,
-                                read_head_count);
+      // schedule only the filter columns' I/O, they are first in our list
+      io_tasks =
+        CollectIOTasks(trans, state.file_handle, 0, state.filter_head_count);
       break;
     case ParquetPrefetchStrategy::WHOLE_GROUP:
     case ParquetPrefetchStrategy::COLUMN_WISE_EAGER:
@@ -2648,11 +2646,9 @@ std::vector<std::unique_ptr<AsyncTask>> ParquetReader::ScheduleRemainingColumns(
     return {};
   }
   auto& trans = *state.transport;
-  auto payload_head_count =
-    trans.GetReadHeads().size() - state.filter_head_count;
-  // payload columns are the leading read heads
   auto io_tasks =
-    CollectIOTasks(trans, state.file_handle, 0, payload_head_count);
+    CollectIOTasks(trans, state.file_handle, state.filter_head_count,
+                   trans.GetReadHeads().size());
   if (io_tasks.empty()) {
     // no payload to do
     return {};

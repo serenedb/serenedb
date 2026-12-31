@@ -16,6 +16,7 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
@@ -301,7 +302,7 @@ class PlainVariantNode {
     data += EncodingUtil::DecodeUnsignedLEB128(data, scale);
     return VariantDecimalData(width, scale, data);
   }
-  VariantNestedData GetNestedData(this PlainVariantNode self) {
+  IRS_FORCE_INLINE VariantNestedData GetNestedData(this PlainVariantNode self) {
     D_ASSERT(self.GetTypeId() == VariantLogicalType::ARRAY ||
              self.GetTypeId() == VariantLogicalType::OBJECT);
     auto data = self.GetDataPointer();

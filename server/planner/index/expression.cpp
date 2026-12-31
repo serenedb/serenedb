@@ -201,9 +201,8 @@ std::unique_ptr<duckdb::Expression> OverColumns(
 
 bool IsParallelUnsafe(duckdb::ClientContext& context,
                       const search::IndexConfig& config) {
-  const auto unsafe = [&](const std::string& expression) {
-    return !expression.empty() &&
-           DeserializeBoundExpression(expression, context)->IsParallelUnsafe();
+  const auto unsafe = [&](const duckdb::SerializedExpression& expression) {
+    return !expression.Empty() && expression.Read(context)->IsParallelUnsafe();
   };
   return absl::c_any_of(config.keys,
                         [&](const search::FormKey& key) {

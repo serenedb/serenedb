@@ -482,10 +482,7 @@ struct ScrollState {
 };
 
 std::string EncodeScrollId(const ScrollState& state) {
-  utils::JsonBuilder json;
-  utils::JsonSink sink{json};
-  irs::utils::WriteObject(sink, state);
-  return absl::WebSafeBase64Escape(json.View());
+  return absl::WebSafeBase64Escape(utils::ToJson(state));
 }
 
 bool DecodeScrollId(std::string_view id, ScrollState& state) {

@@ -69,11 +69,7 @@ void SerdeWrite(Context ctx, SortedAttributes attributes) {
   }
   auto& sink = ctx.io();
   sink.OnObjectBegin();
-  bool first = true;
   for (const auto* kv : sorted) {
-    if (!std::exchange(first, false)) {
-      sink.OnSeparator();
-    }
     sink.OnPropertyBegin(kv->key);
     irs::utils::WriteObject(sink, kv->value);
   }

@@ -34,9 +34,6 @@
 namespace irs::encoding {
 namespace {
 
-inline constexpr size_t kChunk = 1024;
-inline constexpr size_t kLeastSample = size_t{1} << 16;
-inline constexpr size_t kMostSample = size_t{1} << 22;
 inline constexpr size_t kTextPerPiece = 512;
 inline constexpr size_t kSamplePerPiece = 256;
 inline constexpr size_t kTextPerPair = 8;
@@ -157,67 +154,16 @@ class PieceLearner::Pace {
   uint32_t _created_at = 0;
 };
 
-void PieceLearner::TakeSample(std::span<const byte_type> text, double share) {
-  const size_t wanted = std::clamp(
-    static_cast<size_t>(static_cast<double>(text.size()) * share),
-    kLeastSample, kMostSample);
-  const bool all = text.size() <= wanted;
-  const size_t chunks =
-    std::max<size_t>(1, (all ? text.size() : wanted) / kChunk);
-  const size_t stride = text.size() / chunks;
-  auto& bytes = _sample.bytes;
-  _sample.ends.clear();
-  bytes.resize(chunks * (kChunk + 1) + stride + kChunk + kTextSlack);
-  size_t step = static_cast<size_t>(static_cast<double>(chunks) * 0.618034) | 1;
-  while (std::gcd(step, chunks) != 1) {
-    ++step;
-  }
-  auto* out = bytes.data();
-  const auto written = [&] { return static_cast<size_t>(out - bytes.data()); };
-  for (size_t i = 0, at = 0; i != chunks; ++i, at = (at + step) % chunks) {
-    size_t from = at * stride;
-    size_t end = at + 1 == chunks ? text.size() : from + stride;
-    if (from != 0 && text[from - 1] != kTextEnd) {
-      if (const auto* const next = static_cast<const byte_type*>(
-            std::memchr(text.data() + from, kTextEnd, end - from))) {
-        from = static_cast<size_t>(next + 1 - text.data());
-      } else if (all) {
-        continue;
-      } else {
-        while ((text[from] & 0xC0) == 0x80) {
-          ++from;
-        }
-      }
-    }
-    if (all) {
-      while (end < text.size() && text[end - 1] != kTextEnd) {
-        ++end;
-      }
-    } else {
-      end = std::min(end, from + kChunk);
-    }
-    if (from >= end) {
-      continue;
-    }
-    if (written() + (end - from) + kTextSlack >= bytes.size()) {
-      break;
-    }
-    std::memcpy(out, text.data() + from, end - from);
-    out += end - from;
-    if (out[-1] != kTextEnd) {
-      *out++ = kTextEnd;
-    }
-    _sample.ends.push_back(static_cast<uint32_t>(written()));
-  }
-  std::memset(out, kTextEnd, kTextSlack);
-  _sample.size = written();
-}
-
 void PieceLearner::AddSingles(const PieceList& known) {
   std::array<bool, 256> seen{};
-  const size_t looked = std::min(_sample.size, kLookedForSingles);
-  for (size_t i = 0; i != looked; ++i) {
-    seen[_sample.bytes[i]] = true;
+  size_t looked = 0;
+  for (size_t i = 0; i != _sample->order.size() && looked < kLookedForSingles;
+       ++i) {
+    const auto chunk = _sample->Chunk(i);
+    for (const byte_type byte : chunk) {
+      seen[byte] = true;
+    }
+    looked += chunk.size();
   }
   for (size_t code = 0; code != known.Size(); ++code) {
     if (known.sizes[code] == 1) {
@@ -244,27 +190,25 @@ void PieceLearner::SizeFor(uint32_t pieces) noexcept {
   _finder.SizeFor(std::max(pieces, std::min(pieces * kSpread, kMostSpread)));
 }
 
-void PieceLearner::Start(std::span<const byte_type> text,
-                         const LearnConfig& config) {
-  TakeSample(text, config.share);
-  SizeFor(PiecesFor(text.size()));
+void PieceLearner::Start(const TextSample& sample, size_t text_bytes) {
+  _sample = &sample;
+  SizeFor(PiecesFor(text_bytes));
   AddSingles({});
-  _long_pieces = !_sample.ends.empty();
-  if (_sample.ends.empty()) {
+  _long_pieces = !sample.ends.empty();
+  if (sample.ends.empty()) {
     return;
   }
-  Merge(text.size(), true);
+  Merge(text_bytes, true);
   if (!_long_pieces) {
     DropLongPieces();
   }
 }
 
-void PieceLearner::Continue(const PieceList& known,
-                            std::span<const byte_type> text,
-                            const LearnConfig& config) {
-  TakeSample(text, config.share);
+void PieceLearner::Continue(const PieceList& known, const TextSample& sample,
+                            size_t text_bytes, const LearnConfig& config) {
+  _sample = &sample;
   SizeFor(std::min(
-    std::bit_ceil(static_cast<uint32_t>(known.Size()) + PiecesFor(text.size())),
+    std::bit_ceil(static_cast<uint32_t>(known.Size()) + PiecesFor(text_bytes)),
     kCodeSpace));
   AddSingles(known);
   const uint32_t room = std::min(kFreshRoom, _capacity / 2);
@@ -285,38 +229,36 @@ void PieceLearner::Continue(const PieceList& known,
   _long_pieces =
     _long_pieces || static_cast<double>(quite_long) >=
                       kLongPiecesOften * static_cast<double>(_pieces.Size());
-  if (_sample.ends.empty()) {
+  if (sample.ends.empty()) {
     return;
   }
   _parents.assign(_pieces.Size() - _single_count, {});
-  _pairs.Clear(_sample.size / kTextPerPair);
+  _pairs.Clear(sample.bytes.size() / kTextPerPair);
   Pace pace{config.least};
   _next = 0;
-  MergeChunks(_sample.ends.size(), pace);
+  MergeChunks(sample.order.size(), pace);
 }
 
-size_t PieceLearner::ParseSample(size_t wanted) {
-  _codes.resize(_sample.size);
+void PieceLearner::ParseSample(size_t wanted) {
+  _codes.resize(_sample->bytes.size());
   _runs.clear();
-  size_t from = 0;
-  for (const size_t end : _sample.ends) {
-    if (from >= wanted) {
-      break;
-    }
-    _runs.push_back({_sample.bytes.data() + from, _sample.bytes.data() + end,
-                     _codes.data() + from, _codes.data() + from});
-    from = end;
+  size_t taken = 0;
+  for (size_t i = 0; i != _sample->order.size() && taken < wanted; ++i) {
+    const auto chunk = _sample->Chunk(i);
+    auto* const to = _codes.data() + (chunk.data() - _sample->bytes.data());
+    _runs.push_back({chunk.data(), chunk.data() + chunk.size(), to, to});
+    taken += chunk.size();
   }
   Parse(_runs);
-  return from;
 }
 
 void PieceLearner::Merge(size_t text, bool first) {
-  const auto enough = static_cast<size_t>(
-    absl::c_lower_bound(_sample.ends, kSamplePerPiece * _capacity) -
-    _sample.ends.begin());
-  const size_t chunks = std::min(enough + 1, _sample.ends.size());
-  const size_t budget = _sample.ends[chunks - 1];
+  size_t chunks = 0;
+  size_t budget = 0;
+  while (chunks != _sample->order.size() &&
+         budget < kSamplePerPiece * _capacity) {
+    budget += _sample->Chunk(chunks++).size();
+  }
   _pairs.Clear(budget / kTextPerPair);
   Pace pace{_limit - static_cast<uint32_t>(_pieces.Size()), budget};
   _next = 0;
@@ -351,14 +293,14 @@ bool PieceLearner::MergeSmaller(size_t text, uint32_t most) {
 }
 
 uint32_t PieceLearner::FittingBits(size_t text) {
-  ParseSample(std::min(kLookBack, _sample.size));
+  ParseSample(kLookBack);
   _uses.assign(kCodeSpace, 0);
   _uses_apart.assign(kCodeSpace, 0);
   size_t looked = 1;
   for (size_t i = 0; i != _runs.size(); ++i) {
     const auto& run = _runs[i];
     const auto read = static_cast<size_t>(
-      run.end - (_sample.bytes.data() + (run.begin - _codes.data())));
+      run.end - (_sample->bytes.data() + (run.begin - _codes.data())));
     looked += i % 2 == 0 ? 0 : read;
     auto& uses = i % 2 == 0 ? _uses : _uses_apart;
     for (const auto* code = run.begin; code != run.out; ++code) {
@@ -443,9 +385,9 @@ double PieceLearner::MergeChunksOf(size_t chunks, Pace& pace) {
     if (_next >= chunks || _pieces.Size() == _limit) {
       return false;
     }
-    const uint32_t from = _next == 0 ? 0 : _sample.ends[_next - 1];
-    stream.at = _sample.bytes.data() + from;
-    stream.end = _sample.bytes.data() + _sample.ends[_next++];
+    const auto chunk = _sample->Chunk(_next++);
+    stream.at = chunk.data();
+    stream.end = chunk.data() + chunk.size();
     return true;
   };
   size_t active = 0;

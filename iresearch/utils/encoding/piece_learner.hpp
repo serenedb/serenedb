@@ -64,12 +64,23 @@ class PairCounts {
   unsigned _shift = 0;
 };
 
+struct TextSample {
+  std::span<const byte_type> Chunk(size_t at) const noexcept {
+    const size_t begin = order[at] == 0 ? 0 : ends[order[at] - 1];
+    return std::span{bytes}.subspan(begin, ends[order[at]] - begin);
+  }
+
+  Buffer bytes;
+  std::vector<uint32_t> ends;
+  std::vector<uint32_t> order;
+};
+
 class PieceLearner {
  public:
-  void Start(std::span<const byte_type> text, const LearnConfig& config);
+  void Start(const TextSample& sample, size_t text_bytes);
 
-  void Continue(const PieceList& known, std::span<const byte_type> text,
-                const LearnConfig& config);
+  void Continue(const PieceList& known, const TextSample& sample,
+                size_t text_bytes, const LearnConfig& config);
 
   const PieceList& Pieces() const noexcept { return _pieces; }
 
@@ -80,16 +91,9 @@ class PieceLearner {
  private:
   class Pace;
 
-  struct TextSample {
-    Buffer bytes;
-    std::vector<uint32_t> ends;
-    size_t size = 0;
-  };
-
-  void TakeSample(std::span<const byte_type> text, double share);
   void AddSingles(const PieceList& known);
   void SizeFor(uint32_t pieces) noexcept;
-  size_t ParseSample(size_t wanted);
+  void ParseSample(size_t wanted);
   void Merge(size_t text, bool first);
   bool MergeSmaller(size_t text, uint32_t most);
   uint32_t FittingBits(size_t text);
@@ -101,7 +105,7 @@ class PieceLearner {
 
   PieceFinder _finder;
   PieceList _pieces;
-  TextSample _sample;
+  const TextSample* _sample = nullptr;
   PairCounts _pairs;
   std::array<uint32_t, 256> _singles;
   std::vector<std::array<uint32_t, 2>> _parents;

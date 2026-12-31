@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <numeric>
 
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
@@ -37,7 +38,10 @@ namespace irs::encoding {
 namespace {
 
 inline constexpr size_t kLeastText = 512;
-inline constexpr size_t kUnitBytes = size_t{1} << 25;
+inline constexpr size_t kUnitBytes = size_t{1} << 17;
+inline constexpr double kLeastSample = 1 << 16;
+inline constexpr double kMostSample = 1 << 22;
+inline constexpr size_t kPartStep = 37;
 inline constexpr size_t kLanes = 4;
 inline constexpr size_t kRunsAtOnce = 16;
 inline constexpr size_t kLeastRun = 512;
@@ -45,6 +49,21 @@ inline constexpr size_t kMostRun = 16384;
 inline constexpr size_t kAhead = 8;
 inline constexpr uint32_t kCodeBits = kCodeSpace - 1;
 inline constexpr double kRawShare = 0.97;
+
+size_t DropEnds(byte_type* text, size_t size) noexcept {
+  size_t kept = 0;
+  for (size_t at = 0; at != size; ++at) {
+    if (text[at] != kTextEnd) {
+      text[kept++] = text[at];
+    } else if (kept != 0 && text[kept - 1] != kTextEnd) {
+      text[kept++] = kTextEnd;
+    }
+  }
+  if (kept != 0 && text[kept - 1] != kTextEnd) {
+    text[kept++] = kTextEnd;
+  }
+  return kept;
+}
 
 }  // namespace
 
@@ -60,6 +79,86 @@ void TextWriter::Share(const TextInput& input, const SharePrices& prices) {
     _shared[i] = 0;
   }
   _finder.Find(_shared, prices, _beginnings);
+}
+
+template<typename Take>
+size_t TextWriter::VisitPages(std::span<const std::string_view> texts,
+                              Take&& take) const {
+  const auto& nodes = _beginnings.nodes;
+  std::vector<std::string_view> parts;
+  size_t all = 0;
+  size_t node = nodes.size();
+  size_t run = 0;
+  for (size_t page = 0; page != PagesOf(texts.size()); ++page) {
+    const size_t first = page * kPageTexts;
+    const size_t end = std::min(texts.size(), first + kPageTexts);
+    parts.clear();
+    size_t bytes = 0;
+    const auto add = [&](std::string_view text) {
+      if (!text.empty()) {
+        parts.push_back(text);
+        bytes += text.size() + 1;
+      }
+    };
+    for (; node != 0 && nodes[node - 1].first < end; --node) {
+      const auto& own = nodes[node - 1];
+      add(texts[own.first].substr(0, own.bytes)
+            .substr(_beginnings.BytesOf(own.parent)));
+    }
+    for (size_t i = first; i != end; ++i) {
+      while (_beginnings.runs[run].end <= i) {
+        ++run;
+      }
+      add(texts[i].substr(_beginnings.BytesOf(_beginnings.runs[run].node)));
+    }
+    take(page, parts, bytes);
+    all += bytes;
+  }
+  return all;
+}
+
+size_t TextWriter::TakeSample(std::span<const std::string_view> texts,
+                              double share) {
+  const size_t all = VisitPages(texts, [](size_t, const auto&, size_t) {});
+  const auto wanted = std::clamp(static_cast<double>(all) * share, kLeastSample,
+                                 kMostSample);
+  const double taken = std::min(1.0, wanted / static_cast<double>(all + 1));
+  auto& [bytes, ends, order] = _sample;
+  ends.clear();
+  size_t size = 0;
+  VisitPages(texts, [&](size_t page, const std::vector<std::string_view>& parts,
+                        size_t page_bytes) {
+    const auto most = static_cast<size_t>(
+      std::ceil(static_cast<double>(page_bytes) * taken));
+    const size_t begin = size;
+    size_t here = 0;
+    for (size_t i = 0; i != parts.size() && here < most; ++i) {
+      const auto text = parts[(page * kPartStep + i) % parts.size()];
+      if (size + text.size() + kTextSlack > bytes.size()) {
+        bytes.resize(2 * bytes.size() + text.size() + kTextSlack);
+      }
+      auto* const to = bytes.data() + size;
+      std::memcpy(to, text.data(), text.size());
+      to[text.size()] = kTextEnd;
+      size += _holds_ends ? DropEnds(to, text.size()) : text.size() + 1;
+      here += text.size() + 1;
+    }
+    if (size != begin) {
+      ends.push_back(static_cast<uint32_t>(size));
+    }
+  });
+  bytes.resize(size + kTextSlack);
+  std::memset(bytes.data() + size, kTextEnd, kTextSlack);
+  const size_t chunks = ends.size();
+  size_t step = static_cast<size_t>(static_cast<double>(chunks) * 0.618034) | 1;
+  while (chunks != 0 && std::gcd(step, chunks) != 1) {
+    ++step;
+  }
+  order.resize(chunks);
+  for (size_t i = 0, at = 0; i != chunks; ++i, at = (at + step) % chunks) {
+    order[i] = static_cast<uint32_t>(at);
+  }
+  return all;
 }
 
 size_t TextWriter::Stage(std::span<const std::string_view> texts,
@@ -223,18 +322,14 @@ bool TextWriter::Cut(std::span<const std::string_view> texts,
   _ends.clear();
   _open_run = 0;
   _code_count = 0;
+  const size_t all = TakeSample(texts, config.learn.share);
+  if (pool.Size() == 0) {
+    _learner.Start(_sample, all);
+  } else {
+    _learner.Continue(pool.Latest(), _sample, all, config.learn);
+  }
   for (size_t page = 0; page != PagesOf(texts.size());) {
-    const bool first = page == 0;
-    const size_t bytes = Stage(texts, page);
-    if (first) {
-      const std::span<const byte_type> text{_staged.data(), bytes};
-      if (pool.Size() == 0) {
-        _learner.Start(text, config.learn);
-      } else {
-        _learner.Continue(pool.Latest(), text, config.learn);
-      }
-    }
-    Parse(bytes);
+    Parse(Stage(texts, page));
   }
   NameUnseen();
   if (_holds_ends) {

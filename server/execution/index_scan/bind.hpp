@@ -128,6 +128,7 @@ struct ScanOrderSpec {
 
 struct DistinctHint {
   duckdb::idx_t limit;
+  bool ends_at_limit;
   bool reads_entries;
 };
 

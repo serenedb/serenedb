@@ -88,7 +88,10 @@ std::optional<duckdb::idx_t> ScanDistinct(ScanGlobalState& g,
                                           duckdb::DataChunk& output) {
   constexpr duckdb::idx_t kGrowth = 4;
   const auto most = l.next_chunk;
-  l.next_chunk = std::min<duckdb::idx_t>(kGrowth * most, STANDARD_VECTOR_SIZE);
+  const auto largest = l.handed_rows < g.distinct_hint->limit
+                         ? g.largest_chunk
+                         : STANDARD_VECTOR_SIZE;
+  l.next_chunk = std::min<duckdb::idx_t>(kGrowth * most, largest);
   const auto scanned = l.scanner->ScanDistinct(
     l.doc_cursor, l.doc_end, most, output, [&] { DeclareProjectedRows(g, l); });
   if (!scanned) {
@@ -98,6 +101,7 @@ std::optional<duckdb::idx_t> ScanDistinct(ScanGlobalState& g,
   const auto live =
     scanned->rows - DeletedRows(g.reader[l.unit.seg], l.doc_cursor, next);
   l.doc_cursor = next;
+  l.handed_rows += scanned->values;
   l.produced_rows += live - scanned->values;
   if (scanned->values == 0) {
     l.ahead_produced += live;

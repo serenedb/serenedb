@@ -57,16 +57,19 @@ class CachedTexts : public ObjectCacheEntry {
   std::atomic<bool> keeps{false};
 };
 
-class CachedTextsHolder final : public AuxiliaryDataHolder {
+class CachedTextsHolder final : public VectorBufferHolder {
  public:
-  explicit CachedTextsHolder(std::shared_ptr<CachedTexts> texts)
-    : texts(std::move(texts)) {}
+  explicit CachedTextsHolder(const std::shared_ptr<CachedTexts>& texts)
+    : VectorBufferHolder(texts->Dictionary()->data.GetBufferRef()),
+      texts(texts) {}
 
   bool CertifiesImmutablePayloads() const final { return true; }
-  std::shared_ptr<CachedTexts> GetCachedTexts() const final { return texts; }
+  std::shared_ptr<CachedTexts> GetCachedTexts() const final {
+    return texts.lock();
+  }
 
  private:
-  const std::shared_ptr<CachedTexts> texts;
+  const std::weak_ptr<CachedTexts> texts;
 };
 
 }  // namespace duckdb

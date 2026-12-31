@@ -21,7 +21,10 @@
 #include "iresearch/analysis/tokenizers/shingle.hpp"
 
 #include <cstring>
+#include <ranges>
+#include <span>
 
+#include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizers/keyword.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -71,7 +74,7 @@ template<TokenLayout Layout, bool OutputUnigrams, bool HasFrequent,
          typename Base>
 void ShingleTokenizer::EmitBaseTokens(const duckdb::string_t* raw,
                                       TokenSink& sink, const Base& base) {
-  constexpr bool kOffs = Base::kLayout == TokenLayout::TermsPosOffs;
+  constexpr bool kOffs = requires { base.offs_start(); };
   const auto terms = base.terms();
   const auto n = static_cast<uint32_t>(terms.size());
   const bool no_shingles = n < _min;
@@ -79,7 +82,7 @@ void ShingleTokenizer::EmitBaseTokens(const duckdb::string_t* raw,
     BuildTables<HasFrequent>(terms);
   }
   const auto* const tok = terms.data();
-  const auto* const tpos = base.pos().data();
+  const auto tpos = base.pos();
   const uint32_t* starts = nullptr;
   const uint32_t* ends = nullptr;
   if constexpr (kOffs) {
@@ -206,15 +209,21 @@ bool ShingleTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
 
 bool ShingleTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
                                   TokenSink& sink, FillCtx ctx) {
-  return DispatchFill(
-    *this, ctx.layout, ctx.traits,
+  struct TokenList {
+    std::span<const duckdb::string_t> values;
+
+    auto terms() const noexcept { return values; }
+    static auto pos() noexcept { return std::views::iota(uint32_t{1}); }
+  };
+
+  return ResolveValues(
     [&](auto layout_tag, auto unigrams_tag, auto frequent_tag)
       IRS_FORCE_INLINE {
-        _sub->tokens.Assign(tokens);
         EmitBaseTokens<layout_tag(), unigrams_tag(), frequent_tag()>(
-          nullptr, sink, _sub->tokens);
+          nullptr, sink, TokenList{tokens});
         return true;
-      });
+      },
+    ctx.layout, OutputUnigrams(), HasFrequentWords());
 }
 
 template class TypedTokenizer<ShingleTokenizer>;

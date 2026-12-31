@@ -88,7 +88,7 @@ rows
 
 # Nothing changes when the segments are merged
 statement ok
-VACUUM (COMPACT_INDEXES) later_vectors;
+VACUUM (COMPACT_INDEX) later_vectors_i;
 
 
 query

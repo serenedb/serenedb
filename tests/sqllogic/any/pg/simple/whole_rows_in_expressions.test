@@ -64,7 +64,7 @@ a	b	same_text	same_hash
 
 
 query
-SELECT CASE WHEN wre.* = ROW(1, 'x') THEN 'first' ELSE 'other' END AS kind, coalesce(wre.*, wre.*) = wre.* AS kept FROM wre ORDER BY a;
+SELECT CASE WHEN wre.* = ROW(1, 'x'::text) THEN 'first' ELSE 'other' END AS kind, coalesce(wre.*, wre.*) = wre.* AS kept FROM wre ORDER BY a;
 ----
 kind	kept
 first	t

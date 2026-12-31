@@ -25,6 +25,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -526,9 +527,7 @@ void GroupedAggregateHashTable::CopyRows(data_ptr_t* rows,
       std::min<idx_t>(STANDARD_VECTOR_SIZE, row_count - offset);
     memcpy(source_data, rows + offset, chunk_count * sizeof(data_ptr_t));
     FlatVector::SetSize(sources, chunk_count);
-    GatherGroups(lookup_state, sources,
-                 *FlatVector::IncrementalSelectionVector(), chunk_count,
-                 groups);
+    GatherGroups(lookup_state, sources, chunk_count, groups);
     std::transform(
       source_data, source_data + chunk_count, hash_data,
       [&](const_data_ptr_t row) { return Load<hash_t>(row + hash_offset); });
@@ -1379,34 +1378,19 @@ idx_t GroupedAggregateHashTable::LookupGroups(
   return found_count;
 }
 
-void GroupedAggregateHashTable::GatherGroups(
-  AggregateHTLookupState& state, const SelectionVector& found_groups,
-  idx_t found_count, DataChunk& result) const {
-  D_ASSERT(result.ColumnCount() == layout_ptr->ColumnCount() - 1);
-  D_ASSERT(state.gather_functions.size() == result.ColumnCount());
-  result.Reset();
-  for (idx_t group_idx = 0; group_idx < result.ColumnCount(); group_idx++) {
-    state.gather_functions[group_idx].Gather(
-      *layout_ptr, state.addresses, group_idx, found_groups, found_count,
-      result.data[group_idx], *FlatVector::IncrementalSelectionVector(),
-      nullptr);
-  }
-  result.SetChildCardinality(found_count);
-}
-
 void GroupedAggregateHashTable::GatherGroups(AggregateHTLookupState& state,
                                              Vector& addresses,
-                                             const SelectionVector& groups,
                                              idx_t group_count,
                                              DataChunk& result) const {
   InitializeLookupState(state);
   D_ASSERT(result.ColumnCount() == layout_ptr->ColumnCount() - 1);
+  D_ASSERT(state.gather_functions.size() == result.ColumnCount());
   result.Reset();
+  const auto& all_groups = *FlatVector::IncrementalSelectionVector();
   for (idx_t group_idx = 0; group_idx < result.ColumnCount(); group_idx++) {
     state.gather_functions[group_idx].Gather(
-      *layout_ptr, addresses, group_idx, groups, group_count,
-      result.data[group_idx], *FlatVector::IncrementalSelectionVector(),
-      nullptr);
+      *layout_ptr, addresses, group_idx, all_groups, group_count,
+      result.data[group_idx], all_groups, nullptr);
   }
   result.SetChildCardinality(group_count);
 }
@@ -1418,12 +1402,8 @@ struct FlushMoveState {
       group_addresses(LogicalType::POINTER),
       new_groups_sel(STANDARD_VECTOR_SIZE) {
     const auto& layout = collection.GetLayout();
-    std::vector<column_t> column_ids;
-    column_ids.reserve(layout.ColumnCount() - 1);
-    for (idx_t col_idx = 0; col_idx < layout.ColumnCount() - 1; col_idx++) {
-      column_ids.emplace_back(col_idx);
-    }
-    collection.InitializeScan(scan_state, column_ids,
+    collection.InitializeScan(scan_state,
+                              GroupedAggregateHashTable::GroupColumns(layout),
                               TupleDataPinProperties::DESTROY_AFTER_DONE);
     collection.InitializeScanChunk(scan_state, groups);
     hash_col_idx = layout.ColumnCount() - 1;
@@ -1538,11 +1518,7 @@ void GroupedAggregateHashTable::Combine(
 
 std::vector<column_t> GroupedAggregateHashTable::GroupColumns(
   const TupleDataLayout& layout) {
-  std::vector<column_t> group_indexes(layout.ColumnCount() - 1);
-  for (idx_t i = 0; i < group_indexes.size(); i++) {
-    group_indexes[i] = i;
-  }
-  return group_indexes;
+  return irs::Indexes<column_t>(layout.ColumnCount() - 1);
 }
 
 GroupedAggregateHashTable::MergeBuffers::MergeBuffers(

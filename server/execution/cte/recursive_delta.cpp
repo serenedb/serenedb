@@ -621,8 +621,7 @@ idx_t RecursiveCTEKeyedState::FinalizeUsingKeyDelta(
     delta.previous_rows.Scan(previous_scan_state, delta.previous_scan_rows)) {
     const auto row_count = delta.previous_scan_rows.size();
     auto& group_addresses = delta.previous_scan_rows.data[0];
-    ht->GatherGroups(delta.lookup_state, group_addresses,
-                     *FlatVector::IncrementalSelectionVector(), row_count,
+    ht->GatherGroups(delta.lookup_state, group_addresses, row_count,
                      delta.key_scan_rows);
     CopySelectedAddresses(group_addresses,
                           *FlatVector::IncrementalSelectionVector(), row_count,
@@ -694,8 +693,7 @@ idx_t RecursiveCTEKeyedState::FinalizeUsingKeyDelta(
 
   idx_t index_work_ns = 0;
   auto finalize_new_groups = [&](Vector& group_addresses, idx_t row_count) {
-    ht->GatherGroups(delta.lookup_state, group_addresses,
-                     *FlatVector::IncrementalSelectionVector(), row_count,
+    ht->GatherGroups(delta.lookup_state, group_addresses, row_count,
                      delta.key_scan_rows);
     if (update_partial_indexes) {
       index_work_ns += AddToPartialIndexes(

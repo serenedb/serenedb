@@ -20,20 +20,17 @@
 
 #pragma once
 
+#include <memory>
 #include <string_view>
+#include <vector>
 
-#include "server/formats/copy/rows_writer.hpp"
+#include "iresearch/vector/size.hpp"
 #include "server/formats/values/codecs.hpp"
 #include "server/function/copy_function.hpp"
 
 namespace sdb::connector {
 
-class PgCopyRowsBindData : public duckdb::CopyRowsBindData {
- public:
-  duckdb::optional_idx DesiredBatchSize() const final {
-    return 64 * STANDARD_VECTOR_SIZE;
-  }
-};
+inline constexpr duckdb::idx_t kPgCopyBatchSize = 64 * STANDARD_VECTOR_SIZE;
 
 std::vector<std::unique_ptr<duckdb::Expression>> CopyToSelect(
   duckdb::CopyToSelectInput& input, std::string_view date_format,

@@ -11,12 +11,13 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <algorithm>
 #include <span>
 #include <utility>
 
+#include "iresearch/utils/automaton/parsed_regexp.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "re2/re2.h"
@@ -24,6 +25,7 @@
 #include "re2/stringpiece.h"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/string/regexp.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 #include "server/planner/expression/function.hpp"
 #include "util/utf.h"
 
@@ -174,17 +176,28 @@ idx_t AdvanceOneUTF8Basic(const re2::StringPiece& input, idx_t base) {
   return char_len;
 }
 
+idx_t SearchStart(const re2::StringPiece& input, int64_t start) {
+  const auto skipped = static_cast<idx_t>(start - 1);
+  const auto position =
+    Utf8CharacterOffset(input.data(), input.size(), skipped);
+  const bool behind_end = position == input.size() &&
+                          Utf8CharacterCount(input.data(), position) < skipped;
+  return position + behind_end;
+}
+
+void CheckAtLeast(std::string_view parameter, int64_t value, int64_t least) {
+  if (value < least) [[unlikely]] {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"", parameter, "\": ", value));
+  }
+}
+
 void VerifyUTF8Result(const char* data, idx_t size) {
   if (!irs::utf8_utils::IsValid(data, size)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                     ERR_MSG("Regular expression result is not valid UTF-8 - "
                             "\\C matched part of a character"));
-  }
-}
-
-void VerifyUTF8Result(const re2::RE2& pattern, const char* data, idx_t size) {
-  if (pattern.SplitsRunes()) {
-    VerifyUTF8Result(data, size);
   }
 }
 
@@ -245,16 +258,14 @@ std::optional<RegexLiteral> RegexLiteral::FromPattern(const re2::RE2& pattern) {
       (parts[0]->parse_flags() & re2::Regexp::FoldCase) != 0) {
     return std::nullopt;
   }
-  std::string text;
-  const auto append = [&](re2::Rune rune) {
-    irs::utf8_utils::AppendChar32(text, static_cast<uint32_t>(rune));
-  };
-  if (parts[0]->op() == re2::kRegexpLiteral) {
-    append(parts[0]->rune());
-  } else if (parts[0]->op() == re2::kRegexpLiteralString) {
-    std::for_each_n(parts[0]->runes(), parts[0]->nrunes(), append);
-  } else {
+  re2::Rune single;
+  const auto runes = irs::LiteralRunes(*parts[0], single);
+  if (runes.empty()) {
     return std::nullopt;
+  }
+  std::string text;
+  for (const auto rune : runes) {
+    irs::utf8_utils::AppendChar32(text, static_cast<uint32_t>(rune));
   }
   return RegexLiteral(std::move(text), at_start, at_end);
 }
@@ -275,9 +286,8 @@ RegexRowPattern::RegexRowPattern(ExpressionState& state) {
   if (downCast<RegexpBaseBindData>(
         *downCast<BoundFunctionExpression>(state.expr).BindInfo())
         .constant_pattern) {
-    auto& regex = downCast<RegexLocalState>(local);
-    constant = &regex.constant_pattern;
-    literal = regex.literal ? &*regex.literal : nullptr;
+    constant = &downCast<RegexLocalState>(local);
+    literal = constant->literal ? &*constant->literal : nullptr;
   } else {
     cache = &downCast<RegexPatternCacheState>(local).cache;
   }

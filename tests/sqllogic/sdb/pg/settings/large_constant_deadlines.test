@@ -80,7 +80,7 @@ statement ok
 UPDATE timer SET started_at = clock_timestamp();
 
 statement ok
-SET max_execution_time = 100;
+SELECT set_config('max_execution_time', (100 * ${SDB_SLOWDOWN})::INTEGER::VARCHAR, false);
 
 statement error
 SELECT ${expression} FROM big;

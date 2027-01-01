@@ -39,6 +39,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -47,8 +48,7 @@
 #include "server/catalog/relation.hpp"
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/formats/otlp/mapper.hpp"
-#include "server/formats/otlp/protobuf.hpp"
-#include "server/formats/otlp/protojson.hpp"
+#include "server/formats/otlp/request.hpp"
 #include "server/formats/otlp/schema_sql.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/planner/binder.hpp"
@@ -598,15 +598,6 @@ struct LogsSource {
       static_assert(false, ColumnOf<C>().name);
     }
   }
-
-  static bool WriteNext(Cursor& cursor, Out& out) {
-    const auto* record = cursor.Next();
-    if (!record) {
-      return false;
-    }
-    ForEachColumn<Column>([&]<Column C> { Put<C>(out, cursor, *record); });
-    return true;
-  }
 };
 
 // --- traces ------------------------------------------------------------------
@@ -667,15 +658,6 @@ struct TracesSource {
     } else {
       static_assert(false, ColumnOf<C>().name);
     }
-  }
-
-  static bool WriteNext(Cursor& cursor, Out& out) {
-    const auto* span = cursor.Next();
-    if (!span) {
-      return false;
-    }
-    ForEachColumn<Column>([&]<Column C> { Put<C>(out, cursor, *span); });
-    return true;
   }
 };
 
@@ -759,18 +741,17 @@ struct MetricsSource {
         otel::EnumeratorName(cursor.Shape().aggregation_temporality));
     } else if constexpr (Named<C>("exemplars")) {
       out.String<C>(otel::ExemplarsToJson(point.exemplars));
+    } else if constexpr (Named<C>("count")) {
+      out.Bigint<C>(point.count);
+    } else if constexpr (Named<C>("sum")) {
+      out.Double<C>(point.sum);
+    } else if constexpr (Named<C>("min")) {
+      out.Double<C>(point.min);
+    } else if constexpr (Named<C>("max")) {
+      out.Double<C>(point.max);
     } else {
       MetricShape::template Put<C>(out, cursor.Shape(), point);
     }
-  }
-
-  static bool WriteNext(Cursor& cursor, Out& out) {
-    const auto* point = cursor.Next();
-    if (!point) {
-      return false;
-    }
-    ForEachColumn<Column>([&]<Column C> { Put<C>(out, cursor, *point); });
-    return true;
   }
 };
 
@@ -806,18 +787,10 @@ struct HistogramSource {
   static void Put(Out& out, const Data&,
                   const otel::HistogramDataPoint& point) {
     using enum Column;
-    if constexpr (C == Count) {
-      out.Bigint<C>(point.count);
-    } else if constexpr (C == Sum) {
-      out.Double<C>(point.sum);
-    } else if constexpr (C == BucketCounts) {
+    if constexpr (C == BucketCounts) {
       out.Bigints<C>(point.bucket_counts);
     } else if constexpr (C == ExplicitBounds) {
       out.Doubles<C>(point.explicit_bounds);
-    } else if constexpr (C == Min) {
-      out.Double<C>(point.min);
-    } else if constexpr (C == Max) {
-      out.Double<C>(point.max);
     } else {
       static_assert(false, ColumnOf<C>().name);
     }
@@ -832,11 +805,7 @@ struct ExponentialHistogramSource {
   static void Put(Out& out, const Data&,
                   const otel::ExponentialHistogramDataPoint& point) {
     using enum Column;
-    if constexpr (C == Count) {
-      out.Bigint<C>(point.count);
-    } else if constexpr (C == Sum) {
-      out.Double<C>(point.sum);
-    } else if constexpr (C == Scale) {
+    if constexpr (C == Scale) {
       out.Number<C>(point.scale);
     } else if constexpr (C == ZeroCount) {
       out.Bigint<C>(point.zero_count);
@@ -848,10 +817,6 @@ struct ExponentialHistogramSource {
       out.Number<C>(point.negative.offset);
     } else if constexpr (C == NegativeBucketCounts) {
       out.Bigints<C>(point.negative.bucket_counts);
-    } else if constexpr (C == Min) {
-      out.Double<C>(point.min);
-    } else if constexpr (C == Max) {
-      out.Double<C>(point.max);
     } else {
       static_assert(false, ColumnOf<C>().name);
     }
@@ -865,11 +830,7 @@ struct SummarySource {
   template<Column C>
   static void Put(Out& out, const Data&, const otel::SummaryDataPoint& point) {
     using enum Column;
-    if constexpr (C == Count) {
-      out.Bigint<C>(point.count);
-    } else if constexpr (C == Sum) {
-      out.Number<C>(point.sum);
-    } else if constexpr (C == Quantiles) {
+    if constexpr (C == Quantiles) {
       out.Doubles<C>(point.quantile_values,
                      [](const auto& quantile) { return quantile.quantile; });
     } else if constexpr (C == Values) {
@@ -948,6 +909,18 @@ std::unique_ptr<duckdb::FunctionData> SourceBind(
 }
 
 template<typename Source>
+bool WriteNext(typename Source::Cursor& cursor, Out& out) {
+  using Column = Source::Column;
+  const auto* record = cursor.Next();
+  if (!record) {
+    return false;
+  }
+  ForEachColumn<Column>(
+    [&]<Column C> { Source::template Put<C>(out, cursor, *record); });
+  return true;
+}
+
+template<typename Source>
 void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
   const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
@@ -959,7 +932,7 @@ void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   duckdb::idx_t row = 0;
   while (row < STANDARD_VECTOR_SIZE) {
     out.Row(row);
-    if (local.cursor && Source::WriteNext(*local.cursor, out)) {
+    if (local.cursor && WriteNext<Source>(*local.cursor, out)) {
       ++row;
       continue;
     }
@@ -969,33 +942,6 @@ void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
     }
   }
   output.SetCardinalityUnsafe(row);
-}
-
-void Decode(std::string_view wire, bool protobuf, utils::JsonParser& parser,
-            otel::ExportLogsRequest& out) {
-  if (protobuf) {
-    otel::DecodeLogsRequest(wire, out);
-  } else {
-    otel::ParseLogsRequest(wire, parser, out);
-  }
-}
-
-void Decode(std::string_view wire, bool protobuf, utils::JsonParser& parser,
-            otel::ExportTracesRequest& out) {
-  if (protobuf) {
-    otel::DecodeTracesRequest(wire, out);
-  } else {
-    otel::ParseTracesRequest(wire, parser, out);
-  }
-}
-
-void Decode(std::string_view wire, bool protobuf, utils::JsonParser& parser,
-            otel::ExportMetricsRequest& out) {
-  if (protobuf) {
-    otel::DecodeMetricsRequest(wire, out);
-  } else {
-    otel::ParseMetricsRequest(wire, parser, out);
-  }
 }
 
 template<typename Request>
@@ -1020,9 +966,8 @@ std::unique_ptr<duckdb::FunctionData> ParseBind(
   }
   const size_t size = parsed->wire.size();
   parsed->wire.append(simdjson::SIMDJSON_PADDING, '\0');
-  Decode(std::string_view{parsed->wire.data(), size}, protobuf, parsed->parser,
-         parsed->request);
-  parsed->request.wire_bytes = size;
+  otel::ReadRequest({parsed->wire.data(), size}, protobuf, parsed->parser,
+                    parsed->request);
   data->request = &parsed->request;
   data->parsed = std::move(parsed);
   return data;

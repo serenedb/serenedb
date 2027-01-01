@@ -55,21 +55,21 @@ class ArrowType {
   }
   void ThrowIfInvalid() const;
 
-  static std::unique_ptr<ArrowType> GetTypeFromFormat(std::string& format);
-  static std::unique_ptr<ArrowType> GetTypeFromFormat(ArrowSchema& schema,
-                                                      std::string& format);
+  static std::unique_ptr<ArrowType> GetTypeFromSchema(
+    const ArrowSchema& schema);
 
-  static std::unique_ptr<ArrowType> GetTypeFromSchema(ArrowSchema& schema);
-
-  static std::unique_ptr<ArrowType> CreateListType(
-    ArrowSchema& child, ArrowVariableSizeType size_type, bool view);
-
-  static std::unique_ptr<ArrowType> GetArrowLogicalType(ArrowSchema& schema);
+  static std::unique_ptr<ArrowType> GetArrowLogicalType(
+    const ArrowSchema& schema);
 
   ArrowStorage GetStorage() const { return storage; }
   ArrowArrayPhysicalType GetPhysicalType() const;
 
  private:
+  static std::unique_ptr<ArrowType> GetTypeFromFormat(const ArrowSchema& schema,
+                                                      std::string_view text);
+  static std::unique_ptr<ArrowType> CreateListType(
+    const ArrowSchema& child, ArrowVariableSizeType size_type, bool view);
+
   //! Turns the type that the format stands for into the one of the extension
   void SetExtension(const ArrowExtension& extension, std::string_view format,
                     std::string_view details);

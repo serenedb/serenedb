@@ -33,6 +33,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -380,6 +381,12 @@ HotColumnReader::HotColumnReader(
   _row_count = rows;
   if (DataBlocks().empty()) {
     _stats = duckdb::BaseStatistics::CreateUnknown(_type).ToUnique();
+    if (_stats->GetStatsType() == duckdb::StatisticsType::STRUCT_STATS) {
+      for (size_t i = 0; i < _children.size(); ++i) {
+        duckdb::StructStats::SetChildStats(*_stats, i,
+                                           _children[i]->MergedStatistics());
+      }
+    }
   }
 }
 

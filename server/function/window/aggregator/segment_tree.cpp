@@ -302,7 +302,7 @@ void WindowSegmentTreePart::WindowSegmentValue(
   if (l_idx == 0) {
     // Check the leaves when they cross chunk boundaries
     while (begin < end) {
-      if (!cursor->RowIsVisible(begin)) {
+      if (!cursor->state.Contains(begin)) {
         FlushStates(false);
         cursor->Seek(begin);
       }
@@ -425,12 +425,10 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext& context,
         const idx_t combine_left = build_idx * combine_width;
         const idx_t combine_right =
           std::min(combine_left + combine_width, leaf_count);
-        idx_t missing = 1;
-        WindowBoundariesState::FindNextStart(
-          gstate.partition_mask, combine_left + 1, combine_right, missing);
 
         // compute the aggregate for this entry in the segment tree
-        if (missing) {
+        if (!WindowBoundariesState::HasStart(gstate.partition_mask,
+                                             combine_left + 1, combine_right)) {
           const idx_t pos = build_idx * gstate.TREE_FANOUT;
           const idx_t levels_flat_offset =
             levels_flat_start[level_current] + build_idx;

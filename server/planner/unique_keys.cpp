@@ -64,7 +64,7 @@ std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get) {
   }
   const sdb::connector::NotNullColumns not_null{table->constraints};
   for (const auto& key : sdb::connector::KeysOf(*get.relation)) {
-    if (key.deferred) {
+    if (key.deferrable) {
       continue;
     }
     column_binding_set_t bindings;
@@ -127,10 +127,7 @@ void CollectColumnsAtMostOne(const LogicalFilter& filter,
 
 bool GroupsAreCovered(const LogicalAggregate& aggregate,
                       const std::vector<ColumnBinding>& keys) {
-  if (!aggregate.grouping_functions.empty() ||
-      aggregate.grouping_sets.size() > 1 ||
-      (aggregate.grouping_sets.size() == 1 &&
-       aggregate.grouping_sets[0].size() != aggregate.groups.size())) {
+  if (!aggregate.HasOneGrouping() || !aggregate.GroupsByAll()) {
     return false;
   }
   for (auto group : ProjectionIndex::GetIndexes(aggregate.groups.size())) {

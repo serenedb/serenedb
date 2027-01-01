@@ -38,6 +38,15 @@ idx_t WithBackslashEscape(std::string_view pattern, std::string_view escape,
                           char* result);
 void FillRepeated(ExpressionState& state, char* data, idx_t unit_size,
                   idx_t size);
+inline string_t ConcatInlined(const string_t& a, const string_t& b) {
+  D_ASSERT(a.GetSize() + b.GetSize() <= string_t::INLINE_LENGTH);
+  constexpr auto LENGTH_BITS = 8 * (sizeof(string_t) - string_t::INLINE_LENGTH);
+  const auto appended = std::bit_cast<__uint128_t>(b) >>
+                        LENGTH_BITS << (8 * a.GetSize()) << LENGTH_BITS;
+  return std::bit_cast<string_t>(std::bit_cast<__uint128_t>(a) + b.GetSize() +
+                                 appended);
+}
+
 template<typename Write>
 string_t WriteBoundedString(StringHeap& heap, size_t size, size_t bound,
                             Write&& write) {
@@ -55,12 +64,9 @@ string_t WriteBoundedString(StringHeap& heap, size_t size, size_t bound,
     arena.ShrinkHead(bound);
     return result;
   }
-  if (length > string_t::MAX_STRING_SIZE) {
-    string_t::ThrowTooLarge(length);
-  }
+  const auto checked = string_t::CheckedSize(length);
   arena.ShrinkHead(bound - length);
-  return string_t(const_char_ptr_cast(data),
-                  UnsafeNumericCast<uint32_t>(length));
+  return string_t(const_char_ptr_cast(data), checked);
 }
 inline idx_t FindByte(const unsigned char* haystack, idx_t haystack_size,
                       unsigned char byte) {

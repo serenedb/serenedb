@@ -1,0 +1,62 @@
+statement ok
+CREATE TABLE heroes (hero TEXT, team TEXT, pos GEOMETRY);
+
+statement ok
+INSERT INTO heroes VALUES
+    ('Pudge', 'dire', ST_Point(3, 4)),
+    ('Riki', 'dire', ST_Point(8, 8)),
+    ('Chinchopa', 'radiant', ST_Point(0, 0)),
+    ('Rubick', 'radiant', NULL);
+
+statement ok
+CREATE TABLE wards (label TEXT, team TEXT, pos GEOMETRY);
+
+statement ok
+INSERT INTO wards VALUES
+    ('river', 'dire', ST_Point(0, 0)),
+    ('pit', 'dire', ST_Point(6, 8)),
+    ('pord weather', 'radiant', ST_Point(0, 0));
+
+statement ok
+SET disabled_optimizers = 'filter_pushdown,filter_pullup,join_order,column_lifetime,build_side_probe_side,compressed_materialization';
+
+query
+SELECT h.hero, w.label
+FROM heroes h JOIN wards w ON h.team = w.team
+WHERE ST_DWithin(w.pos, h.pos, 5)
+ORDER BY h.hero, w.label;
+----
+hero	label
+Chinchopa	pord weather
+Pudge	pit
+Pudge	river
+Riki	pit
+
+query
+WITH plans AS (
+    SELECT kind, json_serialize_plan(format(
+        'SELECT h.hero, w.label FROM heroes h JOIN wards w ON %s',
+        predicate), optimize := true)::TEXT AS plan
+    FROM (VALUES
+        ('overlap', 'ST_Intersects(h.pos, w.pos)'),
+        ('radius', 'ST_DWithin(w.pos, h.pos, 5)'),
+        ('combined', 'h.team = w.team WHERE ST_DWithin(w.pos, h.pos, 5)')
+    ) cases(kind, predicate)
+)
+SELECT kind, contains(plan, 'LOGICAL_SPATIAL_JOIN') AS spatial,
+       contains(plan, '"has_const_distance":true') AS fixed_radius
+FROM plans ORDER BY kind;
+----
+kind	spatial	fixed_radius
+combined	t	t
+overlap	t	f
+radius	t	t
+
+query
+SELECT h.hero, w.label
+FROM heroes h JOIN wards w ON h.team = w.team
+WHERE ST_Intersects(h.pos, w.pos)
+ORDER BY h.hero, w.label;
+----
+hero	label
+Chinchopa	pord weather

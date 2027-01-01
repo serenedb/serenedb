@@ -16,7 +16,6 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/keyword_helper.hpp"
 #include "server/parser/query_node/recursive_cte.hpp"
 #include "server/parser/query_node/select.hpp"
@@ -128,39 +127,22 @@ std::string QueryNode::WithResultModifiers(std::string result) const {
   return result;
 }
 
-bool QueryNode::Equals(const QueryNode* other) const {
-  StackDepth::Check();
-  if (!other) {
-    return false;
-  }
-  if (this == other) {
-    return true;
-  }
-  if (other->type != this->type) {
-    return false;
-  }
-
-  if (modifiers.size() != other->modifiers.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < modifiers.size(); i++) {
-    if (!modifiers[i]->Equals(*other->modifiers[i])) {
+bool QueryNode::WritesInWith() const {
+  return absl::c_any_of(cte_map.map, [](const auto& entry) {
+    const auto& body = entry.second->query_node;
+    if (!body) {
       return false;
     }
-  }
-  return absl::c_equal(
-    cte_map.map, other->cte_map.map, [](const auto& left, const auto& right) {
-      return left.first == right.first && left.second->Equals(*right.second);
-    });
-}
-
-void QueryNode::CopyProperties(QueryNode& other) const {
-  for (auto& modifier : modifiers) {
-    other.modifiers.push_back(modifier->Copy());
-  }
-  for (auto& kv : cte_map.map) {
-    other.cte_map.map[kv.first] = kv.second->Copy();
-  }
+    switch (body->type) {
+      case QueryNodeType::INSERT_QUERY_NODE:
+      case QueryNodeType::UPDATE_QUERY_NODE:
+      case QueryNodeType::DELETE_QUERY_NODE:
+      case QueryNodeType::MERGE_QUERY_NODE:
+        return true;
+      default:
+        return false;
+    }
+  });
 }
 
 }  // namespace duckdb

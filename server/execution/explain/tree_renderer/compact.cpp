@@ -35,24 +35,17 @@ void CompactTreeRenderer::Render(const ProfilingNode& op,
   ToStream(*tree, ss);
 }
 
-void CompactTreeRenderer::Configure(
-  const irs::containers::FlatHashMap<std::string, Value>& settings) {
-  for (auto& entry : settings) {
-    if (absl::EqualsIgnoreCase(entry.first, "deterministic")) {
-      deterministic =
-        entry.second.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
-    }
-  }
-}
-
 void CompactTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
                                          BaseTreeRenderer& ss) {
+  if (!parts.summary) {
+    profiler.RenderProfilingNodeTree(*this, ss);
+    return;
+  }
   auto& metrics = profiler.GetQueryMetrics();
-  auto total_time =
-    deterministic ? 0.0 : metrics.GetStringMetricInSeconds("query.total_time");
+  auto total_time = metrics.GetStringMetricInSeconds("query.total_time");
   const auto& counters = profiler.Counters();
-  const auto bytes_read = deterministic ? 0 : counters.bytes_read.load();
-  const auto bytes_written = deterministic ? 0 : counters.bytes_written.load();
+  const auto bytes_read = counters.bytes_read.load();
+  const auto bytes_written = counters.bytes_written.load();
   ss << "QUERY ("
      << absl::StrCat(
           absl::StrFormat("time=%.4fs", total_time),
@@ -85,48 +78,41 @@ static std::string CompactValue(const std::string& value) {
     "\"", absl::StrReplaceAll(joined, {{"\\", "\\\\"}, {"\"", "\\\""}}), "\"");
 }
 
-static std::string ValueText(const ExplainValue& value, bool deterministic) {
-  return deterministic && value.IsTiming() ? StringUtil::FormatTiming(0)
-                                           : value.ToString();
-}
-
-static std::string CompactAttributes(const ExplainNode& node,
-                                     bool deterministic) {
-  return absl::StrJoin(
-    node.attributes, "; ", [deterministic](std::string* out, const auto& attr) {
-      absl::StrAppend(out, attr.first, ": ",
-                      CompactValue(ValueText(attr.second, deterministic)));
-    });
+static std::string CompactAttributes(const ExplainNode& node) {
+  return absl::StrJoin(node.attributes, "; ",
+                       [](std::string* out, const auto& attr) {
+                         absl::StrAppend(out, attr.first, ": ",
+                                         CompactValue(attr.second.ToString()));
+                       });
 }
 
 static void RenderExplainNode(const ExplainNode& node, BaseTreeRenderer& ss,
-                              idx_t depth, bool deterministic) {
+                              idx_t depth) {
   ss << std::string(depth * 2, ' ') << node.label;
   if (!node.attributes.empty()) {
-    ss << " {" << CompactAttributes(node, deterministic) << "}";
+    ss << " {" << CompactAttributes(node) << "}";
   }
   ss << '\n';
   for (auto& child : node.children) {
-    RenderExplainNode(child, ss, depth + 1, deterministic);
+    RenderExplainNode(child, ss, depth + 1);
   }
 }
 
 static void RenderStructured(const std::string& key, const ExplainValue& value,
-                             BaseTreeRenderer& ss, idx_t depth,
-                             bool deterministic) {
+                             BaseTreeRenderer& ss, idx_t depth) {
   auto& node = value.Structured();
   ss << std::string(depth * 2, ' ') << key << ":";
   if (!value.IsSection()) {
     ss << '\n';
-    RenderExplainNode(node, ss, depth + 1, deterministic);
+    RenderExplainNode(node, ss, depth + 1);
     return;
   }
   if (!node.attributes.empty()) {
-    ss << " " << CompactAttributes(node, deterministic);
+    ss << " " << CompactAttributes(node);
   }
   ss << '\n';
   for (auto& child : node.children) {
-    RenderExplainNode(child, ss, depth + 1, deterministic);
+    RenderExplainNode(child, ss, depth + 1);
   }
 }
 
@@ -154,14 +140,13 @@ void CompactTreeRenderer::RenderRecursive(RenderTree& tree,
       structured.emplace_back(std::move(display_key), entry.second);
       continue;
     }
-    auto value = ValueText(entry.second, deterministic);
+    auto value = entry.second.ToString();
     if (key == RenderTreeNode::CARDINALITY) {
       absl::StrAppend(&stats, stats.empty() ? "" : ", ", "rows=", value);
     } else if (key == RenderTreeNode::ESTIMATED_CARDINALITY) {
       absl::StrAppend(&stats, stats.empty() ? "" : ", ", "est=", value);
     } else if (key == RenderTreeNode::TIMING) {
-      absl::StrAppend(&stats, stats.empty() ? "" : ", ", "time=",
-                      deterministic ? std::string_view{"0.000000s"} : value);
+      absl::StrAppend(&stats, stats.empty() ? "" : ", ", "time=", value);
     } else {
       absl::StrAppend(&properties, properties.empty() ? "" : "; ", display_key,
                       ": ", CompactValue(value));
@@ -177,8 +162,7 @@ void CompactTreeRenderer::RenderRecursive(RenderTree& tree,
   }
   ss << '\n';
   for (auto& entry : structured) {
-    RenderStructured(entry.first, entry.second.get(), ss, depth + 1,
-                     deterministic);
+    RenderStructured(entry.first, entry.second.get(), ss, depth + 1);
   }
 
   for (auto& child_pos : node.child_positions) {

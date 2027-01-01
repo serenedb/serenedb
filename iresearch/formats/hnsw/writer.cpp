@@ -39,6 +39,7 @@
 #include "iresearch/formats/index_meta.hpp"
 #include "iresearch/formats/index_writer.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
+#include "iresearch/formats/vector_batches.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
@@ -52,7 +53,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
-#include "iresearch/vector/array.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs {
@@ -237,39 +237,19 @@ void HealNode(HnswGraphWriter& graph, const HnswGraph& src_graph,
 }
 
 template<typename Fn>
-void ForEachVectorBatch(const ColumnReader& col, ReadContext& ctx,
-                        uint64_t rows, Fn&& fn) {
-  ColumnReader::VectorScratch scratch{col.Type()};
-  auto scan = col.InitScan(ctx);
-  for (uint64_t done = 0; done < rows;) {
-    const auto take = static_cast<size_t>(
-      std::min<uint64_t>(STANDARD_VECTOR_SIZE, rows - done));
-    auto& batch = scratch.Reset();
-    col.Scan(scan, batch, take);
-    const auto* src =
-      duckdb::FlatVector::GetData<float>(duckdb::ArrayVector::GetChild(batch));
-    if (!fn(src, take, done, duckdb::FlatVector::Validity(batch))) {
-      return;
-    }
-    done += take;
-  }
-}
-
-template<typename Fn>
-uint64_t ScanVectors(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
-                     uint32_t d, bool normalize, std::vector<float>& buf,
-                     Fn&& fn) {
-  ForEachVectorBatch(col, ctx, rows,
-                     [&](const float* src, size_t take, uint64_t done,
-                         const duckdb::ValidityMask& mask) {
-                       buf.assign(src, src + take * d);
-                       if (normalize) {
-                         NormalizeRows(buf.data(), take, d);
-                       }
-                       fn(buf.data(), take, done, mask);
-                       return true;
-                     });
-  return rows;
+void ScanVectors(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
+                 uint32_t d, bool normalize, std::vector<float>& buf, Fn&& fn) {
+  VectorBatches{col, ctx}.Read(0, rows,
+                               [&](uint64_t first, size_t n, const float* src,
+                                   const duckdb::ValidityMask& mask) {
+                                 if (normalize) {
+                                   buf.assign(src, src + n * d);
+                                   NormalizeRows(buf.data(), n, d);
+                                   src = buf.data();
+                                 }
+                                 fn(src, n, first, mask);
+                                 return true;
+                               });
 }
 
 template<typename Fn>
@@ -280,9 +260,9 @@ uint64_t ScanValidVectors(const ColumnReader& col, ReadContext& ctx,
   if (limit == 0) {
     return delivered;
   }
-  ForEachVectorBatch(
-    col, ctx, rows,
-    [&](const float* src, size_t take, uint64_t,
+  VectorBatches{col, ctx}.Read(
+    0, rows,
+    [&](uint64_t /*first*/, size_t take, const float* src,
         const duckdb::ValidityMask& mask) {
       buf.clear();
       size_t n = 0;
@@ -343,63 +323,51 @@ bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
   const size_t parts = spare.size() + 1;
 
   std::vector<float> owned;
-  ColumnReader::VectorScratch scratch{col.Type()};
-  auto scan = col.InitScan(ctx);
   std::atomic<bool> ok{true};
-
-  for (uint64_t done = 0; done < rows;) {
-    const auto take = static_cast<duckdb::idx_t>(
-      std::min<uint64_t>(STANDARD_VECTOR_SIZE, rows - done));
-    auto& batch = scratch.Reset();
-    col.Scan(scan, batch, take);
-    const auto& mask = duckdb::FlatVector::Validity(batch);
-    auto* src =
-      duckdb::FlatVector::GetData<float>(duckdb::ArrayVector::GetChild(batch));
-    const float* vecs = src;
-    bool nulls = false;
-    for (duckdb::idx_t i = 0; i < take; ++i) {
-      if (!mask.RowIsValid(i)) {
-        valid[done + i] = 0;
-        nulls = true;
-      }
-    }
-    const bool rewrite = normalize || nulls;
-    if (rewrite) {
-      owned.assign(src, src + static_cast<size_t>(take) * d);
-      vecs = owned.data();
-    }
-
-    const size_t n = take;
-    const auto run_part = [&](size_t w) {
-      const size_t lo = n * w / parts;
-      const size_t hi = n * (w + 1) / parts;
-      if (lo >= hi) {
-        return;
-      }
-      if (rewrite) {
-        for (size_t i = lo; i < hi; ++i) {
-          float* v = owned.data() + i * size_t{d};
-          if (valid[done + i] == 0) {
-            std::fill_n(v, d, 0.f);
-          } else if (normalize) {
-            duckdb::L2NormalizeOp::Operation(v, v, d);
-          }
+  VectorBatches{col, ctx}.Read(
+    0, rows,
+    [&](uint64_t first, size_t n, const float* vecs,
+        const duckdb::ValidityMask& mask) {
+      bool nulls = false;
+      for (size_t i = 0; i < n; ++i) {
+        if (!mask.RowIsValid(i)) {
+          valid[first + i] = 0;
+          nulls = true;
         }
       }
-      auto& writer = w == 0 ? qw : *spare[w - 1];
-      if (!writer.EncodeInto(codes + (done + lo) * size_t{record_size},
-                             vecs + lo * size_t{d}, hi - lo)) {
-        ok.store(false, std::memory_order_relaxed);
+      const bool rewrite = normalize || nulls;
+      if (rewrite) {
+        owned.assign(vecs, vecs + n * d);
+        vecs = owned.data();
       }
-    };
 
-    ParallelFor(workers, parts, run_part);
-    if (!ok.load(std::memory_order_relaxed)) {
-      return false;
-    }
-    done += take;
-  }
-  return true;
+      const auto run_part = [&](size_t w) {
+        const size_t lo = n * w / parts;
+        const size_t hi = n * (w + 1) / parts;
+        if (lo >= hi) {
+          return;
+        }
+        if (rewrite) {
+          for (size_t i = lo; i < hi; ++i) {
+            float* v = owned.data() + i * size_t{d};
+            if (valid[first + i] == 0) {
+              std::fill_n(v, d, 0.f);
+            } else if (normalize) {
+              duckdb::L2NormalizeOp::Operation(v, v, d);
+            }
+          }
+        }
+        auto& writer = w == 0 ? qw : *spare[w - 1];
+        if (!writer.EncodeInto(codes + (first + lo) * size_t{record_size},
+                               vecs + lo * size_t{d}, hi - lo)) {
+          ok.store(false, std::memory_order_relaxed);
+        }
+      };
+
+      ParallelFor(workers, parts, run_part);
+      return ok.load(std::memory_order_relaxed);
+    });
+  return ok.load(std::memory_order_relaxed);
 }
 
 template<VectorMetric M>
@@ -1087,8 +1055,8 @@ void ComputeCodeTails(const QuantizerStats& stats, const byte_type* codes,
                 const size_t last = std::min(rows, first + kPanoramaApplyRows);
                 for (size_t r = first; r < last; ++r) {
                   reader->Decode(codes + r * record_size, row.data());
-                  HnswSuffixNorms(row.data(), d, kHnswCodeLevel, 1,
-                                  tails.data() + r * stride);
+                  SuffixNorms(row.data(), d, kHnswCodeLevel, 1, 1,
+                              tails.data() + r * stride);
                 }
               });
 }

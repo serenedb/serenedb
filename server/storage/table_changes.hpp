@@ -47,17 +47,21 @@ namespace sdb::search {
 
 inline void AddRowPositions(irs::DocRemovalBuilder& positions,
                             const duckdb::Vector& rows) {
-  auto places = rows.Values<int64_t>();
-  for (duckdb::idx_t i = 0; i < places.size();) {
-    const auto first = static_cast<uint64_t>(places.GetValueUnsafe(i));
-    auto end = first + 1;
-    while (++i < places.size() &&
-           static_cast<uint64_t>(places.GetValueUnsafe(i)) == end) {
-      ++end;
-    }
-    const auto doc = connector::RowPositionDoc(first);
-    positions.AddRange(connector::RowPositionIndex(first), doc,
-                       doc + static_cast<irs::doc_id_t>(end - first));
+  using connector::RowPositions;
+  const auto count = rows.size();
+  const RowPositions places{rows, count};
+  if (count != 0 && places.IsRun(0, count)) {
+    const auto doc = connector::RowPositionDoc(places[0]);
+    positions.AddRange(connector::RowPositionIndex(places[0]), doc,
+                       doc + static_cast<irs::doc_id_t>(count));
+    return;
+  }
+  for (duckdb::idx_t i = 0; i < count;) {
+    const auto [first, docs, end] = places.WordAt(i);
+    positions.Group(connector::RowPositionIndex(first))
+      .AddWord(connector::RowPositionDoc(first) / RowPositions::kWordDocs,
+               docs);
+    i = end;
   }
 }
 

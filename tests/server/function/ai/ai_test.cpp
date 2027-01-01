@@ -41,7 +41,7 @@
 
 #include "gtest/gtest.h"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/network/http/common.hpp"
 #include "server/network/http/handler.hpp"

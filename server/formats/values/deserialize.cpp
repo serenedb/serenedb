@@ -98,6 +98,7 @@
 #include "server/function/types/range.hpp"
 #include "server/function/types/tid.hpp"
 #include "server/function/types/vector.hpp"
+#include "server/network/pg/wire.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace irs::pg {
@@ -221,7 +222,7 @@ struct ValidTextBin {
   }
 };
 
-struct VarcharBin {
+struct PlainVarchar {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     sink.Varchar(data);
@@ -290,25 +291,19 @@ struct WireTimestampBin {
   }
 };
 
+template<typename T>
 struct WriteTimestamp {
   template<typename Sink>
   static bool Apply(duckdb::timestamp_t ts, Sink& sink) {
-    sink.Fixed(ts);
+    sink.Fixed(T{ts.value});
     return true;
   }
 };
 
-struct WriteTimestampTz {
-  template<typename Sink>
-  static bool Apply(duckdb::timestamp_t ts, Sink& sink) {
-    sink.Fixed(duckdb::timestamp_tz_t{ts.value});
-    return true;
-  }
-};
+using TimestampBin = WireTimestampBin<WriteTimestamp<duckdb::timestamp_t>>;
+using TimestampTzBin = WireTimestampBin<WriteTimestamp<duckdb::timestamp_tz_t>>;
 
-using TimestampBin = WireTimestampBin<WriteTimestamp>;
-using TimestampTzBin = WireTimestampBin<WriteTimestampTz>;
-
+template<typename T>
 struct TimeBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
@@ -319,7 +314,7 @@ struct TimeBin {
     if (!duckdb::Time::InDay(us, duckdb::Interval::MICROS_PER_DAY)) {
       return false;
     }
-    sink.Fixed(duckdb::dtime_t{us});
+    sink.Fixed(T{us * (T::PRECISION / duckdb::dtime_t::PRECISION)});
     return true;
   }
 };
@@ -407,21 +402,6 @@ using TimestampNsBin =
   WireTimestampBin<WriteTimestampNanos<duckdb::timestamp_ns_t>>;
 using TimestampTzNsBin =
   WireTimestampBin<WriteTimestampNanos<duckdb::timestamp_tz_ns_t>>;
-
-struct TimeNsBin {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    if (data.size() != 8) {
-      return false;
-    }
-    const auto us = absl::big_endian::Load<int64_t>(data.data());
-    if (!duckdb::Time::InDay(us, duckdb::Interval::MICROS_PER_DAY)) {
-      return false;
-    }
-    sink.Fixed(duckdb::dtime_ns_t(us * 1000));
-    return true;
-  }
-};
 
 struct UuidBin {
   template<typename Sink>
@@ -601,8 +581,8 @@ bool PgNumericMagnitude(const PgNumeric& value, int32_t scale,
 
 // Two's-complement 128-bit pattern, range-checked: a positive magnitude must
 // fit 2^127-1, a negative one 2^127 (HUGEINT's minimum).
-bool MagnitudeToHugeint(bool negative, absl::uint128 magnitude,
-                        duckdb::hugeint_t& out) {
+bool FromMagnitude(bool negative, absl::uint128 magnitude,
+                   duckdb::hugeint_t& out) {
   const absl::uint128 limit = absl::uint128{1} << 127;
   if (negative ? magnitude > limit : magnitude >= limit) {
     return false;
@@ -612,6 +592,19 @@ bool MagnitudeToHugeint(bool negative, absl::uint128 magnitude,
   out = duckdb::hugeint_t{static_cast<int64_t>(absl::Uint128High64(bits)),
                           absl::Uint128Low64(bits)};
   return true;
+}
+
+IRS_FORCE_INLINE bool FromMagnitude(bool negative, absl::uint128 magnitude,
+                                    duckdb::uhugeint_t& out) {
+  out = duckdb::uhugeint_t{absl::Uint128High64(magnitude),
+                           absl::Uint128Low64(magnitude)};
+  return !negative || magnitude == 0;
+}
+
+IRS_FORCE_INLINE bool FromMagnitude(bool negative, absl::uint128 magnitude,
+                                    uint64_t& out) {
+  out = absl::Uint128Low64(magnitude);
+  return absl::Uint128High64(magnitude) == 0 && (!negative || out == 0);
 }
 
 std::string PgNumericText(const PgNumeric& value) {
@@ -696,19 +689,8 @@ template<typename Type>
                           " to type ", magic_enum::enum_name(type)));
 }
 
-bool PgIntegerMagnitude(std::string_view data, duckdb::PhysicalType type,
-                        PgNumeric& value, absl::uint128& magnitude) {
-  if (!ReadPgNumeric(data, value)) {
-    return false;
-  }
-  if (!IsFinite(value) || !PgNumericMagnitude(value, 0, magnitude)) {
-    ThrowIntegerCastError(value, type);
-  }
-  return true;
-}
-
 template<typename Phys>
-struct DecimalIntBin {
+struct DecimalBin {
   template<typename Sink>
   static bool Decode(DeserializeContext& context, std::string_view data,
                      Sink& sink) {
@@ -724,94 +706,37 @@ struct DecimalIntBin {
       case PgDecimalRead::Value:
         break;
     }
-    const auto value = static_cast<int64_t>(absl::Uint128Low64(magnitude));
-    const auto& decimal =
-      irs::utils::downCast<duckdb::DecimalTypeInfo>(type.GetTypeInfo());
-    sink.template Decimal<Phys>(static_cast<Phys>(negative ? -value : value),
-                                decimal.width, decimal.scale);
-    return true;
-  }
-};
-
-struct DecimalHugeintBin {
-  template<typename Sink>
-  static bool Decode(DeserializeContext& context, std::string_view data,
-                     Sink& sink) {
-    const auto& type = sink.Type();
-    bool negative;
-    absl::uint128 magnitude;
-    switch (PgDecimalMagnitude(context, data, type, negative, magnitude)) {
-      case PgDecimalRead::Malformed:
+    Phys value;
+    if constexpr (std::is_same_v<Phys, duckdb::hugeint_t>) {
+      if (!FromMagnitude(negative, magnitude, value)) {
         return false;
-      case PgDecimalRead::Null:
-        sink.SetNull();
-        return true;
-      case PgDecimalRead::Value:
-        break;
-    }
-    duckdb::hugeint_t value;
-    if (!MagnitudeToHugeint(negative, magnitude, value)) {
-      return false;
+      }
+    } else {
+      const auto low = static_cast<int64_t>(absl::Uint128Low64(magnitude));
+      value = static_cast<Phys>(negative ? -low : low);
     }
     const auto& decimal =
       irs::utils::downCast<duckdb::DecimalTypeInfo>(type.GetTypeInfo());
-    sink.template Decimal<duckdb::hugeint_t>(value, decimal.width,
-                                             decimal.scale);
+    sink.template Decimal<Phys>(value, decimal.width, decimal.scale);
     return true;
   }
 };
 
-struct HugeintBin {
+template<typename T>
+struct IntegerNumericBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     PgNumeric numeric;
-    absl::uint128 magnitude;
-    duckdb::hugeint_t value;
-    if (!PgIntegerMagnitude(data, duckdb::PhysicalType::INT128, numeric,
-                            magnitude)) {
+    if (!ReadPgNumeric(data, numeric)) {
       return false;
     }
-    if (!MagnitudeToHugeint(numeric.sign == kNumericNegative, magnitude,
-                            value)) {
-      ThrowIntegerCastError(numeric, duckdb::PhysicalType::INT128);
+    absl::uint128 magnitude;
+    T value;
+    if (!IsFinite(numeric) || !PgNumericMagnitude(numeric, 0, magnitude) ||
+        !FromMagnitude(numeric.sign == kNumericNegative, magnitude, value)) {
+      ThrowIntegerCastError(numeric, duckdb::GetTypeId<T>());
     }
     sink.Fixed(value);
-    return true;
-  }
-};
-
-struct UhugeintBin {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    PgNumeric numeric;
-    absl::uint128 magnitude;
-    if (!PgIntegerMagnitude(data, duckdb::PhysicalType::UINT128, numeric,
-                            magnitude)) {
-      return false;
-    }
-    if (numeric.sign == kNumericNegative && magnitude != 0) {
-      ThrowIntegerCastError(numeric, duckdb::PhysicalType::UINT128);
-    }
-    sink.Fixed(duckdb::uhugeint_t{absl::Uint128High64(magnitude),
-                                  absl::Uint128Low64(magnitude)});
-    return true;
-  }
-};
-
-struct UbigintBin {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    PgNumeric numeric;
-    absl::uint128 magnitude;
-    if (!PgIntegerMagnitude(data, duckdb::PhysicalType::UINT64, numeric,
-                            magnitude)) {
-      return false;
-    }
-    if ((numeric.sign == kNumericNegative && magnitude != 0) ||
-        magnitude > absl::uint128{std::numeric_limits<uint64_t>::max()}) {
-      ThrowIntegerCastError(numeric, duckdb::PhysicalType::UINT64);
-    }
-    sink.Fixed(static_cast<uint64_t>(absl::Uint128Low64(magnitude)));
     return true;
   }
 };
@@ -941,14 +866,6 @@ struct CharText {
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     char buffer[kCharText];
     sink.Varchar({buffer, WriteChar(CharIn(data), buffer)});
-    return true;
-  }
-};
-
-struct VarcharText {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    sink.Varchar(data);
     return true;
   }
 };
@@ -1379,25 +1296,24 @@ bool DecodeElements(DeserializeContext& ctx, std::string_view& data,
       return true;
     }
   }
+  WireReader reader{data};
   for (duckdb::idx_t i = 0; i < count; ++i) {
-    if (data.size() < sizeof(int32_t)) {
-      return false;
-    }
-    const auto len = absl::big_endian::Load<int32_t>(data.data());
-    data.remove_prefix(sizeof(int32_t));
-    if (len == -1) {
-      duckdb::FlatVector::SetNull(child, first + i, true);
-      continue;
-    }
-    if (len < 0 || static_cast<size_t>(len) > data.size()) {
-      return false;
+    std::string_view element;
+    switch (reader.Field(element)) {
+      case WireField::Malformed:
+        return false;
+      case WireField::Null:
+        duckdb::FlatVector::SetNull(child, first + i, true);
+        continue;
+      case WireField::Value:
+        break;
     }
     VectorSink sink{child, first + i};
-    if (!Core::template Decode<VectorSink>(ctx, data.substr(0, len), sink)) {
+    if (!Core::template Decode<VectorSink>(ctx, element, sink)) {
       return false;
     }
-    data.remove_prefix(len);
   }
+  data = reader.Rest();
   return true;
 }
 
@@ -1476,14 +1392,10 @@ T* Out(duckdb::Vector& vec) {
 bool DecodeChild(DeserializeContext& ctx, const duckdb::LogicalType& child_type,
                  VarFormat format, std::string_view body, duckdb::Vector& child,
                  duckdb::idx_t index) {
+  SDB_ASSERT(!ctx.string_t_fields);
   const auto fn = GetDeserialization<VectorSink>(child_type, format);
-  if (!fn) {
-    return false;
-  }
   VectorSink sink{child, index};
-  const bool whole_fields = std::exchange(ctx.string_t_fields, false);
-  absl::Cleanup restore = [&] { ctx.string_t_fields = whole_fields; };
-  return fn(ctx, body, sink);
+  return fn && fn(ctx, body, sink);
 }
 
 // Resolve (and cache, per type+format) the field deserializers of a record-like
@@ -1687,40 +1599,41 @@ bool DeserializeBinaryList(DeserializeContext& ctx, std::string_view data,
 // PG composite binary: int32 nfields, then per field int32 type_oid,
 // int32 len (-1 NULL), len bytes. The column type is authoritative; the wire
 // OIDs are ignored. Each field decodes into its own child vector at `row`.
-bool DeserializeBinaryStruct(DeserializeContext& ctx, std::string_view data,
-                             duckdb::Vector& vec, duckdb::idx_t row) {
-  if (data.size() < 4) {
+template<size_t Count>
+bool DecodeBinaryRecord(
+  DeserializeContext& ctx, std::string_view data,
+  std::span<const DeserializationFunction<VectorSink>, Count> field_fns,
+  std::span<duckdb::Vector> fields, duckdb::idx_t row) {
+  WireReader reader{data};
+  const auto nfields = reader.Read<uint32_t>();
+  if (!reader.Ok() || nfields != field_fns.size()) {
     return false;
   }
-  const auto nfields = absl::big_endian::Load<int32_t>(data.data());
-  const auto& field_fns =
-    GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary);
-  if (nfields < 0 || static_cast<size_t>(nfields) != field_fns.size()) {
-    return false;
-  }
-  auto& entries = duckdb::StructVector::GetEntries(vec);
-  size_t offset = 4;
   for (size_t f = 0; f < field_fns.size(); ++f) {
-    if (offset + 8 > data.size()) {
+    std::string_view field;
+    switch (reader.Field<sizeof(uint32_t)>(field)) {
+      case WireField::Malformed:
+        return false;
+      case WireField::Null:
+        duckdb::FlatVector::SetNull(fields[f], row, true);
+        continue;
+      case WireField::Value:
+        break;
+    }
+    VectorSink sink{fields[f], row};
+    if (!field_fns[f](ctx, field, sink)) {
       return false;
     }
-    offset += 4;  // field type OID (ignored)
-    const auto len = absl::big_endian::Load<int32_t>(data.data() + offset);
-    offset += 4;
-    if (len == -1) {
-      duckdb::FlatVector::SetNull(entries[f], row, true);
-      continue;
-    }
-    if (len < 0 || static_cast<size_t>(len) > data.size() - offset) {
-      return false;
-    }
-    VectorSink sink{entries[f], row};
-    if (!field_fns[f](ctx, data.substr(offset, len), sink)) {
-      return false;
-    }
-    offset += len;
   }
   return true;
+}
+
+bool DeserializeBinaryStruct(DeserializeContext& ctx, std::string_view data,
+                             duckdb::Vector& vec, duckdb::idx_t row) {
+  return DecodeBinaryRecord(
+    ctx, data,
+    std::span{GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary)},
+    duckdb::StructVector::GetEntries(vec), row);
 }
 
 // ---- Zero-copy PG text composite decoding ----------------------------------
@@ -2029,8 +1942,8 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
     return false;
   }
   const auto ndims = absl::big_endian::Load<int32_t>(data.data());
-  const auto& field_fns =
-    GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary);
+  const std::span<const DeserializationFunction<VectorSink>, 2> field_fns{
+    GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary)};
   if (ndims == 0) {
     return ElementSlots{vec, row}.Finish();
   }
@@ -2038,10 +1951,9 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
     return false;
   }
   const auto count = absl::big_endian::Load<int32_t>(data.data() + 12);
-  size_t offset = 12 + 8;
+  WireReader reader{data.substr(12 + 8)};
   constexpr size_t kMinEntrySize = 4 + 4 + 2 * 8;
-  if (count < 0 ||
-      static_cast<size_t>(count) > (data.size() - offset) / kMinEntrySize) {
+  if (count < 0 || static_cast<size_t>(count) > reader.Left() / kMinEntrySize) {
     return false;
   }
   return DecodeElements(
@@ -2049,46 +1961,10 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
     [&](duckdb::Vector& child, duckdb::idx_t index) {
       // Each entry is a non-null STRUCT(key,value) on the wire: int32 elem len
       // then the binary record body { int32 nfields, per field oid+len+bytes }.
-      if (offset + 4 > data.size()) {
-        return false;
-      }
-      const auto elem_len =
-        absl::big_endian::Load<int32_t>(data.data() + offset);
-      offset += 4;
-      if (elem_len < 4 ||
-          static_cast<size_t>(elem_len) > data.size() - offset) {
-        return false;
-      }
-      const auto entry = data.substr(offset, elem_len);
-      offset += elem_len;
-      if (absl::big_endian::Load<int32_t>(entry.data()) != 2) {
-        return false;
-      }
-      size_t fo = 4;
-      auto field = [&](DeserializationFunction<VectorSink> fn,
-                       duckdb::Vector& dst) {
-        if (fo + 8 > entry.size()) {
-          return false;
-        }
-        fo += 4;  // field OID (ignored)
-        const auto len = absl::big_endian::Load<int32_t>(entry.data() + fo);
-        fo += 4;
-        if (len == -1) {
-          duckdb::FlatVector::SetNull(dst, index, true);
-          return true;
-        }
-        if (len < 0 || static_cast<size_t>(len) > entry.size() - fo) {
-          return false;
-        }
-        VectorSink sink{dst, index};
-        if (!fn(ctx, entry.substr(fo, len), sink)) {
-          return false;
-        }
-        fo += len;
-        return true;
-      };
-      auto& entries = duckdb::StructVector::GetEntries(child);
-      return field(field_fns[0], entries[0]) && field(field_fns[1], entries[1]);
+      std::string_view entry;
+      return reader.Field(entry) == WireField::Value &&
+             DecodeBinaryRecord(ctx, entry, field_fns,
+                                duckdb::StructVector::GetEntries(child), index);
     });
 }
 
@@ -2326,27 +2202,19 @@ bool DeserializeBinaryRange(DeserializeContext& ctx, std::string_view data,
   const auto flags = static_cast<uint8_t>(
     data[0] & (kRangeEmpty | kRangeLowerInclusive | kRangeUpperInclusive |
                kRangeLowerInfinite | kRangeUpperInfinite));
-  data.remove_prefix(1);
+  WireReader reader{data.substr(1)};
   auto& children = duckdb::StructVector::GetEntries(vec);
   const auto bound = [&](duckdb::idx_t child, uint8_t infinite) {
     if (flags & (kRangeEmpty | infinite)) {
       return true;
     }
-    if (data.size() < 4) {
-      return false;
-    }
-    const auto length = absl::big_endian::Load<int32_t>(data.data());
-    data.remove_prefix(4);
-    if (length < 0 || static_cast<size_t>(length) > data.size()) {
-      return false;
-    }
-    const auto body = data.substr(0, length);
-    data.remove_prefix(length);
-    return DecodeChild(ctx, children[child].GetType(), VarFormat::Binary, body,
+    std::string_view body;
+    return reader.Field(body) == WireField::Value &&
+           DecodeChild(ctx, children[child].GetType(), VarFormat::Binary, body,
                        children[child], row);
   };
   return bound(kRangeLowerChild, kRangeLowerInfinite) &&
-         bound(kRangeUpperChild, kRangeUpperInfinite) && data.empty() &&
+         bound(kRangeUpperChild, kRangeUpperInfinite) && reader.Left() == 0 &&
          FinishRange(vec, row, flags);
 }
 
@@ -2376,32 +2244,21 @@ bool DeserializeTextMultirange(DeserializeContext& ctx, std::string_view data,
 
 bool DeserializeBinaryMultirange(DeserializeContext& ctx, std::string_view data,
                                  duckdb::Vector& vec, duckdb::idx_t row) {
-  if (data.size() < 4) {
-    return false;
-  }
-  const auto count = absl::big_endian::Load<int32_t>(data.data());
-  data.remove_prefix(4);
-  if (count < 0 || static_cast<size_t>(count) > data.size() / 5) {
+  WireReader reader{data};
+  const auto count = reader.Read<int32_t>();
+  if (!reader.Ok() || count < 0 ||
+      static_cast<size_t>(count) > reader.Left() / 5) {
     return false;
   }
   const auto& range = duckdb::ListType::GetChildType(vec.GetType());
-  return DecodeMultirange(
-           vec, row, static_cast<duckdb::idx_t>(count),
-           [&](duckdb::Vector& child, duckdb::idx_t index) {
-             if (data.size() < 4) {
-               return false;
-             }
-             const auto length = absl::big_endian::Load<int32_t>(data.data());
-             data.remove_prefix(4);
-             if (length < 0 || static_cast<size_t>(length) > data.size()) {
-               return false;
-             }
-             const auto body = data.substr(0, length);
-             data.remove_prefix(length);
-             return DecodeChild(ctx, range, VarFormat::Binary, body, child,
-                                index);
-           }) &&
-         data.empty();
+  return DecodeMultirange(vec, row, static_cast<duckdb::idx_t>(count),
+                          [&](duckdb::Vector& child, duckdb::idx_t index) {
+                            std::string_view body;
+                            return reader.Field(body) == WireField::Value &&
+                                   DecodeChild(ctx, range, VarFormat::Binary,
+                                               body, child, index);
+                          }) &&
+         reader.Left() == 0;
 }
 
 // Thin nested cores: present the LIST/STRUCT/MAP rebuilders with the same
@@ -2556,12 +2413,14 @@ DeserializationFunction<Sink> GetDeserialization(
                              ParseFixed<uint64_t, &TryParseMacaddr8>, Sink>(
           binary);
       }
-      return SelectDecoder<UbigintBin, PgText<uint64_t>, Sink>(binary);
-    case HUGEINT:
-      return SelectDecoder<HugeintBin, PgText<duckdb::hugeint_t>, Sink>(binary);
-    case UHUGEINT:
-      return SelectDecoder<UhugeintBin, PgText<duckdb::uhugeint_t>, Sink>(
+      return SelectDecoder<IntegerNumericBin<uint64_t>, PgText<uint64_t>, Sink>(
         binary);
+    case HUGEINT:
+      return SelectDecoder<IntegerNumericBin<duckdb::hugeint_t>,
+                           PgText<duckdb::hugeint_t>, Sink>(binary);
+    case UHUGEINT:
+      return SelectDecoder<IntegerNumericBin<duckdb::uhugeint_t>,
+                           PgText<duckdb::uhugeint_t>, Sink>(binary);
     case BIGNUM:
       return SelectDecoder<BignumBin, DefaultText, Sink>(binary);
     case DECIMAL: {
@@ -2571,19 +2430,19 @@ DeserializationFunction<Sink> GetDeserialization(
       }
       const auto width = duckdb::DecimalType::GetWidth(type);
       if (width <= duckdb::Decimal::MAX_WIDTH_INT16) {
-        return SelectDecoder<DecimalIntBin<int16_t>, DecimalText<int16_t>,
-                             Sink>(binary);
+        return SelectDecoder<DecimalBin<int16_t>, DecimalText<int16_t>, Sink>(
+          binary);
       }
       if (width <= duckdb::Decimal::MAX_WIDTH_INT32) {
-        return SelectDecoder<DecimalIntBin<int32_t>, DecimalText<int32_t>,
-                             Sink>(binary);
+        return SelectDecoder<DecimalBin<int32_t>, DecimalText<int32_t>, Sink>(
+          binary);
       }
       if (width <= duckdb::Decimal::MAX_WIDTH_INT64) {
-        return SelectDecoder<DecimalIntBin<int64_t>, DecimalText<int64_t>,
-                             Sink>(binary);
+        return SelectDecoder<DecimalBin<int64_t>, DecimalText<int64_t>, Sink>(
+          binary);
       }
-      return SelectDecoder<DecimalHugeintBin, DecimalText<duckdb::hugeint_t>,
-                           Sink>(binary);
+      return SelectDecoder<DecimalBin<duckdb::hugeint_t>,
+                           DecimalText<duckdb::hugeint_t>, Sink>(binary);
     }
     case FLOAT:
       return SelectDecoder<LoadBin<float>, PgText<float>, Sink>(binary);
@@ -2600,15 +2459,18 @@ DeserializationFunction<Sink> GetDeserialization(
       if (type.IsJSONType()) {
         return SelectDecoder<ValidTextBin<JsonBin>, JsonText, Sink>(binary);
       }
-      return SelectDecoder<ValidTextBin<VarcharBin>, VarcharText, Sink>(binary);
+      return SelectDecoder<ValidTextBin<PlainVarchar>, PlainVarchar, Sink>(
+        binary);
     case BLOB:
       return SelectDecoder<BlobBin, BlobText, Sink>(binary);
     case DATE:
       return SelectDecoder<DateBin, PgText<duckdb::date_t>, Sink>(binary);
     case TIME:
-      return SelectDecoder<TimeBin, PgText<duckdb::dtime_t>, Sink>(binary);
+      return SelectDecoder<TimeBin<duckdb::dtime_t>, PgText<duckdb::dtime_t>,
+                           Sink>(binary);
     case TIME_NS:
-      return SelectDecoder<TimeNsBin, PgText<duckdb::dtime_ns_t>, Sink>(binary);
+      return SelectDecoder<TimeBin<duckdb::dtime_ns_t>,
+                           PgText<duckdb::dtime_ns_t>, Sink>(binary);
     case TIME_TZ:
       return SelectDecoder<TimeTzBin, TimeTzText, Sink>(binary);
     case TIMESTAMP:
@@ -2825,25 +2687,22 @@ bool BinaryNumericArrayShape(std::string_view data, NumericShape& shape,
     return false;
   }
   depth = std::max(ndim, 1);
-  for (size_t offset = 12 + static_cast<size_t>(ndim) * 8;
-       offset < data.size();) {
-    if (data.size() - offset < sizeof(int32_t)) {
-      return false;
-    }
-    const auto length = absl::big_endian::Load<int32_t>(data.data() + offset);
-    offset += sizeof(int32_t);
-    if (length == -1) {
-      continue;
-    }
-    if (length < 0 || static_cast<size_t>(length) > data.size() - offset) {
-      return false;
+  WireReader reader{data.substr(12 + static_cast<size_t>(ndim) * 8)};
+  while (reader.Left() != 0) {
+    std::string_view body;
+    switch (reader.Field(body)) {
+      case WireField::Malformed:
+        return false;
+      case WireField::Null:
+        continue;
+      case WireField::Value:
+        break;
     }
     NumericShape element;
-    if (!BinaryNumericShape(data.substr(offset, length), element)) {
+    if (!BinaryNumericShape(body, element)) {
       return false;
     }
     Widen(shape, element);
-    offset += length;
   }
   return true;
 }

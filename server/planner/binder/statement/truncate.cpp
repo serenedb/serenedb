@@ -164,7 +164,7 @@ BoundStatement Binder::Bind(TruncateStatement& statement) {
         writes.AddSearchTruncate(context, store);
       }
       for (const auto oid : truncation.sequences) {
-        RestartSequence(change, change.Get(oid), {});
+        ChangeSequence(change, change.Get(oid), {.restart = true});
       }
       for (const auto& remote : truncation.remote) {
         change.Send(remote);

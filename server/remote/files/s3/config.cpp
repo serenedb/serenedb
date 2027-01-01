@@ -151,8 +151,6 @@ class Reader final : public duckdb::KeyValueSecretReader {
       _environment{
         Setting<duckdb::EnableGlobalS3ConfigurationSetting>(&opener)} {}
 
-  using KeyValueSecretReader::Secret;
-
   bool Environment() const noexcept { return _environment; }
   bool Anonymous() const noexcept { return Provider() == "none"; }
   std::string_view Provider() const noexcept {
@@ -179,34 +177,8 @@ class Reader final : public duckdb::KeyValueSecretReader {
     return result;
   }
 
-  template<typename T>
-  bool Secret(std::string_view key, T& out) {
-    duckdb::Value value;
-    if (!TryGetSecretKey(key, value) || value.IsNull()) {
-      return false;
-    }
-    out = value.GetValue<T>();
-    return true;
-  }
-
  private:
   const bool _environment;
-};
-
-class GoogleReader final : public duckdb::KeyValueSecretReader {
- public:
-  GoogleReader(duckdb::FileOpener& opener, std::string_view path)
-    : KeyValueSecretReader{opener, path, "gcp"} {}
-
-  bool Matched() const noexcept { return static_cast<bool>(secret); }
-  std::string_view Provider() const noexcept { return secret->GetProvider(); }
-  std::string Text(std::string_view key) {
-    duckdb::Value value;
-    if (!TryGetSecretKey(key, value) || value.IsNull()) {
-      return {};
-    }
-    return value.ToString();
-  }
 };
 
 void ApplyGoogle(duckdb::FileOpener& opener, std::string_view path,
@@ -218,9 +190,8 @@ void ApplyGoogle(duckdb::FileOpener& opener, std::string_view path,
     const auto proxy = RequestOptions(&opener, path).proxy;
     return secret.Tokens(proxy, [&] {
       return secret.GetProvider() == "service_account"
-               ? gcp::FromFile(
-                   secret.TryGetValue("service_account_key_path").ToString(),
-                   gcp::kScope, proxy)
+               ? gcp::FromFile(secret.Text("service_account_key_path"),
+                               gcp::kScope, proxy)
                : gcp::Default(gcp::kScope, proxy);
     });
   };
@@ -228,14 +199,15 @@ void ApplyGoogle(duckdb::FileOpener& opener, std::string_view path,
     config.tokens = tokens(*gcs.Secret());
     return;
   }
-  GoogleReader reader{opener, path};
-  if (!reader.Matched()) {
+  const duckdb::KeyValueSecretReader reader{opener, path, "gcp"};
+  const auto* secret = reader.Secret();
+  if (!secret) {
     return;
   }
-  if (reader.Provider() == "access_token") {
-    config.bearer = reader.Text("access_token");
+  if (secret->GetProvider() == "access_token") {
+    config.bearer = secret->Text("access_token");
   } else {
-    config.tokens = tokens(*reader.Secret());
+    config.tokens = tokens(*secret);
   }
 }
 
@@ -589,6 +561,13 @@ Style ParseStyle(std::string_view style) {
             "': expected 'vhost', 'virtual', 'path', or an empty string"));
 }
 
+bool IsHostName(std::string_view name) {
+  return absl::c_all_of(name, [](char c) {
+    return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '-' ||
+           c == '.' || c == '_';
+  });
+}
+
 Endpoint Endpoint::Parse(std::string_view text, bool https) {
   Endpoint result{.https = https};
   auto input = absl::StripAsciiWhitespace(text);
@@ -654,10 +633,7 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("S3 endpoint host cannot be empty"));
     }
-    if (!absl::c_all_of(host, [](char c) {
-          return absl::ascii_isalnum(static_cast<unsigned char>(c)) ||
-                 c == '-' || c == '.' || c == '_';
-        })) {
+    if (!IsHostName(host)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Invalid S3 endpoint host"));
     }
@@ -762,7 +738,9 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
     reader.Get("key_id", "s3_access_key_id", credentials.access_key_id));
   const bool secret = static_cast<bool>(reader.Get(
     "secret", "s3_secret_access_key", credentials.secret_access_key));
-  raw.chain = !key && !secret && reader.Environment() && !reader.Anonymous();
+  const bool any_file = OpensAnyFile(opener);
+  raw.chain =
+    any_file && !key && !secret && reader.Environment() && !reader.Anonymous();
   reader.Get("session_token", "s3_session_token", credentials.session_token);
   const bool environment = raw.chain && raw.route.kind != Kind::S3;
   if (environment) {
@@ -771,13 +749,13 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   reader.Get("use_ssl", "s3_use_ssl", raw.use_ssl);
   reader.Get("kms_key_id", "s3_kms_key_id", config.kms_key_id);
   std::string sse;
-  if (reader.Secret("sse_c_key", sse)) {
+  if (reader.TryGetSecretKey("sse_c_key", sse)) {
     config.sse = SseKey::Create(sse);
   }
   reader.Get("url_compatibility_mode", "s3_url_compatibility_mode",
              raw.compatibility);
   raw.url_parameters =
-    Setting<duckdb::S3EnableDeprecatedUrlParametersSetting>(opener);
+    any_file && Setting<duckdb::S3EnableDeprecatedUrlParametersSetting>(opener);
   reader.Get("requester_pays", "s3_requester_pays", config.requester_pays);
   std::string endpoint;
   auto endpoint_from = reader.Get("endpoint", "s3_endpoint", endpoint);
@@ -792,7 +770,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
       raw.url_style = "path";
     }
     reader.Get("user_project", "gcs_user_project", config.user_project);
-    reader.Secret("bearer_token", config.bearer);
+    reader.TryGetSecretKey("bearer_token", config.bearer);
     ApplyGoogle(*opener, path, reader, config);
   } else {
     SetEndpoint(raw, std::move(endpoint));

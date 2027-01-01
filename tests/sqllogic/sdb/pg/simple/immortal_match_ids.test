@@ -1,0 +1,41 @@
+control substitution on
+
+statement ok
+CREATE TABLE replays(hero TEXT, payload JSON);
+
+statement count 5
+INSERT INTO replays VALUES
+    ('pudge', '{"match":9223372036854775807}'),
+    ('riki', '{"match":9223372036854775808}'),
+    ('chinchopa', '{"match":18446744073709551615}'),
+    ('zeus', '{"match":18446744073709551614}'),
+    ('techies', NULL);
+
+statement count 5
+COPY (SELECT hero, payload::VARIANT AS replay FROM replays)
+TO '${__TEST_DIR__}/immortal.ndjson' (FORMAT json);
+
+query
+SELECT hero, variant_typeof(replay['match']) AS kind, replay['match']::HUGEINT AS match_id,
+       TRY_CAST(replay['match'] AS BIGINT) AS signed_id
+FROM (SELECT hero, replay::VARIANT AS replay
+      FROM read_ndjson('${__TEST_DIR__}/immortal.ndjson', columns = {hero: 'VARCHAR', replay: 'JSON'})) archive
+ORDER BY hero;
+----
+hero	kind	match_id	signed_id
+chinchopa	UINT64	18446744073709551615	NULL
+pudge	INT64	9223372036854775807	9223372036854775807
+riki	UINT64	9223372036854775808	NULL
+techies	VARIANT_NULL	NULL	NULL
+zeus	UINT64	18446744073709551614	NULL
+
+query
+SELECT hero, json_contains(payload, '18446744073709551615') AS last_id,
+       json_merge_patch_diff('{"match":9223372036854775808}', payload) AS update_id
+FROM replays WHERE payload IS NOT NULL ORDER BY hero;
+----
+hero	last_id	update_id
+chinchopa	t	{"match":18446744073709551615}
+pudge	f	{"match":9223372036854775807}
+riki	f	{}
+zeus	f	{"match":18446744073709551614}

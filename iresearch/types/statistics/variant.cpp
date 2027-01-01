@@ -20,6 +20,7 @@
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -190,14 +191,12 @@ optional_ptr<const BaseStatistics> VariantShreddedStats::FindChildStats(
       if (typed_value_type.id() != LogicalTypeId::STRUCT) {
         return nullptr;
       }
-      auto& object_fields = StructType::GetChildTypes(typed_value_type);
-      for (idx_t i = 0; i < object_fields.size(); i++) {
-        auto& object_field = object_fields[i];
-        if (object_field.first.GetIdentifierName() == component.key) {
-          return StructStats::GetChildStats(typed_value_stats, i);
-        }
+      const auto field =
+        VariantUtils::FindTypedField(typed_value_type, component.key);
+      if (!field.IsValid()) {
+        return nullptr;
       }
-      return nullptr;
+      return StructStats::GetChildStats(typed_value_stats, field.GetIndex());
     }
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -618,11 +617,14 @@ std::unique_ptr<BaseStatistics> VariantStats::WrapExtractedFieldAsVariant(
   D_ASSERT(base_variant.type.id() == LogicalTypeId::VARIANT);
   AssertShreddedStats(extracted_field);
 
-  BaseStatistics copy = BaseStatistics::CreateUnknown(base_variant.GetType());
-  copy.Copy(base_variant);
-  copy.child_stats[1] =
+  auto result = std::unique_ptr<BaseStatistics>(
+    new BaseStatistics(BaseStatistics::CreateUnknown(base_variant.GetType())));
+  result->CopyBase(base_variant);
+  result->stats_union = base_variant.stats_union;
+  result->child_stats[0].Copy(base_variant.child_stats[0]);
+  result->child_stats[1] =
     BaseStatistics::CreateUnknown(extracted_field.GetType());
-  copy.child_stats[1].Copy(extracted_field);
+  result->child_stats[1].Copy(extracted_field);
   // The extraction can produce NULL when the field's typed value is NULL, even
   // if the input variant is not - descend through the shredding STRUCTs to the
   // typed value.
@@ -636,9 +638,9 @@ std::unique_ptr<BaseStatistics> VariantStats::WrapExtractedFieldAsVariant(
     effective = &VariantStats::GetTypedStats(*effective);
   }
   if (can_have_null) {
-    copy.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+    result->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
   }
-  return copy.ToUnique();
+  return result;
 }
 
 bool VariantStats::MergeShredding(const BaseStatistics& stats,

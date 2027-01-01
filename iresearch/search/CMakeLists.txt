@@ -72,6 +72,7 @@ target_sources(
         scorers/make_window.cpp
         scorers/root_window.cpp
         scorers/score_function.cpp
+        scorers/scorer.cpp
         terms/acceptor.cpp
         terms/pattern_cache.cpp
         top/make.cpp

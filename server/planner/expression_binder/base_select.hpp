@@ -84,9 +84,7 @@ class BaseSelectBinder : public ExpressionBinder {
   //! Binds a WINDOW expression and returns the result.
   virtual BindResult BindWindowExpression(WindowExpression& expr, idx_t depth);
   virtual BindResult BindColumnRef(std::unique_ptr<ParsedExpression>& expr_ptr,
-                                   idx_t depth, bool root_expression) {
-    return ExpressionBinder::BindExpression(expr_ptr, depth);
-  }
+                                   idx_t depth, bool root_expression);
 
   ProjectionIndex TryBindGroup(ParsedExpression& expr);
   bool MatchesGroup(ParsedExpression& expr) override;
@@ -94,6 +92,9 @@ class BaseSelectBinder : public ExpressionBinder {
   bool ClaimsAlias(ColumnRefExpression& colref) override;
   BindResult BindGroup(ParsedExpression& expr, idx_t depth,
                        ProjectionIndex group_index);
+
+ private:
+  bool IsDeterminedByGroups(const Expression& value);
 
  protected:
   bool inside_window = false;

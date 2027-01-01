@@ -29,6 +29,7 @@
 #include <span>
 
 #include "iresearch/utils/bits/csv_simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/rows/run.hpp"
@@ -65,7 +66,8 @@ struct QuotedBlockMasks {
   uint64_t raw_quote, uint64_t line_feed, uint64_t delimiter,
   uint64_t in_quotes, uint64_t after_delimiter, uint64_t after_term) {
   QuotedBlockMasks masks;
-  masks.in = (raw_quote ? CsvPrefixXor(raw_quote) : 0) ^ CsvSpread(in_quotes);
+  masks.in =
+    (raw_quote ? irs::simd::PrefixXor(raw_quote) : 0) ^ CsvSpread(in_quotes);
   masks.terms = line_feed & ~masks.in;
   masks.delims = delimiter & ~masks.in;
   masks.from_delims = (masks.delims << 1) | after_delimiter;
@@ -84,8 +86,6 @@ struct QuotedBlockMasks {
 
 struct GenericRunSimd {
   using Vector = CsvVector;
-
-  static uint64_t PrefixXor(uint64_t bits) { return CsvPrefixXor(bits); }
 
   template<bool STRICT_ROWS>
   static bool Consume(const RowRunArgs& args,
@@ -533,7 +533,7 @@ bool RowLexer::ScanQuotes(RowQuoteScan& scan, const char* data, idx_t base,
     return true;
   }
   const idx_t size = end - state.pos;
-  const uint64_t valid = BlockMask(size);
+  const uint64_t valid = irs::LowBits(size);
   const CsvVector vector = LoadBlock(data + (state.pos - base), size);
   if (vector.Equal('\r') & valid) {
     return false;
@@ -737,8 +737,9 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
     const char* block = data + (pos - base);
     __builtin_prefetch(block + PREFETCH_BYTES);
     const CsvVector vector(block);
-    if (vector.Equal('\r') || (d.comment && vector.Equal(d.comment)) ||
-        (escape && vector.Equal(escape))) {
+    if (vector.ContainsAny('\r') ||
+        (d.comment && vector.ContainsAny(d.comment)) ||
+        (escape && vector.ContainsAny(escape))) {
       break;
     }
     const uint64_t raw_quote = d.quote ? vector.Equal(d.quote) : 0;
@@ -747,7 +748,7 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
       if (too_long(pos + CSV_BLOCK_BYTES, block_settled)) {
         break;
       }
-      non_ascii |= vector.NonAscii();
+      non_ascii |= vector.HasNonAscii();
       settled = block_settled;
       ever_quoted = true;
       pos += CSV_BLOCK_BYTES;
@@ -815,7 +816,7 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
           ((field_starts & vector.Equal(' ')) << 1) | start_space;
       }
     }
-    non_ascii |= vector.NonAscii();
+    non_ascii |= vector.HasNonAscii();
     settled = block_settled;
     after_closer = next_closer;
     after_opener = next_opener;
@@ -967,9 +968,9 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
       return false;
     }
     return !(c.in_quotes
-               ? vector.EqualAny(quote_byte, escape_byte, '\n', '\r')
-               : vector.EqualAny(delimiter_byte, '\n', '\r', escape_byte,
-                                 quote_byte, comment_byte));
+               ? vector.ContainsAny(quote_byte, escape_byte, '\n', '\r')
+               : vector.ContainsAny(delimiter_byte, '\n', '\r', escape_byte,
+                                    quote_byte, comment_byte));
   };
   char lookahead[CSV_BLOCK_BYTES];
   while (c.pos < end) {
@@ -993,7 +994,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
     }
     const char* block = data + (c.pos - base);
     __builtin_prefetch(block + PREFETCH_BYTES);
-    const uint64_t valid = BlockMask(size);
+    const uint64_t valid = irs::LowBits(size);
     const uint64_t last_bit = uint64_t(1) << (size - 1);
     const CsvVector vector = LoadBlock(block, size);
     c.non_ascii |= vector.NonAscii() & valid;
@@ -1053,7 +1054,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
       if (ahead == delimiter_size - 1) {
         match_tail(~uint64_t(0), ~uint64_t(0));
       } else {
-        match_tail(valid, BlockMask(ahead));
+        match_tail(valid, irs::LowBits(ahead));
       }
       delimiter &= valid;
     }
@@ -1131,7 +1132,8 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
       }
       quote = raw_quote & ~drop_q & ~escaped;
       const uint64_t toggles = quote ^ opens;
-      in = ((toggles ? CsvPrefixXor(toggles) : 0) ^ CsvSpread(c.in_quotes)) &
+      in = ((toggles ? irs::simd::PrefixXor(toggles) : 0) ^
+            CsvSpread(c.in_quotes)) &
            valid;
       region = 0;
       comment_starts = 0;

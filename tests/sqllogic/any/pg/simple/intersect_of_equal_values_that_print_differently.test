@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE ieq_left (i INTERVAL, d FLOAT8, s TEXT);
+
+
+statement ok
+CREATE TABLE ieq_right (i INTERVAL, d FLOAT8, s TEXT);
+
+
+statement ok
+INSERT INTO ieq_left VALUES ('1 day', '0', 'a'), ('2 days', '1', 'b'), (NULL, NULL, NULL);
+
+
+statement ok
+INSERT INTO ieq_right VALUES ('24 hours', '-0', 'a'), ('48 hours', '1', 'c'), (NULL, NULL, NULL);
+
+
+# A condition on the right side reads the rows of the right side
+query
+SELECT 'interval as text' AS c, count(*) AS n
+FROM (SELECT i FROM ieq_left INTERSECT SELECT i FROM ieq_right WHERE i::text = '24:00:00') q
+UNION ALL SELECT 'interval of the left as text', count(*)
+FROM (SELECT i FROM ieq_left INTERSECT SELECT i FROM ieq_right WHERE i::text = '1 day') q
+UNION ALL SELECT 'all intervals as text', count(*)
+FROM (SELECT i FROM ieq_left INTERSECT ALL SELECT i FROM ieq_right WHERE i::text LIKE '%:00:00') q
+UNION ALL SELECT 'negative zero', count(*)
+FROM (SELECT d FROM ieq_left INTERSECT SELECT d FROM ieq_right WHERE d::text = '-0') q
+UNION ALL SELECT 'negative zero through DISTINCT', count(*)
+FROM (SELECT d FROM ieq_left INTERSECT SELECT * FROM (SELECT DISTINCT d FROM ieq_right WHERE d::text = '-0') r) q
+UNION ALL SELECT 'two columns', count(*)
+FROM (SELECT i, s FROM ieq_left INTERSECT SELECT i, s FROM ieq_right WHERE i::text = '24:00:00' AND s = 'a') q
+UNION ALL SELECT 'compared', count(*)
+FROM (SELECT i FROM ieq_left INTERSECT SELECT i FROM ieq_right WHERE i = '1 day') q
+UNION ALL SELECT 'null', count(*)
+FROM (SELECT i FROM ieq_left INTERSECT SELECT i FROM ieq_right WHERE i IS NULL) q
+UNION ALL SELECT 'left side', count(*)
+FROM (SELECT i FROM ieq_left WHERE i::text = '1 day' INTERSECT SELECT i FROM ieq_right) q
+UNION ALL SELECT 'left side of EXCEPT', count(*)
+FROM (SELECT i FROM ieq_left WHERE i::text LIKE '% day%' EXCEPT SELECT i FROM ieq_right WHERE i::text = '48:00:00') q
+ORDER BY 1;
+----
+c	n
+all intervals as text	2
+compared	1
+interval as text	1
+interval of the left as text	0
+left side	1
+left side of EXCEPT	1
+negative zero	1
+negative zero through DISTINCT	1
+null	1
+two columns	1

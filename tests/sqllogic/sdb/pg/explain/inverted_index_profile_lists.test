@@ -6,10 +6,6 @@
 # by the list their group stands in.
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
-statement ok
 SET threads = 1;
 
 
@@ -38,104 +34,101 @@ CREATE INDEX lists_idx ON lists_docs USING inverted (id, body lists_words);
 # one of the list is required
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM lists_idx
 WHERE body @@ 'rare'
   AND body @@ ts_any([ts_phrase('w1 y1'), ts_phrase('w3 y3'), ts_phrase('w5 y5'), ts_phrase('w6 y6')]);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=800, rows=40, time=0.000000s) Index: lists_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          And {Posting Lists: 1; Estimated Matches: 12; Postings: 100; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=800, rows=40) Index: lists_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 1 of 1
+          And {Posting Lists: 1; Estimated Matches: 12; Postings: 100}
             Terms {Field: body(string); Values: 'rare'}
-            Or {Estimated Matches: 484; Total: 0µs; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:w1(0, 0); Term:y1(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:w3(0, 0); Term:y3(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:w6(0, 0); Term:y6(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 40
-          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 40}
-            probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 44; Timed: 1; Total: 0µs; Time: 0µs; Rows: 40}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 44; Timed: 1; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 34; Timed: 1; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 24; Timed: 1; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 14; Timed: 0; Time: 0µs; Rows: 10}
+            Or {Estimated Matches: 484}
+              Phrase {Field: body(string); Parts: "Term:w1(0, 0); Term:y1(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+              Phrase {Field: body(string); Parts: "Term:w3(0, 0); Term:y3(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+              Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+              Phrase {Field: body(string); Parts: "Term:w6(0, 0); Term:y6(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+        Index Filter Execute: Rows: 40
+          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Rows: 40}
+            probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 44; Timed: 1; Rows: 40}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 44; Timed: 1; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 34; Timed: 1; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 24; Timed: 1; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 14; Timed: 0; Rows: 10}
 
 
 # two of them are required
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM lists_idx
 WHERE body @@ 'rare'
   AND body @@ ts_any([ts_phrase('w1 y1'), ts_phrase('y1 z'), ts_phrase('w5 y5'), ts_phrase('y5 z')], 2);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=800, rows=20, time=0.000000s) Index: lists_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          And {Posting Lists: 1; Estimated Matches: 20; Postings: 100; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=800, rows=20) Index: lists_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 1 of 1
+          And {Posting Lists: 1; Estimated Matches: 20; Postings: 100}
             Terms {Field: body(string); Values: 'rare'}
-            Bool {Estimated Matches: 800; Total: 0µs; Time: 0µs}
+            Bool {Estimated Matches: 800}
               Should {Min Match: 2}
-                Phrase {Field: body(string); Parts: "Term:w1(0, 0); Term:y1(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-                Phrase {Field: body(string); Parts: "Term:y1(0, 0); Term:z(1, 1);"; Posting Lists: 2; Estimated Matches: 401; Postings: 4,400; Time: 0µs}
-                Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-                Phrase {Field: body(string); Parts: "Term:y5(0, 0); Term:z(1, 1);"; Posting Lists: 2; Estimated Matches: 401; Postings: 4,400; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 20
-          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 20}
-            probe::Impl<probe::BooleanSparse> {Filter: Bool; Plans: 1; Calls: 100; Timed: 3; Total: 0µs; Time: 0µs; Rows: 20}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 90; Timed: 3; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 10; Timed: 0; Time: 0µs; Rows: 10}
+                Phrase {Field: body(string); Parts: "Term:w1(0, 0); Term:y1(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+                Phrase {Field: body(string); Parts: "Term:y1(0, 0); Term:z(1, 1);"; Posting Lists: 2; Estimated Matches: 401; Postings: 4,400}
+                Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+                Phrase {Field: body(string); Parts: "Term:y5(0, 0); Term:z(1, 1);"; Posting Lists: 2; Estimated Matches: 401; Postings: 4,400}
+        Index Filter Execute: Rows: 20
+          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Rows: 20}
+            probe::Impl<probe::BooleanSparse> {Filter: Bool; Plans: 1; Calls: 100; Timed: 3; Rows: 20}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 90; Timed: 3; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 10; Timed: 0; Rows: 10}
 
 
 # none of them may match
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*)
 FROM lists_idx
 WHERE body @@ 'rare'
   AND NOT (body @@ ts_any([ts_phrase('w1 y1'), ts_phrase('w3 y3'), ts_phrase('w5 y5'), ts_phrase('w6 y6')]));
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      TABLE_SCAN (est=800, rows=60, time=0.000000s) Index: lists_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          Bool {Posting Lists: 1; Estimated Matches: 88; Postings: 100; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=800, rows=60) Index: lists_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Segments: 1 of 1
+          Bool {Posting Lists: 1; Estimated Matches: 88; Postings: 100}
             Must
               Terms {Field: body(string); Values: 'rare'}
             Must Not
-              Phrase {Field: body(string); Parts: "Term:w1(0, 0); Term:y1(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:w3(0, 0); Term:y3(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:w6(0, 0); Term:y6(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 60
-          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 60}
-            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 10}
-            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 90; Timed: 3; Time: 0µs; Rows: 10}
-            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 80; Timed: 3; Time: 0µs; Rows: 10}
-            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 70; Timed: 3; Time: 0µs; Rows: 10}
+              Phrase {Field: body(string); Parts: "Term:w1(0, 0); Term:y1(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+              Phrase {Field: body(string); Parts: "Term:w3(0, 0); Term:y3(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+              Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+              Phrase {Field: body(string); Parts: "Term:w6(0, 0); Term:y6(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+        Index Filter Execute: Rows: 60
+          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Rows: 60}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 10}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 90; Timed: 3; Rows: 10}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 80; Timed: 3; Rows: 10}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 70; Timed: 3; Rows: 10}
 
 
 # they only add to the score
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT sum(score)
 FROM (
     SELECT BM25(lists_idx.tableoid) AS score
@@ -146,27 +139,26 @@ FROM (
 );
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: sum(#0)
-      PROJECTION (est=800, rows=100, time=0.000000s) Projections: CAST(#0 AS DOUBLE)
-        TABLE_SCAN (est=800, rows=100, time=0.000000s) Index: lists_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-            And {Posting Lists: 1; Estimated Matches: 100; Postings: 100; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: sum(#0)
+      PROJECTION (est=800, rows=100) Projections: CAST(#0 AS DOUBLE)
+        TABLE_SCAN (est=800, rows=100) Index: lists_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score
+          Index Filter Prepare: Segments: 1 of 1
+            And {Posting Lists: 1; Estimated Matches: 100; Postings: 100}
               Terms {Field: body(string); Values: 'rare'}
-              Or {Estimated Matches: 4,000; Total: 0µs; Time: 0µs}
-                Granular Range {Field: id(numeric); Range: >=0; Score: unscored; Estimated Matches: 4,000; Time: 0µs}
-                Phrase {Field: body(string); Parts: "Term:w1(0, 0); Term:y1(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-                Phrase {Field: body(string); Parts: "Term:w3(0, 0); Term:y3(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-                Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-                Phrase {Field: body(string); Parts: "Term:w6(0, 0); Term:y6(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
-          Index Filter Execute: Total: 0µs; Rows: 100
-            hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 2; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 100}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
+              Or {Estimated Matches: 4,000}
+                Granular Range {Field: id(numeric); Range: >=0; Score: unscored; Estimated Matches: 4,000}
+                Phrase {Field: body(string); Parts: "Term:w1(0, 0); Term:y1(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+                Phrase {Field: body(string); Parts: "Term:w3(0, 0); Term:y3(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+                Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+                Phrase {Field: body(string); Parts: "Term:w6(0, 0); Term:y6(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
+          Index Filter Execute: Rows: 100
+            hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 2; Rows: 100}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Rows: 10}
 
 
 # 20 conditions: lists where one match decides skip as well. Each phrase is in
@@ -204,7 +196,7 @@ count	sum
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*), sum(id)
 FROM long_idx
 WHERE body @@ 'r7'
@@ -216,64 +208,63 @@ WHERE body @@ 'r7'
   ]);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star(), sum(#0)
-      TABLE_SCAN (est=8000, rows=500, time=0.000000s) Index: long_idx; Lookup: search; Projections: id
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          And {Posting Lists: 1; Estimated Matches: 77; Postings: 1,000; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star(), sum(#0)
+      TABLE_SCAN (est=8000, rows=500) Index: long_idx; Lookup: search; Projections: id
+        Index Filter Prepare: Segments: 1 of 1
+          And {Posting Lists: 1; Estimated Matches: 77; Postings: 1,000}
             Terms {Field: body(string); Values: 'r7'}
-            Or {Estimated Matches: 3,063; Total: 0µs; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p0(0, 0); Term:q0(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p2(0, 0); Term:q2(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p4(0, 0); Term:q4(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p6(0, 0); Term:q6(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p8(0, 0); Term:q8(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p10(0, 0); Term:q10(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p12(0, 0); Term:q12(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p14(0, 0); Term:q14(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p16(0, 0); Term:q16(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p18(0, 0); Term:q18(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p20(0, 0); Term:q20(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p22(0, 0); Term:q22(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p24(0, 0); Term:q24(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p26(0, 0); Term:q26(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p28(0, 0); Term:q28(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p30(0, 0); Term:q30(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p32(0, 0); Term:q32(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p34(0, 0); Term:q34(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p36(0, 0); Term:q36(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p38(0, 0); Term:q38(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 500
-          docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 500}
-            probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 520; Timed: 16; Total: 0µs; Time: 0µs; Rows: 500}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 26; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
+            Or {Estimated Matches: 3,063}
+              Phrase {Field: body(string); Parts: "Term:p0(0, 0); Term:q0(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p2(0, 0); Term:q2(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p4(0, 0); Term:q4(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p6(0, 0); Term:q6(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p8(0, 0); Term:q8(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p10(0, 0); Term:q10(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p12(0, 0); Term:q12(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p14(0, 0); Term:q14(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p16(0, 0); Term:q16(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p18(0, 0); Term:q18(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p20(0, 0); Term:q20(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p22(0, 0); Term:q22(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p24(0, 0); Term:q24(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p26(0, 0); Term:q26(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p28(0, 0); Term:q28(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p30(0, 0); Term:q30(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p32(0, 0); Term:q32(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p34(0, 0); Term:q34(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p36(0, 0); Term:q36(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p38(0, 0); Term:q38(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+        Index Filter Execute: Rows: 500
+          docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Rows: 500}
+            probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 520; Timed: 16; Rows: 500}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 26; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
 
 
 # 100 rows are asked about nine of them: no phrase is skipped
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*), sum(id)
 FROM long_idx
 WHERE body @@ 'rare'
@@ -283,36 +274,35 @@ WHERE body @@ 'rare'
   ]);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star(), sum(#0)
-      TABLE_SCAN (est=8000, rows=27, time=0.000000s) Index: long_idx; Lookup: search; Projections: id
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          And {Posting Lists: 1; Estimated Matches: 4; Postings: 100; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star(), sum(#0)
+      TABLE_SCAN (est=8000, rows=27) Index: long_idx; Lookup: search; Projections: id
+        Index Filter Prepare: Segments: 1 of 1
+          And {Posting Lists: 1; Estimated Matches: 4; Postings: 100}
             Terms {Field: body(string); Values: 'rare'}
-            Or {Estimated Matches: 1,408; Total: 0µs; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p0(0, 0); Term:q0(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p2(0, 0); Term:q2(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p4(0, 0); Term:q4(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p6(0, 0); Term:q6(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p8(0, 0); Term:q8(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p10(0, 0); Term:q10(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p12(0, 0); Term:q12(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p14(0, 0); Term:q14(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-              Phrase {Field: body(string); Parts: "Term:p16(0, 0); Term:q16(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 27
-          docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 28; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 27}
-            probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 36; Timed: 1; Total: 0µs; Time: 0µs; Rows: 27}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 36; Timed: 1; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 33; Timed: 1; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 30; Timed: 1; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 24; Timed: 1; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 21; Timed: 1; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 18; Timed: 1; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 15; Timed: 1; Time: 0µs; Rows: 3}
-              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 3}
+            Or {Estimated Matches: 1,408}
+              Phrase {Field: body(string); Parts: "Term:p0(0, 0); Term:q0(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p2(0, 0); Term:q2(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p4(0, 0); Term:q4(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p6(0, 0); Term:q6(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p8(0, 0); Term:q8(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p10(0, 0); Term:q10(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p12(0, 0); Term:q12(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p14(0, 0); Term:q14(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p16(0, 0); Term:q16(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+        Index Filter Execute: Rows: 27
+          docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 28; Rows: 27}
+            probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 36; Timed: 1; Rows: 27}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 36; Timed: 1; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 33; Timed: 1; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 30; Timed: 1; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 24; Timed: 1; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 21; Timed: 1; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 18; Timed: 1; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 15; Timed: 1; Rows: 3}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Rows: 3}
 
 
 # one of 20 words is required
@@ -331,7 +321,7 @@ count	sum
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*), sum(id)
 FROM long_idx
 WHERE body @@ 'rare'
@@ -341,19 +331,18 @@ WHERE body @@ 'rare'
   ]);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star(), sum(#0)
-      TABLE_SCAN (est=8000, rows=53, time=0.000000s) Index: long_idx; Lookup: search; Projections: id
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          And {Posting Lists: 1; Estimated Matches: 40; Postings: 100; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star(), sum(#0)
+      TABLE_SCAN (est=8000, rows=53) Index: long_idx; Lookup: search; Projections: id
+        Index Filter Prepare: Segments: 1 of 1
+          And {Posting Lists: 1; Estimated Matches: 40; Postings: 100}
             Terms {Field: body(string); Values: 'rare'}
-            Or {Posting Lists: 20; Estimated Matches: 15,892; Postings: 20,000; Time: 0µs}
+            Or {Posting Lists: 20; Estimated Matches: 15,892; Postings: 20,000}
               Terms {Field: body(string); Values: 'r0', 'r1', 'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9'}
-        Index Filter Execute: Total: 0µs; Rows: 53
-          docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 35; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 53}
-            probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 53}
+        Index Filter Execute: Rows: 53
+          docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 35; Rows: 53}
+            probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 100; Timed: 3; Rows: 53}
 
 
 # two of 20 phrases and two words are required
@@ -406,6 +395,50 @@ count	sum
 500	10243500
 
 
+# 100 rows are asked about nine of them: no phrase is skipped
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+SELECT count(*), sum(id)
+FROM long_idx
+WHERE body @@ 'rare'
+  AND NOT (body @@ ts_any([
+    ts_phrase('p0 q0'), ts_phrase('p2 q2'), ts_phrase('p4 q4'), ts_phrase('p6 q6'), ts_phrase('p8 q8'),
+    ts_phrase('p10 q10'), ts_phrase('p12 q12'), ts_phrase('p14 q14'), ts_phrase('p16 q16')
+  ]));
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star(), sum(#0)
+      TABLE_SCAN (est=8000, rows=73) Index: long_idx; Lookup: search; Projections: id
+        Index Filter Prepare: Segments: 1 of 1
+          Bool {Posting Lists: 1; Estimated Matches: 96; Postings: 100}
+            Must
+              Terms {Field: body(string); Values: 'rare'}
+            Must Not
+              Phrase {Field: body(string); Parts: "Term:p0(0, 0); Term:q0(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p2(0, 0); Term:q2(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p4(0, 0); Term:q4(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p6(0, 0); Term:q6(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p8(0, 0); Term:q8(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p10(0, 0); Term:q10(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p12(0, 0); Term:q12(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p14(0, 0); Term:q14(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+              Phrase {Field: body(string); Parts: "Term:p16(0, 0); Term:q16(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+        Index Filter Execute: Rows: 73
+          docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Rows: 73}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 97; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 94; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 91; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 88; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 85; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 82; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 79; Timed: 3; Rows: 3}
+            probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 76; Timed: 3; Rows: 3}
+
+
 # 20 phrases only add to the score
 
 query
@@ -428,7 +461,7 @@ count	sum
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*), sum(score)::DECIMAL(20, 1)
 FROM (
     SELECT BM25(long_idx.tableoid) AS score
@@ -444,66 +477,65 @@ FROM (
 );
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=1, rows=1, time=0.000000s) Projections: count_star(), CAST(sum(CAST(score AS DOUBLE)) AS DECIMAL(20,1))
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star(), sum(#0)
-        PROJECTION (est=8000, rows=1000, time=0.000000s) Projections: CAST(#0 AS DOUBLE)
-          TABLE_SCAN (est=8000, rows=1000, time=0.000000s) Index: long_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-              And {Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=1, rows=1) Projections: count_star(), CAST(sum(CAST(score AS DOUBLE)) AS DECIMAL(20,1))
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star(), sum(#0)
+        PROJECTION (est=8000, rows=1000) Projections: CAST(#0 AS DOUBLE)
+          TABLE_SCAN (est=8000, rows=1000) Index: long_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score
+            Index Filter Prepare: Segments: 1 of 1
+              And {Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000}
                 Terms {Field: body(string); Values: 'r7'}
-                Or {Estimated Matches: 40,000; Total: 0µs; Time: 0µs}
-                  Granular Range {Field: id(numeric); Range: >=0; Score: unscored; Estimated Matches: 40,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p0(0, 0); Term:q0(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p2(0, 0); Term:q2(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p4(0, 0); Term:q4(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p6(0, 0); Term:q6(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p8(0, 0); Term:q8(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p10(0, 0); Term:q10(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p12(0, 0); Term:q12(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p14(0, 0); Term:q14(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p16(0, 0); Term:q16(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p18(0, 0); Term:q18(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p20(0, 0); Term:q20(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p22(0, 0); Term:q22(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p24(0, 0); Term:q24(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p26(0, 0); Term:q26(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p28(0, 0); Term:q28(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p30(0, 0); Term:q30(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p32(0, 0); Term:q32(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p34(0, 0); Term:q34(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p36(0, 0); Term:q36(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p38(0, 0); Term:q38(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-            Index Filter Execute: Total: 0µs; Rows: 1,000
-              hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 39; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 1,000}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 26; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Time: 0µs; Rows: 25}
+                Or {Estimated Matches: 40,000}
+                  Granular Range {Field: id(numeric); Range: >=0; Score: unscored; Estimated Matches: 40,000}
+                  Phrase {Field: body(string); Parts: "Term:p0(0, 0); Term:q0(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p2(0, 0); Term:q2(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p4(0, 0); Term:q4(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p6(0, 0); Term:q6(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p8(0, 0); Term:q8(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p10(0, 0); Term:q10(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p12(0, 0); Term:q12(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p14(0, 0); Term:q14(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p16(0, 0); Term:q16(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p18(0, 0); Term:q18(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p20(0, 0); Term:q20(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p22(0, 0); Term:q22(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p24(0, 0); Term:q24(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p26(0, 0); Term:q26(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p28(0, 0); Term:q28(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p30(0, 0); Term:q30(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p32(0, 0); Term:q32(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p34(0, 0); Term:q34(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p36(0, 0); Term:q36(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p38(0, 0); Term:q38(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+            Index Filter Execute: Rows: 1,000
+              hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 39; Rows: 1,000}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 26; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 27; Timed: 1; Rows: 25}
 
 
 # 100 rows are asked about nine of them: no phrase is skipped
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*), sum(score)::DECIMAL(20, 1)
 FROM (
     SELECT BM25(long_idx.tableoid) AS score
@@ -517,38 +549,37 @@ FROM (
 );
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=1, rows=1, time=0.000000s) Projections: count_star(), CAST(sum(CAST(score AS DOUBLE)) AS DECIMAL(20,1))
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star(), sum(#0)
-        PROJECTION (est=8000, rows=100, time=0.000000s) Projections: CAST(#0 AS DOUBLE)
-          TABLE_SCAN (est=8000, rows=100, time=0.000000s) Index: long_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-              And {Posting Lists: 1; Estimated Matches: 100; Postings: 100; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=1, rows=1) Projections: count_star(), CAST(sum(CAST(score AS DOUBLE)) AS DECIMAL(20,1))
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star(), sum(#0)
+        PROJECTION (est=8000, rows=100) Projections: CAST(#0 AS DOUBLE)
+          TABLE_SCAN (est=8000, rows=100) Index: long_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score
+            Index Filter Prepare: Segments: 1 of 1
+              And {Posting Lists: 1; Estimated Matches: 100; Postings: 100}
                 Terms {Field: body(string); Values: 'rare'}
-                Or {Estimated Matches: 40,000; Total: 0µs; Time: 0µs}
-                  Granular Range {Field: id(numeric); Range: >=0; Score: unscored; Estimated Matches: 40,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p0(0, 0); Term:q0(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p2(0, 0); Term:q2(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p4(0, 0); Term:q4(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p6(0, 0); Term:q6(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p8(0, 0); Term:q8(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p10(0, 0); Term:q10(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p12(0, 0); Term:q12(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p14(0, 0); Term:q14(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-                  Phrase {Field: body(string); Parts: "Term:p16(0, 0); Term:q16(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
-            Index Filter Execute: Total: 0µs; Rows: 100
-              hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 100}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 3}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 3}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 3}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 3}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 3}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 3}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 3}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 3}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Time: 0µs; Rows: 3}
+                Or {Estimated Matches: 40,000}
+                  Granular Range {Field: id(numeric); Range: >=0; Score: unscored; Estimated Matches: 40,000}
+                  Phrase {Field: body(string); Parts: "Term:p0(0, 0); Term:q0(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p2(0, 0); Term:q2(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p4(0, 0); Term:q4(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p6(0, 0); Term:q6(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p8(0, 0); Term:q8(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p10(0, 0); Term:q10(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p12(0, 0); Term:q12(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p14(0, 0); Term:q14(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+                  Phrase {Field: body(string); Parts: "Term:p16(0, 0); Term:q16(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000}
+            Index Filter Execute: Rows: 100
+              hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Rows: 100}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 3}
 
 
 # 20 words only add to the score
@@ -571,7 +602,7 @@ count	sum
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT count(*), sum(score)::DECIMAL(20, 1)
 FROM (
     SELECT BM25(long_idx.tableoid) AS score
@@ -585,18 +616,34 @@ FROM (
 );
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=1, rows=1, time=0.000000s) Projections: count_star(), CAST(sum(CAST(score AS DOUBLE)) AS DECIMAL(20,1))
-      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star(), sum(#0)
-        PROJECTION (est=8000, rows=100, time=0.000000s) Projections: CAST(#0 AS DOUBLE)
-          TABLE_SCAN (est=8000, rows=100, time=0.000000s) Index: long_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score
-            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-              And {Posting Lists: 1; Estimated Matches: 100; Postings: 100; Total: 0µs; Time: 0µs}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=1, rows=1) Projections: count_star(), CAST(sum(CAST(score AS DOUBLE)) AS DECIMAL(20,1))
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star(), sum(#0)
+        PROJECTION (est=8000, rows=100) Projections: CAST(#0 AS DOUBLE)
+          TABLE_SCAN (est=8000, rows=100) Index: long_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score
+            Index Filter Prepare: Segments: 1 of 1
+              And {Posting Lists: 1; Estimated Matches: 100; Postings: 100}
                 Terms {Field: body(string); Values: 'rare'}
-                Or {Posting Lists: 19; Estimated Matches: 40,000; Postings: 0; Total: 0µs; Time: 0µs}
+                Or {Posting Lists: 19; Estimated Matches: 40,000; Postings: 0}
                   Terms {Field: body(string); Values: 'r0', 'r1', 'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9'}
-                  Granular Range {Field: id(numeric); Range: >=0; Score: unscored; Estimated Matches: 40,000; Time: 0µs}
-            Index Filter Execute: Total: 0µs; Rows: 100
-              hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Plan: 0µs; Time: 0µs; Rows: 100}
+                  Granular Range {Field: id(numeric); Range: >=0; Score: unscored; Estimated Matches: 40,000}
+            Index Filter Execute: Rows: 100
+              hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Rows: 100}
+
+
+# 100 rows are asked about words with scorers of their own
+
+query
+SELECT count(*), sum(score)::DECIMAL(20, 1)
+FROM (
+    SELECT BM25(long_idx.tableoid) AS score
+    FROM long_idx
+    WHERE body @@ 'rare'
+      AND ((body @@ 'r0')::score('raw_tf()')
+        OR (body @@ 'r1')::score('constant(2)')
+        OR (id >= 0)::score(NULL))
+);
+----
+count	sum
+100	253.9

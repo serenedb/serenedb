@@ -235,6 +235,8 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
       PlannerPassInput input{context, *binder};
       sdb::optimizer::WrapVariantOutputs(input, bound);
       plan = std::move(bound.plan);
+    } else {
+      binder->Reads().Keep(std::move(bound.plan));
     }
     names = std::move(bound.names);
     types = std::move(bound.types);
@@ -273,6 +275,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   sdb::ConnectionContext::Get(context).SwapUses(prepared->uses);
   binder->SetBindingMode(BindingMode::PREPARE);
   CreatePlan(std::move(statement));
+  properties.always_require_rebind |= prepared->uses && prepared->uses->files;
   prepared->names = names;
   prepared->types = types;
   prepared->value_map = std::move(value_map);

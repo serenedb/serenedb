@@ -39,6 +39,7 @@
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/geo/lat_lng.hpp"
 #include "iresearch/utils/geo/params.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
@@ -223,7 +224,7 @@ bool ParseImpl(ondemand::value vertex_value, S2LatLng& vertex) {
   }
   // We should Normalize all S2LatLng
   // because otherwise their converting to S2Point is invalid!
-  vertex = S2LatLng::FromDegrees(lat, lon).Normalized();
+  vertex = NormalizedLatLng(lat, lon);
   return true;
 }
 
@@ -743,7 +744,58 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
   }
 }
 
+bool FindDouble(ondemand::object object, std::span<const std::string> path,
+                double& out) {
+  for (const auto& name : path.first(path.size() - 1)) {
+    if (object.find_field_unordered(name).get_object().get(object) !=
+        simdjson::SUCCESS) {
+      return false;
+    }
+  }
+  return object.find_field_unordered(path.back()).get_double().get(out) ==
+         simdjson::SUCCESS;
+}
+
 }  // namespace
+
+bool ParseLatLng(ondemand::value json, std::span<const std::string> latitude,
+                 std::span<const std::string> longitude, S2LatLng& point) {
+  double lat, lng;
+  if (latitude.empty()) {
+    ondemand::array array;
+    if (json.get_array().get(array) != simdjson::SUCCESS) {
+      return false;
+    }
+    double values[2];
+    size_t i = 0;
+    for (auto element : array) {
+      if (i == 2) [[unlikely]] {
+        return false;
+      }
+      if (element.get_double().get(values[i]) != simdjson::SUCCESS)
+        [[unlikely]] {
+        return false;
+      }
+      ++i;
+    }
+    if (i != 2) [[unlikely]] {
+      return false;
+    }
+    lat = values[0];
+    lng = values[1];
+  } else {
+    ondemand::object object;
+    if (json.get_object().get(object) != simdjson::SUCCESS) {
+      return false;
+    }
+    if (!FindDouble(object, latitude, lat) ||
+        !FindDouble(object, longitude, lng)) [[unlikely]] {
+      return false;
+    }
+  }
+  point = NormalizedLatLng(lat, lng);
+  return true;
+}
 
 #define CASE(value)                                        \
   case toString<value>().size():                           \

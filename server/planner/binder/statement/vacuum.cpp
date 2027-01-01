@@ -30,7 +30,6 @@
 #include <variant>
 #include <vector>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -45,6 +44,7 @@
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/progress/registry.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/store.hpp"
 
 namespace duckdb {
@@ -271,8 +271,7 @@ void Maintain(ClientContext& context, sdb::search::Store& store,
       break;
     case VacuumMaintenance::COMPACT:
       if (const auto status = store.VacuumCompact(
-            context,
-            Settings::Get<"sdb_compact_target_segments", uint32_t>(context));
+            context, Settings::Get<SdbCompactTargetSegmentsSetting>(context));
           !status.ok()) {
         context.InterruptCheck();
         THROW_SQL_ERROR(

@@ -44,7 +44,6 @@ target_sources(
         scalar/json/pg_json.cpp
         scalar/json/pretty.cpp
         scalar/json/register.cpp
-        scalar/json/serialize_plan.cpp
         scalar/json/serialize_sql.cpp
         scalar/json/strip_nulls.cpp
         scalar/json/structure.cpp
@@ -258,13 +257,13 @@ sdb_unity_sources(
     function_scalar_date
     scalar/date/age.cpp
     scalar/date/civil_read.cpp
+    scalar/date/civil_write.cpp
     scalar/date/current.cpp
     scalar/date/date_diff.cpp
     scalar/date/date_part.cpp
     scalar/date/date_trunc.cpp
     scalar/date/date_trunc_bucket.cpp
     scalar/date/epoch.cpp
-    scalar/date/fast_strftime.cpp
     scalar/date/make_date.cpp
     scalar/date/strftime.cpp
     scalar/date/strftime_format.cpp
@@ -343,8 +342,6 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     function_scalar_string
-    scalar/string/ascii.cpp
-    scalar/string/ascii_translate.cpp
     scalar/string/bar.cpp
     scalar/string/caseconvert.cpp
     scalar/string/chr.cpp
@@ -352,7 +349,6 @@ sdb_unity_sources(
     scalar/string/concat_ws.cpp
     scalar/string/contains.cpp
     scalar/string/fast_reverse.cpp
-    scalar/string/fast_trim.cpp
     scalar/string/format_bytes.cpp
     scalar/string/hex.cpp
     scalar/string/hive_partition_component.cpp
@@ -371,7 +367,6 @@ sdb_unity_sources(
     scalar/string/printf.cpp
     scalar/string/regexp.cpp
     scalar/string/regexp/regexp_extract_all.cpp
-    scalar/string/regexp/regexp_replace_constant.cpp
     scalar/string/regexp/regexp_util.cpp
     scalar/string/regexp_escape.cpp
     scalar/string/repeat.cpp
@@ -458,12 +453,14 @@ sdb_unity_sources(
     window/aggregator/count.cpp
     window/aggregator/custom.cpp
     window/aggregator/distinct.cpp
+    window/aggregator/distinct_count.cpp
     window/aggregator/naive.cpp
     window/aggregator/segment_tree.cpp
     window/aggregator/sliding.cpp
     window/aggregator/tree_states.cpp
     window/boundaries_state.cpp
     window/collection.cpp
+    window/equal_rows.cpp
     window/executor.cpp
     window/index_sort.cpp
     window/match_recognize.cpp
@@ -501,6 +498,7 @@ if(SDB_TPC_EXTENSIONS)
         sereneserver
         PRIVATE
             ${CMAKE_SOURCE_DIR}/third_party/dbgen/include
+            ${CMAKE_SOURCE_DIR}/third_party/dbgen-cmake/include
             ${CMAKE_SOURCE_DIR}/third_party/dsdgen/include
     )
 endif()

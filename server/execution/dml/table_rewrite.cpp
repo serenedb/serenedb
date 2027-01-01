@@ -41,7 +41,6 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -66,7 +65,7 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/index/expression.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/full_scanner.hpp"
 #include "server/storage/index_form.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
@@ -152,7 +151,7 @@ std::vector<irs::field_id> StoredColumns(const search::IndexConfig& config) {
   std::vector<irs::field_id> columns;
   for (const auto& [id, field] : config.fields) {
     if (field.IsStored()) {
-      columns.push_back(id);
+      columns.push_back(field.IsTermDict() ? id : config.ColumnOf(id));
     }
     if (field.HasTextDictionary() &&
         irs::field_limits::valid(field.synthetic_column) &&
@@ -471,7 +470,8 @@ void PriceMembers(std::span<Member> group, irs::SegmentPart part,
 
 class KeepPlan {
  public:
-  KeepPlan(const Rewrite& rewrite, const search::Layout& layout)
+  KeepPlan(const Rewrite& rewrite, const search::Layout& before,
+           const search::Layout& layout)
     : _layout{layout},
       _part{rewrite.added.empty() ? irs::SegmentPart::Columns
                                   : irs::SegmentPart::Index} {
@@ -481,8 +481,13 @@ class KeepPlan {
     const auto& config = *layout.Config();
     _stored = StoredColumns(config);
     for (const auto column : rewrite.column_ids) {
-      if (config.GetColumnOptions(column).distinct !=
-          irs::DistinctStats::None) {
+      const auto options = config.GetColumnOptions(column);
+      if (before.HasColumn(column)) {
+        const auto known = before.Config()->GetColumnOptions(column);
+        _changes_codec |= options.compression != known.compression ||
+                          options.compression_level != known.compression_level;
+      }
+      if (options.distinct != irs::DistinctStats::None) {
         _distinct.push_back(column);
       }
     }
@@ -500,6 +505,9 @@ class KeepPlan {
     const auto kinds = segment.Files().kinds;
     if (_part == irs::SegmentPart::Index) {
       return (kinds & irs::kIndexFiles) != 0 && HoldsTerms(*entry.holds);
+    }
+    if (_changes_codec) {
+      return false;
     }
     if ((kinds & irs::kColumnFiles) == 0 || !HoldsColumns(*entry.holds)) {
       return false;
@@ -543,6 +551,7 @@ class KeepPlan {
 
   const search::Layout& _layout;
   irs::SegmentPart _part;
+  bool _changes_codec = false;
   std::vector<irs::field_id> _stored;
   std::vector<irs::field_id> _distinct;
 };
@@ -1093,7 +1102,7 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
       });
     });
   }
-  transaction.ClaimLayout(table, change);
+  const auto before = transaction.ClaimLayout(table, change);
   const Rewrite rewrite{context, table, added, progress};
   auto& store = *rewrite.store;
   const auto hidden = HiddenIn(rewrite);
@@ -1108,7 +1117,7 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
                       });
   }
   const auto group_bytes =
-    duckdb::Settings::Get<"search_backfill_group_bytes", uint64_t>(context);
+    duckdb::Settings::Get<duckdb::SearchBackfillGroupBytesSetting>(context);
   bool counted = false;
   while (const auto stale = store.ClaimStale(context, group_bytes)) {
     if (progress && !counted) {
@@ -1116,7 +1125,7 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
                                static_cast<int64_t>(stale->live));
       counted = true;
     }
-    const KeepPlan keep{rewrite, *stale->layout};
+    const KeepPlan keep{rewrite, *before, *stale->layout};
     if (keep.Part() == irs::SegmentPart::Columns) {
       stale->version->Open();
     }

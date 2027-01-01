@@ -20,13 +20,11 @@
 
 #include "server/parser/statement/export.hpp"
 
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <array>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -66,11 +64,6 @@ constexpr std::array<std::string_view, 2> kScriptSettings{
   "integer_division",
 };
 constexpr std::array<std::string_view, 1> kFloatDigits{"extra_float_digits"};
-constexpr std::pair<std::string_view, std::string_view> kOnlyWritten[] = {
-  {"json", "encoding"},
-  {"arrow", "compression"},
-  {"arrows", "compression"},
-};
 
 std::string PlainName(std::string_view name) {
   std::string plain{name};
@@ -78,23 +71,6 @@ std::string PlainName(std::string_view name) {
     letter = absl::ascii_isalpha(letter) ? absl::ascii_tolower(letter) : '_';
   }
   return plain;
-}
-
-auto KeepSettings(ClientContext& context,
-                  std::span<const std::string_view> names) {
-  std::vector<OwnSetting> own;
-  own.reserve(names.size());
-  const auto& settings = context.config.user_settings;
-  for (const auto name : names) {
-    const auto index = Settings::IndexOf(name);
-    const auto* set = settings.Find(index);
-    own.emplace_back(set ? set->value : Value{}, settings.IsChosen(index));
-  }
-  return absl::Cleanup{[&context, names, own = std::move(own)] {
-    for (size_t i = 0; i != names.size(); ++i) {
-      sdb::SessionSettings::Restore(context, names[i], own[i]);
-    }
-  }};
 }
 
 class Exporter final {
@@ -113,7 +89,7 @@ class Exporter final {
       _read{Readable()} {}
 
   void Run() {
-    const auto settings = KeepSettings(_context, kFloatDigits);
+    const auto settings = sdb::KeepSettings(_context, kFloatDigits);
     sdb::SessionSettings::Restore(_context, kFloatDigits[0],
                                   {.value = Value::INTEGER(1)});
     const auto& directory = _written.file_path;
@@ -143,10 +119,8 @@ class Exporter final {
     auto read = _written.Copy();
     read->is_from = true;
     auto& options = read->options;
-    for (const auto& [format, option] : kOnlyWritten) {
-      if (format == _written.format) {
-        options.erase(option);
-      }
+    if (_written.format == "json") {
+      options.erase("encoding");
     }
     if (IsCsv() || _written.format == "text") {
       absl::erase_if(options, [](const auto& option) {
@@ -291,7 +265,7 @@ std::string ReadScript(ClientContext& context, FileSystem& files,
 void Import(ClientContext& context, std::string_view directory) {
   auto& session = sdb::ConnectionContext::Get(context).Session();
   const sdb::catalog::CurrentPlace before{session.Place(), session.Path()};
-  const auto settings = KeepSettings(context, kScriptSettings);
+  const auto settings = sdb::KeepSettings(context, kScriptSettings);
   auto& files = FileSystem::GetFileSystem(context);
   for (const auto name : {kSchemaFile, kLoadFile}) {
     auto parser = Parser::GetBuiltinParser();

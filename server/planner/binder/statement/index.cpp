@@ -67,7 +67,7 @@
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/progress/registry.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/file_manifest.hpp"
 #include "server/storage/layout.hpp"
 #include "server/storage/writes.hpp"
@@ -85,6 +85,7 @@ using sdb::catalog::Kind;
 using sdb::catalog::NameSet;
 using sdb::catalog::NewObject;
 using sdb::catalog::Object;
+using sdb::catalog::ObjectPtr;
 using sdb::catalog::Oid;
 using sdb::catalog::RunScope;
 using sdb::catalog::StoredExpression;
@@ -648,7 +649,153 @@ void BuildAgain(Change& change, Oid table, std::span<const Oid> indexes) {
   BuildOnTable(context, of, rebuilt, progress);
 }
 
+struct Rebuild {
+  Oid relation = 0;
+  std::vector<Oid> indexes;
+};
+
+struct Reindex {
+  std::vector<Rebuild> rebuilds;
+  std::string notice;
+};
+
+void AddRebuild(const sdb::catalog::CatalogView& view, const Object& relation,
+                std::vector<Rebuild>& rebuilds) {
+  const auto oid = relation.header.oid;
+  std::vector<Oid> indexes;
+  view.VersionOf(oid).ForEachIndex(
+    oid, [&](const Object& index) { indexes.push_back(index.header.oid); });
+  if (!indexes.empty()) {
+    rebuilds.push_back({oid, std::move(indexes)});
+  }
+}
+
+void AddSchema(const sdb::catalog::CatalogView& view, const Object& schema,
+               std::vector<Rebuild>& rebuilds) {
+  view.ForEachIn(schema.header.oid, NameSet::Relations,
+                 [&](std::string_view, const ObjectPtr& relation) {
+                   AddRebuild(view, *relation, rebuilds);
+                 });
+}
+
+void RequireOwner(Binder& binder, const Object& container) {
+  const auto& role = binder.CheckAs();
+  if (!role.Uses(RoleCapability::Maintain)) {
+    Check(binder.View(), role, container, AclMode::Own).Require();
+  }
+}
+
+const Object& SoughtByReindex(Binder& binder, const ReindexStatement& statement,
+                              ObjectType type, AclMode use) {
+  const ObjectName written{statement.name};
+  const auto found =
+    FindTarget(binder, {.type = type, .name = written, .use = use});
+  if (found.server) {
+    sdb::catalog::ThrowRemoteCannot(*found.server, "rebuild an index");
+  }
+  return *found.object;
+}
+
+const Object& IndexToRebuild(Binder& binder,
+                             const ReindexStatement& statement) {
+  if (!statement.reference) {
+    return SoughtByReindex(binder, statement, ObjectType::Index,
+                           AclMode::Maintain);
+  }
+  const auto& name = statement.name;
+  const auto index =
+    binder.GetRelation(name, statement.reference,
+                       {
+                         .place = name.place.GetIdentifierName(),
+                         .schema = name.schema.GetIdentifierName(),
+                         .name = name.name.GetIdentifierName(),
+                       },
+                       {});
+  return *std::get<sdb::catalog::LocalRelation>(index).object;
+}
+
+Reindex RebuildsOf(Binder& binder, const ReindexStatement& statement) {
+  const auto& view = binder.View();
+  Reindex reindex;
+  auto& rebuilds = reindex.rebuilds;
+  switch (statement.scope) {
+    case ReindexScope::INDEX: {
+      const auto& index = IndexToRebuild(binder, statement).header;
+      if (index.kind == Kind::Index) {
+        rebuilds.push_back({index.parent, {index.oid}});
+      }
+      break;
+    }
+    case ReindexScope::TABLE: {
+      const auto& table = SoughtByReindex(binder, statement, ObjectType::Table,
+                                          AclMode::Maintain);
+      AddRebuild(view, table, rebuilds);
+      if (rebuilds.empty() &&
+          absl::c_none_of(table.As<TableDefinition>().constraints,
+                          std::mem_fn(&sdb::catalog::Constraint::IsKey))) {
+        reindex.notice = absl::StrCat("table \"", table.header.name,
+                                      "\" has no indexes to reindex");
+      }
+      break;
+    }
+    case ReindexScope::SCHEMA: {
+      const auto& schema = SoughtByReindex(
+        binder, statement, ObjectType::Schema, AclMode::NoRights);
+      RequireOwner(binder, schema);
+      AddSchema(view, schema, rebuilds);
+      break;
+    }
+    case ReindexScope::DATABASE:
+    case ReindexScope::SYSTEM: {
+      const auto& database = CurrentDatabase(binder, kReindex);
+      const auto& name = statement.name.name.GetIdentifierName();
+      if (!name.empty() && name != database.header.name) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("can only reindex the currently open database"));
+      }
+      RequireOwner(binder, database);
+      if (statement.scope == ReindexScope::DATABASE) {
+        view.ForEachIn(database.header.oid, NameSet::Schemas,
+                       [&](std::string_view, const ObjectPtr& schema) {
+                         AddSchema(view, *schema, rebuilds);
+                       });
+      }
+      break;
+    }
+  }
+  return reindex;
+}
+
+std::string_view RunsAlone(const ReindexStatement& statement) {
+  if (statement.concurrently) {
+    return "REINDEX CONCURRENTLY";
+  }
+  switch (statement.scope) {
+    case ReindexScope::INDEX:
+    case ReindexScope::TABLE:
+      return {};
+    case ReindexScope::SCHEMA:
+      return "REINDEX SCHEMA";
+    case ReindexScope::DATABASE:
+      return "REINDEX DATABASE";
+    case ReindexScope::SYSTEM:
+      return "REINDEX SYSTEM";
+  }
+  SDB_UNREACHABLE();
+}
+
 }  // namespace
+
+void CopyIndexes(ClientContext& context, const RunScope* scope, Oid table,
+                 std::span<const CopiedIndex> indexes) {
+  for (const auto& index : indexes) {
+    const auto binder = BinderToRun(context, scope);
+    auto created = MakeIndex(*binder, index.info, binder->View().Get(table));
+    created.object.header.comment = index.comment;
+    CreateOnTable(context, scope, created);
+  }
+}
 
 BoundStatement BindCreateIndex(Binder& binder, CreateIndexInfo& info) {
   const ObjectName name{info.relation};
@@ -715,7 +862,7 @@ BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info) {
   const auto& relation = binder.View().Get(index.header.parent);
   const bool of_view = relation.header.kind == Kind::View;
   std::optional<uint32_t> refresh;
-  if (const auto it = info.set.find(sdb::kReindexIntervalSetting);
+  if (const auto it = info.set.find(ReindexIntervalSetting::Name);
       it != info.set.end()) {
     refresh = sdb::catalog::RefreshInterval(context, &it->second, of_view);
   }
@@ -723,12 +870,12 @@ BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info) {
     std::make_shared<IndexDefinition>(index.As<IndexDefinition>());
   auto& options = definition->options;
   for (const auto& [name, value] : info.set) {
-    if (name != sdb::kReindexIntervalSetting) {
+    if (name != ReindexIntervalSetting::Name) {
       sdb::catalog::SetIndexOption(context, options, name, value, of_view);
     }
   }
   for (const auto& name : info.reset) {
-    if (name == sdb::kReindexIntervalSetting) {
+    if (name == ReindexIntervalSetting::Name) {
       refresh = sdb::catalog::RefreshInterval(context, nullptr, of_view);
     } else {
       sdb::catalog::ResetIndexOption(context, options, name, of_view);
@@ -751,69 +898,30 @@ BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info) {
 }
 
 BoundStatement Binder::Bind(ReindexStatement& statement) {
-  const auto found = [&] -> FoundTarget {
-    const auto& name = statement.name;
-    if (statement.reference) {
-      const auto index =
-        GetRelation(name, statement.reference,
-                    {
-                      .place = name.place.GetIdentifierName(),
-                      .schema = name.schema.GetIdentifierName(),
-                      .name = name.name.GetIdentifierName(),
-                    },
-                    {});
-      return {.object = std::get<sdb::catalog::LocalRelation>(index).object};
-    }
-    const ObjectName written{name};
-    return FindTarget(*this, {
-                               .type = statement.of_table ? ObjectType::Table
-                                                          : ObjectType::Index,
-                               .name = written,
-                               .use = AclMode::Maintain,
-                             });
-  }();
-  if (found.server) {
-    sdb::catalog::ThrowRemoteCannot(*found.server, "rebuild an index");
-  }
-  const auto& object = *found.object;
-  const auto oid = object.header.oid;
-  auto table = oid;
-  std::vector<Oid> indexes;
-  std::string notice;
-  if (object.header.kind == Kind::Index) {
-    table = object.header.parent;
-    indexes.push_back(oid);
-  } else if (statement.of_table) {
-    View().VersionOf(oid).ForEachIndex(
-      oid, [&](const Object& index) { indexes.push_back(index.header.oid); });
-    if (indexes.empty() &&
-        !absl::c_any_of(object.As<TableDefinition>().constraints,
-                        std::mem_fn(&sdb::catalog::Constraint::IsKey))) {
-      notice = absl::StrCat("table \"", object.header.name,
-                            "\" has no indexes to reindex");
-    }
-  }
   return BindRun(
     *this, kReindex,
-    [table, indexes = std::move(indexes), notice = std::move(notice),
-     concurrently = statement.concurrently,
+    [reindex = RebuildsOf(*this, statement), alone = RunsAlone(statement),
      scope = GetRunScope()](ClientContext& context) {
-      if (concurrently) {
-        sdb::ConnectionContext::Get(context).PreventInTransactionBlock(
-          "REINDEX CONCURRENTLY");
+      if (!alone.empty()) {
+        sdb::ConnectionContext::Get(context).PreventInTransactionBlock(alone);
       }
-      Change change{context, scope.get()};
-      if (change.Get(table).header.kind == Kind::View) {
-        sdb::connector::RefreshIndex(context, indexes.front());
-        return;
+      for (const auto& [relation, indexes] : reindex.rebuilds) {
+        context.InterruptCheck();
+        Change change{context, scope.get()};
+        if (change.Get(relation).header.kind == Kind::View) {
+          for (const auto index : indexes) {
+            sdb::connector::RefreshIndex(context, index);
+          }
+          continue;
+        }
+        BuildAgain(change, relation, indexes);
+        std::move(change).Apply();
       }
-      if (!indexes.empty()) {
-        BuildAgain(change, table, indexes);
+      if (!reindex.notice.empty()) {
+        Change change{context, scope.get()};
+        change.Notice(reindex.notice);
+        std::move(change).Apply();
       }
-      if (!notice.empty()) {
-        change.Notice(notice);
-      }
-      std::move(change).Apply();
     });
 }
 

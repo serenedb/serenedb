@@ -13,8 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
-#include <span>
+#include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -23,30 +22,97 @@
 #include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
+namespace {
 
-//! Shared information about a collection of distinct aggregates
-DistinctAggregateCollectionInfo::DistinctAggregateCollectionInfo(
-  const std::vector<std::unique_ptr<Expression>>& aggregates,
-  std::vector<idx_t> indices)
-  : indices(std::move(indices)), aggregates(aggregates) {
-  table_count = CreateTableIndexMap();
+bool HaveSameArguments(const BoundAggregateExpression& left,
+                       const BoundAggregateExpression& right) {
+  return absl::c_equal(
+    left.GetChildren(), right.GetChildren(),
+    [](const auto& left_child, const auto& right_child) {
+      return downCast<BoundReferenceExpression>(*left_child).Index() ==
+             downCast<BoundReferenceExpression>(*right_child).Index();
+    });
+}
 
-  const idx_t aggregate_count = aggregates.size();
+}  // namespace
 
-  total_child_count = 0;
-  for (idx_t i = 0; i < aggregate_count; i++) {
-    auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[i]);
-
+std::unique_ptr<DistinctAggregateCollectionInfo>
+DistinctAggregateCollectionInfo::Create(
+  const std::vector<std::unique_ptr<Expression>>& aggregates) {
+  std::vector<Table> tables;
+  for (idx_t i = 0; i < aggregates.size(); i++) {
+    const auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[i]);
     if (!aggregate.IsDistinct()) {
       continue;
     }
-    total_child_count += aggregate.GetChildren().size();
+    const auto& filter = aggregate.GetFilter();
+    const auto shared = absl::c_find_if(tables, [&](const Table& table) {
+      return Expression::Equals(filter, table.filter) &&
+             HaveSameArguments(aggregate, downCast<BoundAggregateExpression>(
+                                            *aggregates[table.aggregates[0]]));
+    });
+    if (shared != tables.end()) {
+      shared->aggregates.push_back(i);
+      continue;
+    }
+    tables.push_back({
+      .aggregates = {i},
+      .filter = filter ? filter->Copy() : nullptr,
+    });
+  }
+  if (tables.empty()) {
+    return nullptr;
+  }
+  return std::make_unique<DistinctAggregateCollectionInfo>(aggregates,
+                                                           std::move(tables));
+}
+
+DistinctAggregateData::DistinctAggregateData(
+  const DistinctAggregateCollectionInfo& info, const GroupingSet& groups,
+  const std::vector<std::unique_ptr<Expression>>* group_expressions,
+  TupleDataValidityType distinct_validity)
+  : grouping_sets(info.tables.size(), groups), info(info) {
+  const idx_t group_by_size = group_expressions ? group_expressions->size() : 0;
+  grouped_aggregate_data.reserve(info.tables.size());
+  radix_tables.reserve(info.tables.size());
+  for (idx_t table_idx = 0; table_idx < info.tables.size(); table_idx++) {
+    const auto& expression =
+      info.aggregates[info.tables[table_idx].aggregates[0]];
+    const auto child_count =
+      downCast<BoundAggregateExpression>(*expression).GetChildren().size();
+    // The grouping set contains the indices of the chunk that correspond to the
+    // data vector that will be used to figure out in which bucket the payload
+    // should be put
+    auto& grouping_set = grouping_sets[table_idx];
+    for (idx_t set_idx = 0; set_idx < child_count; set_idx++) {
+      grouping_set.insert(ProjectionIndex(set_idx + group_by_size));
+    }
+    // Create the hashtable for the aggregate
+    const auto& data = grouped_aggregate_data.emplace_back(
+      std::make_unique<GroupedAggregateData>());
+    data->InitializeDistinct(expression, group_expressions);
+    radix_tables.push_back(std::make_unique<RadixPartitionedHashTable>(
+      grouping_set, *data, distinct_validity));
   }
 }
 
-idx_t DistinctAggregateData::TableCount() const {
-  return absl::c_count_if(radix_tables,
-                          [](const auto& table) { return table != nullptr; });
+DistinctAggregateLocalState::DistinctAggregateLocalState(
+  const DistinctAggregateData& data, ExecutionContext& context) {
+  const auto table_count = data.radix_tables.size();
+  D_ASSERT(table_count != 0);
+  radix_states.reserve(table_count);
+  filters.reserve(table_count);
+  for (idx_t table_idx = 0; table_idx < table_count; table_idx++) {
+    radix_states.push_back(
+      data.radix_tables[table_idx]->GetLocalSinkState(context));
+    const auto& filter = data.info.tables[table_idx].filter;
+    filters.push_back(
+      filter ? std::make_unique<ExpressionExecutor>(context.client, *filter)
+             : nullptr);
+    if (filter && !selected.IsSet()) {
+      selected.Initialize(STANDARD_VECTOR_SIZE);
+    }
+  }
 }
 
 //! Stateful data for the distinct aggregates
@@ -54,186 +120,67 @@ idx_t DistinctAggregateData::TableCount() const {
 DistinctAggregateState::DistinctAggregateState(
   const DistinctAggregateData& data, ClientContext& client,
   const AggregateInput& input)
-  : child_executor(client) {
-  radix_states.resize(data.info.table_count);
-  distinct_output_chunks.resize(data.info.table_count);
+  : data(data) {
+  radix_states.reserve(data.radix_tables.size());
+  for (const auto& radix_table : data.radix_tables) {
+    radix_states.push_back(radix_table->GetGlobalSinkState(client, input));
+  }
+}
 
-  idx_t aggregate_count = data.info.aggregates.size();
-  for (idx_t i = 0; i < aggregate_count; i++) {
-    auto& aggregate =
-      downCast<BoundAggregateExpression>(*data.info.aggregates[i]);
-
-    // Initialize the child executor and get the payload types for every
-    // aggregate
-    for (auto& child : aggregate.GetChildren()) {
-      child_executor.AddExpression(*child);
-    }
-    if (!aggregate.IsDistinct()) {
+void DistinctAggregateState::Sink(ExecutionContext& context, DataChunk& chunk,
+                                  DistinctAggregateLocalState& lstate,
+                                  InterruptState& interrupt_state) {
+  DataChunk empty_chunk;
+  for (idx_t table_idx = 0; table_idx < radix_states.size(); table_idx++) {
+    const auto& radix_table = *data.radix_tables[table_idx];
+    OperatorSinkInput sink_input{*radix_states[table_idx],
+                                 *lstate.radix_states[table_idx],
+                                 interrupt_state};
+    auto& filter = lstate.filters[table_idx];
+    if (!filter) {
+      radix_table.Sink(context, chunk, sink_input, empty_chunk, {});
       continue;
     }
-    idx_t table_idx = data.info.table_map[i].GetIndex();
-    if (!data.radix_tables[table_idx]) {
-      //! This table is unused because the aggregate shares its data with
-      //! another
-      continue;
-    }
-
-    // Get the global sinkstate for the aggregate
-    auto& radix_table = *data.radix_tables[table_idx];
-    radix_states[table_idx] = radix_table.GetGlobalSinkState(client, input);
-
-    // Fill the chunk_types (group_by + children)
-    auto chunk_types = data.grouped_aggregate_data[table_idx]->group_types;
-
-    // This is used in Finalize to get the data from the radix table
-    distinct_output_chunks[table_idx] = std::make_unique<DataChunk>();
-    distinct_output_chunks[table_idx]->Initialize(client, chunk_types);
-  }
-}
-
-DistinctAggregateData::DistinctAggregateData(
-  const DistinctAggregateCollectionInfo& info, const GroupingSet& groups,
-  const std::vector<std::unique_ptr<Expression>>* group_expressions,
-  TupleDataValidityType distinct_validity)
-  : info(info) {
-  grouped_aggregate_data.resize(info.table_count);
-  radix_tables.resize(info.table_count);
-  grouping_sets.resize(info.table_count);
-
-  for (auto& i : info.indices) {
-    auto& aggregate = downCast<BoundAggregateExpression>(*info.aggregates[i]);
-
-    idx_t table_idx = info.table_map[i].GetIndex();
-    if (radix_tables[table_idx]) {
-      //! This aggregate shares a table with another aggregate, and the table is
-      //! already initialized
-      continue;
-    }
-    // The grouping set contains the indices of the chunk that correspond to the
-    // data vector that will be used to figure out in which bucket the payload
-    // should be put
-    auto& grouping_set = grouping_sets[table_idx];
-    //! Populate the group with the children of the aggregate
-    for (auto& group : groups) {
-      grouping_set.insert(group);
-    }
-    idx_t group_by_size = group_expressions ? group_expressions->size() : 0;
-    for (idx_t set_idx = 0; set_idx < aggregate.GetChildren().size();
-         set_idx++) {
-      grouping_set.insert(ProjectionIndex(set_idx + group_by_size));
-    }
-    // Create the hashtable for the aggregate
-    grouped_aggregate_data[table_idx] =
-      std::make_unique<GroupedAggregateData>();
-    grouped_aggregate_data[table_idx]->InitializeDistinct(info.aggregates[i],
-                                                          group_expressions);
-    radix_tables[table_idx] = std::make_unique<RadixPartitionedHashTable>(
-      grouping_set, *grouped_aggregate_data[table_idx], distinct_validity);
-
-    // Fill the chunk_types (only contains the payload of the distinct
-    // aggregates)
-    std::vector<LogicalType> chunk_types;
-    for (auto& child_p : aggregate.GetChildren()) {
-      chunk_types.push_back(child_p->GetReturnType());
+    const auto count = filter->SelectExpression(chunk, lstate.selected);
+    if (count != 0) {
+      radix_table.SinkSelected(context, chunk, lstate.selected, count,
+                               sink_input);
     }
   }
 }
 
-using aggr_ref_t = std::reference_wrapper<BoundAggregateExpression>;
-
-struct FindMatchingAggregate {
-  explicit FindMatchingAggregate(const aggr_ref_t& aggr) : aggr_r(aggr) {}
-  bool operator()(const aggr_ref_t other_r) {
-    auto& other = other_r.get();
-    auto& aggr = aggr_r.get();
-    if (other.GetChildren().size() != aggr.GetChildren().size()) {
-      return false;
-    }
-    if (!Expression::Equals(aggr.GetFilterMutable(),
-                            other.GetFilterMutable())) {
-      return false;
-    }
-    for (idx_t i = 0; i < aggr.GetChildren().size(); i++) {
-      auto& other_child =
-        downCast<BoundReferenceExpression>(*other.GetChildren()[i]);
-      auto& aggr_child =
-        downCast<BoundReferenceExpression>(*aggr.GetChildren()[i]);
-      if (other_child.Index() != aggr_child.Index()) {
-        return false;
-      }
-    }
-    return true;
+void DistinctAggregateState::Combine(ExecutionContext& context,
+                                     DistinctAggregateLocalState& lstate) {
+  for (idx_t table_idx = 0; table_idx < radix_states.size(); table_idx++) {
+    data.radix_tables[table_idx]->Combine(context, *radix_states[table_idx],
+                                          *lstate.radix_states[table_idx]);
   }
-  const aggr_ref_t aggr_r;
-};
-
-idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
-  std::vector<aggr_ref_t> table_inputs;
-
-  D_ASSERT(table_map.empty());
-  table_map.resize(aggregates.size());
-  for (auto& agg_idx : indices) {
-    D_ASSERT(agg_idx < aggregates.size());
-    auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[agg_idx]);
-
-    auto matching_inputs =
-      absl::c_find_if(table_inputs, FindMatchingAggregate(std::ref(aggregate)));
-    if (matching_inputs != table_inputs.end()) {
-      //! Assign the existing table to the aggregate
-      auto found_idx = NumericCast<idx_t>(
-        std::distance(table_inputs.begin(), matching_inputs));
-      table_map[agg_idx] = found_idx;
-      continue;
-    }
-    //! Create a new table and assign its index to the aggregate
-    table_map[agg_idx] = table_inputs.size();
-    table_inputs.push_back(std::ref(aggregate));
-  }
-  //! There can not be more tables than there are distinct aggregates
-  D_ASSERT(table_inputs.size() <= indices.size());
-
-  return table_inputs.size();
 }
 
-static std::vector<idx_t> GetDistinctIndices(
-  std::span<std::unique_ptr<Expression>> aggregates) {
-  std::vector<idx_t> distinct_indices;
-  for (idx_t i = 0; i < aggregates.size(); i++) {
-    auto& aggregate = aggregates[i];
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    if (aggr.IsDistinct()) {
-      distinct_indices.push_back(i);
-    }
+void DistinctAggregateState::Finalize(ClientContext& context) {
+  for (idx_t table_idx = 0; table_idx < radix_states.size(); table_idx++) {
+    data.radix_tables[table_idx]->Finalize(context, *radix_states[table_idx]);
   }
-  return distinct_indices;
 }
 
-std::unique_ptr<DistinctAggregateCollectionInfo>
-DistinctAggregateCollectionInfo::Create(
-  std::vector<std::unique_ptr<Expression>>& aggregates) {
-  std::vector<idx_t> indices = GetDistinctIndices(aggregates);
-  if (indices.empty()) {
-    return nullptr;
+void DistinctAggregateState::ResetLocalState(
+  ExecutionContext& context, DistinctAggregateLocalState& lstate) {
+  for (idx_t table_idx = 0; table_idx < radix_states.size(); table_idx++) {
+    data.radix_tables[table_idx]->ResetLocalSinkState(
+      context, *radix_states[table_idx], *lstate.radix_states[table_idx]);
   }
-  return std::make_unique<DistinctAggregateCollectionInfo>(aggregates,
-                                                           std::move(indices));
 }
 
-bool DistinctAggregateData::IsDistinct(idx_t index) const {
-  bool is_distinct = !radix_tables.empty() && info.table_map[index].IsValid();
-#ifdef DEBUG
-  //! Make sure that if it is distinct, it's also in the indices
-  //! And if it's not distinct, that it's also not in the indices
-  bool found = false;
-  for (auto& idx : info.indices) {
-    if (idx == index) {
-      found = true;
-      break;
-    }
+DistinctAggregateScan::DistinctAggregateScan(ClientContext& context,
+                                             DistinctAggregateState& state)
+  : _state(state) {
+  const auto& radix_tables = state.data.radix_tables;
+  _sources.reserve(radix_tables.size());
+  for (idx_t table_idx = 0; table_idx < radix_tables.size(); table_idx++) {
+    const auto& radix_table = *radix_tables[table_idx];
+    _max_threads += radix_table.MaxThreads(*state.radix_states[table_idx]);
+    _sources.push_back(radix_table.GetGlobalSourceState(context));
   }
-  D_ASSERT(found == is_distinct);
-#endif
-  return is_distinct;
 }
 
 }  // namespace duckdb

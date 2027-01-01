@@ -147,6 +147,20 @@ std::string CreateInfo::Head(std::string_view noun) const {
     name.empty() ? "" : " ", name.empty() ? std::string{} : name.ToString());
 }
 
+std::string_view ParsedIdentity::ToString(Kind kind) {
+  return kind == Kind::Always ? "ALWAYS" : "BY DEFAULT";
+}
+
+std::string ParsedIdentity::ToString() const {
+  const auto written =
+    absl::StrCat(sequence.name.empty() ? "" : "SEQUENCE NAME ",
+                 sequence.name.empty() ? std::string{} : sequence.ToString(),
+                 options.ToString());
+  return absl::StrCat(
+    "GENERATED ", ToString(kind), " AS IDENTITY", written.empty() ? "" : " (",
+    absl::StripLeadingAsciiWhitespace(written), written.empty() ? "" : ")");
+}
+
 std::string ParsedColumn::ToString() const {
   using Content = sdb::catalog::Column::Content;
   auto sql = SQLIdentifier::ToString(name);
@@ -158,6 +172,9 @@ std::string ParsedColumn::ToString() const {
   } else if (content != Content::Plain) {
     absl::StrAppend(&sql, " GENERATED ALWAYS AS(", value->ToString(), ")",
                     content == Content::Stored ? " STORED" : "");
+  }
+  if (identity) {
+    absl::StrAppend(&sql, " ", identity->ToString());
   }
   if (compression != CompressionType::COMPRESSION_AUTO) {
     absl::StrAppend(&sql, " USING COMPRESSION ",
@@ -191,7 +208,9 @@ std::string ParsedConstraint::ToString(Place place) const {
       if (place != Place::Column) {
         absl::StrAppend(&sql, space, "(", Names(columns), ")");
       }
-      if (check_mode != ConstraintCheckMode::DEFAULT) {
+      if (place == Place::Alone) {
+        absl::StrAppend(&sql, AttributesOf(check_mode));
+      } else if (check_mode != ConstraintCheckMode::DEFAULT) {
         absl::StrAppend(&sql, " ", magic_enum::enum_name(check_mode));
       }
       break;
@@ -203,20 +222,29 @@ std::string ParsedConstraint::ToString(Place place) const {
       if (!referenced_columns.empty()) {
         absl::StrAppend(&sql, "(", Names(referenced_columns), ")");
       }
+      absl::StrAppend(&sql, AttributesOf(check_mode));
       break;
   }
   return absl::StrCat(sql, validated ? "" : " NOT VALID");
 }
 
 std::string ParsedSortKey::ToString() const {
-  return absl::StrCat(expression->ToString(),
-                      order == OrderType::ASCENDING    ? " ASC"
-                      : order == OrderType::DESCENDING ? " DESC"
-                                                       : "",
-                      nulls == OrderByNullType::ORDER_DEFAULT ? "" : " ",
-                      nulls == OrderByNullType::ORDER_DEFAULT
-                        ? std::string_view{}
-                        : magic_enum::enum_name(nulls));
+  return absl::StrCat(expression->ToString(), OrderSuffix(order),
+                      OrderSuffix(nulls));
+}
+
+std::string LikeClause::ToString() const {
+  auto sql = absl::StrCat("LIKE ", table.ToString());
+  const auto has = [&](const auto& part) { return this->*part.second; };
+  if (absl::c_all_of(kLikeParts, has)) {
+    return absl::StrCat(sql, " INCLUDING ALL");
+  }
+  for (const auto& part : kLikeParts) {
+    if (has(part)) {
+      absl::StrAppend(&sql, " INCLUDING ", part.first);
+    }
+  }
+  return sql;
 }
 
 std::string CreateTableInfo::ToString() const {
@@ -247,6 +275,9 @@ std::string CreateTableInfo::ToString() const {
       absl::StrAppend(&elements[it->second], " ",
                       constraint.ToString(ParsedConstraint::Place::Column));
     }
+  }
+  for (const auto& like : likes | std::views::reverse) {
+    elements.insert(elements.begin() + like.position, like.ToString());
   }
   auto sql = Head("TABLE");
   if (!query || !elements.empty()) {
@@ -318,12 +349,7 @@ std::string ParsedIndexKey::ToString() const {
   if (options) {
     absl::StrAppend(&sql, " (", duckdb::ToString(*options), ")");
   }
-  absl::StrAppend(&sql, order == OrderType::ASCENDING    ? " ASC"
-                        : order == OrderType::DESCENDING ? " DESC"
-                                                         : "");
-  if (nulls != OrderByNullType::ORDER_DEFAULT) {
-    absl::StrAppend(&sql, " ", magic_enum::enum_name(nulls));
-  }
+  absl::StrAppend(&sql, OrderSuffix(order), OrderSuffix(nulls));
   return sql;
 }
 
@@ -345,38 +371,46 @@ std::string CreateIndexInfo::ToString() const {
                       Clause("WHERE", predicate), ";");
 }
 
-std::string SequenceOptions::ToString() const {
+std::string SequenceOptions::ToString(std::string_view before) const {
   std::string sql;
+  const auto add = [&](const auto&... parts) {
+    absl::StrAppend(&sql, before, parts...);
+  };
   if (type) {
-    absl::StrAppend(&sql, " AS ", type->ToString());
+    add("AS ", type->ToString());
   }
   if (increment) {
-    absl::StrAppend(&sql, " INCREMENT BY ", *increment);
+    add("INCREMENT BY ", *increment);
   }
   if (min) {
-    absl::StrAppend(&sql, " MINVALUE ", *min);
+    add("MINVALUE ", *min);
   } else if (no_min) {
-    absl::StrAppend(&sql, " NO MINVALUE");
+    add("NO MINVALUE");
   }
   if (max) {
-    absl::StrAppend(&sql, " MAXVALUE ", *max);
+    add("MAXVALUE ", *max);
   } else if (no_max) {
-    absl::StrAppend(&sql, " NO MAXVALUE");
+    add("NO MAXVALUE");
   }
   if (start) {
-    absl::StrAppend(&sql, " START ", *start);
+    add("START ", *start);
   }
   if (cache) {
-    absl::StrAppend(&sql, " CACHE ", *cache);
+    add("CACHE ", *cache);
   }
   if (cycle) {
-    absl::StrAppend(&sql, *cycle ? " CYCLE" : " NO CYCLE");
+    add(*cycle ? "CYCLE" : "NO CYCLE");
   }
   if (owned_by) {
-    absl::StrAppend(&sql, " OWNED BY ",
-                    owned_by->column.empty() ? "NONE" : owned_by->ToString());
+    add("OWNED BY ", owned_by->column.empty() ? "NONE" : owned_by->ToString());
   }
   return sql;
+}
+
+std::string SequenceChange::ToString(std::string_view before) const {
+  return absl::StrCat(
+    options.ToString(before), restart ? " RESTART" : "",
+    restart_with ? absl::StrCat(" WITH ", *restart_with) : std::string{});
 }
 
 LogicalType EnumOf(std::span<const std::string_view> labels) {

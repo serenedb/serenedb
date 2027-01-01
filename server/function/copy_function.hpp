@@ -112,6 +112,11 @@ enum class CopyFunctionExecutionMode : uint8_t {
   BATCH_COPY_TO_FILE,
 };
 
+enum class CopyBatchContent : uint8_t {
+  FILE_SECTION,
+  ROWS,
+};
+
 enum class CopyFunctionReturnType : uint8_t {
   CHANGED_ROWS,
   CHANGED_ROWS_AND_FILE_LIST,
@@ -245,6 +250,7 @@ class CopyFunction : public Function {
   copy_from_bind_t copy_from_bind = nullptr;
   TableFunction copy_from_function;
   std::string extension;
+  CopyBatchContent batch_content = CopyBatchContent::FILE_SECTION;
   bool parallel_sink = false;
 };
 

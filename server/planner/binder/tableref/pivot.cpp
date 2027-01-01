@@ -23,6 +23,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/collection/row_appender.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/type_constructor.hpp"
 #include "server/parser/expression/case.hpp"
@@ -372,30 +373,20 @@ static std::unique_ptr<TableRef> PivotTable(
   types.emplace_back(LogicalType::INTEGER);
   names.emplace_back(PIVOT_POSITION);
 
-  auto& allocator = Allocator::DefaultAllocator();
-  auto table = std::make_unique<ColumnDataCollection>(allocator, types);
-  DataChunk chunk;
-  chunk.Initialize(allocator, types);
+  auto table = std::make_unique<ColumnDataCollection>(
+    Allocator::DefaultAllocator(), std::move(types));
+  RowAppender rows{*table};
   for (idx_t position = 0; position < pivot_values.size(); position++) {
-    auto& values = pivot_values[position].values;
+    const auto& values = pivot_values[position].values;
     if (values.size() != value_types.size()) {
       continue;
     }
-    const auto row = chunk.size();
-    for (idx_t i = 0; i < values.size(); i++) {
-      chunk.data[i].SetValue(row, values[i]);
+    for (const auto& value : values) {
+      rows.Append(value);
     }
-    chunk.data[values.size()].SetValue(
-      row, Value::INTEGER(NumericCast<int32_t>(position)));
-    chunk.SetCardinalityUnsafe(row + 1);
-    if (chunk.size() == STANDARD_VECTOR_SIZE) {
-      table->Append(chunk);
-      chunk.Reset();
-    }
+    rows.Append(Value::INTEGER(NumericCast<int32_t>(position)));
   }
-  if (chunk.size() != 0) {
-    table->Append(chunk);
-  }
+  rows.Finish();
   auto values =
     std::make_unique<ColumnDataRef>(std::move(table), std::move(names));
   values->alias = Identifier(PIVOT_VALUE);
@@ -813,17 +804,17 @@ std::vector<PivotColumnEntry> Binder::ValuesOfQuery(QueryNode& query) {
   }
   RecursiveDependentJoinPlanner::Plan(*child_binder, values.plan);
   DependOnRows(*values.plan);
-  return EntriesOf(
-    ReadNow([&] {
+  values.plan = CastLogicalOperatorToTypes(values.types, {LogicalType::VARCHAR},
+                                           std::move(values.plan));
+  auto found =
+    child_binder->ReadNow(std::move(values), [&](BoundStatement labels) {
       PlanningRead read;
-      auto labels = CastLogicalOperatorToTypes(
-        values.types, {LogicalType::VARCHAR}, std::move(values.plan));
-      labels = child_binder->WithOpenCTEs(std::move(labels));
       sdb::ConnectionContext::Get(context).RunBound(
         *child_binder, PlanCommand(std::make_unique<PivotLabels>(read.values),
-                                   std::move(labels)));
+                                   std::move(labels.plan)));
       return read;
-    }).values);
+    });
+  return EntriesOf(std::move(found.values));
 }
 
 std::vector<PivotColumnEntry> Binder::ValuesInRows(
@@ -850,23 +841,21 @@ std::vector<PivotColumnEntry> Binder::ValuesInRows(
   select.modifiers.push_back(std::move(order));
 
   const auto child_binder = CreateBinder(context, this);
-  auto query = child_binder->BindNode(select);
-  return EntriesOf(ReadNow([&] {
-                     PlanningRead read;
-                     query.plan =
-                       child_binder->WithOpenCTEs(std::move(query.plan));
-                     const auto found =
-                       sdb::ConnectionContext::Get(context)
-                         .RunBound(*child_binder, std::move(query))
-                         ->TakeCollection();
-                     read.values.reserve(found->Count());
-                     for (auto& chunk : found->Chunks()) {
-                       for (idx_t i = 0; i < chunk.size(); i++) {
-                         read.values.push_back(chunk.GetValue(0, i));
-                       }
-                     }
-                     return read;
-                   }).values);
+  auto found = child_binder->ReadNow(
+    child_binder->BindNode(select), [&](BoundStatement query) {
+      PlanningRead read;
+      const auto rows = sdb::ConnectionContext::Get(context)
+                          .RunBound(*child_binder, std::move(query))
+                          ->TakeCollection();
+      read.values.reserve(rows->Count());
+      for (auto& chunk : rows->Chunks()) {
+        for (idx_t i = 0; i < chunk.size(); i++) {
+          read.values.push_back(chunk.GetValue(0, i));
+        }
+      }
+      return read;
+    });
+  return EntriesOf(std::move(found.values));
 }
 
 static std::optional<Value> ValueOfType(ClientContext& context,

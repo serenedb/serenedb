@@ -19,6 +19,10 @@
   },
   {
     "class": "UpdateSetInfo",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/statement/update.hpp"
     ],
@@ -43,6 +47,10 @@
   },
   {
     "class": "OnConflictInfo",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/statement/insert.hpp"
     ],
@@ -73,6 +81,10 @@
   },
   {
     "class": "MergeIntoAction",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/statement/merge_into.hpp"
     ],
@@ -120,6 +132,12 @@
         "id": 107,
         "name": "exclude_columns",
         "type": "identifier_set_t"
+      },
+      {
+        "id": 108,
+        "name": "overriding",
+        "type": "InsertOverriding",
+        "default": "InsertOverriding::NONE"
       },
       {
         "id": 16492,

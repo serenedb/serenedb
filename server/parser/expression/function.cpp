@@ -68,6 +68,8 @@ constexpr OperatorFunction kOperatorFunctions[]{
   {.symbol = "#>>", .function = "pg_json_extract_path_text"},
   {.symbol = "LIKE", .function = "like_escape", .operands = 3},
   {.symbol = "ILIKE", .function = "ilike_escape", .operands = 3},
+  {.symbol = "!~~", .function = "not_like_escape", .operands = 3},
+  {.symbol = "!~~*", .function = "not_ilike_escape", .operands = 3},
   {.symbol = "FINAL", .function = MATCH_RECOGNIZE_FINAL_MARKER, .operands = 1},
   {.symbol = "RUNNING",
    .function = MATCH_RECOGNIZE_RUNNING_MARKER,
@@ -262,25 +264,33 @@ std::unique_ptr<FunctionExpression> FunctionExpression::SimilarPattern(
 
 std::unique_ptr<FunctionExpression> FunctionExpression::OfOperator(
   std::string_view symbol,
-  std::vector<std::unique_ptr<ParsedExpression>> operands) {
+  std::span<std::unique_ptr<ParsedExpression>> operands) {
   auto result = [&] {
+    std::vector<FunctionArgument> arguments;
     if (symbol == kSimilar) {
       std::vector<std::unique_ptr<ParsedExpression>> pattern{
         std::make_move_iterator(operands.begin() + 1),
         std::make_move_iterator(operands.end())};
-      operands.resize(1);
-      operands.push_back(SimilarPattern(std::move(pattern)));
-      return Builtin(Identifier{kSimilarFunction}, std::move(operands));
+      arguments.reserve(2);
+      arguments.emplace_back(std::move(operands.front()));
+      arguments.emplace_back(SimilarPattern(std::move(pattern)));
+      return Builtin(Identifier{kSimilarFunction}, std::move(arguments));
     }
     const auto* known = FindOperatorFunction(symbol, operands.size());
+    const bool has_flag = known && !known->flag.empty();
+    arguments.reserve(operands.size() + has_flag);
+    for (auto& operand : operands) {
+      arguments.emplace_back(std::move(operand));
+    }
     if (!known) {
       return std::make_unique<FunctionExpression>(Identifier{symbol},
-                                                  std::move(operands));
+                                                  std::move(arguments));
     }
-    if (!known->flag.empty()) {
-      operands.push_back(ConstantExpression::String(std::string{known->flag}));
+    if (has_flag) {
+      arguments.emplace_back(
+        ConstantExpression::String(std::string{known->flag}));
     }
-    return Builtin(Identifier{known->function}, std::move(operands));
+    return Builtin(Identifier{known->function}, std::move(arguments));
   }();
   result->is_operator = true;
   return result;

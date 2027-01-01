@@ -1,0 +1,49 @@
+control substitution on
+
+show-column-names false
+
+# description: a pattern that is plain text gives the answers RE2 gives for the same pattern in a group
+
+statement ok
+CREATE TABLE texts AS
+SELECT unnest(['', 'a', 'b', 'ab', 'abab', 'xabab', 'ababx', 'xaby', 'abb', 'aab', 'äabä', 'AB ab', repeat('ab', 3000), repeat('x', 5000) || 'ab', NULL]) AS s
+
+foreach pattern ab ^ab ab$ ^ab$ ä b
+
+query
+SELECT count(*) FILTER (regexp_replace(s, '${pattern}', 'X') IS DISTINCT FROM regexp_replace(s, '(${pattern})', 'X')),
+       count(*) FILTER (regexp_replace(s, '${pattern}', '<\0>', 'g') IS DISTINCT FROM regexp_replace(s, '(${pattern})', '<\0>', 'g')),
+       count(*) FILTER (regexp_replace(s, '${pattern}', s, 'g') IS DISTINCT FROM regexp_replace(s, '(${pattern})', s, 'g')),
+       count(*) FILTER (regexp_extract(s, '${pattern}') IS DISTINCT FROM regexp_extract(s, '(${pattern})')),
+       count(*) FILTER (regexp_extract_all(s, '${pattern}') IS DISTINCT FROM regexp_extract_all(s, '(${pattern})')),
+       count(*) FILTER (string_split_regex(s, '${pattern}') IS DISTINCT FROM string_split_regex(s, '(${pattern})'))
+FROM texts
+----
+0	0	0	0	0	0
+
+endloop
+
+query
+SELECT s, regexp_replace(s, 'ab', 'X'), regexp_replace(s, 'ab', 'X', 'g'), regexp_extract(s, 'ab'), regexp_extract_all(s, 'ab'), string_split_regex(s, 'ab')
+FROM texts WHERE length(s) BETWEEN 2 AND 5 ORDER BY s
+----
+AB ab	AB X	AB X	ab	{ab}	{"AB ",""}
+aab	aX	aX	ab	{ab}	{a,""}
+ab	X	X	ab	{ab}	{"",""}
+abab	Xab	XX	ab	{ab,ab}	{"","",""}
+ababx	Xabx	XXx	ab	{ab,ab}	{"","",x}
+abb	Xb	Xb	ab	{ab}	{"",b}
+xabab	xXab	xXX	ab	{ab,ab}	{x,"",""}
+xaby	xXy	xXy	ab	{ab}	{x,y}
+äabä	äXä	äXä	ab	{ab}	{ä,ä}
+
+# a group the pattern does not have
+query
+SELECT regexp_extract('xaby', 'ab', 1), regexp_extract_all('xy', 'ab', 1), regexp_extract_all(s, 'ab', 1) FROM texts WHERE s = 'b'
+----
+(empty)	{}	{}
+
+statement error
+SELECT regexp_extract_all('xaby', 'ab', 1)
+----
+<slt:ignore>Pattern has 0 groups. Cannot access group 1<slt:ignore>

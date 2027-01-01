@@ -29,6 +29,7 @@
 
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/definition.hpp"
@@ -66,6 +67,9 @@ class RemovedRows final {
   void Start(duckdb::ClientContext& context, search::Store& store,
              duckdb::RowIdHandling row_ids);
   bool Register(duckdb::DataChunk& chunk, duckdb::idx_t row_id) {
+    if (_of_statement) {
+      return _of_statement->Register(chunk, row_id) != 0;
+    }
     return !_once || _once->Register(chunk, row_id) != 0;
   }
   void Add(const duckdb::Vector& row_ids,
@@ -76,6 +80,7 @@ class RemovedRows final {
 
  private:
   std::optional<RowPositionDeduplicator> _once;
+  duckdb::optional_ptr<RowPositionDeduplicator> _of_statement;
   std::vector<irs::DocRemovalBuilder> _positions;
 };
 
@@ -111,7 +116,7 @@ class TableWrite : public duckdb::PhysicalOperator {
              std::vector<duckdb::LogicalType> types,
              duckdb::idx_t estimated_cardinality, bool return_chunk,
              InsertOrder order = InsertOrder::Any)
-    : duckdb::PhysicalOperator{plan, duckdb::PhysicalOperatorType::EXTENSION,
+    : duckdb::PhysicalOperator{plan, duckdb::PhysicalOperatorType::TABLE_WRITE,
                                std::move(types), estimated_cardinality},
       _table{table},
       _return_chunk{return_chunk},

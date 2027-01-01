@@ -124,6 +124,9 @@ ParquetColumnSchema ParquetColumnSchema::FromSchemaElement(
   res.column_index = column_index;
   res.schema_type = schema_type;
   res.type = ParquetReader::DeriveLogicalType(element, options, res);
+  res.unrecognized_logical_type =
+    element.__isset.logicalType &&
+    element.logicalType.__isset == duckdb_parquet::LogicalType::Isset{};
   if (res.type.id() == LogicalTypeId::VARCHAR &&
       options.utf8_validation_option != Utf8Validation::STRICT_UTF8) {
     res.schema_type = ParquetColumnSchemaType::REPAIRED_TEXT;
@@ -165,29 +168,14 @@ ParquetColumnSchema ParquetColumnSchema::FromChildSchemas(
 }
 
 ParquetColumnSchema ParquetColumnSchema::FileRowNumber() {
-  ParquetColumnSchema res;
-  res.name = "file_row_number";
-  res.max_define = 0;
-  res.max_repeat = 0;
-  res.schema_index = 0;
-  res.column_index = 0;
-  res.schema_type = ParquetColumnSchemaType::FILE_ROW_NUMBER;
-  res.type = LogicalType::BIGINT;
-  res.repetition_type = duckdb_parquet::FieldRepetitionType::type::OPTIONAL;
-  return res;
+  return FromChildSchemas("file_row_number", LogicalType::BIGINT, 0, 0, 0, 0,
+                          {}, ParquetColumnSchemaType::FILE_ROW_NUMBER);
 }
 
 ParquetColumnSchema ParquetColumnSchema::FileRowGroupNumber() {
-  ParquetColumnSchema res;
-  res.name = "file_row_group_number";
-  res.max_define = 0;
-  res.max_repeat = 0;
-  res.schema_index = 0;
-  res.column_index = 0;
-  res.schema_type = ParquetColumnSchemaType::FILE_ROW_GROUP_NUMBER;
-  res.type = LogicalType::UBIGINT;
-  res.repetition_type = duckdb_parquet::FieldRepetitionType::type::OPTIONAL;
-  return res;
+  return FromChildSchemas("file_row_group_number", LogicalType::UBIGINT, 0, 0,
+                          0, 0, {},
+                          ParquetColumnSchemaType::FILE_ROW_GROUP_NUMBER);
 }
 
 std::unique_ptr<BaseStatistics> ParquetColumnSchema::Stats(

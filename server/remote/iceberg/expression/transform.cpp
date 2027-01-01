@@ -15,8 +15,11 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -310,6 +313,57 @@ Value TruncateTransform::ApplyTransform(const Value& constant,
     return Value(constant.type());
   }
   return IcebergHash::TruncateValue(constant, transform.GetTruncateWidth());
+}
+
+static int64_t EpochMicros(const Value& constant, std::string_view transform) {
+  switch (constant.type().id()) {
+    case LogicalTypeId::TIMESTAMP:
+      return constant.GetValue<timestamp_t>().value;
+    case LogicalTypeId::TIMESTAMP_TZ:
+      return constant.GetValue<timestamp_tz_t>().value;
+    case LogicalTypeId::TIMESTAMP_NS:
+      return DateTrunc::ToMicros(constant.GetValue<timestamp_ns_t>()).value;
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      return DateTrunc::ToMicros(constant.GetValue<timestamp_tz_ns_t>()).value;
+    default:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("'", transform, "' transform for type ",
+                              constant.type().ToString()));
+  }
+}
+
+static date_t EpochDay(const Value& constant, std::string_view transform) {
+  if (constant.type().id() == LogicalTypeId::DATE) {
+    return constant.GetValue<date_t>();
+  }
+  return date_t(static_cast<int32_t>(DateTrunc::FloorDiv(
+    EpochMicros(constant, transform), Interval::MICROS_PER_DAY)));
+}
+
+Value YearTransform::ApplyTransform(const Value& constant,
+                                    const IcebergTransform&) {
+  return Value::INTEGER(Date::ExtractYear(EpochDay(constant, "year")) -
+                        Date::EPOCH_YEAR);
+}
+
+Value MonthTransform::ApplyTransform(const Value& constant,
+                                     const IcebergTransform&) {
+  int32_t year;
+  int32_t month;
+  int32_t day;
+  Date::Convert(EpochDay(constant, "month"), year, month, day);
+  return Value::INTEGER((year - Date::EPOCH_YEAR) * 12 + (month - 1));
+}
+
+Value DayTransform::ApplyTransform(const Value& constant,
+                                   const IcebergTransform&) {
+  return Value::INTEGER(EpochDay(constant, "day").days);
+}
+
+Value HourTransform::ApplyTransform(const Value& constant,
+                                    const IcebergTransform&) {
+  return Value::INTEGER(static_cast<int32_t>(DateTrunc::FloorDiv(
+    EpochMicros(constant, "hour"), Interval::MICROS_PER_HOUR)));
 }
 
 }  // namespace duckdb

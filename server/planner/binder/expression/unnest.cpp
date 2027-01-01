@@ -30,6 +30,7 @@
 #include "server/parser/expression/star.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/column_qualifier.hpp"
+#include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -558,6 +559,9 @@ BindResult SelectBinder::BindSet(FunctionExpression& call, idx_t depth) {
       depth == 0 && bound != unnests.end()) {
     for (const auto& known : bound->second.calls) {
       if (!(is_item && known.is_volatile) && known.written->Equals(call)) {
+        if (auto recorder = binder.GetRecorder()) {
+          recorder->SameAs(call, *known.written);
+        }
         auto result = known.value->Copy();
         if (!call.GetAlias().empty()) {
           result->SetAlias(call.GetAlias());

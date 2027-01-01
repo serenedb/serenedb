@@ -9,8 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <array>
 #include <cstring>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/interval.hpp"
@@ -51,8 +53,7 @@ class SeriesLists {
         ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
         ERR_MSG("Lists larger than 2^32 elements are not supported"));
     }
-    const auto offset = ListVector::GetListSize(_result);
-    ListVector::Reserve(_result, offset + count);
+    const auto offset = ListVector::AppendList(_result, row, count);
     auto* const values = FlatVector::GetDataMutable<int64_t>(
                            ListVector::GetChildMutable(_result)) +
                          offset;
@@ -66,8 +67,6 @@ class SeriesLists {
         _unchecked = 0;
       }
     }
-    ListVector::SetListSize(_result, offset + count);
-    _lists[row] = {offset, count};
   }
 
   void Add(idx_t row, const Series& series) {
@@ -83,27 +82,27 @@ class SeriesLists {
   idx_t _unchecked = 0;
 };
 
-template<bool INCLUSIVE>
+template<size_t PARAMETERS, bool INCLUSIVE>
 void IntegerRange(DataChunk& args, ExpressionState& state, Vector& result) {
-  std::vector<VectorIterator<int64_t>> columns;
-  columns.reserve(args.ColumnCount());
-  for (const auto& column : args.data) {
-    columns.emplace_back(column);
-  }
-  const bool has_start = columns.size() > 1;
+  D_ASSERT(args.ColumnCount() == PARAMETERS);
+  constexpr bool HAS_START = PARAMETERS > 1;
+  constexpr bool HAS_STEP = PARAMETERS > 2;
+  const auto columns = [&]<size_t... I>(std::index_sequence<I...>) {
+    return std::array{VectorIterator<int64_t>{args.data[I]}...};
+  }(std::make_index_sequence<PARAMETERS>{});
+  const auto& starts = columns.front();
+  const auto& ends = columns[HAS_START];
+  const auto& steps = columns.back();
   SeriesLists lists{result, args.size(), state};
   for (idx_t row = 0; row < args.size(); ++row) {
-    if (absl::c_any_of(columns, [&](const auto& column) {
-          return !column[row].IsValid();
-        })) {
+    if (!ends[row].IsValid() || (HAS_START && !starts[row].IsValid()) ||
+        (HAS_STEP && !steps[row].IsValid())) {
       lists.AddNull(row);
       continue;
     }
-    lists.Add(row,
-              Series::Of(has_start ? columns[0][row].GetValue() : 0,
-                         columns[has_start][row].GetValue(),
-                         columns.size() > 2 ? columns[2][row].GetValue() : 1,
-                         INCLUSIVE));
+    lists.Add(row, Series::Of(HAS_START ? starts[row].GetValue() : 0,
+                              ends[row].GetValue(),
+                              HAS_STEP ? steps[row].GetValue() : 1, INCLUSIVE));
   }
 }
 
@@ -190,10 +189,9 @@ ScalarFunctionSet RangeFunctions() {
     }
     set.AddFunction(function);
   };
-  for (idx_t parameters = 1; parameters <= 3; ++parameters) {
-    add(LogicalType::BIGINT, LogicalType::BIGINT, parameters,
-        IntegerRange<INCLUSIVE>);
-  }
+  add(LogicalType::BIGINT, LogicalType::BIGINT, 1, IntegerRange<1, INCLUSIVE>);
+  add(LogicalType::BIGINT, LogicalType::BIGINT, 2, IntegerRange<2, INCLUSIVE>);
+  add(LogicalType::BIGINT, LogicalType::BIGINT, 3, IntegerRange<3, INCLUSIVE>);
   add(LogicalType::TIMESTAMP, LogicalType::INTERVAL, 3,
       TimestampRange<TimestampStep, INCLUSIVE>);
   add(LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL, 3,

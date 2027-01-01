@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <iterator>
 #include <numeric>
 #include <span>
 #include <string>
@@ -233,6 +234,29 @@ bool ZoneLUT::TryCommonOffset(int64_t first, int64_t last,
   }
   const auto next = absl::c_upper_bound(transitions, first, IsBefore);
   return next == transitions.end() || next->transition > last;
+}
+
+std::optional<ZonePeriod> ZoneLUT::PeriodAround(int64_t micros) const {
+  ZonePeriod period;
+  if (!TryOffset(micros, period.offset)) {
+    return std::nullopt;
+  }
+  if (fixed) {
+    period.begin = offset_min_input;
+    period.end = offset_max_input;
+    return period;
+  }
+  constexpr auto kFirst =
+    int64_t{DateTruncTable::FIRST_DAY} * Interval::MICROS_PER_DAY;
+  constexpr auto kLast =
+    kFirst + int64_t{DateTruncTable::DAY_COUNT} * Interval::MICROS_PER_DAY;
+  const auto next = absl::c_upper_bound(transitions, micros, IsBefore);
+  const auto before =
+    next == transitions.begin() ? kFirst : std::prev(next)->transition;
+  const auto after = next == transitions.end() ? kLast : next->transition;
+  period.begin = before + Interval::MICROS_PER_DAY;
+  period.end = after - Interval::MICROS_PER_DAY;
+  return period;
 }
 
 bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day,

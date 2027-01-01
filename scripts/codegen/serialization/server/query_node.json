@@ -12,6 +12,10 @@
       "server/parser/query_node/set_operation.hpp",
       "server/parser/query_node/update.hpp"
     ],
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "members": [
       {
         "id": 100,
@@ -38,7 +42,8 @@
       {
         "id": 200,
         "name": "select_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 201,
@@ -175,7 +180,8 @@
       {
         "id": 202,
         "name": "returning_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 203,
@@ -211,7 +217,8 @@
       {
         "id": 203,
         "name": "returning_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       }
     ]
   },
@@ -246,18 +253,27 @@
         "id": 203,
         "name": "reference",
         "type": "Reference",
-        "default": "Reference()"
+        "default": "Reference()",
+        "equals_skip": true
       },
       {
         "id": 204,
         "name": "seen",
         "type": "SeenRelation",
-        "default": "SeenRelation()"
+        "default": "SeenRelation()",
+        "equals_skip": true
+      },
+      {
+        "name": "node",
+        "type": "uint32_t",
+        "serialize_skip": true,
+        "equals_skip": true
       },
       {
         "id": 205,
         "name": "returning_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 206,
@@ -280,6 +296,12 @@
         "name": "column_order",
         "type": "InsertColumnOrder",
         "default": "InsertColumnOrder::INSERT_BY_POSITION"
+      },
+      {
+        "id": 210,
+        "name": "overriding",
+        "type": "InsertOverriding",
+        "default": "InsertOverriding::NONE"
       }
     ],
     "text": [
@@ -305,6 +327,7 @@
       "alias",
       "default_values",
       "column_order",
+      "overriding",
       {
         "name": "qualified_name",
         "type": "QualifiedName",
@@ -355,7 +378,8 @@
       {
         "id": 205,
         "name": "returning_list",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       }
     ]
   }

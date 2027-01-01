@@ -81,6 +81,7 @@ struct SeenRelation {
   std::string name;
   std::vector<SeenColumn> columns;
   bool complete = false;
+  sdb::catalog::Oid grouped_key = 0;
 
   bool operator==(const SeenRelation&) const = default;
 

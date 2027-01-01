@@ -28,6 +28,7 @@ class SubqueryExpression : public ParsedExpression {
 
   static std::unique_ptr<SubqueryExpression> Scalar(
     std::unique_ptr<QueryNode> node);
+  std::unique_ptr<SubqueryExpression> ArrayAsScalar() const;
 
  public:
   const std::unique_ptr<SelectStatement>& Subquery() const { return subquery; }

@@ -87,9 +87,9 @@ struct ST_TileEnvelope {
     double single_tile_width = CIRCUMFERENCE / zoom_extent;
     double single_tile_height = CIRCUMFERENCE / zoom_extent;
     double tile_left = get_tile_left(tile_x, single_tile_width);
-    double tile_right = tile_left + single_tile_width;
+    double tile_right = get_tile_left(tile_x + 1, single_tile_width);
     double tile_top = get_tile_top(tile_y, single_tile_height);
-    double tile_bottom = tile_top - single_tile_height;
+    double tile_bottom = get_tile_top(tile_y + 1, single_tile_height);
 
     return {tile_left, tile_bottom, tile_right, tile_top};
   }
@@ -182,7 +182,7 @@ class MVTValueSet {
 
 struct MVTFeature {
   MVTFeature* next;
-  int32_t id;  // Optional feature id, -1 if not set
+  int64_t id;  // Optional feature id, -1 if not set
   uint32_t type;
   uint32_t geom_array_size;
   uint32_t tags_array_size;
@@ -326,7 +326,7 @@ class MVTFeatureBuilder {
     tags.clear();
   }
 
-  void SetId(int32_t value) { id = value; }
+  void SetId(int64_t value) { id = value; }
 
   void SetGeometry(const string_t& geom_blob) {
     BinaryReader reader(geom_blob.GetData(), geom_blob.GetSize());
@@ -696,7 +696,7 @@ class MVTFeatureBuilder {
     return static_cast<int32_t>(d);
   }
 
-  int32_t id = -1;
+  int64_t id = -1;
   uint32_t geometry_type = 0;
   std::vector<uint32_t> geometry;
   std::vector<std::pair<uint32_t, MVTValue>> tags;
@@ -802,7 +802,7 @@ struct ST_AsMVT {
       // Look for the first geometry column
       for (idx_t i = 0; i < StructType::GetChildCount(row_type); i++) {
         auto& child = StructType::GetChildType(row_type, i);
-        if (child == LogicalType::GEOMETRY()) {
+        if (child.id() == LogicalTypeId::GEOMETRY) {
           if (geom_idx != optional_idx::Invalid()) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
                             ERR_MSG("ST_AsMVT: only one geometry column is "
@@ -816,7 +816,7 @@ struct ST_AsMVT {
       for (idx_t i = 0; i < StructType::GetChildCount(row_type); i++) {
         auto& child = StructType::GetChildType(row_type, i);
         auto& child_name = StructType::GetChildName(row_type, i);
-        if (child == LogicalType::GEOMETRY() && child_name == geom_name) {
+        if (child.id() == LogicalTypeId::GEOMETRY && child_name == geom_name) {
           if (geom_idx != optional_idx::Invalid()) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
                             ERR_MSG("ST_AsMVT: only one geometry column is "
@@ -973,39 +973,10 @@ struct ST_AsMVT {
       if (bdata.feature_id_column_idx.IsValid()) {
         const auto fid_idx = fid_format.sel->get_index(row_idx);
         if (fid_format.validity.RowIsValid(fid_idx)) {
-          // Set the feature id
-          switch (fid_type.id()) {
-            case LogicalTypeId::TINYINT: {
-              auto& fid_val =
-                UnifiedVectorFormat::GetData<int8_t>(fid_format)[fid_idx];
-              feature.SetId(fid_val);
-            } break;
-            case LogicalTypeId::SMALLINT: {
-              auto& fid_val =
-                UnifiedVectorFormat::GetData<int16_t>(fid_format)[fid_idx];
-              feature.SetId(fid_val);
-            } break;
-            case LogicalTypeId::INTEGER: {
-              auto& fid_val =
-                UnifiedVectorFormat::GetData<int32_t>(fid_format)[fid_idx];
-              feature.SetId(fid_val);
-            } break;
-            case LogicalTypeId::BIGINT: {
-              auto& fid_val =
-                UnifiedVectorFormat::GetData<int64_t>(fid_format)[fid_idx];
-              if (fid_val < std::numeric_limits<int32_t>::min() ||
-                  fid_val > std::numeric_limits<int32_t>::max()) {
-                THROW_SQL_ERROR(
-                  ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("ST_AsMVT: feature id out of range for int32"));
-              }
-              feature.SetId(static_cast<int32_t>(fid_val));
-            } break;
-            default:
-              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                              ERR_MSG("ST_AsMVT: feature id column must be of "
-                                      "type INTEGER or BIGINT"));
-          }
+          feature.SetId(
+            fid_type.id() == LogicalTypeId::BIGINT
+              ? UnifiedVectorFormat::GetData<int64_t>(fid_format)[fid_idx]
+              : UnifiedVectorFormat::GetData<int32_t>(fid_format)[fid_idx]);
         }
       }
 

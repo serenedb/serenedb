@@ -332,6 +332,7 @@ class RunsReader final : public FrameReader<T> {
   static constexpr uint32_t kExpandedRunRows =
     sizeof(T) < sizeof(uint32_t) ? 8 * sizeof(T) : 64;
   static constexpr size_t kNearRuns = 32;
+  static constexpr uint32_t kLinearRuns = 16;
 
  public:
   RunsReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
@@ -373,6 +374,35 @@ class RunsReader final : public FrameReader<T> {
     return this->Scaled(_values[r]);
   }
 
+  void Select(uint64_t start, std::span<const duckdb::sel_t> rows, T* out) {
+    constexpr size_t kRowsPerSelected = 32;
+    while (!rows.empty()) {
+      const auto row = start + rows.front();
+      Seek(row);
+      const auto inside = [&](size_t i) {
+        return start + rows[i] < this->_end;
+      };
+      const auto some =
+        inside(rows.size() - 1)
+          ? rows
+          : rows.first(PartitionIndex(1, rows.size() - 1, inside));
+      const size_t span = some.back() - some.front() + 1;
+      if (span > std::min<size_t>(kRowsPerSelected * some.size(),
+                                  STANDARD_VECTOR_SIZE)) {
+        for (const auto selected : some) {
+          *out++ = At(start + selected);
+        }
+      } else {
+        const auto pos = static_cast<uint32_t>(row - this->_begin);
+        _hint = SelectRuns(std::span<const uint32_t>{_ends}, _values.data(),
+                           RunOf(pos), pos, some, out);
+        this->Rescale(out, some.size());
+        out += some.size();
+      }
+      rows = rows.subspan(some.size());
+    }
+  }
+
   void Copy(uint64_t row, uint64_t count, T* out) noexcept {
     const auto pos = static_cast<uint32_t>(row - this->_begin);
     if (_short_runs) {
@@ -411,6 +441,8 @@ class RunsReader final : public FrameReader<T> {
   static constexpr bool kHasRuns = true;
   static constexpr bool kFiltersRuns = true;
 
+  using Base::EndRow;
+
   struct Runs {
     uint32_t first = 0;
     uint32_t count = 0;
@@ -421,9 +453,84 @@ class RunsReader final : public FrameReader<T> {
     uint32_t end = 0;
   };
 
+  uint64_t FrameBegin() const noexcept { return this->_begin; }
+
   uint64_t FrameEnd() const noexcept { return this->_end; }
 
+  uint32_t RunCount() const noexcept {
+    return static_cast<uint32_t>(_ends.size());
+  }
+
+  const uint32_t* RunEnds() const noexcept { return _ends.data(); }
+
   bool LongRuns() const noexcept { return _long_runs; }
+
+  uint32_t RunsIn(uint32_t f) const {
+    const auto m = this->Meta(f);
+    return CountRuns(m, this->EndRow(f) - m.frame.first_entry);
+  }
+
+  uint32_t ListFrame(uint32_t f, uint64_t row, uint64_t end, uint64_t room,
+                     T* out) {
+    const auto m = this->Meta(f);
+    const auto runs = CountRuns(m, this->EndRow(f) - m.frame.first_entry);
+    if (row != m.frame.first_entry || end != this->EndRow(f) ||
+        room < (runs + kBlockValues - 1) / kBlockValues * kBlockValues) {
+      return 0;
+    }
+    auto* values = reinterpret_cast<U*>(out);
+    if (this->Packed()) {
+      this->UnpackStream(this->Data(m), m.frame.raw_len, 0, runs, values);
+    } else {
+      this->_scan = true;
+      WidenAdd(this->Inflated(m, nullptr, f, this->_held), runs,
+               this->_f.stored, static_cast<U>(_own.base), values);
+    }
+    this->Rescale(out, runs);
+    return runs;
+  }
+
+  uint64_t MarkChanges(uint64_t row, uint32_t rows,
+                       uint64_t* changes) noexcept {
+    const auto pos = static_cast<uint32_t>(row - this->_begin);
+    _hint = RunOf(pos);
+    const auto next = MarkRunEnds(
+      _ends, _hint, pos,
+      static_cast<uint32_t>(std::min<uint64_t>(rows, this->_end - row)),
+      changes);
+    return next == _ends.size() ? this->_end : this->_begin + _ends[next];
+  }
+
+  uint64_t RepeatRuns(const uint64_t* changes, uint32_t count,
+                      T* out) noexcept {
+    const auto run = _hint;
+    numeric::ExpandRuns(changes, _values.data() + run, count, out);
+    this->Rescale(out, count);
+    const auto ended = static_cast<uint32_t>(CountBitRange(changes, 0, count));
+    _hint = std::min(run + ended, RunCount() - 1);
+    return ended == 0 ? this->_begin + _ends[run] : 0;
+  }
+
+  bool ShortRuns() const noexcept { return _short_runs; }
+
+  Runs RunsOf(uint64_t row, uint64_t count) noexcept {
+    const auto pos = static_cast<uint32_t>(row - this->_begin);
+    const auto first = pos == 0 ? 0 : RunOf(pos);
+    const auto last = LastRunOf(first, pos + static_cast<uint32_t>(count));
+    _hint = last;
+    return {first, last - first + 1};
+  }
+
+  void RunValues(uint32_t first, uint32_t count, T* out) const noexcept {
+    std::memcpy(out, _values.data() + first, size_t{count} * sizeof(T));
+    this->Rescale(out, count);
+  }
+
+  void CopyFrom(uint32_t run, uint64_t row, uint64_t count, T* out) noexcept {
+    _hint = run;
+    Copy(row, count, out);
+    this->Rescale(out, count);
+  }
 
   Runs ReadRuns(uint64_t row, uint64_t count, std::span<T> values) noexcept {
     const auto pos = static_cast<uint32_t>(row - this->_begin);
@@ -505,13 +612,21 @@ class RunsReader final : public FrameReader<T> {
     _hint = std::min(next, static_cast<uint32_t>(_ends.size()) - 1);
   }
 
-  void Load(const NumericFrameMeta& m, uint32_t rows, uint32_t frame) {
-    const auto* src = this->Inflated(m, nullptr, frame, this->_held);
+  uint32_t CountRuns(const NumericFrameMeta& m, uint64_t rows) const {
     const uint32_t item = this->_f.stored + _own.run_width;
-    if (!(m.frame.raw_len % item == 0 && m.frame.raw_len != 0)) [[unlikely]] {
+    const auto runs =
+      this->Packed() ? static_cast<uint32_t>(m.base) : m.frame.raw_len / item;
+    if (!(runs != 0 && runs <= rows &&
+          (this->Packed() ? runs <= kRleBitpackingFrameRuns
+                          : runs * item == m.frame.raw_len))) [[unlikely]] {
       ThrowCorrupted("numeric", "runs are inconsistent");
     }
-    const uint32_t runs = m.frame.raw_len / item;
+    return runs;
+  }
+
+  void Load(const NumericFrameMeta& m, uint32_t rows, uint32_t frame) {
+    const auto* src = this->Inflated(m, nullptr, frame, this->_held);
+    const auto runs = CountRuns(m, rows);
     _values.resize(size_t{runs} + kRunPad);
     _ends.resize(runs);
     WidenAdd(src, runs, this->_f.stored, static_cast<U>(_own.base),
@@ -522,11 +637,7 @@ class RunsReader final : public FrameReader<T> {
   }
 
   void LoadPacked(const NumericFrameMeta& m, uint32_t rows) {
-    if (!(m.base != 0 && m.base <= rows && m.base <= kRleBitpackingFrameRuns))
-      [[unlikely]] {
-      ThrowCorrupted("numeric", "runs are inconsistent");
-    }
-    const auto runs = static_cast<uint32_t>(m.base);
+    const auto runs = CountRuns(m, rows);
     const size_t blocks = (runs + kBlockValues - 1) / kBlockValues;
     _values.resize(blocks * kBlockValues + kRunPad);
     _ends.resize(blocks * kBlockValues);
@@ -581,6 +692,24 @@ class RunsReader final : public FrameReader<T> {
       return _hint + 1;
     }
     return FindRun(pos);
+  }
+
+  uint32_t LastRunOf(uint32_t first, uint32_t end) const noexcept {
+    const auto* ends = _ends.data();
+    const auto last = static_cast<uint32_t>(_ends.size()) - 1;
+    if (end == ends[last]) {
+      return last;
+    }
+    auto run = first;
+    for (const auto near = std::min(last, first + kLinearRuns);
+         run < near && ends[run] < end;) {
+      ++run;
+    }
+    if (ends[run] >= end) {
+      return run;
+    }
+    return static_cast<uint32_t>(
+      PartitionIndex(run + 1, last, [&](size_t r) { return ends[r] < end; }));
   }
 
   IRS_NO_INLINE uint32_t FindRun(uint32_t pos) const noexcept {

@@ -215,6 +215,21 @@ def test_system_shell_gets_the_line_as_it_is(shell, command):
     assert result.stdout == "QUACK QUACK\nmallard\na  b"
     assert result.stderr == ""
 
+@pytest.mark.skipif(os.name == 'nt', reason="Skipped on windows")
+def test_a_prepared_query_reads_the_file_as_it_is_when_it_runs(shell, tmp_path):
+    source = tmp_path / "rows.csv"
+    source.write_text("id\n1\n")
+    test = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement("BEGIN")
+        .statement(f"PREPARE total AS SELECT sum(id) AS total FROM read_csv('{source}')")
+        .statement(f".shell printf 'id\\n20\\n22\\n' > '{source}'")
+        .statement("EXECUTE total")
+    )
+    result = test.run()
+    result.check_stdout("total\r\n42")
+
 @pytest.mark.parametrize("command", [".shell exit 3", "!exit 3"])
 def test_system_shell_exit_code(shell, command):
     result = ShellTest(shell).statement(command).statement("SELECT 'next' AS a").run()
@@ -626,6 +641,17 @@ def test_indexes(shell):
     result = test.run()
     result.check_stdout("a_idx")
 
+def test_indexes_align_names_beyond_ascii(shell):
+    test = (
+        ShellTest(shell)
+        .statement("CREATE TABLE a (i INTEGER);")
+        .statement("CREATE INDEX a_idx ON a(i);")
+        .statement('CREATE INDEX "\u00e4_idx" ON a(i);')
+        .statement(".indexes")
+    )
+    result = test.run()
+    result.check_stdout("a_idx  \u00e4_idx")
+
 def test_schema_pattern_no_result(shell):
     test = (
         ShellTest(shell)
@@ -955,6 +981,15 @@ def test_mode_line(shell, dot_command):
     )
     result = test.run()
     result.check_stdout('x = fourty-two')
+
+def test_mode_line_aligns_names_beyond_ascii(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".mode line")
+        .statement('SELECT 1 AS "gr\u00f6\u00dfe", 2 AS a, 3 AS "\u82f1\u96c4";')
+    )
+    result = test.run()
+    result.check_stdout('gr\u00f6\u00dfe = 1\n    a = 2\n \u82f1\u96c4 = 3')
 
 @pytest.mark.parametrize("dot_command", [
     ".mode list",
@@ -1456,6 +1491,16 @@ def test_thousand_sep(shell):
     result.check_stdout("10,000")
     result.check_stdout("10000")
     result.check_stdout("current thousand separator")
+
+def test_thousand_sep_of_negative_numbers(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".thousand_sep ,")
+        .statement("SELECT -1234567 AS a, -123 AS b, -1234.5::DOUBLE AS c, '-inf'::DOUBLE AS d, -1234567.25 AS e")
+    )
+
+    result = test.run()
+    result.check_stdout("\u2502 -1,234,567 \u2502  -123 \u2502 -1,234.5 \u2502 -Infinity \u2502 -1,234,567.25 \u2502")
 
 def test_decimal_sep(shell):
     test = (

@@ -1,0 +1,60 @@
+statement ok
+CREATE TABLE clips (id INTEGER, caption TEXT);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY announcer AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+CREATE INDEX replay ON clips USING inverted (id, caption announcer);
+
+statement ok
+INSERT INTO clips VALUES (1, 'Pudge missed again'), (2, 'Pudge missed Roshan again'), (3, 'Pudge hit Roshan');
+
+query
+SELECT id FROM replay WHERE caption @@ (ts_phrase('pudge') ## (ts_phrase('missed') ## [0,1] ## 'again'))
+ORDER BY id;
+----
+id
+1
+2
+
+statement error
+SELECT id FROM replay WHERE caption @@ (ts_phrase('pudge') ## 1 ## 2 ## 'again');
+----
+db error: ERROR: ## gap must be followed by a phrase part
+HINT: Consecutive gaps are not allowed; place a TSQUERY part between them.
+
+
+statement error
+SELECT id FROM replay WHERE caption @@ tsquery_phrase(ts_phrase('pudge') ## 1, ts_phrase('again'), 2);
+----
+db error: ERROR: tsquery_phrase distance follows a pending phrase gap
+HINT: A `##` gap must be followed by a part, not by another tsquery_phrase distance.
+
+
+statement error
+SELECT id FROM replay WHERE caption @@ (ts_phrase('pudge') ## (ts_phrase('missed') ## 1));
+----
+db error: ERROR: ## trailing gap must be followed by a phrase part
+HINT: Example: ts_phrase('hello') ## 1 ## 'world'. Gap is optional INTEGER / INTEGER[].
+
+
+statement error
+SELECT id FROM replay WHERE caption @@ (ts_phrase('pudge') ## ts_phrase('again')::boost(2));
+----
+db error: ERROR: ## part type not supported yet: ^
+HINT: Supported phrase parts: bare 'word', ts_starts_with, ts_like, ts_regexp, ts_levenshtein, ts_phrase, ts_any, ts_between.
+
+
+statement error
+SELECT id FROM replay WHERE caption @@ (ts_phrase('pudge')::slop(1) ## ts_starts_with('ag'::BLOB));
+----
+db error: ERROR: ## part must not carry a slop modifier
+HINT: Use ts_phrase(..., slop := N) or ts_phrase(...)::slop(N) for a sloppy phrase.
+
+
+query
+SELECT id FROM replay WHERE caption @@ tsquery_phrase(ts_phrase('pudge'), ts_phrase('again'), 3) ORDER BY id;
+----
+id
+2

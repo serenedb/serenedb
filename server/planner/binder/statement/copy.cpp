@@ -45,6 +45,7 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder/table_function.hpp"
 #include "server/planner/index_vector.hpp"
@@ -123,6 +124,9 @@ void Binder::AddGenericCopyOptions(
     {"filename_pattern", LogicalTypeId::VARCHAR},
     {"file_extension", LogicalTypeId::VARCHAR},
     {"per_thread_output", LogicalTypeId::BOOLEAN},
+    {"batch_size", LogicalTypeId::UBIGINT},
+    {"batch_size_bytes", LogicalTypeId::ANY},
+    {"batches_per_file", LogicalTypeId::UBIGINT},
     {"row_group_size", LogicalTypeId::UBIGINT},
     {"row_group_size_bytes", LogicalTypeId::ANY},
     {"row_groups_per_file", LogicalTypeId::UBIGINT},
@@ -210,8 +214,8 @@ static std::vector<std::unique_ptr<Expression>> CopySelectColumns(
   const BoundStatement& select_node) {
   auto bindings = select_node.plan->GetColumnBindings();
   std::vector<std::unique_ptr<Expression>> select_list;
-  select_list.reserve(bindings.size());
-  for (idx_t i = 0; i < bindings.size(); i++) {
+  select_list.reserve(select_node.names.size());
+  for (idx_t i = 0; i < select_node.names.size(); i++) {
     select_list.push_back(std::make_unique<BoundColumnRefExpression>(
       select_node.names[i], select_node.types[i], bindings[i]));
   }
@@ -220,16 +224,32 @@ static std::vector<std::unique_ptr<Expression>> CopySelectColumns(
 
 static void ProjectCopySelect(
   Binder& binder, BoundStatement& select_node,
+  std::vector<BoundOrderByNode>& orders,
   std::vector<std::unique_ptr<Expression>> select_list) {
-  SDB_ASSERT(select_list.size() == select_node.names.size());
-  for (idx_t i = 0; i < select_list.size(); i++) {
+  const auto written = select_list.size();
+  SDB_ASSERT(written == select_node.names.size());
+  for (idx_t i = 0; i < written; i++) {
     select_list[i]->SetAlias(select_node.names[i]);
+  }
+  const auto columns = select_node.plan->GetColumnBindings();
+  for (auto& order : orders) {
+    ExpressionIterator::VisitExpressionClassMutable(
+      order.expression, ExpressionClass::BOUND_REF,
+      [&](std::unique_ptr<Expression>& input) {
+        const auto index = downCast<BoundReferenceExpression>(*input).Index();
+        input = std::make_unique<BoundColumnRefExpression>(
+          input->GetReturnType(), columns[index]);
+      });
+    auto key = std::make_unique<BoundReferenceExpression>(
+      order.expression->GetReturnType(), select_list.size());
+    select_list.push_back(std::exchange(order.expression, std::move(key)));
   }
   auto projection = std::make_unique<LogicalProjection>(
     binder.GenerateTableIndex(), std::move(select_list),
     std::move(select_node.plan));
   projection->ResolveOperatorTypes();
-  select_node.types = projection->types;
+  select_node.types.assign(projection->types.begin(),
+                           projection->types.begin() + written);
   select_node.plan = std::move(projection);
 }
 
@@ -330,7 +350,7 @@ struct CopyToParsedOptions {
 };
 
 struct CopyToResolvedOptions {
-  bool use_tmp_file = true;
+  CopyTempFile temp_file = CopyTempFile::IfFileExists;
   CopyOverwriteMode overwrite_mode = CopyOverwriteMode::COPY_ERROR_ON_CONFLICT;
   bool per_thread_output = false;
   bool write_partition_columns = false;
@@ -359,38 +379,26 @@ struct CopyToResolvedOptions {
   }
 };
 
-static bool ResolveUseTmpFile(ClientContext& context,
-                              const std::string& file_path,
-                              const CopyToParsedOptions& options) {
+static CopyTempFile ResolveTempFile(const std::string& file_path,
+                                    const CopyToParsedOptions& options) {
   if (FileSystem::IsRemoteFile(file_path)) {
-    return false;
+    return CopyTempFile::Never;
   }
   if (options.use_tmp_file) {
-    return *options.use_tmp_file;
+    return *options.use_tmp_file ? CopyTempFile::Always : CopyTempFile::Never;
   }
-
-  auto& fs = FileSystem::GetFileSystem(context);
-  const bool is_file_and_exists = fs.FileExists(file_path);
-  const bool is_stdout = file_path == "/dev/stdout";
-
-  // Disable temp file if multiple files could be involved.
-  if (options.Rotate() || options.PerThreadOutput() ||
-      options.PartitionedOrOrdered()) {
-    return false;
-  }
-  // Disable temp file if emit to stdout.
-  if (is_stdout) {
-    return false;
-  }
-
-  return is_file_and_exists;
+  const bool writes_one_file = !options.Rotate() &&
+                               !options.PerThreadOutput() &&
+                               !options.PartitionedOrOrdered();
+  return writes_one_file && file_path != "/dev/stdout"
+           ? CopyTempFile::IfFileExists
+           : CopyTempFile::Never;
 }
 
-static CopyToResolvedOptions ResolveCopyToOptions(ClientContext& context,
-                                                  const std::string& file_path,
+static CopyToResolvedOptions ResolveCopyToOptions(const std::string& file_path,
                                                   CopyToParsedOptions options) {
   CopyToResolvedOptions result;
-  result.use_tmp_file = ResolveUseTmpFile(context, file_path, options);
+  result.temp_file = ResolveTempFile(file_path, options);
   result.overwrite_mode = options.OverwriteMode();
   result.filename_pattern = options.GetFilenamePattern();
   result.per_thread_output = options.PerThreadOutput();
@@ -733,8 +741,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
   }
 
   ValidateCopyToOptionCombinations(parsed_options, function, stmt.info->format);
-  auto resolved_options = ResolveCopyToOptions(context, stmt.info->file_path,
-                                               std::move(parsed_options));
+  auto resolved_options =
+    ResolveCopyToOptions(stmt.info->file_path, std::move(parsed_options));
 
   if (function.written_type) {
     auto select_list = CopySelectColumns(select_node);
@@ -752,7 +760,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
       }
     }
     if (changed) {
-      ProjectCopySelect(*this, select_node, std::move(select_list));
+      ProjectCopySelect(*this, select_node, resolved_options.order_columns,
+                        std::move(select_list));
     }
   }
 
@@ -761,7 +770,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
                                CopySelectColumns(select_node), copy_to_type};
     auto new_select_list = function.copy_to_select(input);
     if (!new_select_list.empty()) {
-      ProjectCopySelect(*this, select_node, std::move(new_select_list));
+      ProjectCopySelect(*this, select_node, resolved_options.order_columns,
+                        std::move(new_select_list));
     }
   }
 
@@ -807,7 +817,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
     function, std::move(function_data), std::move(stmt.info),
     GenerateTableIndex());
   copy->file_path = file_path;
-  copy->use_tmp_file = resolved_options.use_tmp_file;
+  copy->temp_file = resolved_options.temp_file;
   copy->overwrite_mode = resolved_options.overwrite_mode;
   copy->filename_pattern = resolved_options.filename_pattern;
   copy->file_extension = bind_input.file_extension;
@@ -830,6 +840,12 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
   copy->names = unique_column_names;
   copy->query_names = select_node.names;
   copy->expected_types = select_node.types;
+  if (select_node.plan->GetColumnBindings().size() !=
+      select_node.types.size()) {
+    for (const auto& order : copy->order_columns) {
+      copy->expected_types.push_back(order.expression->GetReturnType());
+    }
+  }
 
   copy->AddChild(std::move(select_node.plan));
 
@@ -874,6 +890,7 @@ BoundStatement Binder::BindCopyFrom(CopyStatement& statement,
       ERR_MSG("COPY FROM is not supported for FORMAT \"", info.format, "\""));
   }
   InsertQueryNode insert;
+  insert.overriding = InsertOverriding::SYSTEM_VALUE;
   insert.qualified_name = info.table;
   auto target = BindInsertTarget(insert);
   const auto columns = info.select_list.empty()
@@ -903,9 +920,6 @@ BoundStatement Binder::BindCopyFrom(CopyStatement& statement,
     .binder = *this,
   };
   auto bind_data = function.copy_from_bind(context, input, names, types);
-  if (bind_data && !bind_data->SupportStatementCache()) {
-    SetAlwaysRequireRebind();
-  }
   const auto index = GenerateTableIndex();
   auto get = std::make_unique<LogicalGet>(index, BoundTableFunction{scan},
                                           std::move(bind_data), types, names);

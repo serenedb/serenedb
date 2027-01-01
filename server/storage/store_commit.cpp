@@ -288,22 +288,30 @@ bool Conflicting(const StoreVersion& state, const StoreEntry* entry,
   return false;
 }
 
+auto FieldPosition(auto& patches, irs::field_id field) noexcept {
+  return absl::c_lower_bound(
+    patches, field, [](const irs::FieldPatch& entry, irs::field_id id) {
+      return entry.field < id;
+    });
+}
+
+template<typename Merge>
+void MergeFieldWith(std::vector<irs::FieldPatch>& patches, irs::field_id field,
+                    const Merge& merge) {
+  const auto it = FieldPosition(patches, field);
+  if (it != patches.end() && it->field == field) {
+    it->patch = merge(it->patch.get());
+  } else {
+    patches.insert(it, {.field = field, .patch = merge(nullptr)});
+  }
+}
+
 void MergeField(std::vector<irs::FieldPatch>& fields, irs::field_id field,
                 const duckdb::LogicalType& type, std::span<const uint64_t> rows,
                 const duckdb::Vector& values) {
-  const auto it = absl::c_lower_bound(
-    fields, field, [](const irs::FieldPatch& entry, irs::field_id id) {
-      return entry.field < id;
-    });
-  if (it != fields.end() && it->field == field) {
-    it->patch = irs::ColumnPatch::Merge(it->patch.get(), type, rows, values);
-  } else {
-    fields.insert(
-      it, {
-            .field = field,
-            .patch = irs::ColumnPatch::Merge(nullptr, type, rows, values),
-          });
-  }
+  MergeFieldWith(fields, field, [&](const irs::ColumnPatch* before) {
+    return irs::ColumnPatch::Merge(before, type, rows, values);
+  });
 }
 
 template<typename Emit>
@@ -416,10 +424,7 @@ std::shared_ptr<const irs::DocumentMask> RowsOf(const SegmentPatch& patch) {
 
 const irs::ColumnPatch* FoldedPatch(std::span<const irs::FieldPatch> folded,
                                     irs::field_id field) noexcept {
-  const auto it = absl::c_lower_bound(
-    folded, field, [](const irs::FieldPatch& entry, irs::field_id id) {
-      return entry.field < id;
-    });
+  const auto it = FieldPosition(folded, field);
   return it != folded.end() && it->field == field ? it->patch.get() : nullptr;
 }
 
@@ -605,19 +610,9 @@ void MergePatches(std::vector<irs::FieldPatch>& patches,
                   std::span<const irs::FieldPatch> added,
                   irs::Parallel parallel) {
   for (const auto& [field, patch] : added) {
-    const auto it = absl::c_lower_bound(
-      patches, field, [](const irs::FieldPatch& entry, irs::field_id id) {
-        return entry.field < id;
-      });
-    if (it != patches.end() && it->field == field) {
-      it->patch = irs::ColumnPatch::Merge(it->patch.get(), *patch, parallel);
-    } else {
-      patches.insert(
-        it, {
-              .field = field,
-              .patch = irs::ColumnPatch::Merge(nullptr, *patch, parallel),
-            });
-    }
+    MergeFieldWith(patches, field, [&](const irs::ColumnPatch* before) {
+      return irs::ColumnPatch::Merge(before, *patch, parallel);
+    });
   }
 }
 

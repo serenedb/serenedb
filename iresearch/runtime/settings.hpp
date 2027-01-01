@@ -52,6 +52,8 @@ struct Settings {
     if constexpr (std::is_same_v<Type, std::string>) {
       return stored.value.IsNull() ? std::string{Setting::DefaultValue}
                                    : StringValue::Get(stored.value);
+    } else if constexpr (std::is_same_v<Type, double>) {
+      return std::bit_cast<double>(stored.number);
     } else {
       return static_cast<Type>(stored.number);
     }

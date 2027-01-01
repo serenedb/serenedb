@@ -114,13 +114,15 @@ struct ST_GeneratePoints {
     auto x_data = FlatVector::GetDataMutable<double>(point_vec[0]);
     auto y_data = FlatVector::GetDataMutable<double>(point_vec[1]);
 
+    const auto between = [&](const double from, const double to) {
+      return from + state.rng.NextRandom32() * (to - from);
+    };
+    const auto& box = bind_data.bbox;
     const auto chunk_size = std::min<idx_t>(
       STANDARD_VECTOR_SIZE, bind_data.count - state.current_idx);
     for (idx_t i = 0; i < chunk_size; i++) {
-      x_data[i] =
-        state.rng.NextRandom32(bind_data.bbox.min.x, bind_data.bbox.max.x);
-      y_data[i] =
-        state.rng.NextRandom32(bind_data.bbox.min.y, bind_data.bbox.max.y);
+      x_data[i] = between(box.min.x, box.max.x);
+      y_data[i] = between(box.min.y, box.max.y);
 
       state.current_idx++;
     }

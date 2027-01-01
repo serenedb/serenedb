@@ -170,6 +170,15 @@ void RunStatement(ClientContext& context, const sdb::catalog::RunScope* scope,
                   SQLStatement&& statement);
 void RunTogether(Binder& binder, std::vector<BoundStatement> statements);
 
+struct CopiedIndex {
+  sdb::catalog::Oid oid = 0;
+  CreateIndexInfo info;
+  std::string comment;
+};
+
+void CopyIndexes(ClientContext& context, const sdb::catalog::RunScope* scope,
+                 sdb::catalog::Oid table, std::span<const CopiedIndex> indexes);
+
 BoundStatement BindNotice(Binder& binder, std::string_view name,
                           std::string message);
 BoundStatement BindCreate(Binder& binder, std::string_view name,

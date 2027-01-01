@@ -11,81 +11,39 @@
 
 #pragma once
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/ipc/array_stream.hpp"
+#include "server/formats/arrow/ipc/file_stream_reader.hpp"
 #include "server/formats/arrow/scan.hpp"
-#include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 #include "server/formats/arrow/wrapper.hpp"
+#include "server/formats/rows/input.hpp"
 
-namespace duckdb {
-
-class MappedRowSource;
-class RowSource;
-
-namespace ext_arrow {
-
-class IPCFileStreamReader;
+namespace duckdb::ext_arrow {
 
 //! The scan factory arrow_scan takes as bind input: it produces the schema and
 //! the array stream of an IPC stream through its reader
-class ArrowIPCStreamFactory : public ArrowScanFactory {
- public:
-  ~ArrowIPCStreamFactory() override = default;
-  explicit ArrowIPCStreamFactory(Allocator& allocator_p)
-    : allocator(allocator_p) {}
-
-  //! The schema of the arrow object, as a fresh copy the caller releases
-  void GetSchema(ArrowSchema& schema) override;
-  //! Called once when initializing Scan States, moves the reader into the
-  //! stream
-  std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(
-    ArrowStreamParameters& parameters) override;
-  //! The projected top level columns in output order, empty when nothing is
-  //! projected
-  static std::vector<idx_t> ProjectedColumnIndexes(
-    const ArrowStreamParameters& parameters);
-
-  //! Get the schema of the arrow object
-  void GetFileSchema(ArrowSchemaWrapper& schema) const;
-
-  //! Opens the file, wraps it in the ArrowIpcInputStream, and wraps it in
-  //! the ArrowArrayStream reader.
-  virtual void InitReader() {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("ArrowIPCStreamFactory::InitReader not implemented"));
-  }
-
-  Allocator& allocator;
-  std::unique_ptr<IPCStreamReader> reader;
-};
-
-class BufferIPCStreamFactory final : public ArrowIPCStreamFactory {
- public:
-  explicit BufferIPCStreamFactory(ClientContext& context,
-                                  const std::vector<ArrowIPCBuffer>& buffers);
-  void InitReader() override;
-
-  std::vector<ArrowIPCBuffer> buffers;
-};
-
-class FileIPCStreamFactory final : public ArrowIPCStreamFactory {
+class FileIPCStreamFactory final : public ArrowScanFactory {
  public:
   //! The file info from the glob keeps its size, so opening it needs no request
   FileIPCStreamFactory(ClientContext& context, OpenFileInfo file);
-  void InitReader() override;
+
+  //! The schema of the arrow object, as a fresh copy the caller releases
+  void GetSchema(ArrowSchema& schema) final;
+  //! Called once when initializing Scan States, moves the reader into the
+  //! stream
+  std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(
+    std::span<const idx_t> columns) final;
   //! Opens another reader with its own handle, for a scan that keeps its own
   //! position
   std::unique_ptr<IPCFileStreamReader> OpenReader() const;
 
+  Allocator& allocator;
   FileSystem& fs;
   TaskScheduler& scheduler;
   QueryContext context;
   OpenFileInfo file;
   std::shared_ptr<MappedRowSource> rows;
   std::shared_ptr<RowSource> host;
+  std::unique_ptr<IPCFileStreamReader> reader;
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

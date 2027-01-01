@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -39,6 +40,7 @@
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/arena_value.hpp"
+#include "server/function/aggregate/list_aggregate.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -405,52 +407,23 @@ struct MinMaxNOperation {
         ? downCast<ArgMinMaxFunctionData>(*input_data.bind_data).nulls_last
         : true;
 
-    UnifiedVectorFormat state_format;
-    state_vector.ToUnifiedFormat(state_format);
-
-    const auto states = UnifiedVectorFormat::GetData<STATE*>(state_format);
-
-    const auto old_len = ListVector::GetListSize(result);
-
-    // Count the number of new entries
-    idx_t new_entries = 0;
-    for (idx_t i = 0; i < count; i++) {
-      const auto state_idx = state_format.sel->get_index(i);
-      auto& state = *states[state_idx];
-      new_entries += state.best.Size();
-    }
-
-    // Resize the list vector to fit the new entries
-    ListVector::Reserve(result, old_len + new_entries);
-
-    auto result_data = FlatVector::Writer<list_entry_t>(result, count, offset);
-    auto& child_data = ListVector::GetChildMutable(result);
-
-    idx_t current_offset = old_len;
-    for (idx_t i = 0; i < count; i++) {
-      const auto state_idx = state_format.sel->get_index(i);
-      auto& state = *states[state_idx];
-
-      if (state.best.IsEmpty()) {
-        result_data.WriteNull();
-        continue;
-      }
-
-      // Add the entries to the list vector
-      list_entry_t list_entry;
-      list_entry.offset = current_offset;
-      list_entry.length = state.best.Size();
-      result_data.WriteValue(list_entry);
-
-      state.best.VisitSorted([&](const auto& value) {
-        STATE::VAL_TYPE::Assign(child_data, current_offset++, value,
-                                nulls_last);
+    FinalizeLists<STATE>(
+      state_vector, result, count, offset,
+      [](const STATE& state) -> std::optional<idx_t> {
+        if (state.best.IsEmpty()) {
+          return {};
+        }
+        return state.best.Size();
+      },
+      [&] {
+        return [nulls_last, &child_data = ListVector::GetChildMutable(result)](
+                 STATE& state, idx_t row) {
+          state.best.VisitSorted([&](const auto& value) {
+            STATE::VAL_TYPE::Assign(child_data, row++, value, nulls_last);
+          });
+          return row;
+        };
       });
-    }
-
-    D_ASSERT(current_offset == old_len + new_entries);
-    ListVector::SetListSize(result, current_offset);
-    result.Verify();
   }
 
   static bool IgnoreNull() { return true; }

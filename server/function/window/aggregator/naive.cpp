@@ -22,6 +22,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window/aggregate.hpp"
 #include "server/function/window/aggregation_mode.hpp"
+#include "server/function/window/aggregator/aggregate_states.hpp"
 #include "server/function/window/collection.hpp"
 #include "server/function/window/order_index.hpp"
 #include "server/function/window/shared_expressions.hpp"
@@ -32,9 +33,9 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // WindowNaiveAggregator
 //===--------------------------------------------------------------------===//
-WindowNaiveAggregator::WindowNaiveAggregator(
-  const WindowAggregateExecutor& executor, WindowSharedExpressions& shared)
-  : WindowAggregator(executor.wexpr, shared), executor(executor) {
+WindowNaiveAggregator::WindowNaiveAggregator(const BoundWindowExpression& wexpr,
+                                             WindowSharedExpressions& shared)
+  : WindowAggregator(wexpr, shared) {
   for (const auto& order : wexpr.ArgOrders()) {
     arg_order_idx.emplace_back(shared.RegisterSink(order.expression));
   }
@@ -113,10 +114,8 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
 
   //! The global state
   const WindowNaiveAggregator& aggregator;
-  //! Data pointer that contains a vector of states, used for row aggregation
-  std::vector<data_t> state;
   //! Reused result state container for the aggregate
-  Vector statef;
+  WindowAggregateStates statef;
   //! A vector of pointers to "state", used for buffering intermediate
   //! aggregates
   Vector statep;
@@ -143,8 +142,7 @@ WindowNaiveLocalState::WindowNaiveLocalState(
   const WindowNaiveGlobalState& gstate)
   : WindowAggregatorLocalState(context),
     aggregator(aggregator),
-    state(aggregator.state_size * STANDARD_VECTOR_SIZE),
-    statef(LogicalType::POINTER),
+    statef(context.client, gstate.aggr),
     statep((LogicalType::POINTER)),
     hashes(LogicalType::HASH) {
   if (gstate.arg_order) {
@@ -153,17 +151,6 @@ WindowNaiveLocalState::WindowNaiveLocalState(
   InitSubFrames(frames, aggregator.exclude_mode);
 
   update_sel.Initialize();
-
-  // Build the finalise vector that just points to the result states
-  data_ptr_t state_ptr = state.data();
-  D_ASSERT(statef.GetVectorType() == VectorType::FLAT_VECTOR);
-  statef.SetVectorType(VectorType::CONSTANT_VECTOR);
-  statef.Flatten();
-  auto fdata = FlatVector::GetDataMutable<data_ptr_t>(statef);
-  for (idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
-    fdata[i] = state_ptr;
-    state_ptr += aggregator.state_size;
-  }
 }
 
 void WindowNaiveLocalState::HashRows(const DataChunk& rows,
@@ -205,7 +192,7 @@ void WindowNaiveLocalState::FlushStates(
   leaves.Slice(scanned, update_sel, flush_count);
 
   const auto& aggr = gsink.aggr;
-  AggregateInputData aggr_input_data(aggr, allocator);
+  AggregateInputData aggr_input_data(aggr, statef.allocator);
   aggr.function.GetStateUpdateCallback()(leaves.data.data(), aggr_input_data,
                                          leaves.ColumnCount(), statep,
                                          flush_count);
@@ -217,9 +204,9 @@ bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
   // One of the indices will be scanned, so make it the left one
   auto lhs = lidx;
   auto rhs = ridx;
-  if (!cursor->RowIsVisible(lhs)) {
+  if (!cursor->state.Contains(lhs)) {
     std::swap(lhs, rhs);
-    D_ASSERT(cursor->RowIsVisible(lhs));
+    D_ASSERT(cursor->state.Contains(lhs));
   }
 
   auto& scanned = cursor->chunk;
@@ -227,7 +214,7 @@ bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
   SelectionVector lsel(&l, 1);
 
   auto rreader = cursor.get();
-  if (!cursor->RowIsVisible(rhs)) {
+  if (!cursor->state.Contains(rhs)) {
     // Values on different pages!
     rreader = comparer.get();
     rreader->Seek(rhs);
@@ -287,17 +274,15 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
                                      const WindowNaiveGlobalState& gsink,
                                      const DataChunk& bounds, Vector& result,
                                      idx_t count, idx_t row_idx) {
-  const auto& aggr = gsink.aggr;
   auto& filter_mask = gsink.filter_mask;
 
-  auto fdata = FlatVector::GetDataMutable<data_ptr_t>(statef);
   auto pdata = FlatVector::GetDataMutable<data_ptr_t>(statep);
 
   RowSet row_set(0, RowSet::hasher(), EqualRow(*this));
 
   const auto update = [&](data_ptr_t agg_state, const idx_t f) {
     // Seek to the current position
-    if (!cursor->RowIsVisible(f)) {
+    if (!cursor->state.Contains(f)) {
       // We need to flush when we cross a chunk boundary
       FlushStates(gsink);
       cursor->Seek(f);
@@ -317,7 +302,7 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
   };
 
   const auto update_frame = [&](idx_t rid) {
-    data_ptr_t agg_state = fdata[rid];
+    data_ptr_t agg_state = statef.GetStatePtr(rid);
 
     // Reset the DISTINCT hash table
     irs::containers::EmptyFor(row_set, row_set.size());
@@ -340,23 +325,16 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
     }
   };
 
-  {
-    const AggregateStates states(aggr.function, aggr.GetFunctionData(), statef,
-                                 count, allocator);
-    WindowAggregator::EvaluateSubFrames(bounds, aggregator.exclude_mode, count,
-                                        row_idx, frames, update_frame);
+  statef.Initialize(count);
+  WindowAggregator::EvaluateSubFrames(bounds, aggregator.exclude_mode, count,
+                                      row_idx, frames, update_frame);
 
-    // Flush the final states
-    FlushStates(gsink);
+  // Flush the final states
+  FlushStates(gsink);
 
-    // Finalise the result aggregates and write to the result
-    AggregateFinalizeInputData aggr_input_data(aggr, allocator);
-    aggr.function.GetStateFinalizeCallback()(statef, aggr_input_data, result,
-                                             count, 0);
-  }
-  if (aggr.function.HasStateDestructorCallback()) {
-    allocator.Destroy();
-  }
+  // Finalise the result aggregates and write to the result
+  statef.Finalize(result);
+  statef.Destroy();
 }
 
 std::unique_ptr<LocalSinkState> WindowNaiveAggregator::GetLocalState(

@@ -18,6 +18,7 @@
 
 #include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/planner/operator/join_type.hpp"
 
 namespace duckdb {
 
@@ -49,6 +50,9 @@ bool ConditionsAreNotTrue(
   std::span<const JoinCondition> conditions,
   absl::FunctionRef<bool(const Expression&)> is_null,
   absl::FunctionRef<bool(const Expression&)> is_not_true);
+
+bool JoinOutputPreservesChildNonNullability(JoinType join_type,
+                                            idx_t child_idx);
 
 //! Conservatively proves that an expression cannot be NULL at a logical
 //! operator's output.

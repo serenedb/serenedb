@@ -9,15 +9,18 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <optional>
+#include <span>
+#include <string_view>
+
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/variant/builder.hpp"
 #include "iresearch/types/variant/iterator.hpp"
-#include "iresearch/utils/containers/primitive_dictionary.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -112,7 +115,7 @@ class VariantObjSource {
     }
 
     // The VARIANT type does not support duplicate keys
-    if (const auto duplicate = HasDuplicateKeys(keys)) {
+    if (const auto duplicate = FindDuplicateKey(keys)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_JSON_OBJECT_KEY_VALUE),
                       ERR_MSG("variant_group_object contains duplicate key \"",
                               *duplicate, "\""));
@@ -130,35 +133,29 @@ class VariantObjSource {
           builder.EmitNull();
           return;
         }
-        EmitIterator(node, builder);
+        emitter.Emit(node, builder);
       });
 
     return false;
   }
 
  private:
-  static std::optional<std::string> HasDuplicateKeys(const Vector& keys) {
-    PrimitiveDictionary<string_t> seen_keys(BufferAllocator::Get(),
-                                            std::max(keys.size(), idx_t(1)), 1);
-    auto key_iterator = keys.Values<string_t>();
-
-    for (const auto entry : key_iterator) {
-      auto key = entry.GetValueUnsafe();
-      auto old_size = seen_keys.GetSize();
-
-      seen_keys.Insert(key);
-
-      if (seen_keys.GetSize() == old_size) {
-        return key.GetString();
+  static std::optional<std::string_view> FindDuplicateKey(const Vector& keys) {
+    irs::containers::FlatHashSet<std::string_view> seen;
+    seen.reserve(keys.size());
+    for (const auto& key :
+         std::span{FlatVector::GetData<string_t>(keys), keys.size()}) {
+      if (!seen.insert(key.AsView()).second) {
+        return key.AsView();
       }
     }
-
     return std::nullopt;
   }
 
  private:
   const VectorIterator<VariantObjAggState*>& states;
   const ListSegmentFunctions& functions;
+  VariantEmitter<VariantNode> emitter;
 };
 
 void VariantObjFinalize(Vector& vec, AggregateFinalizeInputData&,

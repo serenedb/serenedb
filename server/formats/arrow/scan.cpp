@@ -84,8 +84,8 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("arrow_scan requires an ArrowScanFactory bind input"));
   }
-  auto factory = downCast<ArrowScanFactory>(input.ref.bind_info);
-  auto res = std::make_unique<ArrowScanFunctionData>(std::move(factory));
+  auto res = std::make_unique<ArrowScanFunctionData>(
+    downCast<ArrowScanFactory>(input.ref.bind_info));
   res->factory->GetSchema(res->schema_root.arrow_schema);
   PopulateArrowTableSchema(res->arrow_table, res->schema_root.arrow_schema);
   names = StringsToIdentifiers(res->arrow_table.GetNames());
@@ -99,26 +99,16 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
   return std::move(res);
 }
 
-std::unique_ptr<ArrowArrayStreamWrapper> ProduceArrowScan(
-  const ArrowScanFunctionData& function, std::span<const column_t> column_ids,
-  TableFilterSet* filters) {
-  //! Generate Projection Pushdown Vector
-  ArrowStreamParameters parameters;
-  D_ASSERT(!column_ids.empty());
-  auto& arrow_types = function.arrow_table.GetColumns();
-  for (idx_t idx = 0; idx < column_ids.size(); idx++) {
-    auto col_idx = column_ids[idx];
-    if (!IsVirtualColumn(col_idx)) {
-      auto& schema = *function.schema_root.arrow_schema.children[col_idx];
-      arrow_types.at(col_idx)->ThrowIfInvalid();
-      const auto name = absl::NullSafeStringView(schema.name);
-      parameters.projected_columns.projection_map[idx] = name;
-      parameters.projected_columns.columns.emplace_back(name);
-      parameters.projected_columns.filter_to_col[idx] = col_idx;
+std::vector<idx_t> ArrowTableFunction::StoredColumns(
+  std::span<const column_t> column_ids) {
+  std::vector<idx_t> result;
+  result.reserve(column_ids.size());
+  for (const auto column_id : column_ids) {
+    if (!IsVirtualColumn(column_id)) {
+      result.push_back(column_id);
     }
   }
-  parameters.filters = function.evaluate_filters ? nullptr : filters;
-  return function.factory->ProduceStream(parameters);
+  return result;
 }
 
 bool ArrowTableFunction::ArrowScanParallelStateNext(
@@ -153,8 +143,11 @@ ArrowTableFunction::ArrowScanInitGlobal(ClientContext& context,
                                         TableFunctionInitInput& input) {
   auto& bind_data = downCast<ArrowScanFunctionData>(*input.bind_data);
   auto result = std::make_unique<ArrowScanGlobalState>();
-  result->stream =
-    ProduceArrowScan(bind_data, input.column_ids, input.filters.get());
+  const auto columns = StoredColumns(input.column_ids);
+  for (const auto column : columns) {
+    bind_data.arrow_table.GetColumns().at(column)->ThrowIfInvalid();
+  }
+  result->stream = bind_data.factory->ProduceStream(columns);
   result->max_threads = ArrowScanMaxThreads(context, input.bind_data.get());
   if (!input.projection_ids.empty()) {
     result->projection_ids = input.projection_ids;

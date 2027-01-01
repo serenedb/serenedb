@@ -118,7 +118,7 @@ std::shared_ptr<const PreparedStatementData> PreparedStatement::Describe(
   const std::vector<Value>& values) const {
   return _plan->properties.bound_all_parameters
            ? _plan
-           : RequireContext()->BindStatement(ExecuteWith(values));
+           : RequireContext()->DescribeExecution(ExecuteWith(values), _plan);
 }
 
 std::unique_ptr<QueryResult> PreparedStatement::Execute(

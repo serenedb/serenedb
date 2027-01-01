@@ -196,8 +196,9 @@ bool Overlaps(const Clauses& lhs, const Clauses& rhs) {
     }
   }
   return AnyFilter(lhs.filters, [&](const Filter& child) {
-    return AnyFilter(rhs.filters,
-                     [&](const Filter& other) { return child == other; });
+    return AnyFilter(rhs.filters, [&](const Filter& other) {
+      return child.SameClause(other);
+    });
   });
 }
 
@@ -234,10 +235,11 @@ size_t DedupFilters(std::vector<Filter::ptr>& filters) {
   const auto before = filters.size();
   for (size_t i = 0; i < filters.size(); ++i) {
     const auto& keep = *filters[i];
-    filters.erase(
-      std::remove_if(filters.begin() + i + 1, filters.end(),
-                     [&](const Filter::ptr& child) { return *child == keep; }),
-      filters.end());
+    filters.erase(std::remove_if(filters.begin() + i + 1, filters.end(),
+                                 [&](const Filter::ptr& child) {
+                                   return child->SameClause(keep);
+                                 }),
+                  filters.end());
   }
   return before - filters.size();
 }
@@ -422,7 +424,7 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     dropped += EraseFilters(should.filters, [&](const Filter& child) {
       const auto survivor =
         absl::c_find_if(other.filters, [&](const Filter::ptr& candidate) {
-          return *candidate == child &&
+          return candidate->SameClause(child) &&
                  (!by_scorer || candidate->GetScorer() == child.GetScorer());
         });
       if (survivor == other.filters.end()) {

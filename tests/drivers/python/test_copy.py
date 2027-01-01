@@ -949,6 +949,71 @@ def test_copy_to_stdout(conn: psycopg.Connection, table_name: str,
         _drop(conn, table_name)
 
 
+_RETURNED = [
+    ("INSERT INTO {t} VALUES (4, 'four'), (5, NULL) RETURNING x, label, x",
+     "x,label,x", ["4,four,4", "5,,5"],
+     ["1,one", "2,two", "3,three", "4,four", "5,"]),
+    ("UPDATE {t} SET x = x * 10 WHERE x > 1 RETURNING label AS was, x",
+     "was,x", ["three,30", "two,20"], ["1,one", "20,two", "30,three"]),
+    ("DELETE FROM {t} WHERE x = 2 RETURNING *", "x,label", ["2,two"],
+     ["1,one", "3,three"]),
+    ("MERGE INTO {t} t USING (VALUES (1), (9)) v(x) ON t.x = v.x "
+     "WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.x, 'new') "
+     "RETURNING t.label, t.x", "label,x",
+     ["new,9", "one,1"], ["2,two", "3,three", "9,new"]),
+    ("WITH gone AS (DELETE FROM {t} WHERE x < 3 RETURNING x) "
+     "INSERT INTO {t} SELECT x + 5, 'moved' FROM gone RETURNING x", "x",
+     ["6", "7"], ["3,three", "6,moved", "7,moved"]),
+    ("INSERT INTO {t} SELECT 1, 'none' WHERE false RETURNING x", "x", [],
+     ["1,one", "2,two", "3,three"]),
+]
+
+
+@pytest.mark.parametrize("change,header,returned,left", _RETURNED,
+                         ids=["insert", "update", "delete", "merge", "with",
+                              "nothing"])
+def test_copy_to_stdout_rows_of_a_change(
+        conn: psycopg.Connection, table_name: str, change: str, header: str,
+        returned: list[str], left: list[str]) -> None:
+    table = f'public."{table_name}"'
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"INSERT INTO {table} VALUES "
+                        "(1, 'one'), (2, 'two'), (3, 'three')")
+
+            def copied(query: str) -> list[str]:
+                with cur.copy(f"COPY ({query}) TO STDOUT "
+                              "(FORMAT csv, HEADER)") as cp:
+                    return b"".join(bytes(c) for c in cp).decode().splitlines()
+
+            lines = copied(change.format(t=table))
+            assert lines[0] == header
+            assert sorted(lines[1:]) == returned
+            assert cur.rowcount == len(returned)
+            assert sorted(copied(f"SELECT * FROM {table}")[1:]) == left
+    finally:
+        _drop(conn, table_name)
+
+
+@pytest.mark.parametrize("change,message", [
+    ("INSERT INTO {t} VALUES (4, 'four')", "must have a RETURNING clause"),
+    ("DELETE FROM {t}", "must have a RETURNING clause"),
+    ("CREATE TABLE never (a int)", "syntax error|COPY takes a SELECT"),
+], ids=["insert", "delete", "create"])
+def test_copy_to_stdout_takes_only_queries(conn: psycopg.Connection,
+                                           table_name: str, change: str,
+                                           message: str) -> None:
+    table = f'public."{table_name}"'
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur, pytest.raises(psycopg.Error, match=message):
+            with cur.copy(f"COPY ({change.format(t=table)}) TO STDOUT") as cp:
+                list(cp)
+    finally:
+        _drop(conn, table_name)
+
+
 @pytest.mark.parametrize(
     "delim,expected",
     [

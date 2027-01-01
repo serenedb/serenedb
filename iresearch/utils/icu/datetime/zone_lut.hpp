@@ -22,6 +22,7 @@
 
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -39,6 +40,16 @@ struct ZoneDay {
   int64_t transition = 0;
   int32_t before = 0;
   int32_t after = 0;
+};
+
+struct ZonePeriod {
+  bool Contains(int64_t micros) const noexcept {
+    return micros >= begin && micros < end;
+  }
+
+  int64_t begin = 0;
+  int64_t end = 0;
+  int64_t offset = 0;
 };
 
 struct ZoneOffsets {
@@ -159,6 +170,7 @@ class ZoneLUT {
   static bool MidnightRepeats(const ZoneDay& entry, int64_t local_day);
   ZoneOffsets Offsets(int64_t first, int64_t last) const;
   bool TryCommonOffset(int64_t first, int64_t last, int64_t& offset) const;
+  std::optional<ZonePeriod> PeriodAround(int64_t micros) const;
   bool OriginDaysSupported(int64_t origin_day, int64_t lo_day,
                            int64_t hi_day) const;
 

@@ -20,6 +20,9 @@
 
 #include "server/execution/expression/constant_in_list.hpp"
 
+#include <array>
+#include <span>
+
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -33,29 +36,23 @@ namespace duckdb {
 namespace {
 
 template<typename T>
-bool Execute(const BoundOperatorExpression& expr, Vector& left, idx_t count,
+void Execute(const BoundOperatorExpression& expr, Vector& left, idx_t count,
              Vector& result, bool negate) {
-  std::vector<T> constants;
-  std::vector<std::string> owned;
+  std::array<T, ConstantInList::MAX_CONSTANTS> values;
+  size_t value_count = 0;
   bool has_null = false;
   auto& children = expr.GetChildren();
-  if constexpr (std::is_same_v<T, string_t>) {
-    owned.reserve(children.size());
-  }
+  D_ASSERT(children.size() - 1 <= values.size());
   for (idx_t i = 1; i < children.size(); i++) {
     auto& value = downCast<BoundConstantExpression>(*children[i]).GetValue();
     if (value.IsNull()) {
       has_null = true;
-      continue;
-    }
-    if constexpr (std::is_same_v<T, string_t>) {
-      owned.push_back(StringValue::Get(value));
-      constants.push_back(string_t(owned.back()));
     } else {
-      constants.push_back(value.GetValueUnsafe<T>());
+      values[value_count++] = value.GetValueUnsafe<T>();
     }
   }
-  auto found = [&](const T& value) {
+  const auto constants = std::span{values}.first(value_count);
+  auto found = [constants](const T& value) {
     bool match = false;
     for (const auto& constant : constants) {
       match |= Equals::Operation<T>(value, constant);
@@ -66,16 +63,16 @@ bool Execute(const BoundOperatorExpression& expr, Vector& left, idx_t count,
     result.SetVectorType(VectorType::CONSTANT_VECTOR);
     if (ConstantVector::IsNull(left)) {
       ConstantVector::SetNull(result, count_t(count));
-      return true;
+      return;
     }
     const bool match = found(ConstantVector::GetData<T>(left)[0]);
     if (!match && has_null) {
       ConstantVector::SetNull(result, count_t(count));
-      return true;
+      return;
     }
     ConstantVector::SetNull(result, false);
     ConstantVector::GetData<bool>(result)[0] = match != negate;
-    return true;
+    return;
   }
   UnifiedVectorFormat format;
   left.ToUnifiedFormat(format);
@@ -94,7 +91,6 @@ bool Execute(const BoundOperatorExpression& expr, Vector& left, idx_t count,
     }
     writer.WriteValue(match != negate);
   }
-  return true;
 }
 
 using ListTypes = NumericTypes::With<bool, string_t>;
@@ -123,10 +119,11 @@ bool ConstantInList::TryExecute(const BoundOperatorExpression& expr,
   }
   const bool negate =
     expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN;
-  return irs::Resolve<ListTypes>(
-    type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
-      return Execute<T>(expr, left, count, result, negate);
-    });
+  irs::Resolve<ListTypes>(type.InternalType(),
+                          [&]<typename T> IRS_FORCE_INLINE {
+                            Execute<T>(expr, left, count, result, negate);
+                          });
+  return true;
 }
 
 }  // namespace duckdb

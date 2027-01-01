@@ -39,11 +39,6 @@ struct TextTreeRendererConfig {
   //! When set, operator names are rendered raw/upper-case (e.g. HASH_JOIN)
   //! instead of title-cased (Hash Join)
   bool upper_case_operators = true;
-  //! When set, all non-deterministic profiling values (per-operator timing and
-  //! timing details, and the Summary's total time / data read / data written)
-  //! are rendered as zero. Used so EXPLAIN ANALYZE output is byte-stable in
-  //! tests.
-  bool deterministic = false;
 };
 
 class TextTreeRenderer : public TreeRenderer {

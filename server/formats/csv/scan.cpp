@@ -482,7 +482,7 @@ std::string CastMessage(const char* value, idx_t size, std::string_view type) {
 bool CsvDecodesDirectly(const LogicalType& type) {
   return type.id() == LogicalTypeId::BIGNUM ||
          type.id() == LogicalTypeId::VARCHAR ||
-         ParsesTextDirectly(type, '\0', true);
+         ParsesTextDirectly(type, '\0', false);
 }
 
 string_t CsvRemoveEscape(const char* value, idx_t size, char escape, char quote,
@@ -558,15 +558,19 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
 
   date_format =
     options.dialect_options.date_format.at(LogicalTypeId::DATE).GetValue();
-  timestamp_format =
-    options.dialect_options.date_format.at(LogicalTypeId::TIMESTAMP).GetValue();
+  const auto& timestamps =
+    options.dialect_options.date_format.at(LogicalTypeId::TIMESTAMP);
+  timestamp_format = timestamps.GetValue();
+  if (timestamps.IsSetByUser()) {
+    stated_timestamp_format = timestamp_format;
+  }
   decimal_separator = options.decimal_separator[0];
   const auto has_format = [&](const LogicalType& type) {
     if (type.id() == LogicalTypeId::DATE) {
       return !date_format.Empty();
     }
     if (type.IsTimestamp()) {
-      return !timestamp_format.Empty();
+      return !TimestampFormat(type).Empty();
     }
     return type.IsNumeric() &&
            (options.thousands_separator != '\0' || decimal_separator != '.');
@@ -889,6 +893,13 @@ void CsvScan::Prepare() {
   fused_casts = global.copy && global.lean_batches;
   decoders.resize(global.columns.size());
   parse_slots.resize(global.columns.size());
+  if (absl::c_any_of(global.columns, [](const CsvScanColumn& column) {
+        const auto id = column.parse_type.id();
+        return id == LogicalTypeId::TIMESTAMP_TZ ||
+               id == LogicalTypeId::TIMESTAMP_TZ_NS;
+      })) {
+    zoned.emplace(global.context);
+  }
   type_map_t<idx_t> type_decoder;
   std::vector<bool> type_shares_text;
   for (idx_t i = 0; i < global.columns.size(); i++) {
@@ -1321,12 +1332,12 @@ CsvRowError CsvScan::CastFailure(const CsvScanColumn& column, idx_t position,
     .position = position,
   };
   if (global.copy) {
-    error.message = absl::StrCat("invalid input syntax for type ",
-                                 irs::pg::TypeName(global.context, column.type),
-                                 ": \"", value, "\"");
-    error.errcode = column.type.IsTemporal()
-                      ? ERRCODE_INVALID_DATETIME_FORMAT
-                      : ERRCODE_INVALID_TEXT_REPRESENTATION;
+    auto invalid = irs::pg::InvalidSyntax(
+      irs::pg::TypeName(global.context, column.type), value,
+      column.type.IsTemporal() ? ERRCODE_INVALID_DATETIME_FORMAT
+                               : ERRCODE_INVALID_TEXT_REPRESENTATION);
+    error.message = std::move(invalid.errmsg);
+    error.errcode = invalid.errcode;
     error.value = CopyPrintout(value);
     error.has_value = true;
   } else if (!global.ignore_errors) {
@@ -1435,6 +1446,17 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
                     position, vector, target, error);
 }
 
+ValueParseContext CsvScan::ParseContext(const LogicalType& type,
+                                        const char* limit) {
+  return {
+    .date_format = &global.date_format,
+    .timestamp_format = &global.TimestampFormat(type),
+    .limit = limit,
+    .separator = global.decimal_separator,
+    .zoned = zoned ? &*zoned : nullptr,
+  };
+}
+
 bool CsvScan::ParseField(const CsvScanColumn& column, const char* value,
                          idx_t size, bool owned, bool known_valid,
                          idx_t position, Vector& vector, idx_t row,
@@ -1455,11 +1477,9 @@ bool CsvScan::ParseField(const CsvScanColumn& column, const char* value,
       string_t(value, NumericCast<uint32_t>(size)), vector,
       FlatVector::GetDataMutable<string_t>(vector)[row]);
   } else if (parse_id != LogicalTypeId::VARCHAR) {
-    const ValueParseContext context{&global.date_format,
-                                    &global.timestamp_format, value + size,
-                                    global.decimal_separator};
     success = WithValueParser<TextForm::DuckDB>(
-      column.parse_type, context, [&](auto parsed, auto parse) {
+      column.parse_type, ParseContext(column.parse_type, value + size),
+      [&](auto parsed, auto parse) {
         using T = decltype(parsed)::type;
         return parse(value, size, FlatVector::GetDataMutable<T>(vector)[row]);
       });
@@ -2006,11 +2026,10 @@ void CsvScan::DecodeLeanColumn(idx_t column_idx, idx_t first, idx_t count,
     static constexpr idx_t NUMBER_BYTES = 64;
     char digits[NUMBER_BYTES + sizeof(uint64_t)] = {};
     const char separator = options.thousands_separator;
-    const ValueParseContext context{
-      &global.date_format, &global.timestamp_format, digits + sizeof(digits),
-      global.decimal_separator};
     WithValueParser<TextForm::DuckDB>(
-      column.parse_type, context, [&](auto parsed, auto parse) {
+      column.parse_type,
+      ParseContext(column.parse_type, digits + sizeof(digits)),
+      [&](auto parsed, auto parse) {
         using T = decltype(parsed)::type;
         const auto stripped = [&](const char* value, idx_t size, T& out) {
           if (size > NUMBER_BYTES) {
@@ -2041,11 +2060,9 @@ void CsvScan::DecodeLeanColumn(idx_t column_idx, idx_t first, idx_t count,
       retry.push_back(i);
     }
   } else {
-    const ValueParseContext context{&global.date_format,
-                                    &global.timestamp_format, source.limit,
-                                    global.decimal_separator};
     WithValueParser<TextForm::DuckDB>(
-      column.parse_type, context, [&](auto parsed, auto parse) {
+      column.parse_type, ParseContext(column.parse_type, source.limit),
+      [&](auto parsed, auto parse) {
         using T = decltype(parsed)::type;
         LeanValues<T>(source, count, force, vector, parse, retry);
         return true;

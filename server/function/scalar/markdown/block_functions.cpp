@@ -16,6 +16,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -29,6 +30,7 @@
 #include "server/formats/markdown/vector_writer.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/markdown/block_vocabulary.hpp"
+#include "server/function/scalar/string/roman.hpp"
 
 namespace duckdb {
 
@@ -648,8 +650,10 @@ std::string_view OwnTextToMarkdown(const MdBlockView& block, bool line_start,
       markdown_utils::IsPlainMarkdown(block.content, is_text && line_start)) {
     return block.content;
   }
-  escaped =
-    markdown_utils::EscapeMarkdownText(block.content, is_text && line_start);
+  escaped = block.element_type == Vocab::INLINE_IMAGE
+              ? markdown_utils::EscapeMarkdownLabel(block.content)
+              : markdown_utils::EscapeMarkdownText(block.content,
+                                                   is_text && line_start);
   return escaped;
 }
 
@@ -934,6 +938,11 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
       markdown_utils::RestoreTableFormatting(
         GetAttribute(attributes, markdown_utils::kTableMarkdown), headers, rows,
         alignments);
+      if (const auto alignment =
+            GetAttribute(attributes, markdown_utils::kTableAlignment);
+          !alignment.empty()) {
+        alignments = absl::StrSplit(alignment, ',');
+      }
       absl::StrAppend(
         &out, markdown_utils::TableToMarkdown(headers, rows, alignments), "\n");
     } else {
@@ -955,8 +964,8 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
   } else if (element_type == Vocab::TYPE_IMAGE) {
     // Image: ![alt](src "title")
     // Fall back to content as alt text if alt attribute is empty
-    const auto alt = markdown_utils::EscapeMarkdownText(
-      GetAttribute(attributes, "alt"), /*line_start=*/false);
+    const auto alt =
+      markdown_utils::EscapeMarkdownLabel(GetAttribute(attributes, "alt"));
     markdown_utils::AppendImage(
       out, alt.empty() ? content : std::string_view(alt),
       GetAttribute(attributes, "src"), GetAttribute(attributes, "title"));
@@ -1204,23 +1213,6 @@ static std::string_view GetAttributeOf(const MdBlockView& block
 
 // Ordered-list markers. Pandoc carries the style and delimiter separately from
 // the number, so a list starting at iii) round-trips as iii) rather than 3.
-static std::string RomanNumeral(int n, bool upper) {
-  static constexpr int values[] = {1000, 900, 500, 400, 100, 90, 50,
-                                   40,   10,  9,   5,   4,   1};
-  static const char* lower[] = {"m",  "cm", "d",  "cd", "c",  "xc", "l",
-                                "xl", "x",  "ix", "v",  "iv", "i"};
-  static const char* upper_s[] = {"M",  "CM", "D",  "CD", "C",  "XC", "L",
-                                  "XL", "X",  "IX", "V",  "IV", "I"};
-  std::string out;
-  for (size_t i = 0; i < 13 && n > 0; i++) {
-    while (n >= values[i]) {
-      out += upper ? upper_s[i] : lower[i];
-      n -= values[i];
-    }
-  }
-  return out;
-}
-
 static std::string AlphaNumeral(int n, bool upper) {
   std::string out;
   while (n > 0) {
@@ -1236,9 +1228,10 @@ static std::string FormatListMarker(int number, std::string_view style,
   const std::string_view suffix = delimiter == ')' ? ") " : ". ";
   const int counted = std::max(number, 1);
   if (style == "LowerRoman") {
-    return absl::StrCat(RomanNumeral(counted, false), suffix);
+    return absl::StrCat(absl::AsciiStrToLower(irs::RomanNumeral(counted)),
+                        suffix);
   } else if (style == "UpperRoman") {
-    return absl::StrCat(RomanNumeral(counted, true), suffix);
+    return absl::StrCat(irs::RomanNumeral(counted), suffix);
   } else if (style == "LowerAlpha") {
     return absl::StrCat(AlphaNumeral(counted, false), suffix);
   } else if (style == "UpperAlpha") {
@@ -2235,8 +2228,7 @@ static void RegisterParseMarkdownToMdBlocks(BuiltinFunctions& loader) {
           continue;
         }
         const auto blocks = markdown_utils::ParseBlocks(texts[idx].AsView());
-        const auto offset =
-          markdown_writer::WriteList(result, i, blocks.size());
+        const auto offset = ListVector::AppendList(result, i, blocks.size());
         auto& fields =
           StructVector::GetEntries(ListVector::GetChildMutable(result));
         for (idx_t b = 0; b < blocks.size(); b++) {

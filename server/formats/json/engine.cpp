@@ -21,6 +21,7 @@
 #include "server/formats/json/engine.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
@@ -32,16 +33,19 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/comparison_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/bits/csv_simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/map.hpp"
@@ -241,8 +245,14 @@ bool PathOf(const Expression& expr, std::vector<std::string>& path,
     if (!PathOf(*children[0], path, text) || text) {
       return false;
     }
-    path.push_back(StringValue::Get(*key));
-    return true;
+    const auto& field = StringValue::Get(*key);
+    path.push_back(field);
+    return absl::c_count_if(
+             StructType::GetChildTypes(children[0]->GetReturnType()),
+             [&](const auto& child) {
+               return absl::EqualsIgnoreCase(child.first.GetIdentifierName(),
+                                             field);
+             }) == 1;
   }
   const bool is_member = name == "json_extract_path_text";
   if (!is_member && name != "json_extract_string" && name != "->>") {
@@ -443,20 +453,9 @@ bool CompareLeaf(const T& leaf, const JsonPathPredicate& predicate) {
     return false;
   }
   const T value = LeafConstant<T>(predicate, 0);
-  switch (predicate.compare) {
-    case ExpressionType::COMPARE_EQUAL:
-      return Equals::Operation(leaf, value);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return NotEquals::Operation(leaf, value);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return LessThan::Operation(leaf, value);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return LessThanEquals::Operation(leaf, value);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return GreaterThan::Operation(leaf, value);
-    default:
-      return GreaterThanEquals::Operation(leaf, value);
-  }
+  return irs::Resolve<ValueComparisons>(
+    predicate.compare,
+    [&]<typename OP> IRS_FORCE_INLINE { return OP::Operation(leaf, value); });
 }
 
 std::optional<bool> FollowsBrokenLine(const char* data, idx_t size,
@@ -644,14 +643,27 @@ void JsonScanGlobal::PlanDirect() {
   }
   key_names.resize(column_count);
   for (idx_t i = 0; i < column_count; i++) {
+    const auto position = columns.column_indices[i].GetPrimaryIndex();
     if (features) {
       const auto& feature = columns.feature_columns[i];
       key_names[i] = feature.key;
-      (feature.from_properties ? property_keys : keys).Add(feature.key, i);
+      (feature.from_properties ? property_keys : keys)
+        .Add(feature.key, position, i);
       has_properties = has_properties || feature.from_properties;
     } else {
       key_names[i] = columns.names[i];
-      keys.Add(columns.names[i], i);
+      keys.Add(columns.names[i], position, i);
+    }
+  }
+  if (bind.names_differ_only_in_case) {
+    for (idx_t i = 0; i < bind.key_names.size(); i++) {
+      if (features) {
+        const auto& feature = bind.feature_columns[i];
+        (feature.from_properties ? property_keys : keys)
+          .AddUnread(feature.key, i);
+      } else {
+        keys.AddUnread(bind.key_names[i], i);
+      }
     }
   }
   walked.assign(column_count, false);
@@ -678,6 +690,7 @@ void JsonScanGlobal::PlanDirect() {
   }
   JsonPlanOptions plan;
   plan.rendering = options.rendering != ValueRendering::NATIVE;
+  plan.names_differ_only_in_case = bind.names_differ_only_in_case;
   plan.date_format_map = columns.transform_options.date_format_map;
   const optional_ptr<const JSONStructureNode> sampled =
     plan.date_format_map ? plan.date_format_map->sampled.get() : nullptr;

@@ -69,14 +69,7 @@ static uint32_t PrefixedIntegerDigitBits(std::string_view text) {
   }
 }
 
-static bool IsIntegerText(std::string_view text) {
-  absl::ConsumePrefix(&text, "-");
-  if (text.empty()) {
-    return false;
-  }
-  if (PrefixedIntegerDigitBits(text) != 0) {
-    return Tokenizer::PrefixedIntegerLength(text) == text.size();
-  }
+static bool IsDigits(std::string_view text) {
   char last = '_';
   for (const char c : text) {
     if (c == '_' ? last == '_' : !absl::ascii_isdigit(c)) {
@@ -85,6 +78,17 @@ static bool IsIntegerText(std::string_view text) {
     last = c;
   }
   return last != '_';
+}
+
+static bool IsIntegerText(std::string_view text) {
+  absl::ConsumePrefix(&text, "-");
+  if (text.empty()) {
+    return false;
+  }
+  if (PrefixedIntegerDigitBits(text) != 0) {
+    return Tokenizer::PrefixedIntegerLength(text) == text.size();
+  }
+  return IsDigits(text);
 }
 
 static inline const char* ReadPrefixedInteger(const char* pos, const char* end,
@@ -315,12 +319,26 @@ static bool IsDigitOrSeparator(char c) {
 }
 
 static bool IsNumericText(std::string_view text) {
-  return absl::c_any_of(text, absl::ascii_isdigit) &&
-         absl::c_any_of(text, IsNumericMark) &&
-         absl::c_all_of(text, [](char c) {
-           return IsDigitOrSeparator(c) || IsNumericMark(c) || c == '-' ||
-                  c == '+';
-         });
+  absl::ConsumePrefix(&text, "-");
+  const auto number = text.substr(0, text.find_first_of("eE"));
+  const auto whole = number.substr(0, number.find('.'));
+  auto fraction = number.substr(whole.size());
+  auto exponent = text.substr(number.size());
+  if (fraction.empty() && exponent.empty()) {
+    return false;
+  }
+  absl::ConsumePrefix(&fraction, ".");
+  if (!exponent.empty()) {
+    exponent.remove_prefix(1);
+    if (!absl::ConsumePrefix(&exponent, "-")) {
+      absl::ConsumePrefix(&exponent, "+");
+    }
+    if (!IsDigits(exponent)) {
+      return false;
+    }
+  }
+  return (whole.empty() ? !fraction.empty() : IsDigits(whole)) &&
+         (fraction.empty() || IsDigits(fraction));
 }
 
 Literal Literal::SpelledNumber(std::string_view text, idx_t pos,

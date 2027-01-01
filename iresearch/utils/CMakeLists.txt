@@ -12,6 +12,7 @@ target_sources(
         automaton/regexp_acceptor.cpp
         automaton/regexp_ngram.cpp
         automaton/regexp_pattern.cpp
+        automaton/row_arena.cpp
         automaton/wildcard_pattern.cpp
         error/sql_exception.cpp
         system/cgroup.cpp

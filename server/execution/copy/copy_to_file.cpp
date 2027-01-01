@@ -442,12 +442,7 @@ class CopyToFileGlobalState : public GlobalSinkState {
     optional_ptr<const std::vector<Value>> partition_values = nullptr)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   PendingFileStateOpen CreateFileStateOpenLocked(
-    FileStateHandle& file_state, std::string output_path = std::string(),
-    optional_ptr<const std::vector<Value>> partition_values = nullptr)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  PendingFileStateOpen CreatePartitionFileStateOpenLocked(
-    FileStateHandle& file_state, std::string output_path,
-    optional_ptr<const std::vector<Value>> partition_values)
+    FileStateHandle& file_state, PendingFileState pending_file_state)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   std::unique_ptr<GlobalFileState> InitializeFileState(
     PendingFileState pending_file_state) ABSL_LOCKS_EXCLUDED(lock);
@@ -493,6 +488,7 @@ class CopyToFileGlobalState : public GlobalSinkState {
   std::atomic<bool> initialized;
   const PhysicalCopyToFile& op;
   ClientContext& context;
+  const CopyOutputFile output_file;
   //! Destroy after file states so their handles close before cleanup.
   CopyOutputLifecycle output_lifecycle;
 
@@ -2277,7 +2273,7 @@ PartitionedCopyHashGroup::TryNextBatchTask() {
                                 row_index);
     }
 
-    if (found_next_partition || batch_analyzer.MeetsFlushCriteria()) {
+    if (found_next_partition || partitioned_copy.op.EndsBatch(batch_analyzer)) {
       break;  // Move to the next partition or batch
     }
   }
@@ -2878,8 +2874,9 @@ PartitionedCopy::PartitionedCopy(const PhysicalCopyToFile& op_p,
                                                    op.partition_columns.end());
   for (idx_t col_idx = 0; col_idx < op.expected_types.size(); col_idx++) {
     raw_columns.push_back(col_idx);
-    if (op.write_partition_columns ||
-        part_col_set.find(col_idx) == part_col_set.end()) {
+    if (col_idx < op.names.size() &&
+        (op.write_partition_columns ||
+         part_col_set.find(col_idx) == part_col_set.end())) {
       write_columns.push_back(col_idx);
       write_types.push_back(op.expected_types[col_idx]);
     }
@@ -3481,10 +3478,12 @@ std::optional<PartitionFileRequest> PartitionFileRequestBuilder::Build() {
   auto& fs = FileSystem::GetFileSystem(context);
   auto full_path = op.filename_pattern.CreateFilename(
     fs, directory.path, op.file_extension, reservation.offset);
+  auto pending_file_state =
+    partitioned_copy.copy_gstate.output_files.ReserveFile(std::move(full_path),
+                                                          values);
   auto pending_file_state_open =
-    partitioned_copy.copy_gstate.CreatePartitionFileStateOpenLocked(
-      file_state, std::move(full_path), values);
-  D_ASSERT(pending_file_state_open);
+    partitioned_copy.copy_gstate.CreateFileStateOpenLocked(
+      file_state, std::move(pending_file_state));
 
   PartitionFileOpenRequest open_request(std::move(pending_file_state_open),
                                         std::move(directory),
@@ -3633,7 +3632,7 @@ void PartitionedCopy::FlushDelayedPartitionRun(
         batch->Append(append_state, slice);
         const CopyFunctionBatchAnalyzer batch_analyzer(*batch, op.batch_size,
                                                        op.batch_size_bytes);
-        if (batch_analyzer.MeetsFlushCriteria()) {
+        if (op.EndsBatch(batch_analyzer)) {
           flush_batch();
         }
       }
@@ -3820,6 +3819,7 @@ CopyToFileGlobalState::CopyToFileGlobalState(const PhysicalCopyToFile& op_p,
   : initialized(false),
     op(op_p),
     context(context_p),
+    output_file(context_p, op.file_path, op.temp_file),
     output_lifecycle(context_p),
     prepare_global_state(nullptr),
     create_file_state_fun([&](FileStateHandle& file_state) ABSL_LOCKS_EXCLUDED(
@@ -3841,7 +3841,7 @@ void CopyToFileGlobalState::Initialize() {
   if (initialized) {
     return;
   }
-  RequestFileState(global_state, op.file_path);
+  RequestFileState(global_state, output_file.Path());
   initialized = true;
 }
 
@@ -3953,28 +3953,10 @@ void CopyToFileGlobalState::RegisterPrepareGlobalStateLocked(
 }
 
 PendingFileStateOpen CopyToFileGlobalState::CreateFileStateOpenLocked(
-  FileStateHandle& file_state, std::string output_path,
-  optional_ptr<const std::vector<Value>> partition_values) {
-  if (file_state.HasFileState()) {
-    return PendingFileStateOpen();
-  }
+  FileStateHandle& file_state, PendingFileState pending_file_state) {
+  D_ASSERT(!file_state.HasFileState());
   PendingFileStateOpen result;
-  result.pending_file_state =
-    PrepareFileStateLocked(std::move(output_path), partition_values);
-  result.open_job = std::make_shared<FileStateOpenJob>();
-  file_state.open_job = result.open_job;
-  return result;
-}
-
-PendingFileStateOpen CopyToFileGlobalState::CreatePartitionFileStateOpenLocked(
-  FileStateHandle& file_state, std::string output_path,
-  optional_ptr<const std::vector<Value>> partition_values) {
-  if (file_state.HasFileState()) {
-    return PendingFileStateOpen();
-  }
-  PendingFileStateOpen result;
-  result.pending_file_state =
-    output_files.ReserveFile(std::move(output_path), partition_values);
+  result.pending_file_state = std::move(pending_file_state);
   result.open_job = std::make_shared<FileStateOpenJob>();
   file_state.open_job = result.open_job;
   return result;
@@ -4055,12 +4037,14 @@ void CopyToFileGlobalState::RequestFileState(
   PendingFileStateOpen pending_file_state_open;
   {
     absl::MutexLock guard(lock);
+    if (file_state.HasFileState()) {
+      return;
+    }
     pending_file_state_open = CreateFileStateOpenLocked(
-      file_state, std::move(output_path), partition_values);
+      file_state,
+      PrepareFileStateLocked(std::move(output_path), partition_values));
   }
-  if (pending_file_state_open) {
-    ScheduleFileStateOpen(std::move(pending_file_state_open));
-  }
+  ScheduleFileStateOpen(std::move(pending_file_state_open));
 }
 
 GlobalFileState& CopyToFileGlobalState::EnsureFileStateReady(
@@ -4234,28 +4218,6 @@ std::string PhysicalCopyToFile::GetTrimmedPath(ClientContext& context,
     0, file_path.find_last_not_of(fs.PathSeparator(file_path)) + 1);
 }
 
-void PhysicalCopyToFile::MoveTmpFile(ClientContext& context,
-                                     const std::string& tmp_file_path) {
-  auto& fs = FileSystem::GetFileSystem(context);
-  auto file_path = GetNonTmpFile(context, tmp_file_path);
-  fs.MoveFile(tmp_file_path, file_path);
-}
-
-std::string PhysicalCopyToFile::GetNonTmpFile(
-  ClientContext& context, const std::string& tmp_file_path) {
-  auto& fs = FileSystem::GetFileSystem(context);
-
-  auto path = StringUtil::GetFilePath(tmp_file_path);
-  auto base = StringUtil::GetFileName(tmp_file_path);
-
-  auto prefix = base.find("tmp_");
-  if (prefix == 0) {
-    base = base.substr(4);
-  }
-
-  return fs.JoinPath(path, base);
-}
-
 void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
                                           CopyToFileInfo& info) {
   auto& file_stats = *info.file_stats;
@@ -4283,6 +4245,16 @@ void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
   chunk.data[6].Append(Value::MAP(LogicalType::VARCHAR, LogicalType::VARIANT(),
                                   std::move(extra_keys),
                                   std::move(extra_values)));
+}
+
+bool PhysicalCopyToFile::EndsBatch(
+  const CopyFunctionBatchAnalyzer& batch) const {
+  static constexpr idx_t kBatchesPerFile = 16;
+  return batch.MeetsFlushCriteria() ||
+         (function.batch_content == CopyBatchContent::ROWS &&
+          file_size_bytes.IsValid() &&
+          batch.current_batch_size_bytes >=
+            file_size_bytes.GetIndex() / kBatchesPerFile);
 }
 
 bool PhysicalCopyToFile::DirectSink() const {
@@ -4342,8 +4314,8 @@ std::unique_ptr<GlobalSinkState> PhysicalCopyToFile::GetGlobalSinkState(
   }
 
   auto state = std::make_unique<CopyToFileGlobalState>(*this, context);
-  state->output_gate =
-    sdb::ConnectionContext::Get(context).GetCopyOutputGate(file_path);
+  state->output_gate = sdb::ConnectionContext::Get(context).GetCopyOutputGate(
+    state->output_file.Path());
   if (write_empty_file) {
     // if we are writing the file also if it is empty - initialize now
     state->Initialize();
@@ -4423,7 +4395,7 @@ SinkResultType PhysicalCopyToFile::Sink(ExecutionContext& context,
     lstate.batch->Append(lstate.batch_append_state, slice);
     const CopyFunctionBatchAnalyzer batch_analyzer(*lstate.batch, batch_size,
                                                    batch_size_bytes);
-    if (batch_analyzer.MeetsFlushCriteria()) {
+    if (EndsBatch(batch_analyzer)) {
       lstate.batch_append_state.current_chunk_state.handles.clear();
       PrepareAndFlushBatch(context.client, gstate, file_state,
                            gstate.create_file_state_fun,
@@ -4448,8 +4420,7 @@ static std::unique_ptr<ColumnDataCollection> TopUpBatch(
   while (source.Scan(scan_state, chunk)) {
     idx_t offset = 0;
     while (offset < chunk.size()) {
-      if (!CopyFunctionBatchAnalyzer(batch, op.batch_size, op.batch_size_bytes)
-             .MeetsFlushCriteria()) {
+      if (!op.EndsBatch({batch, op.batch_size, op.batch_size_bytes})) {
         batch.Append(batch_append, slicer.Slice(chunk, offset, batch));
         continue;
       }
@@ -4515,7 +4486,7 @@ SinkCombineResultType PhysicalCopyToFile::Combine(
         gstate.last_batch->SizeInBytes() + lstate.batch->SizeInBytes();
       const CopyFunctionBatchAnalyzer batch_analyzer(
         count, size_in_bytes, batch_size, batch_size_bytes);
-      if (batch_analyzer.MeetsFlushCriteria()) {
+      if (EndsBatch(batch_analyzer)) {
         auto& small = lstate.batch->Count() < gstate.last_batch->Count()
                         ? lstate.batch
                         : gstate.last_batch;
@@ -4581,12 +4552,11 @@ SinkFinalizeType PhysicalCopyToFile::Finalize(
   gstate.TryFinalizeOwnedFileState();
   gstate.WaitForLifecycleTasks();
 
-  if (use_tmp_file) {
-    D_ASSERT(!per_thread_output);
-    D_ASSERT(!partition_output);
-    D_ASSERT(!file_size_bytes.IsValid());
-    D_ASSERT(!Rotate());
-    MoveTmpFile(context, file_path);
+  if (gstate.initialized) {
+    gstate.output_file.MoveToTarget();
+    for (const auto& file : gstate.output_files.GetWrittenFiles()) {
+      file->file_path = file_path;
+    }
   }
   gstate.MarkSuccessful();
 
@@ -4718,10 +4688,6 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
     for (idx_t i = 0; i < count; i++) {
       auto& file_entry =
         gstate.output_files.GetWrittenFile(source_state.offset + i);
-      if (use_tmp_file) {
-        file_entry.file_path =
-          GetNonTmpFile(context.client, file_entry.file_path);
-      }
       ReturnStatistics(chunk, file_entry);
     }
     source_state.offset += count;
@@ -4740,12 +4706,7 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
         Value::BIGINT(NumericCast<int64_t>(gstate.rows_copied.load())));
       std::vector<Value> file_name_list;
       for (auto& file_info : gstate.output_files.GetWrittenFiles()) {
-        if (use_tmp_file) {
-          file_name_list.emplace_back(
-            GetNonTmpFile(context.client, file_info->file_path));
-        } else {
-          file_name_list.emplace_back(file_info->file_path);
-        }
+        file_name_list.emplace_back(file_info->file_path);
       }
       chunk.data[1].Append(
         Value::LIST(LogicalType::VARCHAR, std::move(file_name_list)));

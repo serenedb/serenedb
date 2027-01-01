@@ -25,6 +25,7 @@
 #include "server/formats/csv/sniffer/schema_discovery.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/formats/multi_file/reader.hpp"
+#include "server/formats/multi_file/single_file.hpp"
 #include "server/formats/multi_file/states.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/formats/rows/input.hpp"
@@ -40,8 +41,6 @@ struct ReadSingleCSVFileData : public ReadCSVData {
   //! The names/types this file is read with
   std::vector<Identifier> csv_names;
   std::vector<LogicalType> csv_types;
-
-  bool SupportStatementCache() const override { return false; }
 };
 
 struct ReadSingleCSVFileGlobalState : public GlobalTableFunctionState {
@@ -64,6 +63,7 @@ struct ReadSingleCSVFileGlobalState : public GlobalTableFunctionState {
   optional_ptr<const MultiFileList> files;
   std::shared_ptr<CSVFileScan> file_scan;
   std::unique_ptr<CsvScanGlobal> scan;
+  ScanProjection projection;
   mutable absl::Mutex lock;
   bool finished = false;
   idx_t max_threads = 1;
@@ -74,6 +74,7 @@ struct ReadSingleCSVFileLocalState : public LocalTableFunctionState {
   bool scanning = false;
   idx_t range = 0;
   std::unique_ptr<CsvScan> scan;
+  DataChunk scanned;
 };
 
 static void VerifyColumnOptions(const CSVReaderOptions& options,
@@ -473,6 +474,9 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(
   result->scan =
     std::make_unique<CsvScanGlobal>(context, file_scan, input.filters);
   result->max_threads = result->scan->MaxThreads();
+  if (input.CanRemoveFilterColumns()) {
+    result->projection = ScanProjection(input, csv_data.csv_types);
+  }
   return std::move(result);
 }
 
@@ -484,6 +488,7 @@ static std::unique_ptr<LocalTableFunctionState> ReadSingleCSVFileInitLocal(
   if (gstate.scan) {
     result->scan = std::make_unique<CsvScan>(*gstate.scan);
   }
+  gstate.projection.InitializeScanned(context.client, result->scanned);
   return std::move(result);
 }
 
@@ -592,6 +597,7 @@ static void ReadSingleCSVFileFunction(ClientContext& context,
                                       DataChunk& output) {
   auto& gstate = downCast<ReadSingleCSVFileGlobalState>(*input.global_state);
   auto& lstate = downCast<ReadSingleCSVFileLocalState>(*input.local_state);
+  auto& target = gstate.projection.Target(lstate.scanned, output);
   while (true) {
     if (!lstate.scanning) {
       if (lstate.claimed_externally) {
@@ -606,9 +612,12 @@ static void ReadSingleCSVFileFunction(ClientContext& context,
     }
     lstate.scan->UseFilterOrder(input.filter_order);
     const bool file_done =
-      lstate.scan->Scan(output, STANDARD_VECTOR_SIZE, input);
-    if (output.size() != 0 ||
-        input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
+      lstate.scan->Scan(target, STANDARD_VECTOR_SIZE, input);
+    if (target.size() != 0) {
+      gstate.projection.Emit(target, output);
+      return;
+    }
+    if (input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
       return;
     }
     lstate.scanning = false;

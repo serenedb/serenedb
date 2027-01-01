@@ -104,7 +104,8 @@ static bool PushdownJoinFilterExpressionInternal(const Expression& expr,
       !(allow_struct && StructType::IsStruct(return_type))) {
     return false;
   }
-  if (return_type.id() == LogicalTypeId::INTERVAL || expr.IsVolatile()) {
+  if (return_type.id() == LogicalTypeId::INTERVAL ||
+      return_type.id() == LogicalTypeId::TIME_TZ || expr.IsVolatile()) {
     return false;
   }
   switch (expr.GetExpressionClass()) {
@@ -240,18 +241,6 @@ bool JoinFilterPushdownUtil::JoinTypeIsSupported(JoinType join_type) {
   // CanGenerateJoinFilters), but the build side optimizer, which asks this
   // function as well, decides about them on its own
   return DropsUnmatched(join_type, 0) && join_type != JoinType::RIGHT_ANTI;
-}
-
-bool JoinFilterPushdownUtil::IsRangeComparison(ExpressionType comparison) {
-  switch (comparison) {
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return true;
-    default:
-      return false;
-  }
 }
 
 static bool IsSameFilterOfAnyColumn(const JoinFilterPushdownColumn& a,
@@ -394,7 +383,7 @@ static optional_ptr<const Expression> FindBoundedInput(
   const LogicalAggregate& aggr, const JoinFilterPushdownColumn& filter) {
   if (filter.probe_column_index.table_index != aggr.aggregate_index ||
       aggr.expressions.size() != 1 || aggr.grouping_sets.size() > 1 ||
-      !JoinFilterPushdownUtil::IsRangeComparison(filter.comparison)) {
+      !IsOrderingComparison(filter.comparison)) {
     return nullptr;
   }
   const bool has_upper_bound =

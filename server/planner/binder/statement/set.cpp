@@ -16,15 +16,21 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/lookup.hpp"
+#include "server/catalog/transaction.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/statement/set.hpp"
+#include "server/parser/statement/set_constraints.hpp"
 #include "server/parser/tableref/empty.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/expression_binder/constant.hpp"
 #include "server/planner/operator/reset.hpp"
 #include "server/planner/operator/set.hpp"
+#include "server/session/connection_context.hpp"
 #include "server/session/settings/settings.hpp"
+#include "server/storage/writes.hpp"
 
 namespace duckdb {
 
@@ -150,6 +156,36 @@ BoundStatement Binder::Bind(SetStatement& stmt) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Type not implemented for SetType"));
   }
+}
+
+BoundStatement Binder::Bind(SetConstraintsStatement& stmt) {
+  static constexpr std::string_view kStatement = "SET CONSTRAINTS";
+  return BindRun(
+    *this, kStatement,
+    [names = stmt.names, deferred = stmt.deferred,
+     scope = GetRunScope()](ClientContext& context) {
+      PhysicalSet::WarnOutsideTransaction(context, SetScope::LOCAL, kStatement);
+      auto& writes =
+        sdb::ConnectionContext::Get(context).Transaction().Writes();
+      if (names.empty()) {
+        writes.SetAllConstraints(context, deferred);
+        return;
+      }
+      const auto lookup = sdb::catalog::RunLookup(context, scope.get());
+      std::vector<sdb::catalog::Oid> constraints;
+      for (const auto& name : names) {
+        for (const auto* found : lookup.GetConstraints({.name = name})) {
+          if (found->IsDeferrable()) {
+            constraints.push_back(found->oid);
+          } else if (deferred) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+              ERR_MSG("constraint \"", found->name, "\" is not deferrable"));
+          }
+        }
+      }
+      writes.SetConstraints(context, constraints, deferred);
+    });
 }
 
 }  // namespace duckdb

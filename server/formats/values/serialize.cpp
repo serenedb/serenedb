@@ -46,6 +46,7 @@
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -495,23 +496,14 @@ using TimestampTzBinCore =
 using TimestampTzNsBinCore =
   Int64WireCore<duckdb::timestamp_tz_ns_t, TimestampNanosToWire>;
 
+template<typename T>
 struct TimeBinCore {
-  using Value = duckdb::dtime_t;
+  using Value = T;
   static constexpr uint32_t kMaxBytes = 8;
   static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value time) {
-    absl::big_endian::Store64(dst, time.value);
-    return 8;
-  }
-};
-
-struct TimeNsBinCore {
-  using Value = duckdb::dtime_ns_t;
-  static constexpr uint32_t kMaxBytes = 8;
-  static constexpr bool kFixed = true;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value time) {
-    absl::big_endian::Store64(dst, time.value / (duckdb::dtime_ns_t::PRECISION /
-                                                 duckdb::dtime_t::PRECISION));
+    absl::big_endian::Store64(
+      dst, time.value / (T::PRECISION / duckdb::dtime_t::PRECISION));
     return 8;
   }
 };
@@ -571,12 +563,8 @@ struct UuidBinCore {
   static constexpr uint32_t kMaxBytes = 16;
   static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value uuid) {
-    // Binary format: flip top bit back to get original UUID bytes
-    const uint64_t high =
-      static_cast<uint64_t>(uuid.upper) ^ (uint64_t{1} << 63);
-    absl::big_endian::Store64(dst, high);
-    absl::big_endian::Store64(dst + 8, uuid.lower);
-    return 16;
+    duckdb::BaseUUID::ToBlob(uuid, dst);
+    return kMaxBytes;
   }
 };
 
@@ -653,6 +641,17 @@ struct RangeBinCore {
   }
 };
 
+// Streamed: measure the body then backpatch its length.
+template<typename Render>
+IRS_FORCE_INLINE void WriteSized(duckdb::message::Writer& writer,
+                                 Render&& render) {
+  auto* length = writer.Alloc(4);
+  const auto before = writer.Written();
+  render();
+  absl::big_endian::Store32(length,
+                            static_cast<int32_t>(writer.Written() - before));
+}
+
 struct MultirangeBinCore {
   static void Render(SerializationContext& context, const RUVF& vdata,
                      duckdb::idx_t row) {
@@ -661,12 +660,9 @@ struct MultirangeBinCore {
                               static_cast<int32_t>(size));
     const auto& ranges = vdata.children[0];
     for (duckdb::idx_t i = 0; i < size; ++i) {
-      auto* length = context.writer->Alloc(4);
-      const auto before = context.writer->Written();
-      RangeBinCore::Render(context, ranges,
-                           ranges.unified.sel->get_index(offset + i));
-      absl::big_endian::Store32(
-        length, static_cast<int32_t>(context.writer->Written() - before));
+      const auto range = ranges.unified.sel->get_index(offset + i);
+      WriteSized(*context.writer,
+                 [&] { RangeBinCore::Render(context, ranges, range); });
     }
   }
 };
@@ -795,32 +791,21 @@ template<typename Core>
 bool SerializeField(SerializationContext& ctx, const RUVF& v,
                     duckdb::idx_t row) {
   const auto idx = v.unified.sel->get_index(row);
-  const bool valid = v.unified.validity.RowIsValid(idx);
+  if (!v.unified.validity.RowIsValid(idx)) {
+    absl::big_endian::Store32(ctx.writer->Alloc(4), -1);
+    return true;
+  }
   if constexpr (SizedCore<Core>) {
     // One reservation holds the fused [int32 len][body].
-    if (!valid) {
-      absl::big_endian::Store32(ctx.writer->Alloc(4), -1);
-      return true;
-    }
     ctx.writer->Write(4 + Core::kMaxBytes, [&](uint8_t* d) {
       const auto n = SizedRenderer<Core>(ctx, v)(d + 4, idx);
       absl::big_endian::Store32(d, static_cast<int32_t>(n));
       return 4 + n;
     });
-    return false;
   } else {
-    // Streamed: measure the body then backpatch its length.
-    auto* len = ctx.writer->Alloc(4);
-    if (!valid) {
-      absl::big_endian::Store32(len, -1);
-      return true;
-    }
-    const auto before = ctx.writer->Written();
-    RenderStreamed<Core>(ctx, v, idx);
-    absl::big_endian::Store32(
-      len, static_cast<int32_t>(ctx.writer->Written() - before));
-    return false;
+    WriteSized(*ctx.writer, [&] { RenderStreamed<Core>(ctx, v, idx); });
   }
+  return false;
 }
 
 bool SerializeNullColumn(SerializationContext& ctx, const RUVF&,
@@ -1258,9 +1243,10 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
     case DATE:
       return visit.template operator()<DateBinCore, kDate>();
     case TIME:
-      return visit.template operator()<TimeBinCore, kTime>();
+      return visit.template operator()<TimeBinCore<duckdb::dtime_t>, kTime>();
     case TIME_NS:
-      return visit.template operator()<TimeNsBinCore, kTime>();
+      return visit
+        .template operator()<TimeBinCore<duckdb::dtime_ns_t>, kTime>();
     case TIME_TZ:
       return visit.template operator()<TimeTzBinCore, kTimetz>();
     case TIMESTAMP_SEC:
@@ -1746,7 +1732,9 @@ struct EnumRender {
         duckdb::EnumType::GetValuesInsertOrder(data.logical_type))},
       values{duckdb::UnifiedVectorFormat::GetData<Index>(data.unified)} {}
 
-  size_t Size(duckdb::idx_t idx) const { return labels[values[idx]].GetSize(); }
+  uint32_t Size(duckdb::idx_t idx) const {
+    return static_cast<uint32_t>(labels[values[idx]].GetSize());
+  }
   char* Write(duckdb::idx_t idx, char* out) const {
     return Put(out, labels[values[idx]].AsView());
   }
@@ -1883,11 +1871,16 @@ class ExactNode final : public TextNode {
     const auto& render = *self._render;
     const duckdb::VectorRows rows{self._data->unified};
     const auto null_size = static_cast<uint32_t>(self._null_text.size());
+    size_t largest = 0;
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = rows.Index(begin + i);
-      sizes[i] =
-        rows.Valid(idx) ? static_cast<uint32_t>(render.Size(idx)) : null_size;
+      const auto size = rows.Valid(idx) ? render.Size(idx) : null_size;
+      if constexpr (sizeof(size) > sizeof(uint32_t)) {
+        largest = std::max(largest, size);
+      }
+      sizes[i] = static_cast<uint32_t>(size);
     }
+    duckdb::string_t::CheckedSize(largest);
   }
 
   static void Write(const TextColumn& column, duckdb::idx_t begin,
@@ -2531,7 +2524,7 @@ void ChunkSerializer::FieldSize(const duckdb::TextColumn& column,
     auto& field = fields[row];
     field = {mark.chunk, mark.end, writer.Written() - sizeof(int32_t)};
     SkipScratch(field.chunk, field.offset, sizeof(int32_t));
-    sizes[row] = static_cast<uint32_t>(field.size);
+    sizes[row] = duckdb::string_t::CheckedSize(field.size);
     writer.Commit(false);
   }
   context.writer = nullptr;

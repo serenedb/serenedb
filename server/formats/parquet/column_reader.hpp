@@ -15,7 +15,9 @@
 #include <string.h>
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -38,13 +40,13 @@
 #include "parquet_types.h"
 #include "server/formats/parquet/column_schema.hpp"
 #include "server/formats/parquet/crypto.hpp"
-#include "server/formats/parquet/decoder/byte_stream_split.hpp"
-#include "server/formats/parquet/decoder/delta_binary_packed.hpp"
+#include "server/formats/parquet/decoder/buffered.hpp"
 #include "server/formats/parquet/decoder/delta_byte_array.hpp"
 #include "server/formats/parquet/decoder/delta_length_byte_array.hpp"
 #include "server/formats/parquet/decoder/dictionary.hpp"
 #include "server/formats/parquet/decoder/rle.hpp"
 #include "server/formats/parquet/encoding/bss_decoder.hpp"
+#include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include "server/formats/parquet/resizable_buffer.hpp"
 #include "server/formats/parquet/statistics.hpp"
 #include "server/formats/parquet/thrift/tools.hpp"
@@ -55,7 +57,6 @@ namespace duckdb {
 class ParquetReader;
 struct TableFilterState;
 class Allocator;
-class RleBpDecoder;
 class ThriftFileTransport;
 class Vector;
 
@@ -65,17 +66,6 @@ using duckdb_parquet::FieldRepetitionType;
 using duckdb_parquet::PageHeader;
 using duckdb_parquet::SchemaElement;
 using duckdb_parquet::Type;
-
-enum class ColumnEncoding {
-  INVALID,
-  DICTIONARY,
-  DELTA_BINARY_PACKED,
-  RLE,
-  DELTA_LENGTH_BYTE_ARRAY,
-  DELTA_BYTE_ARRAY,
-  BYTE_STREAM_SPLIT,
-  PLAIN,
-};
 
 struct ColumnReaderInput {
  public:
@@ -90,8 +80,8 @@ struct ColumnReaderInput {
 };
 
 class ColumnReader {
-  friend class ByteStreamSplitDecoder;
-  friend class DeltaBinaryPackedDecoder;
+  template<typename DECODER>
+  friend class BufferedDecoder;
   friend class DeltaByteArrayDecoder;
   friend class DeltaLengthByteArrayDecoder;
   friend class DictionaryDecoder;
@@ -139,6 +129,7 @@ class ColumnReader {
   bool AllValuesAreNull() const;
 
   virtual idx_t FileOffset() const;
+  static idx_t ChunkOffset(const ColumnChunk& chunk);
   virtual void GatherColumnChunks(
     irs::containers::FlatHashSet<idx_t>& column_chunks) const;
   virtual idx_t GroupRowsAvailable() { return group_rows_available; }
@@ -397,6 +388,8 @@ class ColumnReader {
 
   bool HasRepeats() const { return MaxRepeat() > 0; }
 
+  void CheckPageOffset(std::string_view page, int64_t offset) const;
+
  protected:
   const ParquetColumnSchema& column_schema;
 
@@ -415,12 +408,14 @@ class ColumnReader {
   void PreparePage(PageHeader& page_hdr);
   void PrepareDataPage(PageHeader& page_hdr);
   void PreparePageV2(PageHeader& page_hdr);
+  void ReadUncompressed(const PageHeader& page_hdr, uint32_t body_size);
+  void ReadCompressed(PageType::type page_type, uint32_t size, data_ptr_t dst,
+                      idx_t dst_size);
   uint32_t PageBodySize(const PageHeader& page_hdr) const;
   uint32_t StoredPageSize(const PageHeader& page_hdr) const;
   void DecompressInternal(CompressionCodec::type codec, const_data_ptr_t src,
                           idx_t src_size, data_ptr_t dst, idx_t dst_size);
   BlockDecompressor decompressor;
-  ColumnEncoding encoding = ColumnEncoding::INVALID;
   const ColumnChunk* chunk = nullptr;
   //! The composite reader this reader is a child of
   //! (struct/list/variant/expression). Null for top-level readers.
@@ -432,15 +427,16 @@ class ColumnReader {
   idx_t chunk_read_offset;
   uint16_t page_ordinal = 0;
 
+  struct DictionaryPage {};
+
   std::shared_ptr<ResizeableBuffer> block;
-  std::unique_ptr<RleBpDecoder> defined_decoder;
-  std::unique_ptr<RleBpDecoder> repeated_decoder;
+  std::optional<RleBpDecoder> defined_decoder;
+  std::optional<RleBpDecoder> repeated_decoder;
   DictionaryDecoder dictionary_decoder;
-  DeltaBinaryPackedDecoder delta_binary_packed_decoder;
-  RLEDecoder rle_decoder;
-  DeltaLengthByteArrayDecoder delta_length_byte_array_decoder;
-  DeltaByteArrayDecoder delta_byte_array_decoder;
-  ByteStreamSplitDecoder byte_stream_split_decoder;
+  std::variant<std::monostate, DictionaryPage, DeltaBinaryPackedDecoder,
+               RLEDecoder, DeltaLengthByteArrayDecoder, DeltaByteArrayDecoder,
+               ByteStreamSplitDecoder>
+    page_decoder;
   bool is_encrypted = false;
   CryptoMetaData aad_crypto_metadata;
 

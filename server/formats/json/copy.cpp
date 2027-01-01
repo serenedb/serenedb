@@ -11,6 +11,8 @@
 
 #include <absl/strings/match.h>
 
+#include <utility>
+
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -237,13 +239,14 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
   // then invoke the CSV writer SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM
   // <source>
 
-  auto source_ref = std::make_unique<SubqueryRef>(
-    std::make_unique<SelectStatement>(std::move(copy_info.select_statement)));
+  auto source = std::move(copy_info.select_statement);
 
   // Build outer: SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM <source_ref>
   copy_info.select_statement = std::make_unique<SelectNode>();
   auto& select_node = downCast<SelectNode>(*copy_info.select_statement);
-  select_node.from_table = std::move(source_ref);
+  select_node.cte_map = std::exchange(source->cte_map, {});
+  select_node.from_table = std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(source)));
 
   auto columns_star = std::make_unique<StarExpression>();
   columns_star->IsColumnsMutable() = true;
@@ -385,44 +388,28 @@ class JSONCopyEncoder final : public CopyRowsEncoder {
 
 struct JSONCopyBindData final : public CopyRowsBindData {
   std::unique_ptr<FunctionData> formats;
-  FileCompressionType compression = FileCompressionType::AUTO_DETECT;
-  std::optional<int64_t> compression_level;
-  std::optional<TextEncoding> encoding;
   bool geojson = false;
   bool array = false;
 
   std::unique_ptr<CopyRowsEncoder> MakeEncoder(
     ClientContext& context) const final {
     return std::make_unique<JSONCopyEncoder>(
-      context, *formats, RowSeparator(),
+      context, *formats, row_separator,
       geojson ? JSONFunctions::WriteGeoJSONCopyRows
               : JSONFunctions::WriteJSONCopyRows);
   }
   void WriteHeader(ClientContext&, message::Buffer& out) const final {
     if (array) {
-      message::Writer writer(out);
-      writer.Write(
-        std::string_view(geojson ? GEOJSON_ARRAY_PREFIX : JSON_ARRAY_PREFIX));
-      writer.Commit(false);
+      message::Append(out, geojson ? GEOJSON_ARRAY_PREFIX : JSON_ARRAY_PREFIX);
     }
   }
   void WriteTrailer(bool rows, message::Buffer& out) const final {
-    if (array || rows) {
-      message::Writer writer(out);
-      writer.Write(std::string_view(
-        !array ? JSON_LINE_SEPARATOR
-               : (geojson ? GEOJSON_ARRAY_SUFFIX : JSON_ARRAY_SUFFIX)));
-      writer.Commit(false);
+    if (array) {
+      message::Append(out, geojson ? GEOJSON_ARRAY_SUFFIX : JSON_ARRAY_SUFFIX);
+    } else if (rows) {
+      message::Append(out, row_separator);
     }
   }
-  FileCompressionType Compression() const final { return compression; }
-  std::optional<int64_t> CompressionLevel() const final {
-    return compression_level;
-  }
-  std::string_view RowSeparator() const final {
-    return array ? JSON_ARRAY_SEPARATOR : JSON_LINE_SEPARATOR;
-  }
-  std::optional<TextEncoding> Encoding() const final { return encoding; }
 };
 
 std::unique_ptr<FunctionData> JSONCopyBindInternal(
@@ -469,6 +456,8 @@ std::unique_ptr<FunctionData> JSONCopyBindInternal(
   result->compression = options.compression;
   result->compression_level = options.compression_level;
   result->encoding = CopyOutputEncoding(options.encoding);
+  result->row_separator =
+    result->array ? JSON_ARRAY_SEPARATOR : JSON_LINE_SEPARATOR;
   if (geojson) {
     result->formats = JSONFunctions::BindGeoJSONCopy(
       context, sql_types[0], geometry_column ? &*geometry_column : nullptr,

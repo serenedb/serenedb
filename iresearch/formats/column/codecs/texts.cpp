@@ -135,16 +135,20 @@ void KeepDictionary(const ReadContext::CacheSlot& slot,
 }
 
 struct OpenedPool final : SegmentScanState {
-  encoding::PieceSearch& SearchFor(std::string_view needle) const {
-    if (!search || search->Needle() != needle) {
-      search.emplace(needle, view);
+  std::shared_ptr<const encoding::NeedleMarks> MarksFor(
+    std::string_view needle) const {
+    for (const auto& known : needles) {
+      if (known->Needle() == needle) {
+        return known;
+      }
     }
-    return *search;
+    return needles.emplace_back(
+      std::make_shared<encoding::NeedleMarks>(needle, view));
   }
 
   duckdb::BufferHandle bytes;
   encoding::PoolView view;
-  mutable std::optional<encoding::PieceSearch> search;
+  mutable std::vector<std::shared_ptr<const encoding::NeedleMarks>> needles;
 };
 
 std::shared_ptr<const OpenedPool> PoolOf(const ColumnSegment& segment) {
@@ -214,9 +218,8 @@ class TextPart final : private encoding::PieceTables {
 
   encoding::Texts& Texts() noexcept { return _texts; }
 
-  const encoding::PieceSearch* SearchFor(std::string_view needle) {
-    auto& search = _pool->SearchFor(needle);
-    return _texts.Searches(search) ? &search : nullptr;
+  std::optional<encoding::PieceSearch> SearchFor(std::string_view needle) {
+    return _texts.SearchFor(_pool->MarksFor(needle));
   }
 
   encoding::NumberCursor<uint32_t>& Codes() noexcept { return *_codes; }
@@ -581,43 +584,33 @@ class EntryLookup final : public duckdb::TextLookup {
   std::array<uint32_t, kPageTexts + 1> _ends;
 };
 
-template<typename Visit>
-void ForEachContaining(TextPart& part, const duckdb::TextNeedle& needle,
-                       Visit&& visit) {
-  auto& texts = part.Texts();
-  ScratchVector<char> bytes;
-  std::array<uint32_t, kPageTexts + 1> ends;
-  encoding::PageSearch::Mask found;
-  const auto* const search = part.SearchFor(needle.text);
-  for (size_t page = 0; page != texts.Pages(); ++page) {
-    if (search && texts.Find(page, *search, found)) {
-      for (size_t word = 0; word != found.size(); ++word) {
-        ForEachSetBit(found[word], [&](uint32_t bit) {
-          visit(page * kPageTexts + 64 * word + bit);
-        });
-      }
-      continue;
+using PageMask = encoding::PageSearch::Mask;
+
+constexpr PageMask FirstTexts(size_t count) noexcept {
+  return {LowBits(std::min<size_t>(count, 64)),
+          LowBits(count - std::min<size_t>(count, 64))};
+}
+
+PageMask TextsWith(const duckdb::TextNeedle& needle, const char* from,
+                   std::span<const uint32_t> ends) {
+  PageMask found{};
+  const char* at = from;
+  const char* const end = from + ends.back();
+  for (size_t text = 0;
+       const char* const hit = needle.finder.Find(needle.text, at, end);) {
+    const auto place = static_cast<size_t>(hit - from);
+    while (ends[text + 1] <= place) {
+      ++text;
     }
-    const size_t size = texts.BytesIn(page);
-    auto* const from = RoomFor(bytes, size + kTextRoom);
-    texts.Read(page, from, ends.data());
-    const char* at = from;
-    size_t text = 0;
-    while (const char* const hit =
-             needle.finder.Find(needle.text, at, from + size)) {
-      const auto place = static_cast<size_t>(hit - from);
-      while (ends[text + 1] <= place) {
-        ++text;
-      }
-      if (place + needle.text.size() <= ends[text + 1]) {
-        visit(page * kPageTexts + text);
-      }
-      at = from + ends[text + 1];
-      if (++text == texts.TextsIn(page)) {
-        break;
-      }
+    if (place + needle.text.size() <= ends[text + 1]) {
+      found[text / 64] |= uint64_t{1} << text % 64;
+    }
+    at = from + ends[++text];
+    if (text + 1 == ends.size()) {
+      break;
     }
   }
+  return found;
 }
 
 class RowsByEntry {
@@ -758,6 +751,25 @@ class TextScan final : public SegmentScanState {
               duckdb::SelectionVector& sel, idx_t& sel_count,
               duckdb::TableFilterState& state, bool filter_only,
               uint64_t candidates, uint64_t expected) {
+    if (!_part.Dictionary() && sel_count * kPerSearched >= count &&
+        HasNeedle(*state.executor)) {
+      RowKeeper keeper{count, sel, sel_count};
+      ForEachPiece(first, count, [&](const Piece& piece) {
+        if (keeper.Wants(piece)) {
+          keeper.Keep(piece, NeedleVerdicts(*state.executor, piece.block));
+        }
+      });
+      keeper.Finish();
+      if (filter_only || sel_count == 0) {
+        return;
+      }
+      if (sel_count == count) {
+        Scan(first, count, result, 0, ScanVectorType::SCAN_FLAT_VECTOR);
+      } else {
+        WriteKept(first, count, sel, sel_count, result);
+      }
+      return;
+    }
     if (!_part.Dictionary()) {
       if (sel_count * 2 < count) {
         WriteKept(first, count, sel, sel_count, result);
@@ -843,6 +855,9 @@ class TextScan final : public SegmentScanState {
   }
 
  private:
+  static constexpr idx_t kFewOfPage = 4;
+  static constexpr uint64_t kPerSearched = 64;
+
   bool FetchesPages(idx_t count) const noexcept {
     constexpr size_t kSmallDictionary = 4 * kPageTexts;
     constexpr size_t kPerEntry = 16;
@@ -1119,7 +1134,6 @@ class TextScan final : public SegmentScanState {
   template<typename PlaceOf>
   void SelectRows(uint64_t first, const duckdb::SelectionVector& sel,
                   idx_t sel_count, duckdb::Vector& result, PlaceOf&& place_of) {
-    constexpr idx_t kFew = 4;
     auto* const out = duckdb::FlatVector::GetDataMutable<Value>(result);
     auto& nulls = _part.Nulls();
     _texts.resize(sel_count);
@@ -1156,7 +1170,7 @@ class TextScan final : public SegmentScanState {
       while (end < some && _texts[end].first / kPageTexts == page) {
         ++end;
       }
-      const bool few = end - i < kFew;
+      const bool few = end - i < kFewOfPage;
       if (!few) {
         _decoder.Decode(_part.Texts(), page, result, _page.data());
       }
@@ -1187,17 +1201,11 @@ class TextScan final : public SegmentScanState {
         return true;
       }
       _lookup.reset();
-      if (const auto needle = executor.Needle();
-          needle && !needle->text.empty() && !_entries.Ready()) {
-        std::vector<uint64_t> mask(size / 64 + 1,
-                                   needle->negated ? ~uint64_t{0} : 0);
-        ForEachContaining(_part, *needle, [&](size_t text) {
-          const size_t entry = text + kFirstEntry;
-          mask[entry / 64] ^= uint64_t{1} << entry % 64;
-        });
-        mask[0] &= ~uint64_t{1};
-        mask[0] |= nullable ? 0 : mask[0] >> kFirstEntry & 1;
-        _kept.Set(std::move(mask), size);
+      if (!_entries.Ready() && HasNeedle(executor)) {
+        if (candidates * kPerSearched < _part.Entries()) {
+          return false;
+        }
+        _kept.Set(JudgePages(executor), size);
         return true;
       }
     }
@@ -1214,34 +1222,130 @@ class TextScan final : public SegmentScanState {
     return true;
   }
 
+  bool HasNeedle(duckdb::FilterExecutor& executor) {
+    if (O == ColumnOutput::Values && !std::exchange(_needle_known, true)) {
+      if (const auto needle = executor.Needle();
+          needle && !needle->text.empty()) {
+        _needle.emplace(*needle);
+        _search = _part.SearchFor(needle->text);
+      }
+    }
+    return _needle.has_value();
+  }
+
+  void JudgeByNeedle(duckdb::FilterExecutor& executor, size_t page, size_t end,
+                     uint64_t* kept) {
+    if constexpr (O == ColumnOutput::Values) {
+      auto& texts = _part.Texts();
+      std::optional<duckdb::Vector> batch;
+      std::array<uint32_t, STANDARD_VECTOR_SIZE> places;
+      idx_t some = 0;
+      const auto check = [&](size_t at, const PageMask& holding) {
+        if (!batch) {
+          batch.emplace(_type, STANDARD_VECTOR_SIZE);
+        }
+        auto* const values = duckdb::FlatVector::GetDataMutable<Value>(*batch);
+        const bool few = CountBits(holding.data(), holding.size()) < kFewOfPage;
+        if (!few) {
+          _decoder.Decode(texts, at, *batch, _page.data());
+        }
+        for (size_t word = 0; word != holding.size(); ++word) {
+          ForEachSetBit(holding[word], [&](uint32_t bit) {
+            const size_t text = 64 * word + bit;
+            values[some] =
+              few ? One(at * kPageTexts + text, *batch) : _page[text];
+            places[some++] =
+              static_cast<uint32_t>((at - page) * kPageTexts + text);
+          });
+        }
+      };
+      for (size_t at = page; at != end; ++at) {
+        const auto all = FirstTexts(texts.TextsIn(at));
+        PageMask holding;
+        if (!_search || !texts.Find(at, *_search, holding)) {
+          holding = _needle->whole ? ReadWith(at) : all;
+        }
+        if (!_needle->whole && (holding[0] | holding[1]) != 0) {
+          check(at, holding);
+        }
+        for (size_t word = 0; word != holding.size(); ++word) {
+          const uint64_t with = _needle->whole ? holding[word] : 0;
+          *kept++ = _needle->negated ? all[word] & ~holding[word] : with;
+        }
+      }
+      if (some == 0) {
+        return;
+      }
+      kept -= (end - page) * PageMask{}.size();
+      duckdb::FlatVector::SetSize(*batch, some);
+      std::array<uint64_t, duckdb::MASK_WORDS> passed;
+      KeepValues(executor, *batch, some, passed.data());
+      for (idx_t i = 0; i < some; ++i) {
+        kept[places[i] / 64] |= (passed[i / 64] >> i % 64 & 1)
+                                << places[i] % 64;
+      }
+    }
+  }
+
+  PageMask ReadWith(size_t page) {
+    auto& texts = _part.Texts();
+    std::array<uint32_t, kPageTexts + 1> ends;
+    auto* const from = RoomFor(_read, texts.BytesIn(page) + kTextRoom);
+    texts.Read(page, from, ends.data());
+    return TextsWith(*_needle, from,
+                     std::span{ends}.first(texts.TextsIn(page) + 1));
+  }
+
+  uint64_t* NeedleVerdicts(duckdb::FilterExecutor& executor, uint64_t block) {
+    auto& mask = _verdicts.mask;
+    if (_verdicts.block == block) {
+      return mask.data();
+    }
+    _verdicts.block = block;
+    mask.fill(0);
+    auto& nulls = _part.Nulls();
+    const size_t rows = encoding::RowsOf(block, _part.Rows());
+    const auto* const valid = nulls.Valid(block);
+    const auto places_of = [&](size_t word) {
+      return (valid ? valid[word] : ~uint64_t{0}) &
+             LowBits(std::min<size_t>(64, rows - 64 * word));
+    };
+    const size_t words = (rows + 63) / 64;
+    size_t texts = 0;
+    for (size_t word = 0; word != words; ++word) {
+      texts += static_cast<size_t>(std::popcount(places_of(word)));
+    }
+    if (texts == 0) {
+      return mask.data();
+    }
+    const uint64_t first = _part.TextOf(block * kBlockRows);
+    const size_t page = first / kPageTexts;
+    constexpr size_t kMostPages = kBlockRows / kPageTexts + 1;
+    std::array<uint64_t, kMostPages * PageMask{}.size() + 1> passed{};
+    JudgeByNeedle(executor, page, (first + texts - 1) / kPageTexts + 1,
+                  passed.data());
+    for (size_t word = 0, at = first % kPageTexts; word != words; ++word) {
+      const uint64_t places = places_of(word);
+      const uint64_t bits =
+        passed[at / 64] >> at % 64 | passed[at / 64 + 1] << 1 << (63 - at % 64);
+      mask[word] = DepositBits(bits, places);
+      at += static_cast<size_t>(std::popcount(places));
+    }
+    return mask.data();
+  }
+
   std::vector<uint64_t> JudgePages(duckdb::FilterExecutor& executor) {
     constexpr size_t kPages = STANDARD_VECTOR_SIZE / kPageTexts;
     auto& texts = _part.Texts();
     std::vector<uint64_t> kept(texts.Size() / 64 + 2);
-    ScratchVector<char> bytes;
     for (size_t page = 0; page < texts.Pages(); page += kPages) {
       const size_t end = std::min(page + kPages, texts.Pages());
-      duckdb::Vector batch{_type, STANDARD_VECTOR_SIZE};
-      auto* out = duckdb::FlatVector::GetDataMutable<Value>(batch);
-      idx_t rows = 0;
-      if constexpr (O == ColumnOutput::Values) {
-        size_t room = kTextRoom;
-        for (size_t p = page; p != end; ++p) {
-          room += texts.BytesIn(p);
-        }
-        auto* to = RoomFor(bytes, room);
-        for (size_t p = page; p != end; ++p) {
-          to += _decoder.DecodeTo(texts, p, to, /*stream=*/false, out + rows);
-          rows += texts.TextsIn(p);
-        }
+      auto* const words = kept.data() + page * kPageTexts / 64;
+      if (HasNeedle(executor)) {
+        JudgeByNeedle(executor, page, end, words);
       } else {
-        for (size_t p = page; p != end; ++p) {
-          _decoder.Decode(texts, p, batch, out + rows);
-          rows += texts.TextsIn(p);
-        }
+        JudgeBatch(executor, page, end, words);
       }
-      duckdb::FlatVector::SetSize(batch, rows);
-      KeepValues(executor, batch, rows, kept.data() + page * kPageTexts / 64);
     }
     const uint64_t of_null =
       _part.Nulls().Any() ? uint64_t{KeepsNull(executor, _type)} : kept[0] & 1;
@@ -1251,6 +1355,32 @@ class TextScan final : public SegmentScanState {
     kept[0] = kept[0] << kFirstEntry | of_null;
     kept.resize((texts.Size() + kFirstEntry) / 64 + 1);
     return kept;
+  }
+
+  void JudgeBatch(duckdb::FilterExecutor& executor, size_t page, size_t end,
+                  uint64_t* kept) {
+    auto& texts = _part.Texts();
+    duckdb::Vector batch{_type, STANDARD_VECTOR_SIZE};
+    auto* out = duckdb::FlatVector::GetDataMutable<Value>(batch);
+    idx_t rows = 0;
+    if constexpr (O == ColumnOutput::Values) {
+      size_t room = kTextRoom;
+      for (size_t at = page; at != end; ++at) {
+        room += texts.BytesIn(at);
+      }
+      auto* to = RoomFor(_read, room);
+      for (size_t at = page; at != end; ++at) {
+        to += _decoder.DecodeTo(texts, at, to, /*stream=*/false, out + rows);
+        rows += texts.TextsIn(at);
+      }
+    } else {
+      for (size_t at = page; at != end; ++at) {
+        _decoder.Decode(texts, at, batch, out + rows);
+        rows += texts.TextsIn(at);
+      }
+    }
+    duckdb::FlatVector::SetSize(batch, rows);
+    KeepValues(executor, batch, rows, kept);
   }
 
   void KeepSomeRows(duckdb::FilterExecutor& executor, uint64_t first,
@@ -1446,6 +1576,10 @@ class TextScan final : public SegmentScanState {
   std::vector<uint64_t> _judged;
   std::vector<uint64_t> _passed;
   std::optional<EntryLookup> _lookup;
+  bool _needle_known = false;
+  std::optional<duckdb::TextNeedle> _needle;
+  std::optional<encoding::PieceSearch> _search;
+  ScratchVector<char> _read;
 };
 
 uint64_t ExpectedRows(const ColumnSegment& segment,

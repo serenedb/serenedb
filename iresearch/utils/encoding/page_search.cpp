@@ -169,7 +169,7 @@ bool PageSearch::Goes(const Page& page, size_t at, uint32_t open,
 bool PageSearch::Matters(const Page& page, size_t at) noexcept {
   const auto mark = page.MarkAt(at);
   const bool in_node = at < page.of_nodes;
-  if ((mark.finishes & PieceSearch::kWithin) != 0 ||
+  if ((mark.finishes & NeedleMarks::kWithin) != 0 ||
       (in_node && (mark.ends & page.search.WantedEnds()) != 0) ||
       Goes(page, at + 1, mark.ends, false)) {
     return true;
@@ -224,17 +224,17 @@ size_t PageSearch::FirstCode(const Page& page, size_t part) const noexcept {
 PageSearch::Judged PageSearch::JudgePart(const Page& page, const Part& part,
                                          uint32_t open) const noexcept {
   const uint32_t end = _parts.ends[part.part + 1];
-  open |= PieceSearch::kWithin;
+  open |= NeedleMarks::kWithin;
   uint32_t found = 0;
   size_t code = part.code;
   for (uint32_t byte = _parts.ends[part.part]; byte < end && code != page.count;
        ++code) {
     const auto mark = page.MarkAt(code);
     found |= open & mark.finishes;
-    open = (open & mark.rests) << mark.size | mark.ends | PieceSearch::kWithin;
+    open = (open & mark.rests) << mark.size | mark.ends | NeedleMarks::kWithin;
     byte += mark.size;
   }
-  return {code, open & ~PieceSearch::kWithin, found != 0};
+  return {code, open & ~NeedleMarks::kWithin, found != 0};
 }
 
 PageSearch::Judged PageSearch::JudgeNode(const Page& page, const Part& node) {

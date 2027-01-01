@@ -20,6 +20,8 @@
 
 #include "server/formats/raw_predicates.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 
 #include "iresearch/types/comparison_axis.hpp"
@@ -176,6 +178,54 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
     default:
       return false;
   }
+}
+
+namespace {
+
+void ImproveNeedle(const Expression& expr, bool alone, PatternNeedle& best) {
+  if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+    for (auto& child :
+         downCast<BoundConjunctionExpression>(expr).GetChildren()) {
+      ImproveNeedle(*child, false, best);
+    }
+    return;
+  }
+  const bool inverted =
+    expr.GetExpressionType() == ExpressionType::OPERATOR_NOT;
+  auto& pattern =
+    inverted ? *downCast<BoundOperatorExpression>(expr).GetChildren()[0] : expr;
+  std::vector<RawPredicate> predicates;
+  if (!CollectRawPattern(pattern, inverted, predicates)) {
+    return;
+  }
+  auto& predicate = predicates.front();
+  const bool negated = predicate.kind == RawPredicateKind::NOT_LIKE;
+  if (negated && !alone) {
+    return;
+  }
+  const auto& segments = predicate.like->Segments();
+  const auto longest = absl::c_max_element(
+    segments, [](const LikeSegment& a, const LikeSegment& b) {
+      return a.pattern.size() < b.pattern.size();
+    });
+  if (longest == segments.end() ||
+      longest->pattern.size() <=
+        (best.segment ? best.segment->pattern.size() : 0)) {
+    return;
+  }
+  best = {.like = predicate.like,
+          .segment = &*longest,
+          .negated = negated,
+          .whole = alone && segments.size() == 1 && !predicate.anchored_start &&
+                   !predicate.anchored_end};
+}
+
+}  // namespace
+
+PatternNeedle FindNeedle(const Expression& expr) {
+  PatternNeedle best;
+  ImproveNeedle(expr, true, best);
+  return best;
 }
 
 bool RawPasses(std::span<const RawPredicate> predicates, const char* value,

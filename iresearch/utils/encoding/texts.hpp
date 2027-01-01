@@ -88,7 +88,8 @@ class Texts {
 
   std::string_view ReadOne(size_t text);
 
-  bool Searches(PieceSearch& search);
+  std::optional<PieceSearch> SearchFor(
+    std::shared_ptr<const NeedleMarks> needle);
 
   bool Find(size_t page, const PieceSearch& search, PageSearch::Mask& found);
 

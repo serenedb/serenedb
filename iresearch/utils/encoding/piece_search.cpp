@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <utility>
 
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -37,7 +38,7 @@ constexpr uint64_t LowBytes(size_t bytes) noexcept {
 
 }  // namespace
 
-IRS_FORCE_INLINE PieceSearch::Mark PieceSearch::Judge(
+IRS_FORCE_INLINE NeedleMarks::Mark NeedleMarks::Judge(
   const byte_type* piece, size_t size) const noexcept {
   const auto head = ReadAs<uint64_t>(piece);
   const uint64_t tail = size >= sizeof(tail)
@@ -71,7 +72,7 @@ IRS_FORCE_INLINE PieceSearch::Mark PieceSearch::Judge(
           .size = static_cast<uint8_t>(size)};
 }
 
-PieceSearch::PieceSearch(std::string_view needle, const PoolView& pool)
+NeedleMarks::NeedleMarks(std::string_view needle, const PoolView& pool)
   : _text{needle}, _size{std::min(needle.size(), kMost)} {
   SDB_ASSERT(_size != 0);
   needle.remove_prefix(needle.size() - _size);
@@ -97,19 +98,20 @@ PieceSearch::PieceSearch(std::string_view needle, const PoolView& pool)
     }
   }
   for (size_t state = 1; state != _size; ++state) {
-    auto& wanted = ending[state] < going_on[state] ? _wanted_marks.ends
-                                                   : _wanted_marks.rests;
+    auto& wanted =
+      ending[state] < going_on[state] ? _wanted.ends : _wanted.rests;
     wanted |= static_cast<uint8_t>(1U << state);
   }
 }
 
-void PieceSearch::Use(const PieceTable& table) {
+PieceSearch::PieceSearch(std::shared_ptr<const NeedleMarks> needle,
+                         const PieceTable& table)
+  : _needle{std::move(needle)} {
   const auto ids = table.Ids();
   _marks.resize(ids.size());
-  _wanted.clear();
   for (size_t code = 0; code != ids.size(); ++code) {
-    _marks[code] = _of_pieces[ids[code]];
-    if (Wanted(_marks[code])) {
+    _marks[code] = _needle->Of(ids[code]);
+    if (_needle->Wanted(_marks[code])) {
       _wanted.push_back(static_cast<uint16_t>(code));
     }
   }

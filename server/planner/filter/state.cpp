@@ -525,22 +525,15 @@ idx_t ExpressionFilterExecutor::FilterSelection(SelectionVector& sel,
 }
 
 std::optional<TextNeedle> ExpressionFilterExecutor::Needle() {
-  if (!contains) {
-    contains.emplace();
-    std::vector<RawPredicate> predicates;
-    if (CollectRawPredicates(*expression.expressions[0], true, predicates) &&
-        predicates.size() == 1) {
-      auto& kind = predicates.front().kind;
-      contains_negated = kind == RawPredicateKind::NOT_LIKE;
-      kind = RawPredicateKind::LIKE;
-      contains = RawContains::TryCreate(predicates);
-    }
+  if (!needle_known) {
+    needle = FindNeedle(*expression.expressions[0]);
+    needle_known = true;
   }
-  if (!*contains) {
+  if (!needle.segment) {
     return std::nullopt;
   }
-  const auto& [text, finder] = (*contains)->Needle();
-  return TextNeedle{text, finder, contains_negated};
+  const auto& [text, finder] = *needle.segment;
+  return TextNeedle{text, finder, needle.negated, needle.whole};
 }
 
 ExpressionFilterState::ExpressionFilterState(ClientContext& context_p,

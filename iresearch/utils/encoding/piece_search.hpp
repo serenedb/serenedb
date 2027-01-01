@@ -23,7 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <span>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,15 +37,58 @@
 
 namespace irs::encoding {
 
-class PieceSearch {
+class NeedleMarks {
  public:
-  PieceSearch(std::string_view needle, const PoolView& pool);
+  struct Mark {
+    uint8_t ends;
+    uint8_t rests;
+    uint8_t finishes;
+    uint8_t size;
+  };
+
+  static constexpr uint32_t kWithin = 1;
+
+  NeedleMarks(std::string_view needle, const PoolView& pool);
 
   const std::string& Needle() const noexcept { return _text; }
 
   bool Exact() const noexcept { return _text.size() == _size; }
 
-  void Use(const PieceTable& table);
+  Mark Of(uint32_t piece) const noexcept { return _of_pieces.data()[piece]; }
+
+  bool Wanted(const Mark& mark) const noexcept {
+    return ((mark.ends & _wanted.ends) | (mark.rests & _wanted.rests) |
+            (mark.finishes & _wanted.finishes)) != 0;
+  }
+
+  uint32_t WantedEnds() const noexcept { return _wanted.ends; }
+
+ private:
+  static constexpr size_t kMost = 8;
+
+  using Lanes = simd::U64x8;
+
+  Mark Judge(const byte_type* piece, size_t size) const noexcept;
+
+  std::string _text;
+  size_t _size;
+  uint64_t _needle = 0;
+  Lanes _rests{};
+  Lanes _starts{};
+  Lanes _start_masks{};
+  std::array<Lanes, kMost + 1> _rest_masks{};
+  std::vector<Mark> _of_pieces;
+  Mark _wanted{.ends = 0, .rests = 0, .finishes = kWithin, .size = 0};
+};
+
+class PieceSearch {
+ public:
+  using Mark = NeedleMarks::Mark;
+
+  PieceSearch(std::shared_ptr<const NeedleMarks> needle,
+              const PieceTable& table);
+
+  bool Exact() const noexcept { return _needle->Exact(); }
 
   bool Nowhere() const noexcept { return _wanted.empty(); }
 
@@ -58,41 +101,12 @@ class PieceSearch {
     _set.Find(codes, count, found);
   }
 
-  struct Mark {
-    uint8_t ends;
-    uint8_t rests;
-    uint8_t finishes;
-    uint8_t size;
-  };
-
-  static constexpr uint32_t kWithin = 1;
-
   Mark MarkOf(uint16_t code) const noexcept { return _marks.data()[code]; }
 
-  uint32_t WantedEnds() const noexcept { return _wanted_marks.ends; }
+  uint32_t WantedEnds() const noexcept { return _needle->WantedEnds(); }
 
  private:
-  static constexpr size_t kMost = 8;
-
-  using Lanes = simd::U64x8;
-
-  Mark Judge(const byte_type* piece, size_t size) const noexcept;
-
-  bool Wanted(const Mark& mark) const noexcept {
-    return ((mark.ends & _wanted_marks.ends) |
-            (mark.rests & _wanted_marks.rests) |
-            (mark.finishes & _wanted_marks.finishes)) != 0;
-  }
-
-  std::string _text;
-  size_t _size;
-  uint64_t _needle = 0;
-  Lanes _rests{};
-  Lanes _starts{};
-  Lanes _start_masks{};
-  std::array<Lanes, kMost + 1> _rest_masks{};
-  std::vector<Mark> _of_pieces;
-  Mark _wanted_marks{.ends = 0, .rests = 0, .finishes = kWithin, .size = 0};
+  std::shared_ptr<const NeedleMarks> _needle;
   ScratchVector<Mark> _marks;
   std::vector<uint16_t> _wanted;
   CodeSet _set;

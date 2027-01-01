@@ -347,6 +347,18 @@ IRS_FORCE_INLINE constexpr uint64_t LowBits(size_t count) noexcept {
                                            : (uint64_t{1} << count) - 1;
 }
 
+IRS_FORCE_INLINE uint64_t DepositBits(uint64_t bits, uint64_t places) noexcept {
+#if defined(__BMI2__)
+  return _pdep_u64(bits, places);
+#else
+  uint64_t out = 0;
+  for (; places != 0; places = PopBit(places), bits >>= 1) {
+    out |= (bits & 1) << std::countr_zero(places);
+  }
+  return out;
+#endif
+}
+
 inline IRS_FORCE_INLINE uint64_t
 LiveWordMask(const uint64_t* IRS_RESTRICT words, size_t count) noexcept {
   SDB_ASSERT(count <= BitsRequired<uint64_t>());

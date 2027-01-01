@@ -57,6 +57,7 @@ struct TextNeedle {
   std::string_view text;
   const re2::LiteralFinder& finder;
   bool negated;
+  bool whole;
 };
 
 class FilterExecutor {

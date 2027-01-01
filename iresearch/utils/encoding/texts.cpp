@@ -171,12 +171,12 @@ std::string_view Texts::ReadField(size_t text) {
   return {out, _fields.TextSize()};
 }
 
-bool Texts::Searches(PieceSearch& search) {
+std::optional<PieceSearch> Texts::SearchFor(
+  std::shared_ptr<const NeedleMarks> needle) {
   if (_form != TextForm::Pieces) {
-    return false;
+    return std::nullopt;
   }
-  search.Use(Table());
-  return true;
+  return std::optional<PieceSearch>{std::in_place, std::move(needle), Table()};
 }
 
 bool Texts::Find(size_t page, const PieceSearch& search,

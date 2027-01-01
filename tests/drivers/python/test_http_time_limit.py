@@ -32,11 +32,15 @@ def conn(own_server) -> Iterator[psycopg.Connection]:
         yield connection
 
 
-def _exceeds_its_limit(conn, statement: str) -> None:
+CANCELED = (psycopg.errors.QueryCanceled, "canceling statement due to statement timeout")
+UNCONFIRMED = (psycopg.errors.TransactionResolutionUnknown, "did not confirm the new table")
+
+
+def _exceeds_its_limit(conn, statement: str, ending=CANCELED) -> None:
     conn.execute(f"SET statement_timeout = '{SLOWDOWN:g}s'")
     began = time.monotonic()
-    with pytest.raises(psycopg.errors.QueryCanceled,
-                       match="canceling statement due to statement timeout"):
+    error, message = ending
+    with pytest.raises(error, match=message):
         conn.execute(statement)
     assert time.monotonic() - began < SLOWDOWN + 5
 
@@ -135,18 +139,18 @@ def test_a_time_limit_ends_a_wait_for_the_plan_of_an_iceberg_scan(conn, fake: Fa
     assert fake.requests["DELETE"] == 1, dict(fake.requests)
 
 
-@pytest.mark.parametrize("setup, statement", [
-    (None, "ATTACH 'clickhouse://{endpoint}' AS ch (TYPE clickhouse)"),
-    (ATTACH_LAKE, "CREATE TABLE lake.sales.items (a INTEGER)"),
-    (MODEL, "SELECT ai_generate('a', secret_name := 'model')"),
+@pytest.mark.parametrize("setup, statement, ending", [
+    (None, "ATTACH 'clickhouse://{endpoint}' AS ch (TYPE clickhouse)", CANCELED),
+    (ATTACH_LAKE, "CREATE TABLE lake.sales.items (a INTEGER)", UNCONFIRMED),
+    (MODEL, "SELECT ai_generate('a', secret_name := 'model')", CANCELED),
 ], ids=["clickhouse", "iceberg_table", "model"])
 def test_a_time_limit_ends_a_request_without_a_reply(
-        conn, fake: FakeS3, setup: str | None, statement: str) -> None:
+        conn, fake: FakeS3, setup: str | None, statement: str, ending) -> None:
     _iceberg_catalog(fake)
     if setup:
         conn.execute(setup.format(endpoint=fake.endpoint))
     fake.stall("POST", "")
-    _exceeds_its_limit(conn, statement.format(endpoint=fake.endpoint))
+    _exceeds_its_limit(conn, statement.format(endpoint=fake.endpoint), ending)
     assert fake.stalled.is_set()
 
 

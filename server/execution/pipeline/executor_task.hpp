@@ -16,7 +16,9 @@
 
 namespace duckdb {
 
+class ClientContext;
 class Event;
+class Executor;
 class PhysicalOperator;
 class ThreadContext;
 

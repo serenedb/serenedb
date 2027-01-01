@@ -279,3 +279,17 @@ SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_lower_a
 
 statement error TYPE_METADATA_NAMESPACE requires exactly one argument
 COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE ('A', 'B'))
+
+# A VARIANT is one type. The two fields that hold it in Arrow get no keys.
+statement ok
+COPY (SELECT {'a': 1}::VARIANT AS v, [1::VARIANT] AS l) TO '${__TEST_DIR__}/ns_variant.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR')
+
+query
+SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_variant.arrow') WHERE key NOT LIKE 'ARROW%' ORDER BY field_path, key
+----
+{l}	\\x56454e444f523a74797065	\\x4c495354
+{l}	\\x56454e444f523a747970655f64657461696c73	\\x56415249414e545b5d
+{l,l}	\\x56454e444f523a74797065	\\x56415249414e54
+{l,l}	\\x56454e444f523a747970655f64657461696c73	\\x56415249414e54
+{v}	\\x56454e444f523a74797065	\\x56415249414e54
+{v}	\\x56454e444f523a747970655f64657461696c73	\\x56415249414e54

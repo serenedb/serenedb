@@ -84,7 +84,7 @@ struct NormRegion {
     if (bits == 0) {
       return value;
     }
-    return Resolve<NormBytesAxis>(bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+    return Resolve<NormBytesAxis>(bits, [&]<uint32_t Bytes> IRS_FORCE_INLINE {
       return LoadNormSlot<Bytes>(base, doc);
     });
   }

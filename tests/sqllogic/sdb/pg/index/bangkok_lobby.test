@@ -1,0 +1,49 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY thai_chat AS split_text_icu('th') WITH (frequency, position, offset);
+
+statement ok
+CREATE TABLE lobby(hero TEXT PRIMARY KEY, message TEXT);
+
+statement count 7
+INSERT INTO lobby VALUES
+    ('Pudge', 'ไปๆ ตี'),
+    ('Chinchopa', 'เร็วๆ ไป'),
+    ('Invoker', 'เร็วๆๆ ไป'),
+    ('Riki', 'ไป ๆ ตี'),
+    ('Mirana', 'ไปกรุงเทพฯ'),
+    ('Rubick', 'ไปเชียงใหม่ฯ ตอนนี้'),
+    ('Meepo', 'ไปเชียงใหม่ฯฯ ตอนนี้');
+
+statement ok
+CREATE INDEX team_chat ON lobby USING inverted (message thai_chat) INCLUDE (hero);
+
+query
+SELECT hero, split_text_icu(message, 'th') AS words FROM lobby ORDER BY hero;
+----
+hero	words
+Chinchopa	{เร็วๆ,ไป}
+Invoker	{เร็วๆ,ๆ,ไป}
+Meepo	{ไป,เชียง,ใหม่ฯ,ฯ,ตอน,นี้}
+Mirana	{ไป,กรุงเทพฯ}
+Pudge	{ไปๆ,ตี}
+Riki	{ไป,ๆ,ตี}
+Rubick	{ไป,เชียง,ใหม่ฯ,ตอน,นี้}
+
+query
+SELECT hero, ts_offsets(message) AS hits, ts_highlight(message, 'HighlightAll=true') AS highlighted
+FROM team_chat WHERE message @@ ts_any(['ไปๆ', 'เร็วๆ', 'กรุงเทพฯ', 'ใหม่ฯ']) ORDER BY hero;
+----
+hero	hits	highlighted
+Chinchopa	{0,15}	<b>เร็วๆ</b> ไป
+Invoker	{0,15}	<b>เร็วๆ</b>ๆ ไป
+Meepo	{21,36}	ไปเชียง<b>ใหม่ฯ</b>ฯ ตอนนี้
+Mirana	{6,30}	ไป<b>กรุงเทพฯ</b>
+Pudge	{0,9}	<b>ไปๆ</b> ตี
+Rubick	{21,36}	ไปเชียง<b>ใหม่ฯ</b> ตอนนี้
+
+query
+SELECT hero, ts_highlight(message) AS call
+FROM team_chat WHERE message @@ ts_phrase('เร็วๆ ไป') ORDER BY hero;
+----
+hero	call
+Chinchopa	<b>เร็วๆ ไป</b>

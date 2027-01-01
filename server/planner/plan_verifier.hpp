@@ -22,11 +22,14 @@ class LogicalPlanVerifier : private ColumnBindingResolver {
  public:
   static void Verify(LogicalOperator& op);
   static LogicalPlanVerificationResult<LogicalPlanVerificationSuccess>
-  VerifyAlways(LogicalOperator& op);
+  VerifyAlways(LogicalOperator& op) {
+    return VerifyAlwaysInternal(op, nullptr);
+  }
 
  private:
   explicit LogicalPlanVerifier(
-    LogicalPlanVerificationState& verification_state);
+    LogicalPlanVerificationState& verification_state_p)
+    : ColumnBindingResolver(true), verification_state(verification_state_p) {}
 
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr,

@@ -22,18 +22,15 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <iterator>
+#include <limits>
+#include <ranges>
 #include <span>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/sort/top_k.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs {
 
@@ -41,42 +38,47 @@ namespace irs {
 class MinHash {
  public:
   explicit MinHash(size_t size)
-    : _max_size{std::max(size, size_t{1})}, _left{_max_size} {}
+    : _size{std::max(size, size_t{1})}, _room{2 * std::max(_size, kLeast)} {}
 
   // Update MinHash with the new value.
   void Insert(uint64_t hash_value) {
-    if ((_left == 0 && hash_value >= _min_hashes.front()) ||
-        !_dedup.emplace(hash_value).second) {
+    if (hash_value > _largest) {
       return;
     }
-    if (_left != 0) {
-      _min_hashes.emplace_back(hash_value);
-      if (--_left == 0) {
-        absl::c_make_heap(_min_hashes);
-      }
-    } else {
-      _dedup.erase(_min_hashes.front());
-      ordering::ReplaceWorst(std::span{_min_hashes}, hash_value, std::less<>{});
+    _hashes.push_back(hash_value);
+    if (_hashes.size() == _room) {
+      Shrink();
     }
   }
 
-  // Provides access to the accumulated MinHash signature.
-  auto begin() const noexcept { return std::begin(_min_hashes); }
-  auto end() const noexcept { return std::end(_min_hashes); }
+  // The accumulated MinHash signature in ascending order, until the next call.
+  std::span<const uint64_t> Signature() {
+    Shrink();
+    return _hashes;
+  }
 
   // Reset MinHash to the initial state.
   void Clear() noexcept {
-    _min_hashes.clear();
-    _dedup.clear();
-    _left = _max_size;
+    _hashes.clear();
+    _largest = std::numeric_limits<uint64_t>::max();
   }
 
  private:
-  std::vector<uint64_t> _min_hashes;
-  containers::FlatHashSet<uint64_t>
-    _dedup;  // guard against duplicated hash values
-  size_t _max_size;
-  size_t _left;
+  static constexpr size_t kLeast = 32;
+
+  void Shrink() {
+    ordering::UnstableSort(std::span{_hashes});
+    _hashes.erase(std::ranges::unique(_hashes).begin(), _hashes.end());
+    if (_hashes.size() >= _size) {
+      _hashes.resize(_size);
+      _largest = _hashes.back();
+    }
+  }
+
+  std::vector<uint64_t> _hashes;
+  uint64_t _largest = std::numeric_limits<uint64_t>::max();
+  size_t _size;
+  size_t _room;
 };
 
 }  // namespace irs

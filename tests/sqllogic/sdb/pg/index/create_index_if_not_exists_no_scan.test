@@ -58,106 +58,139 @@ statement ok
 CREATE INDEX cinx_tv_inv ON cinx_tv USING inverted (i);
 
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true};
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_inv ON cinx_t USING inverted (i);
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_inv ON cinx_t USING inverted (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_art ON cinx_t (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_art ON cinx_t (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE UNIQUE INDEX IF NOT EXISTS cinx_t_u ON cinx_t (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE UNIQUE INDEX IF NOT EXISTS cinx_t_u ON cinx_t (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_part ON cinx_t USING inverted (t) WHERE i > 10;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_part ON cinx_t USING inverted (t) WHERE i > 10;
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_tmp_art ON cinx_tmp (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_tmp_art ON cinx_tmp (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_tv_inv ON cinx_tv USING inverted (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_tv_inv ON cinx_tv USING inverted (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_s_inv ON cinx_s USING inverted (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_s_inv ON cinx_s USING inverted (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_inv ON cinx_t (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_inv ON cinx_t (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_art ON cinx_t USING inverted (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t_art ON cinx_t USING inverted (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t ON cinx_t (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t ON cinx_t (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t ON cinx_t USING inverted (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_t ON cinx_t USING inverted (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_seq ON cinx_t USING inverted (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_seq ON cinx_t USING inverted (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_v ON cinx_t (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_v ON cinx_t (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_s ON cinx_s USING inverted (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_s ON cinx_s USING inverted (i);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX IF NOT EXISTS cinx_s ON cinx_s USING inverted (i);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 statement ok

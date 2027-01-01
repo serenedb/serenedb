@@ -11,16 +11,11 @@
 
 #include "server/parser/result_modifier.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
-
-bool ResultModifier::Equals(const ResultModifier& other) const {
-  return type == other.type;
-}
 
 bool LimitModifier::Equals(const ResultModifier& other_p) const {
   if (!ResultModifier::Equals(other_p)) {
@@ -69,11 +64,8 @@ std::unique_ptr<ResultModifier> DistinctModifier::Copy() const {
 }
 
 bool OrderModifier::Equals(const ResultModifier& other_p) const {
-  if (!ResultModifier::Equals(other_p)) {
-    return false;
-  }
-  return OrderByNode::ListEquals(orders,
-                                 downCast<OrderModifier>(other_p).orders);
+  return ResultModifier::Equals(other_p) &&
+         orders == downCast<OrderModifier>(other_p).orders;
 }
 
 bool OrderModifier::Equals(const std::unique_ptr<OrderModifier>& left,
@@ -97,17 +89,8 @@ std::unique_ptr<ResultModifier> OrderModifier::Copy() const {
   return std::move(copy);
 }
 
-bool OrderByNode::ListEquals(const std::vector<OrderByNode>& left,
-                             const std::vector<OrderByNode>& right) {
-  return absl::c_equal(
-    left, right, [](const OrderByNode& a, const OrderByNode& b) {
-      return a.type == b.type && a.null_order == b.null_order &&
-             a.expression->Equals(*b.expression);
-    });
-}
-
 std::string OrderByNode::ToString() const {
-  const auto direction = [&]() -> std::string_view {
+  const auto direction = [&] -> std::string_view {
     switch (type) {
       case OrderType::ASCENDING:
         return " ASC";
@@ -117,7 +100,7 @@ std::string OrderByNode::ToString() const {
         return {};
     }
   }();
-  const auto nulls = [&]() -> std::string_view {
+  const auto nulls = [&] -> std::string_view {
     switch (null_order) {
       case OrderByNullType::NULLS_FIRST:
         return " NULLS FIRST";

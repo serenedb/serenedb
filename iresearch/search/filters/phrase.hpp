@@ -128,6 +128,7 @@ class ByPhraseOptions {
 
   bool operator==(const ByPhraseOptions& rhs) const noexcept {
     return _phrase == rhs._phrase && _slop == rhs._slop &&
+           _max_width == rhs._max_width &&
            _word_separator == rhs._word_separator && _text == rhs._text;
   }
 
@@ -136,6 +137,7 @@ class ByPhraseOptions {
   void clear() noexcept {
     _phrase.clear();
     _slop = 0;
+    _max_width = 0;
     _word_separator.clear();
     _text = field_limits::invalid();
     _tokenizer = nullptr;
@@ -169,6 +171,10 @@ class ByPhraseOptions {
   PosAttr::value_t slop() const noexcept { return _slop; }
   void set_slop(PosAttr::value_t value) noexcept { _slop = value; }
 
+  PosAttr::value_t max_width() const noexcept { return _max_width; }
+  uint64_t LeastWidth() const noexcept;
+  void LimitWidth(PosAttr::value_t width);
+
   bytes_view word_separator() const noexcept { return _word_separator; }
   void set_word_separator(bytes_view value) { _word_separator = value; }
 
@@ -199,6 +205,7 @@ class ByPhraseOptions {
 
   std::vector<PhrasePartInfo> _phrase;
   PosAttr::value_t _slop{0};
+  PosAttr::value_t _max_width{0};
   bool _explicit_pos{false};
   bstring _word_separator;
   field_id _text{field_limits::invalid()};

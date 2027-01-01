@@ -1,0 +1,33 @@
+# Clients find the sequence of a column by the text nextval('...'::regclass).
+statement ok
+CREATE SEQUENCE dtt_numbers;
+
+statement ok
+CREATE TABLE dtt_items (a BIGINT DEFAULT nextval('dtt_numbers'), b BIGINT DEFAULT nextval('dtt_numbers'::regclass), c BIGINT DEFAULT nextval(CAST('dtt_numbers' AS regclass)), d DATE DEFAULT '2024-01-01'::date, e TEXT DEFAULT CAST('x' AS TEXT), f TEXT DEFAULT 'it''s');
+
+query
+SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) AS shown FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE d.adrelid = 'dtt_items'::regclass ORDER BY 1;
+----
+attname	shown
+a	nextval('dtt_numbers'::regclass)
+b	nextval('dtt_numbers'::regclass)
+c	nextval('dtt_numbers'::regclass)
+d	'2024-01-01'::date
+e	'x'::text
+f	'it''s'::text
+
+query
+SELECT column_name, column_default FROM information_schema.columns WHERE table_name = 'dtt_items' AND column_name IN ('c', 'd') ORDER BY 1;
+----
+column_name	column_default
+c	nextval('dtt_numbers'::regclass)
+d	'2024-01-01'::date
+
+statement ok
+INSERT INTO dtt_items DEFAULT VALUES;
+
+query
+SELECT * FROM dtt_items;
+----
+a	b	c	d	e	f
+1	2	3	2024-01-01	x	it's

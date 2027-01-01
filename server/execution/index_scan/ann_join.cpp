@@ -37,7 +37,9 @@
 #include "iresearch/search/filters/vector_exact.hpp"
 #include "iresearch/search/filters/vector_similarity.hpp"
 #include "iresearch/search/scorers/vector_similarity.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -395,15 +397,13 @@ void FetchAnswer(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
                  AnnJoinLocalState& l) {
   l.unique.clear();
   for (const auto& pool : l.pools) {
-    l.unique.insert(l.unique.end(), pool.begin(), pool.end());
+    l.unique.append_range(pool);
   }
   SortByAddress(l.unique);
-  l.unique.erase(
-    std::unique(l.unique.begin(), l.unique.end(),
-                [](const irs::ScoreDoc& a, const irs::ScoreDoc& b) {
-                  return AddressOf(a) == AddressOf(b);
-                }),
-    l.unique.end());
+  irs::containers::Unique(l.unique,
+                          [](const irs::ScoreDoc& a, const irs::ScoreDoc& b) {
+                            return AddressOf(a) == AddressOf(b);
+                          });
   if (!l.answer_chunk || l.answer_chunk->GetCapacity() < l.unique.size()) {
     l.answer_chunk = std::make_unique<duckdb::DataChunk>();
     l.answer_chunk->Initialize(ctx, g.scan.projected_types,
@@ -430,10 +430,10 @@ void FetchAnswer(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
     } else {
       l.answer_chunk->Append(*fetched.chunk,
                              duckdb::VectorAppendMode::ALLOW_RESIZE);
-      l.row_hits.insert(l.row_hits.end(), hits.begin(), hits.end());
+      l.row_hits.append_range(hits);
     }
   }
-  l.answer_row.clear();
+  irs::containers::EmptyFor(l.answer_row, l.row_hits.size());
   for (uint32_t r = 0; r < l.row_hits.size(); ++r) {
     l.answer_row.emplace(AddressOf(l.row_hits[r]), r);
   }

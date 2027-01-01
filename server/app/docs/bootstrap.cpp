@@ -30,7 +30,6 @@
 #include "iresearch/index/files.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/docs/builder/loader.hpp"
 
@@ -68,7 +67,7 @@ bool BuildDocsIndex(const std::filesystem::path& corpus,
                                        corpus.string());
   } catch (const std::exception& e) {
     SDB_ERROR(STARTUP, "cannot read the docs corpus '", corpus.string(),
-              "': ", duckdb::ErrorData{e}.RawMessage());
+              "': ", e.what());
     return false;
   }
   std::vector<Doc> docs;

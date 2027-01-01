@@ -51,10 +51,6 @@ class RecursiveCTEKeyJoinLayout {
   const std::vector<idx_t>& RightProjectionMap() const {
     return right_projection_map;
   }
-  const std::vector<idx_t>& StateKeyMap() const { return state_key_map; }
-  const std::vector<idx_t>& StatePayloadMap() const {
-    return state_payload_map;
-  }
   const std::vector<LogicalType>& KeyTypes() const { return key_types; }
   const std::vector<LogicalType>& ProbeKeyTypes() const {
     return probe_key_types;

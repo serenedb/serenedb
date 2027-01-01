@@ -18,7 +18,8 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -81,10 +82,6 @@ class GZipFile : private GZipFileSystemHolder, public CompressedFile {
 
 }  // namespace
 
-std::string GZipFileSystem::UncompressGZIPString(const std::string& in) {
-  return UncompressGZIPString(in.data(), in.size());
-}
-
 std::string GZipFileSystem::UncompressGZIPString(const char* data, idx_t size) {
   BlockDecompressor decompressor;
   AllocatedData decompressed;
@@ -93,7 +90,8 @@ std::string GZipFileSystem::UncompressGZIPString(const char* data, idx_t size) {
   if (!decompressor.TryDecompress(BlockCodec::GZIP, const_data_ptr_cast(data),
                                   size, Allocator::DefaultAllocator(), 0,
                                   decompressed, decompressed_size, error)) {
-    throw IOException("Failed to uncompress a GZIP stream: %s", error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Failed to uncompress a GZIP stream: ", error));
   }
   return std::string(const_char_ptr_cast(decompressed.get()),
                      decompressed_size);
@@ -125,9 +123,5 @@ std::unique_ptr<PiecedFile> GZipFileSystem::CreatePieces(
   return std::make_unique<GZipPiecedFile>(
     BlockCompressor::CheckLevel(BlockCodec::GZIP, level));
 }
-
-idx_t GZipFileSystem::InBufferSize() { return BUFFER_SIZE; }
-
-idx_t GZipFileSystem::OutBufferSize() { return BUFFER_SIZE; }
 
 }  // namespace duckdb

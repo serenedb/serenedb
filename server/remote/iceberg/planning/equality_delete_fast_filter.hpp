@@ -16,10 +16,10 @@
 #include <set>
 #include <span>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/sync/single_attempt.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/remote/iceberg/deletes/equality.hpp"
@@ -33,6 +33,10 @@ struct ProbeColumn {
   LogicalType type;
 
   bool operator==(const ProbeColumn& other) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const ProbeColumn& value) {
+    return H::combine(std::move(state), value.field_id, value.type);
+  }
 };
 
 //! Identifies one reusable hash table by its exact delete-file set and
@@ -42,32 +46,11 @@ struct EqualityDeleteFastFilterKey {
   std::vector<ProbeColumn> columns;
 
   bool operator==(const EqualityDeleteFastFilterKey& other) const = default;
-};
-
-}  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::EqualityDeleteFastFilterKey> {
-  size_t operator()(const duckdb::EqualityDeleteFastFilterKey& key) const {
-    duckdb::hash_t result = hash<size_t>()(key.delete_files.size());
-    for (auto delete_file : key.delete_files) {
-      result = duckdb::CombineHash(
-        result,
-        duckdb::Hash<uint64_t>(reinterpret_cast<uintptr_t>(delete_file)));
-    }
-    result = duckdb::CombineHash(result, hash<size_t>()(key.columns.size()));
-    for (auto& column : key.columns) {
-      result =
-        duckdb::CombineHash(result, duckdb::Hash<int32_t>(column.field_id));
-      result = duckdb::CombineHash(result, column.type.Hash());
-    }
-    return result;
+  template<typename H>
+  friend H AbslHashValue(H state, const EqualityDeleteFastFilterKey& value) {
+    return H::combine(std::move(state), value.delete_files, value.columns);
   }
 };
-
-}  // namespace std
-namespace duckdb {
 
 class IcebergEqualityDeleteFastFilterCache;
 
@@ -129,16 +112,12 @@ class IcebergEqualityDeleteFastFilterCache {
   //! One builder publishes each layout key; waiters share its result while
   //! unrelated layouts build concurrently.
   struct LayoutLoadState {
-    absl::Mutex lock;
-    bool complete = false;
-    ErrorData error;
-    std::string error_context;
+    irs::SingleAttempt attempt;
     IcebergEqualityDeleteFastFilter::LayoutBuildResult result;
   };
 
   absl::Mutex lock;
-  irs::containers::FlatHashMap<EqualityDeleteFastFilterKey,
-                               std::shared_ptr<LayoutLoadState>>
+  irs::containers::NodeHashMap<EqualityDeleteFastFilterKey, LayoutLoadState>
     layouts ABSL_GUARDED_BY(lock);
 };
 

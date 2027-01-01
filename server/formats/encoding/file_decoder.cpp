@@ -14,117 +14,115 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/runtime/config.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "server/formats/encoding/decode.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-void CSVEncoderBuffer::Initialize(idx_t encoded_size) {
-  encoded_buffer_size = encoded_size;
-  encoded_buffer = std::unique_ptr<char[]>(new char[encoded_size]);
-}
+constexpr idx_t LONGEST_SEQUENCE = 4;
 
-char* CSVEncoderBuffer::Ptr() const { return encoded_buffer.get(); }
+}  // namespace
 
-idx_t CSVEncoderBuffer::GetCapacity() const { return encoded_buffer_size; }
-
-idx_t CSVEncoderBuffer::GetSize() const { return actual_encoded_buffer_size; }
-
-void CSVEncoderBuffer::SetSize(const idx_t buffer_size) {
-  D_ASSERT(buffer_size <= encoded_buffer_size);
-  actual_encoded_buffer_size = buffer_size;
-}
-
-bool CSVEncoderBuffer::HasDataToRead() const {
-  return cur_pos < actual_encoded_buffer_size;
-}
-
-void CSVEncoderBuffer::Reset() {
-  cur_pos = 0;
-  actual_encoded_buffer_size = 0;
-}
-
-CSVEncoder::CSVEncoder(ClientContext& context_p,
-                       const std::string& encoding_name_to_find,
+CSVEncoder::CSVEncoder(ClientContext& context_p, std::string_view name,
                        idx_t buffer_size)
-  : context(context_p) {
-  encoding_name = encoding_name_to_find;
-  auto function = FindEncodingFunction(encoding_name);
-  if (!function) {
-    throw InvalidInputException(absl::StrCat(
-      "The CSV Reader does not support the encoding: \"", encoding_name_to_find,
-      "\"\nThe currently supported encodings are: \n",
-      absl::StrJoin(
-        EncodingFunctions(), "",
-        [](std::string* out, const EncodingFunction& encoding_function) {
-          absl::StrAppend(out, "*  ", encoding_function.GetName(), "\n");
-        })));
+  : encoding_name(name), context(context_p) {
+  const auto* const found = FindNamedEncoding(name);
+  if (!found) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The CSV Reader does not support the encoding: \"", name,
+              "\"\nThe currently supported encodings are: \n",
+              absl::StrJoin(kNamedEncodings, "",
+                            [](std::string* out, const NamedEncoding& each) {
+                              absl::StrAppend(out, "*  ", each.name, "\n");
+                            })));
   }
-
-  const idx_t lookup_bytes = function->GetLookupBytes();
-  encoded_buffer.Initialize(std::max<idx_t>(buffer_size - buffer_size % 2,
-                                            lookup_bytes + lookup_bytes % 2));
-  remaining_bytes_buffer.Initialize(function->GetBytesPerIteration());
-  encoding_function = function;
+  encoding = found->encoding;
+  if (encoding) {
+    input_capacity = std::max(buffer_size - buffer_size % 2, LONGEST_SEQUENCE);
+    input = std::make_unique_for_overwrite<char[]>(input_capacity);
+  }
 }
 
 void CSVEncoder::Reset() {
-  encoded_buffer.Reset();
-  encoded_buffer.last_buffer = false;
-  remaining_bytes_buffer.Reset();
+  last_buffer = false;
+  rest_size = 0;
+  input_size = 0;
+  input_pos = 0;
 }
 
-idx_t CSVEncoder::Encode(FileHandle& file_handle_input, char* output_buffer,
-                         const idx_t decoded_buffer_size) {
-  idx_t output_buffer_pos = 0;
-  // Check if we have some left-overs. These can either be
-  // 1. missing decoded bytes
-  if (remaining_bytes_buffer.HasDataToRead()) {
-    D_ASSERT(remaining_bytes_buffer.cur_pos == 0);
-    memcpy(output_buffer + output_buffer_pos, remaining_bytes_buffer.Ptr(),
-           remaining_bytes_buffer.GetSize());
-    output_buffer_pos += remaining_bytes_buffer.GetSize();
-    remaining_bytes_buffer.Reset();
-  }
-  // 2. remaining encoded buffer
-  if (encoded_buffer.HasDataToRead()) {
-    encoding_function->GetFunction()(
-      encoded_buffer, output_buffer, output_buffer_pos, decoded_buffer_size,
-      remaining_bytes_buffer.Ptr(),
-      remaining_bytes_buffer.actual_encoded_buffer_size,
-      encoding_function.get());
-  }
-  // 3. a new encoded buffer from the file
-  while (output_buffer_pos < decoded_buffer_size) {
-    idx_t current_decoded_buffer_start = output_buffer_pos;
-    idx_t carried = 0;
-    if (encoded_buffer.cur_pos != encoded_buffer.GetSize() &&
-        encoding_function->GetLookupBytes() >
-          encoded_buffer.GetSize() - encoded_buffer.cur_pos) {
-      carried = encoded_buffer.GetSize() - encoded_buffer.cur_pos;
-      memmove(encoded_buffer.Ptr(),
-              encoded_buffer.Ptr() + encoded_buffer.cur_pos, carried);
+void CSVEncoder::Decode(char* output, idx_t& written, idx_t output_size) {
+  const auto room = output_size - written;
+  const auto result =
+    DecodeToUtf8(*encoding, input.get() + input_pos, input_size - input_pos,
+                 output + written, room);
+  input_pos += result.read;
+  written += result.written;
+  switch (result.status) {
+    case Utf8DecodeStatus::DONE:
+      return;
+    case Utf8DecodeStatus::INCOMPLETE:
+      if (!last_buffer || written == output_size) {
+        return;
+      }
+      break;
+    case Utf8DecodeStatus::FULL: {
+      const auto fit = room - result.written;
+      if (fit == 0) {
+        return;
+      }
+      char utf8[LONGEST_SEQUENCE];
+      const auto next =
+        DecodeToUtf8(*encoding, input.get() + input_pos, input_size - input_pos,
+                     utf8, sizeof(utf8));
+      D_ASSERT(next.written > fit);
+      memcpy(output + written, utf8, fit);
+      memcpy(rest, utf8 + fit, next.written - fit);
+      rest_size = static_cast<uint8_t>(next.written - fit);
+      written = output_size;
+      input_pos += next.read;
+      return;
     }
-    encoded_buffer.Reset();
-    auto actual_encoded_bytes = static_cast<idx_t>(
-      file_handle_input.Read(context, encoded_buffer.Ptr() + carried,
-                             encoded_buffer.GetCapacity() - carried));
-    encoded_buffer.SetSize(actual_encoded_bytes + carried);
-    if (actual_encoded_bytes == 0) {
-      encoded_buffer.last_buffer = true;
-    }
-    encoding_function->GetFunction()(
-      encoded_buffer, output_buffer, output_buffer_pos, decoded_buffer_size,
-      remaining_bytes_buffer.Ptr(),
-      remaining_bytes_buffer.actual_encoded_buffer_size,
-      encoding_function.get());
-    if (output_buffer_pos == current_decoded_buffer_start &&
-        encoded_buffer.last_buffer) {
-      return output_buffer_pos;
+    case Utf8DecodeStatus::INVALID:
+      break;
+  }
+  const bool utf32 =
+    encoding == TextEncoding::UTF32_LE || encoding == TextEncoding::UTF32_BE;
+  const char* reason = result.status != Utf8DecodeStatus::INVALID
+                         ? "incomplete character at the end of the input"
+                       : utf32 ? "invalid UTF-32 code point"
+                               : "invalid UTF-16 code unit";
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                  ERR_MSG(utf32 ? "File is not utf-32 encoded"
+                                : "File is not utf-16 encoded"),
+                  ERR_DETAIL(reason));
+}
+
+idx_t CSVEncoder::Encode(FileHandle& file_handle_input, char* output,
+                         idx_t output_size) {
+  idx_t written = rest_size;
+  memcpy(output, rest, rest_size);
+  rest_size = 0;
+  if (input_pos != input_size) {
+    Decode(output, written, output_size);
+  }
+  while (written < output_size) {
+    const auto start = written;
+    const auto carried = input_size - input_pos;
+    memmove(input.get(), input.get() + input_pos, carried);
+    const auto read = static_cast<idx_t>(file_handle_input.Read(
+      context, input.get() + carried, input_capacity - carried));
+    input_pos = 0;
+    input_size = carried + read;
+    last_buffer = read == 0;
+    Decode(output, written, output_size);
+    if (written == start && last_buffer) {
+      break;
     }
   }
-  return output_buffer_pos;
+  return written;
 }
 
 }  // namespace duckdb

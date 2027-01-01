@@ -25,35 +25,9 @@
 #include <string_view>
 
 #include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/network/http/status.hpp"
 
 namespace sdb::network::http {
-
-enum class HttpStatus : int {
-  None = 0,
-  Continue = 100,
-  Ok = 200,
-  Created = 201,
-  Accepted = 202,
-  NoContent = 204,
-  MovedPermanently = 301,
-  NotModified = 304,
-  BadRequest = 400,
-  Unauthorized = 401,
-  Forbidden = 403,
-  NotFound = 404,
-  MethodNotAllowed = 405,
-  NotAcceptable = 406,
-  RequestTimeout = 408,
-  Conflict = 409,
-  ContentTooLarge = 413,
-  UnsupportedMediaType = 415,
-  ExpectationFailed = 417,
-  TooManyRequests = 429,
-  RequestHeaderFieldsTooLarge = 431,
-  InternalError = 500,
-  NotImplemented = 501,
-  ServiceUnavailable = 503,
-};
 
 inline constexpr std::string_view kJsonContentType = "application/json";
 
@@ -64,16 +38,6 @@ inline constexpr uint64_t kOtelMaxBodyBytes = uint64_t{100} << 20;
 // MCP TypeScript SDK's MAXIMUM_MESSAGE_SIZE for Streamable HTTP (4mb):
 // https://github.com/modelcontextprotocol/typescript-sdk/blob/1.20.0/src/server/streamableHttp.ts
 inline constexpr uint64_t kMcpMaxBodyBytes = uint64_t{4} << 20;
-
-// Single-quoted SQL string literal with '' doubling; how the thin handlers
-// pass request strings into SQL (table function arguments cannot be
-// prepared-statement parameters).
-std::string SqlLiteral(std::string_view text);
-
-// Double-quoted SQL identifier with "" doubling: injection-safe regardless
-// of what the URL path contained (name validity itself is the functions'
-// job).
-std::string SqlIdentifier(std::string_view name);
 
 // Flattens a request-body view (chunks pinned in the recv channel) into one
 // string for parsers that need contiguous bytes (simdjson padded input).

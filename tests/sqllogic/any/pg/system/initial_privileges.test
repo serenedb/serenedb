@@ -1,0 +1,30 @@
+# pg_dump leaves out the privileges of system objects that are in pg_init_privs.
+query
+SELECT count(*) AS functions FROM pg_proc p LEFT JOIN pg_init_privs i ON i.objoid = p.oid AND i.classoid = 'pg_proc'::regclass AND i.objsubid = 0 WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proacl IS DISTINCT FROM i.initprivs;
+----
+functions
+0
+
+query
+SELECT count(*) AS columns FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid LEFT JOIN pg_init_privs i ON i.objoid = a.attrelid AND i.classoid = 'pg_class'::regclass AND i.objsubid = a.attnum WHERE c.relnamespace = 'pg_catalog'::regnamespace AND a.attacl IS DISTINCT FROM i.initprivs;
+----
+columns
+0
+
+query
+SELECT i.objsubid = a.attnum AS of_the_column, i.privtype, i.initprivs = a.attacl AS same FROM pg_init_privs i JOIN pg_attribute a ON a.attrelid = i.objoid AND a.attname = 'subname' WHERE i.objoid = 'pg_subscription'::regclass AND i.classoid = 'pg_class'::regclass AND i.objsubid = a.attnum;
+----
+of_the_column	privtype	same
+t	i	t
+
+query
+SELECT i.privtype, cardinality(i.initprivs) AS entries, i.initprivs = p.proacl AS same FROM pg_init_privs i JOIN pg_proc p ON p.oid = i.objoid WHERE i.classoid = 'pg_proc'::regclass AND i.objoid = 'pg_reload_conf()'::regprocedure;
+----
+privtype	entries	same
+i	1	t
+
+query
+SELECT count(*) AS user_defined FROM pg_am WHERE oid >= 16384;
+----
+user_defined
+0

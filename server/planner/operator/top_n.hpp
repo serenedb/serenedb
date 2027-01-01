@@ -30,16 +30,17 @@ class LogicalTopN : public LogicalOperator {
     LogicalOperatorType::LOGICAL_TOP_N;
 
  public:
-  LogicalTopN(std::vector<BoundOrderByNode> orders, idx_t limit, idx_t offset);
-  ~LogicalTopN() override;
+  LogicalTopN(std::vector<BoundOrderByNode> orders, idx_t limit, idx_t offset)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_TOP_N),
+      orders(std::move(orders)),
+      limit(limit),
+      offset(offset) {}
 
   std::vector<BoundOrderByNode> orders;
   //! The maximum amount of elements to emit
   idx_t limit;
   //! The offset from the start to begin emitting elements
   idx_t offset;
-  //! SQL offset before row group pruning removed rows from the scan.
-  optional_idx unpruned_offset;
   //! Dynamic table filter (if any)
   std::shared_ptr<DynamicFilterData> dynamic_filter;
   std::vector<ProjectionIndex> projection_map;
@@ -63,12 +64,7 @@ class LogicalTopN : public LogicalOperator {
 
  protected:
   void ResolveTypes() override {
-    const auto child_types = children[0]->types;
-    if (!HasProjectionMap()) {
-      types = child_types;
-    } else {
-      types = MapTypes(child_types, projection_map);
-    }
+    types = MapTypes(children[0]->types, projection_map);
   }
   optional_ptr<LogicalOperator> GetBindingChild() override {
     return children[0].get();

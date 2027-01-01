@@ -71,7 +71,7 @@ void SetAnn(tests::IndexOptions& opts, irs::AnnInfo ann) {
       }
       return col;
     },
-    DEFAULT_ROW_GROUP_SIZE, std::move(anns));
+    duckdb::DEFAULT_ROW_GROUP_SIZE, std::move(anns));
 }
 
 tests::IndexOptions MakeWriterOptions(irs::VectorMetric metric,
@@ -803,7 +803,7 @@ std::string Refusal(absl::FunctionRef<void()> open, int code) {
   try {
     open();
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(code, e.error().errcode) << e.what();
+    EXPECT_EQ(code, e.Code()) << e.what();
     return e.what();
   }
   ADD_FAILURE() << "expected irs::SqlException";

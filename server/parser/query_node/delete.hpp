@@ -27,7 +27,7 @@ class DeleteQueryNode : public QueryNode {
   static constexpr const QueryNodeType TYPE = QueryNodeType::DELETE_QUERY_NODE;
 
  public:
-  DeleteQueryNode();
+  DeleteQueryNode() : QueryNode(QueryNodeType::DELETE_QUERY_NODE) {}
 
   //! The condition for the DELETE (WHERE clause)
   std::unique_ptr<ParsedExpression> condition;

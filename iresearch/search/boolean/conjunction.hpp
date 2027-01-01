@@ -110,7 +110,7 @@ Result BuildConjunction(std::span<const Term> terms,
     rest_size != 0 && rest_filters.empty() &&
     (!kScored || absl::c_all_of(rest, [&](const Term& term) {
       const auto one = clause(term);
-      return one.stats.stats != nullptr && FreqOf(*one.state.reader) &&
+      return one.stats.stats && FreqOf(*one.state.reader) &&
              ScoresPerDoc(one.stats.scorer);
     }));
 

@@ -12,11 +12,15 @@
 #include "server/parser/query_node/set_operation.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <utility>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/overloads.hpp"
 #include "server/parser/expression/collate.hpp"
@@ -151,18 +155,11 @@ void SetOpAliasGatherer::GatherAliases(BoundStatement& stmt,
       continue;
     }
     idx_t index = reorder_idx[i];
-    // now check if the node is already in the set of expressions
-    auto expr_entry = bind_state.projection_map.find(*expr);
-    if (expr_entry != bind_state.projection_map.end()) {
-      // the node is in there
-      // repeat the same as with the alias: if there is an ambiguity we insert
-      // "-1"
-      if (expr_entry->second != index) {
-        bind_state.projection_map[*expr] = DConstants::INVALID_INDEX;
-      }
-    } else {
-      // not in there yet, just place it in there
-      bind_state.projection_map[*expr] = index;
+    const auto [entry, inserted] =
+      bind_state.projection_map.try_emplace(ExpressionKey(*expr), index);
+    // if there is an ambiguity we insert "-1"
+    if (!inserted && entry->second != index) {
+      entry->second = DConstants::INVALID_INDEX;
     }
   }
 }
@@ -184,12 +181,13 @@ void SetOpAliasGatherer::GatherSetOpAliases(
     for (auto& child : bound_children) {
       std::vector<idx_t> new_reorder_idx;
       auto& child_names = child.names;
-      for (idx_t col_idx = 0; col_idx < child_names.size(); col_idx++) {
-        auto& col_name = child_names[col_idx];
+      for (auto& col_name : child_names) {
         auto entry = reorder_map.find(col_name);
         if (entry == reorder_map.end()) {
-          throw InternalException(
-            "SetOp - Column name not found in reorder_map in UNION BY NAME");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "SetOp - Column name not found in reorder_map in UNION BY NAME"));
         }
         new_reorder_idx.push_back(entry->second);
       }
@@ -206,10 +204,7 @@ static void GatherAliases(BoundSetOperationNode& root,
                           std::vector<BoundStatement>& child_statements,
                           SelectBindState& bind_state) {
   SetOpAliasGatherer gatherer(bind_state);
-  std::vector<idx_t> reorder_idx;
-  for (idx_t i = 0; i < root.names.size(); i++) {
-    reorder_idx.push_back(i);
-  }
+  auto reorder_idx = irs::Indexes<idx_t>(root.names.size());
   gatherer.GatherSetOpAliases(root.setop_type, root.names, child_statements,
                               reorder_idx);
 }
@@ -232,19 +227,17 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
     identifier_map_t<ProjectionIndex> node_name_map;
     for (idx_t i = 0; i < child_names.size(); ++i) {
       auto& col_name = child_names[i];
-      if (node_name_map.find(col_name) != node_name_map.end()) {
-        throw BinderException(
-          "UNION (ALL) BY NAME operation doesn't support duplicate names in "
-          "the SELECT list - "
-          "the name \"%s\" occurs multiple times",
-          col_name.GetIdentifierName());
+      if (!node_name_map.try_emplace(col_name, i).second) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+          ERR_MSG("UNION (ALL) BY NAME operation doesn't support duplicate "
+                  "names in the SELECT list - the name \"",
+                  col_name.GetIdentifierName(), "\" occurs multiple times"));
       }
-      if (global_name_set.find(col_name) == global_name_set.end()) {
+      if (global_name_set.insert(col_name).second) {
         // column is not yet present in the result
         result.names.emplace_back(col_name);
-        global_name_set.insert(col_name);
       }
-      node_name_map[col_name] = ProjectionIndex(i);
     }
     node_name_maps.push_back(std::move(node_name_map));
   }
@@ -318,10 +311,9 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
     for (auto& expr : child_reorder_expressions) {
       child_types.push_back(expr->GetReturnType());
     }
-    auto child_projection = std::make_unique<LogicalProjection>(
-      GenerateTableIndex(), std::move(child_reorder_expressions));
-    child_projection->children.push_back(std::move(child.plan));
-    child.plan = std::move(child_projection);
+    child.plan = std::make_unique<LogicalProjection>(
+      GenerateTableIndex(), std::move(child_reorder_expressions),
+      std::move(child.plan));
     child.types = std::move(child_types);
   }
 }
@@ -365,7 +357,7 @@ static void GatherSetOpBinders(
   std::vector<std::shared_ptr<Binder>>& binders,
   std::vector<std::reference_wrapper<Binder>>& result) {
   for (auto& child_binder : binders) {
-    result.push_back(*child_binder);
+    result.emplace_back(*child_binder);
   }
   for (auto& child_node : children) {
     GatherSetOpBinders(child_node.extra_info.bound_children,
@@ -480,6 +472,11 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
     return BindNode(*wrapped);
   }
   BoundSetOperationNode result;
+  const absl::Cleanup keep_scans = [&] {
+    for (auto& child : result.bound_children) {
+      Reads().Keep(std::move(child.plan));
+    }
+  };
   result.setop_type = statement.setop_type;
   result.setop_all = statement.setop_all;
 
@@ -487,14 +484,15 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
   // all children have an independent BindContext and Binder
   result.setop_index = GenerateTableIndex();
   if (statement.children.size() < 2) {
-    throw InternalException("Set Operations must have at least 2 children");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Set Operations must have at least 2 children"));
   }
   if (statement.children.size() != 2 &&
       statement.setop_type != SetOperationType::UNION &&
       statement.setop_type != SetOperationType::UNION_BY_NAME) {
-    throw InternalException(
-      "Set Operation type must have exactly 2 children - except for "
-      "UNION/UNION_BY_NAME");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Set Operation type must have exactly 2 children - "
+                            "except for UNION/UNION_BY_NAME"));
   }
   for (auto& child : statement.children) {
     auto child_binder = Binder::CreateBinder(context, this);
@@ -516,9 +514,9 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
     auto result_columns = result.bound_children[0].types.size();
     for (idx_t i = 1; i < result.bound_children.size(); ++i) {
       if (result.bound_children[i].types.size() != result_columns) {
-        throw BinderException(
-          "Set operations can only apply to expressions with the "
-          "same number of result columns");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("Set operations can only apply to expressions "
+                                "with the same number of result columns"));
       }
     }
 
@@ -547,7 +545,7 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
       GatherSetOpBinders(result.bound_children, result.child_binders, binders);
       GatherAliases(result, result.bound_children, bind_state);
     } else {
-      binders.push_back(*result.child_binders[0]);
+      binders.emplace_back(*result.child_binders[0]);
     }
 
     // now we perform the actual resolution of the ORDER BY/DISTINCT expressions

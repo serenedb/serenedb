@@ -45,7 +45,7 @@ Segments::Segments(std::string_view root)
       [next = std::make_shared<std::atomic<irs::field_id>>(0)](irs::field_id) {
         return next->fetch_add(1, std::memory_order_relaxed);
       },
-      DEFAULT_ROW_GROUP_SIZE, irs::AnnFieldsByColumn{})},
+      duckdb::DEFAULT_ROW_GROUP_SIZE, irs::AnnFieldsByColumn{})},
     _ids{std::make_unique<std::atomic_uint64_t>(0)} {}
 
 irs::SegmentSession Segments::Session() const {

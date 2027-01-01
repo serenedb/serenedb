@@ -21,6 +21,8 @@
 
 #include "iresearch/types/blob.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/marked_name.hpp"
@@ -47,10 +49,6 @@ TokenClass Tokenizer::GetTokenClass(TokenType type, std::string_view text) {
       return TokenClass::OTHER;
   }
 }
-
-TokenizerBehavior::TokenizerBehavior(std::string_view sql,
-                                     std::vector<MatcherToken>& tokens)
-  : sql(sql), tokens(tokens) {}
 
 Tokenizer::Tokenizer(const PEGKeywordHelper& keyword_helper_p)
   : keyword_helper(keyword_helper_p),
@@ -124,7 +122,8 @@ TokenType Tokenizer::TokenizeStateToType(TokenizeState state) {
     case TokenizeState::DOLLAR_QUOTED_STRING:
       return TokenType::STRING_LITERAL;
     default:
-      throw InternalException("Unknown token type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown token type"));
   }
 }
 
@@ -819,7 +818,8 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
         break;
       }
       default:
-        throw InternalException("unrecognized tokenize state");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("unrecognized tokenize state"));
     }
   }
 
@@ -846,10 +846,6 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
 void TokenizerBehavior::OnStatementEnd(idx_t pos) {
   // Default: Do nothing
 }
-
-void TokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {}
-
-void TokenizerBehavior::OnMarkedName(idx_t start) {}
 
 void TokenizerBehavior::OnLastToken(TokenizeState state,
                                     std::string_view last_word,

@@ -14,7 +14,9 @@
 #include <string_view>
 
 #include "iresearch/types/null_value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -77,8 +79,9 @@ struct StringAggFunction {
     if (new_size > state.alloc_size && new_size > string_t::INLINE_LENGTH) {
       // need to (re-)allocate space
       if (new_size > std::numeric_limits<uint32_t>::max()) {
-        throw ObjectSizeException(
-          "string_agg string size exceeds maximum string size");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+          ERR_MSG("string_agg string size exceeds maximum string size"));
       }
       const auto is_known = state.alloc_size == 0 && expected_size >= new_size;
       state.alloc_size =
@@ -107,9 +110,9 @@ struct StringAggFunction {
     state.value.SetSizeAndFinalize(new_size, state.alloc_size);
   }
 
-  static inline void PerformOperation(StringAggState& state,
-                                      ArenaAllocator& allocator, string_t str,
-                                      optional_ptr<FunctionData> data_p) {
+  static void PerformOperation(StringAggState& state, ArenaAllocator& allocator,
+                               string_t str,
+                               optional_ptr<FunctionData> data_p) {
     auto& data = downCast<StringAggBindData>(*data_p);
     PerformOperation(state, allocator, str.GetData(), data.sep.c_str(),
                      str.GetSize(), data.sep.size());
@@ -210,7 +213,7 @@ std::unique_ptr<FunctionData> StringAggBind(BindAggregateFunctionInput& input) {
   // Check if any argument is of UNKNOWN type (parameter not yet bound)
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   auto separator_val = input.GetConstant(1);

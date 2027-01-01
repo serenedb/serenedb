@@ -122,7 +122,8 @@ class PgIndex final : public SystemTableScan<kPgIndexSql> {
     Col<"indisunique">(kAlways<true>), Col<"indisprimary">([](const auto& row) {
       return row.key->type == Constraint::Type::Primary;
     }),
-    Col<"indimmediate">([](const auto& row) { return !row.key->IsDeferred(); }),
+    Col<"indimmediate">(
+      [](const auto& row) { return !row.key->IsDeferrable(); }),
     kIndexColumns);
 
   static constexpr auto kIndex = Shape<kSql, const IndexRow>(

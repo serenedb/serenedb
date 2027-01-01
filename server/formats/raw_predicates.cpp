@@ -22,7 +22,9 @@
 
 #include <algorithm>
 
-#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/comparison_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "re2/literal_finder.h"
 #include "server/function/scalar/string/like_matcher.hpp"
@@ -42,36 +44,14 @@ bool IsStringColumnRef(const Expression& expr) {
          !expr.GetReturnType().IsNamed();
 }
 
-const std::string* StringConstant(const Expression& expr) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  auto& value = downCast<BoundConstantExpression>(expr).GetValue();
-  if (value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR) {
-    return nullptr;
-  }
-  return &StringValue::Get(value);
-}
-
 bool RawCompare(ExpressionType type, std::string_view field,
                 const std::string& constant) {
   const string_t left(field.data(), UnsafeNumericCast<uint32_t>(field.size()));
   const string_t right(constant.data(),
                        UnsafeNumericCast<uint32_t>(constant.size()));
-  switch (type) {
-    case ExpressionType::COMPARE_EQUAL:
-      return Equals::Operation(left, right);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return NotEquals::Operation(left, right);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return LessThan::Operation(left, right);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return LessThanEquals::Operation(left, right);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return GreaterThan::Operation(left, right);
-    default:
-      return GreaterThanEquals::Operation(left, right);
-  }
+  return irs::Resolve<ValueComparisons>(
+    type,
+    [&]<typename OP> IRS_FORCE_INLINE { return OP::Operation(left, right); });
 }
 
 }  // namespace
@@ -86,7 +66,7 @@ bool CollectRawPattern(const Expression& expr, bool negated,
   if (children.size() != 2 || !IsStringColumnRef(*children[0])) {
     return false;
   }
-  auto pattern = StringConstant(*children[1]);
+  auto pattern = BoundConstantExpression::TryGetText(*children[1]);
   if (!pattern) {
     return false;
   }
@@ -230,11 +210,6 @@ bool RawPasses(std::span<const RawPredicate> predicates, const char* value,
   }
   return true;
 }
-
-RawContains::RawContains(std::shared_ptr<const LikeMatcher> like_p)
-  : like(std::move(like_p)) {}
-
-RawContains::~RawContains() = default;
 
 std::shared_ptr<RawContains> RawContains::TryCreate(
   std::span<const RawPredicate> predicates) {

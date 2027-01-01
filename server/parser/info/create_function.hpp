@@ -51,7 +51,7 @@ struct ParsedResultColumn {
 struct FunctionAttributes {
   std::string Flags() const;
   std::string SearchPath() const;
-  std::string ToString() const;
+  std::string ToString() const { return absl::StrCat(Flags(), SearchPath()); }
 
   std::optional<sdb::catalog::FunctionDefinition::Volatility> volatility;
   std::optional<bool> strict;

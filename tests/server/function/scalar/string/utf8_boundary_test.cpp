@@ -25,7 +25,7 @@
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
@@ -47,9 +47,9 @@ TEST(Utf8BoundaryTest, TruncatedMultibyteCharacterAtTheEndOfAHeapString) {
     bytes[kSize - 1] = lead;
     int32_t codepoint;
     EXPECT_THROW(duckdb::DecodeCodepoint(bytes + kSize - 1, 1, codepoint),
-                 duckdb::InternalException);
+                 irs::InternalError);
     const duckdb::string_t input{bytes, kSize};
-    EXPECT_THROW((void)duckdb::Value{input}, duckdb::InvalidInputException);
+    EXPECT_THROW((void)duckdb::Value{input}, irs::CharacterNotInRepertoire);
 
     // SereneDB rejects malformed text at the value boundary. Its lower-level
     // case and grapheme routines preserve an invalid byte as a single unit.

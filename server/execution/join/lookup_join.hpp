@@ -73,7 +73,9 @@ class PhysicalLookupJoin : public PhysicalOperator {
     const override;
 
  private:
-  const PhysicalTableScan& Source() const;
+  const PhysicalTableScan& Source() const {
+    return downCast<PhysicalTableScan>(children[1].get());
+  }
 };
 
 }  // namespace duckdb

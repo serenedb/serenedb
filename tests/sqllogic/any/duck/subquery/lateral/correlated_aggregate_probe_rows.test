@@ -1,0 +1,77 @@
+statement ok
+CREATE TEMP TABLE batches AS
+SELECT * FROM (VALUES (1, 11), (2, 12), (3, 13), (4, 14), (5, NULL), (6, 11), (7, 15)) t(id, batch);
+
+statement ok
+CREATE TEMP TABLE samples AS
+SELECT * FROM (VALUES (11, 6), (11, 3), (12, 8), (13, NULL), (NULL, 2), (15, 10)) t(batch, amount);
+
+statement ok
+CREATE TEMP TABLE targets AS
+SELECT * FROM (VALUES (1, 3), (2, 8), (2, 8), (1, NULL), (2, NULL), (1, 2)) t(slot, amount);
+
+query
+SELECT b.id, kept.slot, kept.low
+FROM batches b LEFT JOIN LATERAL (
+    SELECT t.slot, a.low
+    FROM (SELECT min(s.amount) AS low FROM samples s WHERE s.batch IS NOT DISTINCT FROM b.batch) a
+    CROSS JOIN (VALUES (1), (2)) t(slot)
+    SEMI JOIN targets r ON t.slot = r.slot AND a.low IS NOT DISTINCT FROM r.amount
+) kept ON true
+ORDER BY b.id, kept.slot;
+----
+id	slot	low
+1	1	3
+2	2	8
+3	1	NULL
+3	2	NULL
+4	1	NULL
+4	2	NULL
+5	1	2
+6	1	3
+7	NULL	NULL
+
+query
+SELECT b.id, kept.slot, kept.low
+FROM batches b LEFT JOIN LATERAL (
+    SELECT t.slot, a.low
+    FROM (SELECT min(s.amount) AS low FROM samples s WHERE s.batch IS NOT DISTINCT FROM b.batch) a
+    CROSS JOIN (VALUES (1), (2)) t(slot)
+    ANTI JOIN targets r ON t.slot = r.slot AND a.low = r.amount
+) kept ON true
+ORDER BY b.id, kept.slot;
+----
+id	slot	low
+1	2	3
+2	1	8
+3	1	NULL
+3	2	NULL
+4	1	NULL
+4	2	NULL
+5	2	2
+6	2	3
+7	1	10
+7	2	10
+
+query
+SELECT b.id, kept.slot, kept.low
+FROM batches b LEFT JOIN LATERAL (
+    SELECT t.slot, a.low
+    FROM (SELECT min(s.amount) AS low FROM samples s WHERE s.batch IS NOT DISTINCT FROM b.batch) a
+    CROSS JOIN (VALUES (1), (2)) t(slot)
+    ANTI JOIN (SELECT slot, amount FROM targets WHERE slot <= b.id % 3) r
+    ON t.slot = r.slot AND a.low IS NOT DISTINCT FROM r.amount
+) kept ON true
+ORDER BY b.id, kept.slot;
+----
+id	slot	low
+1	2	3
+2	1	8
+3	1	NULL
+3	2	NULL
+4	2	NULL
+5	2	2
+6	1	3
+6	2	3
+7	1	10
+7	2	10

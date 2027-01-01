@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {
@@ -53,8 +54,7 @@ class Registry final {
 
   static const Entry* Find(std::string_view name) {
     const auto& entries = Entries();
-    const auto it = entries.find(name);
-    return it == entries.end() ? nullptr : it->second;
+    return irs::FindIn(entries, name);
   }
 
   static std::vector<std::string_view> Names() {

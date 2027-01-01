@@ -39,6 +39,7 @@ Privileges are enforced on every query. Acting as the role, reading works and wr
 | `TYPE` | `USAGE` |
 | `FOREIGN SERVER` | `USAGE` |
 | `FOREIGN DATA WRAPPER` | `USAGE` |
+| `SECRET` | `USAGE` |
 
 `ALL PRIVILEGES` grants everything applicable to the object type.
 
@@ -53,6 +54,8 @@ A statement that runs such an expression for the rows a table already has needs 
 [`CREATE SCHEMA`](../../reference/sql/statements/create-schema.md) shows how to create a schema and grant `USAGE` on it.
 
 `USAGE` on a [foreign server](../../reference/sql/statements/create-server.md#privileges) is checked whenever a query reads through it, in any database. Creating a server needs `USAGE` on its foreign-data wrapper, which only superusers hold until one grants it with `GRANT USAGE ON FOREIGN DATA WRAPPER`. Such a grant counts in every database and lets the role create `postgres_fdw` servers that connect wherever their options point, with a password of their own and no secrets or server files; the [rules for servers owned by roles without `SUPERUSER`](../../reference/sql/statements/create-server.md#servers-owned-by-roles-without-superuser) list what such a server may set.
+
+`USAGE` on a persistent [secret](../../data/object-storage/credentials.md#grant-usage) lets a role read and write the URLs in the secret's scope, and only them, with the secret's credentials.
 
 `USAGE` on a type lets a role declare it: as the type of a column of a table, a view or `CREATE TABLE AS`, of a column added or changed with `ALTER TABLE`, of an attribute of a composite type, and of a parameter or result of a function or procedure it creates. An array of a type takes the element type's `USAGE`. Without it, the statement reports `permission denied for type name`; casts in queries and in function bodies need no `USAGE`. `PUBLIC` holds `USAGE` on every built-in type, and on every other type until it is revoked.
 
@@ -169,7 +172,7 @@ Every cluster has the predefined roles of PostgreSQL. A superuser, or a role wit
 
 ## Server files and URLs
 
-Reading server files and URLs requires a superuser or a member of `pg_read_server_files`, and writing them a superuser or a member of `pg_write_server_files`:
+Reading server files and URLs requires a superuser or a member of `pg_read_server_files`, and writing them a superuser or a member of `pg_write_server_files`. For the URLs in the scope of a persistent secret, [`USAGE` on the secret](../../data/object-storage/credentials.md#grant-usage) is enough:
 
 - `COPY ... FROM` a file reads it and `COPY ... TO` a file writes it; `COPY ... FROM STDIN` and `COPY ... TO STDOUT` work for everyone.
 - Every function that reads files or URLs reads them, such as `read_csv`, `read_parquet`, `read_json`, `read_text`, `read_blob` and `glob`.
@@ -177,7 +180,7 @@ Reading server files and URLs requires a superuser or a member of `pg_read_serve
 
 The `save_location` of `enable_profiling` sets the `profiling_output` parameter, which only superusers may change.
 
-A function reads with the [secrets](../../data/object-storage/credentials.md#who-uses-secrets) of the Secrets Manager only for a superuser.
+A function reads with the [secrets](../../data/object-storage/credentials.md#who-uses-secrets) of the Secrets Manager for a superuser, and for another role with those it has `USAGE` on.
 
 ## Superuser-only operations
 
@@ -190,7 +193,7 @@ These require a superuser, whatever privileges a role holds:
 
 A built-in function that only superusers, or the members of a predefined role, may call shows `{postgres=X/postgres}` in `pg_proc.proacl`, and `has_function_privilege` is true exactly for the roles that may call it.
 
-A view reads files and URLs with its owner's authority, as it reads tables: a role with `SELECT` on a view reads the files the view reads when the view's owner may read them, and a view created `WITH (security_invoker = true)` reads them with the authority of the role running the query. Reading the tables of a [foreign server](../../reference/sql/statements/create-server.md#privileges) needs only `USAGE` on the server.
+A view reads files and URLs with its owner's authority, as it reads tables: a role with `SELECT` on a view reads the files the view reads when the view's owner may read them, also when it searches an [index of the view](../../search/views.md#materializing-real-columns), and a view created `WITH (security_invoker = true)` reads them with the authority of the role running the query. Reading the tables of a [foreign server](../../reference/sql/statements/create-server.md#privileges) needs only `USAGE` on the server.
 
 The functions a view calls are checked and run for the role running the query, not for the view's owner: that role needs `EXECUTE` on them, and an SQL function reads tables with its privileges unless the function is [`SECURITY DEFINER`](../../reference/sql/statements/create-macro.md#sql-functions).
 

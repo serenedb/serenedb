@@ -259,7 +259,7 @@ std::unique_ptr<FunctionData> Deserialize(Deserializer& deserializer,
 }
 
 template<typename Op>
-ScalarFunctionSet MakeFunctions(scalar_function_t execute) {
+ScalarFunctionSet MakeFunctions(const scalar_function_t& execute) {
   ScalarFunctionSet functions{Op::kName};
   const LogicalType names[] = {LogicalType::VARCHAR, irs::pg::REGCLASS()};
   for (const auto& name : names) {

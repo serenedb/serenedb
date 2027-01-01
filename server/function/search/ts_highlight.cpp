@@ -30,6 +30,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/break_iterator.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -545,7 +546,7 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
     postings_args.emplace_back(duckdb::BoundCastExpression::AddCastToType(
       input.context, std::move(children[opts_idx]), list_type));
     duckdb::FunctionBinder binder(input.context);
-    duckdb::ErrorData err;
+    std::unique_ptr<irs::pg::SqlErrorData> err;
     auto bound =
       binder.BindScalarFunction(kTsHighlight, std::move(postings_args), err);
     if (!bound) {
@@ -553,7 +554,7 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_highlight(): non-column doc requires POSTINGS form "
                 "ts_highlight(doc, offsets_list[, options]): ",
-                err.RawMessage()));
+                err->errmsg));
     }
     return bound;
   }
@@ -583,14 +584,14 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
   }
 
   duckdb::FunctionBinder offsets_binder(input.context);
-  duckdb::ErrorData offsets_err;
+  std::unique_ptr<irs::pg::SqlErrorData> offsets_err;
   auto offsets_call = offsets_binder.BindScalarFunction(
     kOffsets, std::move(offsets_args), offsets_err);
   if (!offsets_call) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ts_highlight(): failed to synthesize ts_offsets() call: ",
-              offsets_err.RawMessage()));
+              offsets_err->errmsg));
   }
 
   std::vector<std::unique_ptr<duckdb::Expression>> postings_args;
@@ -602,14 +603,14 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
   }
 
   duckdb::FunctionBinder binder(input.context);
-  duckdb::ErrorData err;
+  std::unique_ptr<irs::pg::SqlErrorData> err;
   auto bound =
     binder.BindScalarFunction(kTsHighlight, std::move(postings_args), err);
   if (!bound) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ts_highlight(): failed to rewrite to POSTINGS "
                             "form: ",
-                            err.RawMessage()));
+                            err->errmsg));
   }
   return bound;
 }

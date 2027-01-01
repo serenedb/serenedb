@@ -98,10 +98,6 @@ CopyFunctionBatchAnalyzer::CopyFunctionBatchAnalyzer(
   : CopyFunctionBatchAnalyzer{batch.Count(), batch.SizeInBytes(), batch_size,
                               batch_size_bytes} {}
 
-bool CopyFunctionBatchAnalyzer::MeetsFlushCriteria() const {
-  return ToReason() != CopyFunctionFlushBatchReason::FORCED_FLUSH;
-}
-
 CopyFunctionFlushBatchReason CopyFunctionBatchAnalyzer::ToReason() const {
   if ((!batch_size.IsValid() && !batch_size_bytes.IsValid()) ||
       Reaches(current_batch_size, batch_size)) {

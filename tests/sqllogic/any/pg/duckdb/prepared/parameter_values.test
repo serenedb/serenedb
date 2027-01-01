@@ -1,0 +1,155 @@
+statement ok
+CREATE TEMP TABLE numbers(i SMALLINT);
+
+statement ok
+INSERT INTO numbers VALUES (11), (12), (13);
+
+statement ok
+PREPARE equal_value AS SELECT count(*) AS n FROM numbers WHERE i = $1;
+
+statement ok
+PREPARE greater_value AS SELECT count(*) AS n FROM numbers WHERE i > $1;
+
+query
+EXECUTE equal_value(12);
+----
+n
+1
+
+query
+EXECUTE greater_value(11);
+----
+n
+2
+
+query
+EXECUTE equal_value(13);
+----
+n
+1
+
+statement ok
+PREPARE text_matches AS
+SELECT count(*) AS n FROM (VALUES (NULL), ('test')) AS t(s) WHERE s = $1;
+
+query
+EXECUTE text_matches('test');
+----
+n
+1
+
+query
+EXECUTE text_matches(NULL);
+----
+n
+0
+
+statement ok
+PREPARE increment AS SELECT 1 + $1 AS n;
+
+query
+EXECUTE increment(1);
+----
+n
+2
+
+statement ok
+PREPARE decimals AS SELECT $1::DECIMAL(4,1) AS d4, $2::DECIMAL(9,1) AS d9,
+                           $3::DECIMAL(18,3) AS d18, $4::DECIMAL(38,8) AS d38;
+
+query
+EXECUTE decimals(1.1::double precision, 100.1::double precision, 1401.123::double precision, '12481204981084098124.12398');
+----
+d4	d9	d18	d38
+1.1	100.1	1401.123	12481204981084098124.12398000
+
+statement ok
+CREATE TEMP TABLE payload(b BYTEA, d DATE);
+
+statement ok
+PREPARE add_payload AS INSERT INTO payload VALUES ($1::BYTEA, $2)
+RETURNING octet_length(b) AS bytes, encode(b, 'hex') AS data, d;
+
+query
+EXECUTE add_payload('\x610062ff'::BYTEA, DATE '1992-01-03');
+----
+bytes	data	d
+4	610062ff	1992-01-03
+
+query
+SELECT octet_length(b) AS bytes, encode(b, 'hex') AS data, d FROM payload;
+----
+bytes	data	d
+4	610062ff	1992-01-03
+
+statement ok
+CREATE TEMP TABLE effects(v VARCHAR);
+
+statement ok
+INSERT INTO effects VALUES ('direct_1');
+
+query
+INSERT INTO effects VALUES ('direct_2') RETURNING *;
+----
+v
+direct_2
+
+statement ok
+PREPARE append_value AS INSERT INTO effects VALUES ($1);
+
+statement ok
+PREPARE append_returning AS INSERT INTO effects VALUES ($1) RETURNING *;
+
+statement ok
+EXECUTE append_value('prepared_1');
+
+query
+EXECUTE append_returning('prepared_2');
+----
+v
+prepared_2
+
+query
+SELECT string_agg(v, ',' ORDER BY v) AS inserted FROM effects WHERE v LIKE 'prepared%';
+----
+inserted
+prepared_1,prepared_2
+
+query
+SELECT v FROM effects ORDER BY v;
+----
+v
+direct_1
+direct_2
+prepared_1
+prepared_2
+
+statement ok
+CREATE TEMP TABLE returning_ids(id INTEGER);
+
+statement ok
+PREPARE returning_insert AS INSERT INTO returning_ids(id) VALUES (1) RETURNING id AS inserted;
+
+statement ok
+PREPARE returning_update AS UPDATE returning_ids SET id = 1 RETURNING id AS updated;
+
+statement ok
+PREPARE returning_delete AS DELETE FROM returning_ids WHERE id = 1 RETURNING id AS deleted;
+
+query
+EXECUTE returning_insert;
+----
+inserted
+1
+
+query
+EXECUTE returning_update;
+----
+updated
+1
+
+query
+EXECUTE returning_delete;
+----
+deleted
+1

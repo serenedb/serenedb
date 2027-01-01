@@ -12,6 +12,7 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -21,7 +22,8 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpack.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
@@ -48,7 +50,8 @@ void CheckWidth(uint32_t width) {
   static_assert(std::is_integral_v<T> && !std::is_same_v<T, bool>,
                 "Unsupported type for bitpacking");
   if (width > 8 * sizeof(T)) {
-    throw InternalException("Invalid bit width for bitpacking");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid bit width for bitpacking"));
   }
 }
 
@@ -124,8 +127,6 @@ using bitpacking_width_t = uint8_t;
 class BitpackingPrimitives {
  public:
   static constexpr const idx_t BITPACKING_ALGORITHM_GROUP_SIZE = 32;
-  static constexpr const idx_t BITPACKING_HEADER_SIZE = sizeof(uint64_t);
-  static constexpr const bool BYTE_ALIGNED = false;
 
   // To ensure enough data is available, use GetRequiredSize() to determine the
   // correct size for dst buffer
@@ -153,56 +154,46 @@ class BitpackingPrimitives {
   }
 
   template<typename T>
-  inline static void UnPackBufferWithFrame(data_ptr_t dst, const_data_ptr_t src,
-                                           idx_t count,
-                                           bitpacking_width_t width, T frame) {
+  static void UnPackBufferWithFrame(data_ptr_t dst, const_data_ptr_t src,
+                                    idx_t count, bitpacking_width_t width,
+                                    T frame) {
     bitpacking::Unpack<T>(src, reinterpret_cast<T*>(dst), width,
                           RoundUpToAlgorithmGroupSize(count), frame);
   }
 
   template<typename T>
-  inline static void UnPackBuffer(data_ptr_t dst, const_data_ptr_t src,
-                                  idx_t count, bitpacking_width_t width,
-                                  bool skip_sign_extension = false) {
+  static void UnPackBuffer(data_ptr_t dst, const_data_ptr_t src, idx_t count,
+                           bitpacking_width_t width) {
     UnPackBufferWithFrame<T>(dst, src, count, width, T(0));
-    if (NeedsSignExtension<T>(width, skip_sign_extension)) {
-      SignExtend<T>(dst, width, RoundUpToAlgorithmGroupSize(count));
-    }
   }
 
   // Unpacks a block of BITPACKING_ALGORITHM_GROUP_SIZE values
   template<typename T>
-  inline static void UnPackBlock(data_ptr_t dst, const_data_ptr_t src,
-                                 bitpacking_width_t width,
-                                 bool skip_sign_extension = false) {
+  static void UnPackBlock(data_ptr_t dst, const_data_ptr_t src,
+                          bitpacking_width_t width) {
     bitpacking::UnpackOneGroup<T>(src, reinterpret_cast<T*>(dst), width);
-    if (NeedsSignExtension<T>(width, skip_sign_extension)) {
-      SignExtend<T>(dst, width, BITPACKING_ALGORITHM_GROUP_SIZE);
+  }
+
+  // Calculates the minimum required number of bits per value that can store all
+  // values, the full width where a smaller one is ineffective
+  template<typename T>
+  static bitpacking_width_t MinimumBitWidth(T maximum) {
+    static_assert(std::is_unsigned_v<T>);
+    constexpr bitpacking_width_t BITS = 8 * sizeof(T);
+    const auto width = static_cast<bitpacking_width_t>(std::bit_width(maximum));
+    return width + sizeof(T) > BITS ? BITS : width;
+  }
+
+  template<typename T>
+  static bitpacking_width_t MinimumBitWidth(const T* values, idx_t count) {
+    T bits = 0;
+    for (idx_t i = 0; i < count; i++) {
+      bits |= values[i];
     }
+    return MinimumBitWidth(bits);
   }
 
-  // Calculates the minimum required number of bits per value that can store all
-  // values
-  template<typename T, bool is_signed = NumericLimits<T>::IsSigned()>
-  inline static bitpacking_width_t MinimumBitWidth(T value) {
-    return FindMinimumBitWidth<T, is_signed, BYTE_ALIGNED>(value, value);
-  }
-
-  // Calculates the minimum required number of bits per value that can store all
-  // values
-  template<typename T, bool is_signed = NumericLimits<T>::IsSigned()>
-  inline static bitpacking_width_t MinimumBitWidth(T* values, idx_t count) {
-    return FindMinimumBitWidth<T, is_signed, BYTE_ALIGNED>(values, count);
-  }
-
-  // Calculates the minimum required number of bits per value that can store all
-  // values, given a predetermined minimum and maximum value of the buffer
-  template<typename T, bool is_signed = NumericLimits<T>::IsSigned()>
-  inline static bitpacking_width_t MinimumBitWidth(T minimum, T maximum) {
-    return FindMinimumBitWidth<T, is_signed, BYTE_ALIGNED>(minimum, maximum);
-  }
-
-  inline static idx_t GetRequiredSize(idx_t count, bitpacking_width_t width) {
+  static idx_t GetRequiredSize(idx_t count, bitpacking_width_t width) {
     count = RoundUpToAlgorithmGroupSize(count);
     return ((count * width) / 8);
   }
@@ -216,110 +207,6 @@ class BitpackingPrimitives {
 
     return num_to_round + BITPACKING_ALGORITHM_GROUP_SIZE -
            NumericCast<idx_t>(remainder);
-  }
-
- private:
-  template<typename T, bool is_signed, bool round_to_next_byte = false>
-  static bitpacking_width_t FindMinimumBitWidth(T* values, idx_t count) {
-    T min_value = values[0];
-    T max_value = values[0];
-
-    for (idx_t i = 1; i < count; i++) {
-      if (values[i] > max_value) {
-        max_value = values[i];
-      }
-
-      if (is_signed) {
-        if (values[i] < min_value) {
-          min_value = values[i];
-        }
-      }
-    }
-
-    return FindMinimumBitWidth<T, is_signed, round_to_next_byte>(min_value,
-                                                                 max_value);
-  }
-
-  template<typename T, bool is_signed, bool round_to_next_byte = false>
-  static bitpacking_width_t FindMinimumBitWidth(T min_value, T max_value) {
-    bitpacking_width_t bitwidth;
-    T value;
-
-    if (is_signed) {
-      if (min_value == NumericLimits<T>::Minimum()) {
-        // handle special case of the minimal value, as it cannot be negated
-        // like all other values.
-        return sizeof(T) * 8;
-      } else {
-        value = std::max((T)-min_value, max_value);
-      }
-    } else {
-      value = max_value;
-    }
-
-    if (value == 0) {
-      return 0;
-    }
-
-    if (is_signed) {
-      bitwidth = 1;
-    } else {
-      bitwidth = 0;
-    }
-
-    while (value) {
-      bitwidth++;
-      value >>= 1;
-    }
-
-    bitwidth = GetEffectiveWidth<T>(bitwidth);
-
-    // Assert results are correct
-#ifdef DEBUG
-    if (bitwidth < sizeof(T) * 8 && bitwidth != 0) {
-      if (is_signed) {
-        D_ASSERT(max_value <= (T(1) << (bitwidth - 1)) - 1);
-        // D_ASSERT(min_value >= (T(-1) * ((T(1) << (bitwidth - 1)) - 1) - 1));
-      } else {
-        D_ASSERT(max_value <= (T(1) << (bitwidth)) - 1);
-      }
-    }
-#endif
-    if (round_to_next_byte) {
-      return (bitwidth / 8 + (bitwidth % 8 != 0)) * 8;
-    }
-    return bitwidth;
-  }
-
-  template<typename T>
-  static constexpr bool NeedsSignExtension(bitpacking_width_t width,
-                                           bool skip_sign_extension) {
-    return NumericLimits<T>::IsSigned() && !skip_sign_extension && width > 0 &&
-           width < sizeof(T) * 8;
-  }
-
-  // Sign bit extension
-  template<typename T, typename T_U = typename MakeUnsigned<T>::type>
-  static void SignExtend(data_ptr_t dst, bitpacking_width_t width,
-                         idx_t count) {
-    const T mask = UnsafeNumericCast<T>(T_U(1) << (width - 1));
-    for (idx_t i = 0; i < count; ++i) {
-      T value = Load<T>(dst + i * sizeof(T));
-      value = UnsafeNumericCast<T>(T_U(value) & ((T_U(1) << width) - T_U(1)));
-      T result = (value ^ mask) - mask;
-      Store(result, dst + i * sizeof(T));
-    }
-  }
-
-  // Prevent compression at widths that are ineffective
-  template<typename T>
-  static bitpacking_width_t GetEffectiveWidth(bitpacking_width_t width) {
-    bitpacking_width_t bits_of_type = sizeof(T) * 8;
-    bitpacking_width_t type_size = sizeof(T);
-    if (width + type_size > bits_of_type) {
-      return bits_of_type;
-    }
-    return width;
   }
 };
 

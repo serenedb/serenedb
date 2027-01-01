@@ -35,7 +35,6 @@ class TimestampTzZone {
   TimestampTzZone(std::shared_ptr<const ZoneLUT> lut,
                   std::shared_ptr<const datetime::TimeZone> time_zone,
                   std::shared_ptr<const datetime::Calendar> calendar);
-  ~TimestampTzZone();
 
   static std::shared_ptr<const TimestampTzZone> ForCalendar(
     const datetime::Calendar& calendar);

@@ -22,7 +22,6 @@ class Logger;
 class ThreadContext {
  public:
   explicit ThreadContext(ClientContext& context);
-  ~ThreadContext();
 
   //! The operator profiler for the individual thread context
   OperatorProfiler profiler;

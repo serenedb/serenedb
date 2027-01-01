@@ -34,6 +34,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -139,9 +140,8 @@ ReaderRowIds DeriveReaderRowIds(const duckdb::TableFunction& reader) {
 
 const catalog::RemoteColumn* FindColumn(const catalog::RemoteObject& remote,
                                         std::string_view name) {
-  const auto column = absl::c_find_if(
-    remote.columns, [&](const auto& column) { return column.name == name; });
-  return column == remote.columns.end() ? nullptr : &*column;
+  return irs::FindIf(remote.columns,
+                     [&](const auto& column) { return column.name == name; });
 }
 
 duckdb::LogicalType RemoteKeyOf(const catalog::RemoteObject& remote,
@@ -510,8 +510,8 @@ std::unique_ptr<duckdb::LogicalGet> BindRemoteSource(
     .object = catalog::DescribeRemote(context, server, fp.path, nullptr),
   };
   if (!relation.object) {
-    THROW_SQL_ERROR_FROM_DATA(catalog::NameMissing(
-      catalog::NameSet::Relations, absl::StrJoin(fp.path, ".")));
+    irs::ThrowSqlError(catalog::NameMissing(catalog::NameSet::Relations,
+                                            absl::StrJoin(fp.path, ".")));
   }
   auto scan = catalog::ScanRemote(context, relation, nullptr);
   std::vector<duckdb::LogicalType> types;
@@ -557,12 +557,12 @@ ReaderCall BindReaderCall(duckdb::ClientContext& context,
   duckdb::FunctionBinder function_binder{context};
   std::vector<duckdb::Value> parameters;
   duckdb::named_argument_map_t named_parameters;
-  duckdb::ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto index = function_binder.BindFunction(
     duckdb::Identifier{fp.function_name}, reader, positional, named, parameters,
     named_parameters, error);
   if (!index.IsValid()) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   duckdb::BoundTableFunction function{
     reader.GetFunctionByOffset(index.GetIndex())};

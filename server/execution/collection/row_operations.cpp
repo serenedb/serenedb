@@ -101,13 +101,13 @@ void RowOperations::UpdateFilteredStates(RowOperationsState& state,
                arg_idx);
 }
 
-void RowOperations::UpdateStatesClustered(RowOperationsState& state,
-                                          std::span<AggregateObject> aggregates,
-                                          AggregateFilterDataSet* filter_set,
-                                          const std::vector<idx_t>* filter,
-                                          Vector& addresses, DataChunk& payload,
-                                          ClusteredAggr& clustered,
-                                          bool skip_addresses) {
+void RowOperations::UpdateAggregates(RowOperationsState& state,
+                                     std::span<AggregateObject> aggregates,
+                                     AggregateFilterDataSet* filter_set,
+                                     const std::vector<idx_t>* filter,
+                                     Vector& addresses, DataChunk& payload,
+                                     optional_ptr<ClusteredAggr> clustered,
+                                     bool skip_addresses) {
   idx_t filter_idx = 0;
   idx_t payload_idx = 0;
   for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
@@ -121,7 +121,9 @@ void RowOperations::UpdateStatesClustered(RowOperationsState& state,
         VectorOperations::AddInPlace(addresses,
                                      NumericCast<int64_t>(aggr.payload_size));
       }
-      clustered.AdvanceStates(aggr.payload_size);
+      if (clustered) {
+        clustered->AdvanceStates(aggr.payload_size);
+      }
     };
     if (filter &&
         (filter_idx >= filter->size() || aggr_idx < (*filter)[filter_idx])) {
@@ -139,7 +141,8 @@ void RowOperations::UpdateStatesClustered(RowOperationsState& state,
         state, filter_set->GetFilterData(aggr_idx), aggr, addresses, payload,
         payload_idx);
     } else {
-      UpdateStates(state, aggr, addresses, payload, payload_idx, clustered);
+      UpdateStates(state, aggr, addresses, payload, payload_idx,
+                   clustered.get());
     }
 
     next_aggregate();

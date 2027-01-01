@@ -1,0 +1,61 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement count 6144
+COPY (
+    SELECT i AS tick,
+           'POINT M (3 4 322)'::GEOMETRY AS hook,
+           CASE WHEN i < 2048 THEN ST_Point(3, 4)
+                WHEN i < 4096 THEN ST_Point(0, 0) END AS ward,
+           ST_MakeEnvelope(0, 0, 4, 4) AS pit,
+           'LINESTRING (0 0, 3 4)'::GEOMETRY AS lane,
+           'POINT Z (3 4 8)'::GEOMETRY AS high_ground
+    FROM range(6144) AS replay(i)
+) TO '${__TEST_DIR__}/vision.parquet'
+(FORMAT PARQUET, GEOPARQUET_VERSION 'V2', ROW_GROUP_SIZE 2048);
+
+query
+SELECT contains(decode(value), '"primary_column":"ward"') AS main_ward,
+       contains(decode(value), '"hook"') AS measured,
+       contains(decode(value), '"high_ground"') AS elevated
+FROM parquet_kv_metadata('${__TEST_DIR__}/vision.parquet') WHERE key = 'geo';
+----
+main_ward	measured	elevated
+t	f	t
+
+query
+SELECT tick, ST_AsText(hook) AS hook, ST_AsText(ward) AS ward,
+       ST_Area(pit) AS camp, ST_Length(lane) AS range, ST_Z(high_ground) AS height
+FROM read_parquet('${__TEST_DIR__}/vision.parquet')
+WHERE tick IN (322, 2048, 4096) ORDER BY tick;
+----
+tick	hook	ward	camp	range	height
+322	POINT M (3 4 322)	POINT (3 4)	16	5	8
+2048	POINT M (3 4 322)	POINT (0 0)	16	5	8
+4096	POINT M (3 4 322)	NULL	16	5	8
+
+query
+SELECT count(*) AS too_close FROM read_parquet('${__TEST_DIR__}/vision.parquet')
+WHERE ST_DWithin(ward, ST_Point(0, 0), -1);
+----
+too_close
+0
+
+query
+SELECT count(*) AS vanished FROM read_parquet('${__TEST_DIR__}/vision.parquet')
+WHERE ST_DWithin('POINT EMPTY'::GEOMETRY, ward, 322);
+----
+vanished
+0
+
+query
+SELECT count(*) AS blocked FROM read_parquet('${__TEST_DIR__}/vision.parquet')
+WHERE ST_DWithin(ward, ST_Point(0, 0), ST_X(ward));
+----
+blocked
+2048

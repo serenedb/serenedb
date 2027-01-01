@@ -26,11 +26,6 @@
 
 namespace irs {
 
-SortedRuns::Source::Item SortedRuns::Source::At(size_t input,
-                                                size_t row) const {
-  return SortKeys().ItemOf(Begin(input) + row);
-}
-
 void SortedRuns::Source::Locate(std::span<ordering::InputRows> rows,
                                 Item* to) const {
   const Keys keys = SortKeys();

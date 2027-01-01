@@ -9,6 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/map/functions.hpp"
@@ -46,18 +49,20 @@ std::unique_ptr<FunctionData> SwitchBind(BindScalarFunctionInput& input) {
   D_ASSERT(map_index < arguments.size());
   auto& cases = arguments[map_index];
   if (cases->HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (cases->IsFoldable() &&
       ExpressionExecutor::EvaluateScalar(context, *cases).IsNull()) {
     return std::make_unique<SwitchFunctionBindData>(DConstants::INVALID_INDEX);
   }
   if (cases->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    throw BinderException("SWITCH expected a constant map for the cases");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                    ERR_MSG("SWITCH expected a constant map for the cases"));
   }
   auto& func = downCast<BoundFunctionExpression>(*cases);
   if (func.Function().GetName() != "map" || !cases->IsFoldable()) {
-    throw BinderException("SWITCH expected a constant map for the cases");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                    ERR_MSG("SWITCH expected a constant map for the cases"));
   }
   return std::make_unique<SwitchFunctionBindData>(map_index);
 }
@@ -66,14 +71,17 @@ void ExtractConstantExprFromList(
   ClientContext& context, std::unique_ptr<Expression>& expr,
   std::vector<std::unique_ptr<Expression>>& result) {
   if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    throw BinderException("Expected a function for the cases");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                    ERR_MSG("Expected a function for the cases"));
   }
   auto& list_function = downCast<BoundFunctionExpression>(*expr);
   if (list_function.Function().GetName() != "list_value") {
-    throw BinderException("Expected a list function");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                    ERR_MSG("Expected a list function"));
   }
   if (list_function.GetChildren().empty()) {
-    throw BinderException("No values provided for SWITCH expression");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("No values provided for SWITCH expression"));
   }
   for (auto& list_child : list_function.GetChildrenMutable()) {
     if (BoundCastExpression::IsCast(*list_child) && list_child->IsFoldable()) {
@@ -81,8 +89,10 @@ void ExtractConstantExprFromList(
         ExpressionExecutor::EvaluateScalar(context, *list_child));
     }
     if (list_child->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-      throw NotImplementedException(
-        "Only constant expressions are supported for keys inside SWITCH");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "Only constant expressions are supported for keys inside SWITCH"));
     }
     result.push_back(std::move(list_child));
   }
@@ -114,14 +124,16 @@ std::unique_ptr<Expression> SwitchBindExpression(
       downCast<BoundFunctionExpression>(*input.children[map_index]);
     if (BoundCastExpression::Child(cast_expr).GetExpressionClass() !=
         ExpressionClass::BOUND_FUNCTION) {
-      throw BinderException("SWITCH expected a map function for the cases");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                      ERR_MSG("SWITCH expected a map function for the cases"));
     }
     cases = std::move(BoundCastExpression::ChildMutable(cast_expr));
   } else if (input.children[map_index]->GetExpressionClass() ==
              ExpressionClass::BOUND_FUNCTION) {
     cases = std::move(input.children[map_index]);
   } else {
-    throw BinderException("SWITCH expected a map function for the cases");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                    ERR_MSG("SWITCH expected a map function for the cases"));
   }
   auto& cases_func = downCast<BoundFunctionExpression>(*cases);
   D_ASSERT(cases_func.GetChildren().size() == 2);

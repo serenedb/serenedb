@@ -96,7 +96,9 @@ void PhraseCheck::PositionsMatch::Reset(const CompiledPhrase& phrase,
   for (auto& slot : _slots) {
     slot.clear();
   }
+  _first.assign(phrase.slots.size(), 0);
   _stop = std::numeric_limits<uint64_t>::max();
+  _probed = 0;
   _anchor_freq = phrase.anchor ? anchors : 0;
 }
 
@@ -113,7 +115,9 @@ PhraseCheck::PhraseCheck(const CompiledPhrase& phrase,
                               return slot.offs_min != 0 &&
                                      pos_limits::IsOpenGap(slot.offs_max);
                             })},
-    _anchored{phrase.anchor && !(phrase.open && (count || _ordered))} {}
+    _anchored{phrase.anchor &&
+              !(phrase.open &&
+                (count || _ordered || !pos_limits::eof(phrase.max_span)))} {}
 
 PhraseVerdict PhraseCheck::Check(duckdb::idx_t row, uint32_t anchors) {
   Start(_anchored, anchors);
@@ -426,27 +430,65 @@ void PhraseCheck::PositionsMatch::Feed(const TokenBatch& batch, uint32_t from,
       }
     });
   }
+  if (!state.count && !pos_limits::eof(state.phrase->max_span)) {
+    Probe(state);
+  }
+}
+
+void PhraseCheck::PositionsMatch::Probe(State& state) {
+  const auto& ends = _slots.back();
+  if (_probed == ends.size()) {
+    return;
+  }
+  const auto& phrase = *state.phrase;
+  const auto first = ends[_probed];
+  _probed = ends.size();
+  const auto from = first - std::min(first, phrase.max_span);
+  for (size_t i = 0; i != _slots.size(); ++i) {
+    const auto& slot = _slots[i];
+    auto& at = _first[i];
+    while (at != slot.size() && slot[at] < from) {
+      ++at;
+    }
+    if (at == slot.size()) {
+      return;
+    }
+  }
+  if (MatchOpen(phrase, _first, true).any) {
+    state.freq = 1;
+    state.done = true;
+  }
+}
+
+detail::MatchResult PhraseCheck::PositionsMatch::MatchOpen(
+  const CompiledPhrase& phrase, std::span<const size_t> first,
+  bool early_exit) {
+  detail::slop::SpanCursors cursors{_slots, _scratch, first};
+  _chains.resize(phrase.slots.size());
+  return detail::open_gap::Match<false, false>(
+    cursors, std::span{_chains},
+    [&](size_t i) -> const auto& { return phrase.slots[i]; }, phrase.max_span,
+    early_exit, [](const auto&) {});
 }
 
 PhraseVerdict PhraseCheck::PositionsMatch::Finish(State& state) {
+  if (state.freq != 0) {
+    return Verdict(state);
+  }
   const auto& phrase = *state.phrase;
   const auto n = phrase.slots.size();
   if (absl::c_any_of(_slots, [](const auto& slot) { return slot.empty(); })) {
     return {};
   }
   if (phrase.open || (n > 1 && phrase.slop.max != 0)) {
-    detail::slop::SpanCursors cursors{_slots, _scratch};
     const auto res = [&] {
-      if (!phrase.open) {
-        return detail::slop::Sweep<0>(cursors, phrase.slop.offsets,
-                                      phrase.slop.max, phrase.slop.pairs,
-                                      _scratch, !state.count, [] {});
+      if (phrase.open) {
+        return MatchOpen(phrase, {}, !state.count);
       }
-      _chains.resize(n);
-      return detail::open_gap::Match<false, false>(
-        cursors, std::span{_chains},
-        [&](size_t i) -> const auto& { return phrase.slots[i]; }, !state.count,
-        [](const auto&) {});
+      detail::slop::SpanCursors cursors{_slots, _scratch};
+      return detail::slop::Sweep<0>(cursors, phrase.slop.offsets,
+                                    phrase.slop.max, phrase.slop.pairs,
+                                    _scratch, !state.count, [] {});
     }();
     if (!res.any) {
       return {};

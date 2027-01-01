@@ -43,7 +43,7 @@ Result ResolvePostingDocs(const detail::PostingClause& posting, Make&& make) {
   if (IsInline(meta)) {
     return make.template operator()<InlinePostingDocs>(meta);
   }
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& own = *posting.state.reader;
   const auto* const doc = detail::DocOf(own);
   return Resolve(detail::DocOf(own), [&]<typename Input> -> Result {

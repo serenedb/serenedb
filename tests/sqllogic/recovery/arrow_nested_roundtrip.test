@@ -1,0 +1,138 @@
+control substitution on
+
+statement ok
+COPY (SELECT 42 AS i FROM range(2)) TO '${__TEST_DIR__}/constant.arrow';
+
+statement ok
+CREATE VIEW constants AS FROM read_arrow('${__TEST_DIR__}/constant.arrow');
+
+foreach verify off on
+
+onlyif verify=on
+statement ok
+SET sdb_faults = 'verify_statement_serialize';
+
+query
+SELECT i FROM constants ORDER BY i;
+----
+i
+42
+42
+
+query
+WITH t AS (SELECT * FROM constants)
+SELECT i FROM t UNION ALL SELECT i FROM t ORDER BY i LIMIT 3;
+----
+i
+42
+42
+42
+
+endloop
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+CREATE VIEW integers AS SELECT i FROM range(10000) t(i) UNION ALL SELECT NULL;
+
+statement ok
+CREATE VIEW scalars AS
+SELECT i, CASE WHEN i % 2 = 1 THEN i END AS n, i % 2 = 0 AS b,
+       CASE WHEN i % 2 = 0 THEN i % 4 = 0 END AS maybe_b,
+       'thisisalongstring' || i AS s, CASE WHEN i % 2 = 1 THEN 'thisisalongstring' || i END AS maybe_s,
+       {'i': i, 'b': 10 - i} AS record,
+       CASE WHEN i % 2 = 0 THEN {'i': CASE WHEN i % 4 = 2 THEN i END, 'b': 10 - i} END AS maybe_record,
+       [i, i + 1, i + 2] AS numbers, CASE WHEN i % 2 = 1 THEN INTERVAL (i) SECOND END AS duration,
+       (1.5 + i)::DECIMAL(4,2) AS d4, (1.5 + i)::DECIMAL(9,3) AS d9,
+       (1.5 + i)::DECIMAL(18,3) AS d18, (1.5 + i)::DECIMAL(38,3) AS d38
+FROM range(10) t(i);
+
+statement ok
+CREATE VIEW maps AS
+SELECT MAP([1], [2]) AS simple,
+       MAP([{'i': 1, 'j': 2}, {'i': 3, 'j': 4}], [{'i': 1, 'j': 2}, {'i': 3, 'j': 4}]) AS constant_map,
+       MAP([{'i': i, 'j': i + 2}, {'i': 3, 'j': NULL}], [{'i': i + 10, 'j': 2}, {'i': i + 4, 'j': 4}]) AS records,
+       MAP(['hello', 'world' || i], [i + 1, NULL]) AS strings
+FROM range(10) t(i);
+
+statement ok
+CREATE VIEW nulls AS SELECT NULL AS n, [NULL, NULL] AS l, {'x': NULL, 'y': NULL} AS s,
+                            [{'x': NULL, 'y': NULL}, {'x': NULL, 'y': NULL}] AS nested;
+
+statement ok
+CREATE VIEW variants AS
+SELECT 42::VARIANT AS v, {'a': i, 'b': 'x' || i}::VARIANT AS obj, [i, i + 1, NULL]::VARIANT AS arr,
+       CASE WHEN i % 2 = 0 THEN i::VARIANT ELSE ('s' || i)::VARIANT END AS mixed,
+       CASE WHEN i % 2 = 1 THEN i::VARIANT END AS maybe_n,
+       CASE WHEN i % 3 = 1 THEN i::VARIANT WHEN i % 3 = 2 THEN ('s' || i)::VARIANT END AS maybe_mixed
+FROM range(3000) t(i);
+
+statement ok
+CREATE VIEW nested_variants AS
+SELECT [x::VARIANT FOR x IN range(5000)] AS l, {'k': [x::VARIANT FOR x IN range(3000)]} AS s;
+
+statement ok
+CREATE VIEW memberships AS
+SELECT i, 'row' || i AS label,
+       union_value(i := i::INT) AS single_member,
+       union_value(i := i::INT)::UNION(i INT, s VARCHAR) AS one_tag,
+       NULL::UNION(i INT, s VARCHAR) AS all_null,
+       CASE WHEN i % 2 = 0 THEN i::INT::UNION(i INT, s VARCHAR)
+            ELSE ('val' || i)::UNION(i INT, s VARCHAR) END AS mixed,
+       CASE WHEN i % 2 = 0 THEN i::INT::UNION(a INT, b STRUCT(x INT, y VARCHAR))
+            ELSE {'x': i::INT, 'y': 'v' || i}::UNION(a INT, b STRUCT(x INT, y VARCHAR)) END AS nested,
+       CASE WHEN i % 3 = 0 THEN i::INT::UNION(a INT, b FLOAT, c VARCHAR)
+            WHEN i % 3 = 1 THEN (i * 1.5)::FLOAT::UNION(a INT, b FLOAT, c VARCHAR)
+            ELSE ('str' || i)::UNION(a INT, b FLOAT, c VARCHAR) END AS triple
+FROM range(10000) t(i);
+
+statement ok
+CREATE VIEW unions AS SELECT *, CASE WHEN i % 5 != 0 THEN mixed END AS maybe_u, {'tag': i, 'u': mixed} AS s FROM memberships;
+
+statement ok
+CREATE VIEW small_unions AS FROM unions WHERE i < 10;
+
+foreach source integers scalars maps nulls variants nested_variants unions small_unions
+
+statement ok
+COPY ${source} TO '${__TEST_DIR__}/${source}.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 10000);
+
+query
+WITH scanned AS (FROM read_arrow('${__TEST_DIR__}/${source}.arrow'))
+SELECT count(*) AS differences FROM (
+    (FROM scanned EXCEPT ALL FROM ${source})
+    UNION ALL
+    (FROM ${source} EXCEPT ALL FROM scanned)
+) diff;
+----
+differences
+0
+
+endloop
+
+statement ok
+SET arrow_lossless_conversion = true;
+
+statement ok
+CREATE VIEW booleans AS
+SELECT {'b': i % 2 = 0} AS s, [i % 2 = 0, i % 3 = 0] AS l, [i % 2 = 0, true, i % 3 = 0]::BOOLEAN[3] AS a,
+       MAP {'x': i % 2 = 0, 'y': i % 3 = 0} AS bool_values, MAP {true: i, false: i + 1} AS bool_keys,
+       union_value(b := (i % 2 = 0))::UNION(i INT, b BOOLEAN) AS u, [{'b': i % 2 = 0}] AS nested,
+       {'c': true, 'v': i % 2 = 0} AS constant_child, [true, true] AS constant_list,
+       [i % 2 = 0, i % 3 = 0, i % 5 = 0] AS long_list
+FROM range(10000) t(i);
+
+statement ok
+COPY booleans TO '${__TEST_DIR__}/booleans.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 10000);
+
+query
+WITH scanned AS (FROM read_arrow('${__TEST_DIR__}/booleans.arrow'))
+SELECT count(*) AS differences FROM (
+    (FROM scanned EXCEPT ALL FROM booleans)
+    UNION ALL
+    (FROM booleans EXCEPT ALL FROM scanned)
+) diff;
+----
+differences
+0

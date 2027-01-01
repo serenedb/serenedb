@@ -103,7 +103,7 @@ IdentMap ParseIdent(std::string_view text, std::string_view file,
       return {};
     }
   }
-  ident.files = std::move(tokenized.files);
+  ident.files = ToUtf8(std::move(tokenized.files));
   return ident;
 }
 

@@ -1,0 +1,47 @@
+control substitution on
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/default_profile.txt';
+
+statement ok
+SELECT * FROM (SELECT 42) a, (SELECT 33) b;
+
+statement ok
+CALL disable_profiling();
+
+query
+SELECT contains(content, 'SELECT * FROM (SELECT 42) a, (SELECT 33) b')::INTEGER AS includes_sql
+FROM read_text('${__TEST_DIR__}/default_profile.txt');
+----
+includes_sql
+1
+
+statement ok
+SET tracked_metrics = ['query.cpu_time', 'query.total_time', 'operator.timing', 'operator.type'];
+
+foreach mode query_tree json
+
+statement ok
+SET enable_profiling = '${mode}';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/filtered_${mode}.txt';
+
+statement ok
+SELECT * FROM (SELECT 42) a, (SELECT 33) b;
+
+statement ok
+CALL disable_profiling();
+
+query
+SELECT (length(content) > 0)::INTEGER AS written,
+       contains(content, 'SELECT * FROM (SELECT 42) a, (SELECT 33) b')::INTEGER AS includes_sql
+FROM read_text('${__TEST_DIR__}/filtered_${mode}.txt');
+----
+written	includes_sql
+1	0
+
+endloop

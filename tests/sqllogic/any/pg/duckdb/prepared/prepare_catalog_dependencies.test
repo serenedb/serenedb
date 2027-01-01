@@ -1,0 +1,111 @@
+statement ok
+CREATE TEMP TABLE vanishing_temp_rows(i SMALLINT);
+
+statement ok
+PREPARE add_row AS INSERT INTO vanishing_temp_rows VALUES ($1);
+
+statement ok
+PREPARE find_row AS SELECT i FROM vanishing_temp_rows WHERE i = $1;
+
+statement ok
+EXECUTE add_row(12);
+
+query
+EXECUTE find_row(12);
+----
+i
+12
+
+statement ok
+DROP TABLE vanishing_temp_rows;
+
+statement error ^db error: ERROR: relation "vanishing_temp_rows" does not exist(?:\nHINT: Did you mean "[^"]+"\?)?$
+EXECUTE add_row(11);
+
+statement error ^db error: ERROR: relation "vanishing_temp_rows" does not exist(?:\nHINT: Did you mean "[^"]+"\?)?$
+EXECUTE find_row(12);
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TEMP TABLE rolled_back AS SELECT 1 AS i;
+
+statement ok
+PREPARE pending_read AS SELECT i FROM rolled_back;
+
+query
+EXECUTE pending_read;
+----
+i
+1
+
+statement ok
+ROLLBACK;
+
+statement error ^db error: ERROR: relation "rolled_back" does not exist(?:\nHINT: Did you mean "[^"]+"\?)?$
+EXECUTE pending_read;
+
+connection writer
+statement ok
+CREATE TABLE externally_changed(i SMALLINT);
+
+connection writer
+statement ok
+INSERT INTO externally_changed VALUES (11), (12), (13);
+
+statement ok
+PREPARE read_all(integer) AS SELECT * FROM externally_changed WHERE i = $1;
+
+statement ok
+PREPARE stable(integer) AS SELECT i::BIGINT AS i FROM externally_changed WHERE i = $1;
+
+query
+EXECUTE read_all(12);
+----
+i
+12
+
+query
+EXECUTE stable(12);
+----
+i
+12
+
+connection writer
+statement ok
+ALTER TABLE externally_changed ALTER COLUMN i TYPE BIGINT USING i;
+
+statement error
+EXECUTE read_all(12);
+----
+db error: ERROR: cached plan must not change result type
+
+
+query
+EXECUTE stable(12);
+----
+i
+12
+
+statement ok
+DEALLOCATE read_all;
+
+statement ok
+PREPARE read_all(integer) AS SELECT i, pg_typeof(i)::text AS type_name FROM externally_changed WHERE i = $1;
+
+query
+EXECUTE read_all(12);
+----
+i	type_name
+12	bigint
+
+connection writer
+statement ok
+DROP TABLE externally_changed;
+
+statement error ^db error: ERROR: relation "externally_changed" does not exist(?:\nHINT: Did you mean "[^"]+"\?)?$
+EXECUTE read_all(12);
+
+statement error ^db error: ERROR: relation "externally_changed" does not exist(?:\nHINT: Did you mean "[^"]+"\?)?$
+EXECUTE read_all(12);

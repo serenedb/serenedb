@@ -13,10 +13,12 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstring>
 #include <limits>
@@ -35,6 +37,7 @@
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/cached_texts.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -332,6 +335,8 @@ using Load = const hash_t* (*)(Column& column, const sel_t* rows, idx_t begin,
 
 class Room {
  public:
+  explicit Room(bool uses_kept_hashes) : _uses_kept_hashes{uses_kept_hashes} {}
+
   template<typename T>
   T* Make(idx_t count) {
     static_assert(alignof(T) <= alignof(Line));
@@ -345,6 +350,12 @@ class Room {
       _allocated.emplace_back(std::make_unique_for_overwrite<Line[]>(lines));
     return reinterpret_cast<T*>(piece.get());
   }
+  void Hold(BufferHandle hashes) {
+    if (hashes.IsValid()) {
+      _held.push_back(std::move(hashes));
+    }
+  }
+  bool UsesKeptHashes() const { return _uses_kept_hashes; }
 
  private:
   struct ABSL_CACHELINE_ALIGNED Line {
@@ -356,6 +367,8 @@ class Room {
   std::array<Line, kBytesOnStack / sizeof(Line)> _on_stack;
   idx_t _used = 0;
   std::vector<std::unique_ptr<Line[]>> _allocated;
+  absl::InlinedVector<BufferHandle, 2> _held;
+  const bool _uses_kept_hashes;
 };
 
 struct ColumnSet {
@@ -377,6 +390,7 @@ struct Column {
   idx_t array_size;
   hash_t constant_word;
   hash_t constant_hash;
+  hash_t* kept;
   //! The texts so far, all but a few
   bool are_long;
 };
@@ -671,6 +685,34 @@ const hash_t* TextHashes(Column& column, const sel_t* rows, idx_t begin,
     const auto inlined = HashOneByOne(column, rows, begin + at, rest, out + at);
     column.are_long = inlined < rest / 32;
   }
+  return out;
+}
+
+const hash_t* KeptHashes(Column& column, const sel_t* rows, idx_t begin,
+                         idx_t count, hash_t* out) {
+  auto* const kept = column.kept;
+  const auto load = [&](idx_t from, idx_t size) IRS_FORCE_INLINE {
+    bool known = true;
+    ForEachRow(
+      column, rows, from, size, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+        out[i] = std::atomic_ref{kept[row]}.load(std::memory_order_relaxed);
+        known &= out[i] != 0;
+      });
+    return known;
+  };
+  if (load(begin + count - 1, 1) && load(begin, count)) {
+    return WithNulls(column, rows, begin, count, out);
+  }
+  TextHashes(column, rows, begin, count, out);
+  const auto* validity = column.validity;
+  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+    ForEachRow(
+      column, rows, begin, count, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+        if (!kNulls || IsValid(validity, row)) {
+          std::atomic_ref{kept[row]}.store(out[i], std::memory_order_relaxed);
+        }
+      });
+  });
   return out;
 }
 
@@ -1181,6 +1223,20 @@ void SetHashes(Column& column, Load load) {
   column.hashes = load;
 }
 
+BufferHandle KeepHashes(Column& column, const Vector& values) {
+  const auto texts = values.Buffer().GetCachedTexts();
+  auto hashes = texts ? texts->Hashes() : BufferHandle{};
+  if (hashes.IsValid()) {
+    const auto& all = texts->Dictionary()->data;
+    const auto first =
+      ValuesOf<string_t>(column) - FlatVector::GetData<string_t>(all);
+    D_ASSERT(first >= 0 && NumericCast<idx_t>(first) < all.size());
+    column.kept = reinterpret_cast<hash_t*>(hashes.GetDataMutable()) + first;
+    SetHashes(column, &KeptHashes);
+  }
+  return hashes;
+}
+
 //! Returns whether it is a type that isn't nested
 bool SetFlatLoads(Column& column, PhysicalType type) {
   return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
@@ -1356,8 +1412,8 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
   if (vector_type == VectorType::DICTIONARY_VECTOR) {
     column.sel = DictionaryVector::SelVector(vector).data();
     if (DictionaryVector::CanCacheHashes(vector)) {
-      column.data =
-        FlatVector::GetData(DictionaryVector::GetCachedHashes(vector));
+      column.data = FlatVector::GetData(
+        DictionaryVector::GetCachedHashes(vector, room.UsesKeptHashes()));
       return SetHashes(column, &NumberWords<hash_t>);
     }
     values = &DictionaryVector::Child(vector);
@@ -1369,6 +1425,9 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
   column.data = FlatVector::GetData(*values);
   column.validity = values->Buffer().GetValidityMask().GetData();
   SetLoads(column, vector, rows, room);
+  if (room.UsesKeptHashes()) {
+    room.Hold(KeepHashes(column, *values));
+  }
   if (vector_type == VectorType::CONSTANT_VECTOR) {
     LoadInto(column.words, column, nullptr, 0, 1, &column.constant_word);
     LoadInto(column.hashes, column, nullptr, 0, 1, &column.constant_hash);
@@ -1377,7 +1436,8 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
     return;
   }
   const auto type = vector.GetType().InternalType();
-  if (column.sel && HashRepeatedValues(column, type, rows, room)) {
+  if (column.sel && !column.kept &&
+      HashRepeatedValues(column, type, rows, room)) {
     return;
   }
   if (type == PhysicalType::LIST) {
@@ -1385,7 +1445,8 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
   }
 }
 
-bool HashFlat(const Vector& vector, Vector& hashes, idx_t count) {
+bool HashFlat(const Vector& vector, Vector& hashes, idx_t count,
+              bool uses_kept_hashes) {
   if (vector.GetVectorType() != VectorType::FLAT_VECTOR) {
     return false;
   }
@@ -1395,6 +1456,8 @@ bool HashFlat(const Vector& vector, Vector& hashes, idx_t count) {
   if (!SetFlatLoads(column, vector.GetType().InternalType())) {
     return false;
   }
+  const auto held =
+    uses_kept_hashes ? KeepHashes(column, vector) : BufferHandle{};
   hashes.SetVectorType(VectorType::FLAT_VECTOR);
   FlatVector::SetSize(hashes, count_t(count));
   LoadInto(column.hashes, column, nullptr, 0, count,
@@ -1411,18 +1474,20 @@ idx_t EndOfRows(const sel_t* rows, idx_t count) {
 }
 
 void HashColumns(std::span<const Vector> vectors, Vector& hashes,
-                 const SelectionVector* rsel, idx_t count) {
+                 const SelectionVector* rsel, idx_t count,
+                 bool uses_kept_hashes = false) {
   D_ASSERT(!vectors.empty());
   D_ASSERT(hashes.GetType().id() == LogicalType::HASH);
   if (count == 0) {
     FlatVector::SetSize(hashes, count_t(0));
     return;
   }
-  if (vectors.size() == 1 && !rsel && HashFlat(vectors[0], hashes, count)) {
+  if (vectors.size() == 1 && !rsel &&
+      HashFlat(vectors[0], hashes, count, uses_kept_hashes)) {
     return;
   }
   const auto* rows = rsel ? rsel->data() : nullptr;
-  Room room;
+  Room room{uses_kept_hashes};
   const auto set =
     PrepareAll(vectors, {.selected = rows, .count = count}, room);
   if (absl::c_all_of(vectors, [](const Vector& vector) {
@@ -1463,8 +1528,8 @@ void HashColumns(std::span<const Vector> vectors, Vector& hashes,
 }  // namespace
 
 void VectorOperations::Hash(std::span<const Vector> columns, Vector& hashes,
-                            idx_t count) {
-  HashColumns(columns, hashes, nullptr, count);
+                            idx_t count, bool uses_kept_hashes) {
+  HashColumns(columns, hashes, nullptr, count, uses_kept_hashes);
 }
 
 void VectorOperations::Hash(std::span<const Vector> columns, Vector& hashes,

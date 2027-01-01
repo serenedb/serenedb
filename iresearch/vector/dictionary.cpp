@@ -190,7 +190,8 @@ DictionaryVector::CreateReusableGlobalDictionary(const LogicalType& type,
   return entry;
 }
 
-const Vector& DictionaryVector::GetCachedHashes(const Vector& input) {
+const Vector& DictionaryVector::GetCachedHashes(const Vector& input,
+                                                bool uses_kept_hashes) {
   D_ASSERT(CanCacheHashes(input));
 
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
@@ -201,7 +202,8 @@ const Vector& DictionaryVector::GetCachedHashes(const Vector& input) {
     const auto dictionary_size = DictionarySize(input).GetIndex();
     entry.cached_hashes =
       std::make_unique<Vector>(LogicalType::HASH, dictionary_size);
-    VectorOperations::Hash(entry.data, *entry.cached_hashes);
+    VectorOperations::Hash({&entry.data, 1}, *entry.cached_hashes,
+                           entry.data.size(), uses_kept_hashes);
   }
   return *entry.cached_hashes;
 }

@@ -26,6 +26,7 @@
 #include "server/execution/collection/partitioned_tuple_data.hpp"
 #include "server/execution/collection/row_matcher.hpp"
 #include "server/execution/collection/row_operations.hpp"
+#include "server/execution/collection/text_references.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/dictionary_addresses.hpp"
 #include "server/execution/group_runs.hpp"
@@ -227,6 +228,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   static bool MayBeCompressed(const DataChunk& groups);
   optional_idx TryAddCompressedGroups(DataChunk& groups, DataChunk& payload,
                                       const std::vector<idx_t>& filter);
+  void HashGroups(const DataChunk& groups, Vector& hashes) const;
   optional_idx TryAddDictionaryGroups(DataChunk& groups, DataChunk& payload,
                                       const std::vector<idx_t>& filter);
   optional_idx TryAddDictionaryCombinationGroups(
@@ -316,7 +318,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   }
   idx_t FindOrCreateGroups(DataChunk& groups, Vector& addresses_out,
                            SelectionVector& new_groups_out) {
-    groups.Hash(state.hashes);
+    HashGroups(groups, state.hashes);
     return FindOrCreateGroups(groups, state.hashes, addresses_out,
                               new_groups_out);
   }
@@ -343,6 +345,9 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   std::shared_ptr<ArenaAllocator> GetAggregateAllocator() {
     return aggregate_allocator;
   }
+  void ReferToTexts();
+  void DropTextReferences();
+  TextReferences& GetTextReferences() { return text_references; }
 
   //! Resize the HT to the specified size. Must be larger than the current size.
   void Resize(idx_t size);
@@ -442,6 +447,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! The data of the HT
   std::unique_ptr<PartitionedTupleData> partitioned_data;
   PartitionedTupleDataAppendState partitioned_append;
+  TextReferences text_references;
 
   //! Predicates for matching groups (always ExpressionType::COMPARE_EQUAL)
   std::vector<ExpressionType> predicates;

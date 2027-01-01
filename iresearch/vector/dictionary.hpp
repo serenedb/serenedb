@@ -210,7 +210,8 @@ struct DictionaryVector {
     return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
            downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
-  static const Vector& GetCachedHashes(const Vector& input);
+  static const Vector& GetCachedHashes(const Vector& input,
+                                       bool uses_kept_hashes);
 };
 
 }  // namespace duckdb

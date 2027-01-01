@@ -1,0 +1,226 @@
+# description: a GROUP BY keeps the hashes of cached texts beside them, 8 bytes per text, once however often it runs; a cache that is full of texts keeps all of them; they are dropped before the texts when memory runs short, and the next GROUP BY keeps them again; right results when sessions use the hashes while they are pushed out
+
+control substitution on
+
+
+statement ok
+CREATE MACRO chk_text(i) AS 'a text that is too long to stay in its row, number ' || lpad((i // 122880 * 30720 + i % 30720)::TEXT, 8, '0');
+
+
+statement ok
+SET threads = 1;
+
+
+foreach table grouped read
+
+statement ok
+CREATE TABLE chk_${table} (i INTEGER USING COMPRESSION bitpacking, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO chk_${table} SELECT i, chk_text(i) FROM range(491520) r(i);
+
+endloop
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT DISTINCT compression FROM pragma_storage_info('chk_grouped') WHERE column_name = 't' AND segment_type <> 'VALIDITY';
+----
+compression
+DICT_FSST
+
+
+loop run 0 3
+
+foreach table grouped read
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE t <> chk_text(i)) AS wrong FROM chk_${table};
+----
+rows	wrong
+491520	0
+
+endloop
+
+endloop
+
+
+let dictionaries
+SELECT memory_usage_bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = ${dictionaries};
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> chk_text(k)) AS wrong
+FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM chk_grouped GROUP BY t ORDER BY count(*) DESC LIMIT 122880);
+----
+groups	rows	wrong
+122880	491520	0
+
+
+let hashes
+SELECT memory_usage_bytes - ${dictionaries} FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+
+query
+SELECT ${hashes} % 8 AS rest, ${hashes} >= 8 * 122880 AS all_kept, ${hashes} < 2 * 8 * 122880 AS once;
+----
+rest	all_kept	once
+0	t	t
+
+endloop
+
+
+let limit
+SELECT (sum(memory_usage_bytes) - ${hashes} / 4)::BIGINT || ' bytes' FROM sdb_memory();
+
+
+statement ok
+SET GLOBAL memory_limit = '${limit}';
+
+
+query
+SELECT memory_usage_bytes < ${dictionaries} + ${hashes} AS hashes_dropped, memory_usage_bytes >= ${dictionaries} AS texts_kept FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+hashes_dropped	texts_kept
+t	t
+
+
+statement ok
+RESET GLOBAL memory_limit;
+
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> chk_text(k)) AS wrong
+FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM chk_grouped GROUP BY t ORDER BY count(*) DESC LIMIT 122880);
+----
+groups	rows	wrong
+122880	491520	0
+
+
+query
+SELECT memory_usage_bytes = ${dictionaries} + ${hashes} AS all_kept_again FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+all_kept_again
+t
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = ${dictionaries} / 2;
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> chk_text(k)) AS wrong
+FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM chk_grouped GROUP BY t ORDER BY count(*) DESC LIMIT 122880);
+----
+groups	rows	wrong
+122880	491520	0
+
+endloop
+
+
+query
+SELECT memory_usage_bytes <= ${dictionaries} / 2 + ${hashes} AS within FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+within
+t
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = ${dictionaries} * 3 / 4;
+
+
+foreach session one two three
+
+connection ${session}
+statement ok
+SET threads = ${threads};
+
+endloop
+
+
+connection one
+query async
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT t, count(*) AS c FROM chk_grouped GROUP BY t);
+----
+groups	rows
+122880	491520
+
+
+connection two
+query async
+SELECT count(*) AS rows, count(*) FILTER (WHERE t <> chk_text(i)) AS wrong FROM chk_read;
+----
+rows	wrong
+491520	0
+
+
+connection three
+query async
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT t, count(*) AS c FROM chk_read GROUP BY t);
+----
+groups	rows
+122880	491520
+
+
+wait
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+query
+SELECT memory_usage_bytes AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+cached
+0
+
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+
+loop run 0 3
+
+foreach table grouped read
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE t <> chk_text(i)) AS wrong FROM chk_${table};
+----
+rows	wrong
+491520	0
+
+endloop
+
+endloop
+
+
+query
+SELECT memory_usage_bytes = ${dictionaries} AS only_dictionaries FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+only_dictionaries
+t
+
+endloop

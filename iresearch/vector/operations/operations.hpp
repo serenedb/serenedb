@@ -214,8 +214,8 @@ struct VectorOperations {
   //===--------------------------------------------------------------------===//
   static constexpr hash_t kNullHash = 0xbf58476d1ce4e5b9;
 
-  static void Hash(std::span<const Vector> columns, Vector& hashes,
-                   idx_t count);
+  static void Hash(std::span<const Vector> columns, Vector& hashes, idx_t count,
+                   bool uses_kept_hashes = false);
   static void Hash(std::span<const Vector> columns, Vector& hashes,
                    const SelectionVector& rsel, idx_t count);
   static void Hash(const Vector& input, Vector& hashes, idx_t count);

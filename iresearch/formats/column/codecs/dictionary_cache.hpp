@@ -32,26 +32,22 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/cached_texts.hpp"
 #include "iresearch/vector/dictionary.hpp"
 
 namespace irs::codecs {
 
-class DecodedDictionary final : public duckdb::ObjectCacheEntry {
+class DecodedDictionary final : public duckdb::CachedTexts {
  public:
   DecodedDictionary(std::shared_ptr<duckdb::DictionaryEntry> dictionary,
-                    uint64_t bytes, char* heap) noexcept
-    : _dictionary{std::move(dictionary)}, _bytes{bytes}, _heap{heap} {}
+                    uint64_t bytes, char* heap)
+    : CachedTexts{std::move(dictionary)}, _bytes{bytes}, _heap{heap} {}
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes; }
-
-  const std::shared_ptr<duckdb::DictionaryEntry>& Dictionary() const noexcept {
-    return _dictionary;
-  }
 
   char* Heap() const noexcept { return _heap; }
 
  private:
-  std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
   uint64_t _bytes;
   char* _heap;
 };

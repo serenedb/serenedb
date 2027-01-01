@@ -33,6 +33,7 @@
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -40,6 +41,7 @@
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/validity_mask.hpp"
@@ -400,6 +402,53 @@ TEST(vector_test, array_copies_with_and_without_selection) {
         return duckdb::Value::STRUCT({{"id", number(i)}, {"name", text(i)}});
       },
       nulls);
+  }
+}
+
+TEST(vector_test, copying_lists_reuses_the_child_capacity) {
+  const auto list = duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
+  const auto type = duckdb::LogicalType::ARRAY(list, 3);
+  duckdb::DataChunk source;
+  duckdb::DataChunk target;
+  source.InitializeEmpty({type});
+  source.data.front().Reserve(1);
+  source.SetChildCardinality(1);
+  source.data.front().SetValue(
+    0, duckdb::Value::ARRAY(list,
+                            {duckdb::Value::LIST({1}), duckdb::Value::LIST({2}),
+                             duckdb::Value::LIST({3})}));
+  target.Initialize(duckdb::Allocator::DefaultAllocator(), {type}, 1);
+  const auto& lists = duckdb::ArrayVector::GetChild(target.data.front());
+  const auto capacity = duckdb::ListVector::GetListCapacity(lists);
+  source.Copy(target);
+  EXPECT_EQ(target.GetValue(0, 0), source.GetValue(0, 0));
+  EXPECT_EQ(duckdb::ListVector::GetListCapacity(lists), capacity);
+}
+
+TEST(vector_test, copying_lists_across_null_words) {
+  constexpr auto kCount = 2 * duckdb::ValidityMask::BITS_PER_VALUE + 3;
+  const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
+  duckdb::Vector source{type};
+  duckdb::FlatVector::SetSize(source, kCount);
+  duckdb::FlatVector::ValidityMutable(source).SetAllInvalid(kCount);
+  source.SetValue(0, duckdb::Value::LIST({1}));
+  source.SetValue(1, duckdb::Value::LIST({2}));
+  source.SetValue(kCount - 1, duckdb::Value::LIST({3}));
+  auto rows = duckdb::SelectionVector::Incremental(kCount);
+  for (const bool swap : {false, true}) {
+    rows.set_index(0, swap ? 1 : 0);
+    rows.set_index(1, swap ? 0 : 1);
+    duckdb::Vector target{type};
+    duckdb::FlatVector::SetSize(target, kCount + 1);
+    target.SetValue(0, duckdb::Value::LIST({0}));
+    target.Copy(source, rows, 0, 1, kCount);
+    EXPECT_EQ(duckdb::ListVector::GetListSize(target), 4);
+    EXPECT_EQ(target.GetValue(0), duckdb::Value::LIST({0}));
+    for (duckdb::idx_t i = 0; i < kCount; ++i) {
+      ASSERT_TRUE(duckdb::Value::NotDistinctFrom(
+        target.GetValue(i + 1), source.GetValue(rows.get_index(i))))
+        << i;
+    }
   }
 }
 

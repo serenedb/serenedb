@@ -85,8 +85,7 @@ struct UngroupedAggregateExecuteState {
  public:
   UngroupedAggregateExecuteState(
     ClientContext& context,
-    const std::vector<std::unique_ptr<Expression>>& aggregates,
-    std::span<const LogicalType> child_types);
+    const std::vector<std::unique_ptr<Expression>>& aggregates);
 
   //! The set of aggregates
   const std::vector<std::unique_ptr<Expression>>& aggregates;

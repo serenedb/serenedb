@@ -46,10 +46,11 @@ constexpr duckdb::idx_t kMinDenseBatch = 64;
 
 HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
                        irs::field_id pk_field_id, bool track_scores,
-                       bool prefetch)
+                       bool missing_scores, bool prefetch)
   : _projections{projections},
     _pk_field_id{pk_field_id},
     _track_scores{track_scores},
+    _missing_scores{missing_scores},
     _prefetch{prefetch} {
   _columns.reserve(projections.size() + irs::field_limits::valid(pk_field_id));
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -413,8 +414,8 @@ HitBatcher::Batch HitBatcher::EmitFiltered(duckdb::DataChunk& output) {
   // computed, in-memory scores, no columnstore read. Run it first so the `.col`
   // pass reads only survivors. Compacts the staged docs/scores in place.
   if (_score_state && _track_scores && count != 0) {
-    count = ColFilterChain::FilterDocsScores(*_score_state, _docs.data(),
-                                             ScoreData(), count);
+    count = ColFilterChain::FilterDocsScores(
+      *_score_state, _docs.data(), ScoreData(), count, _missing_scores);
   }
 
   // The `.col` filters and every column materialization key their span offsets

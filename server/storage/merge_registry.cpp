@@ -23,8 +23,8 @@
 #include <utility>
 
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::search {
 namespace {
@@ -34,7 +34,7 @@ duckdb::timestamp_tz_t Now() {
 }
 
 size_t HistorySize() {
-  return duckdb::Settings::Get<"sdb_merges_history_size", uint64_t>(
+  return duckdb::Settings::Get<duckdb::SdbMergesHistorySizeSetting>(
     irs::Runtime::Get().Config());
 }
 

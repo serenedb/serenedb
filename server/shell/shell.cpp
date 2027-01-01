@@ -2172,8 +2172,7 @@ MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
   if (!result.empty()) {
     idx_t maxlen = 0;
     for (auto& r : result) {
-      idx_t len = r.size();
-      maxlen = std::max(maxlen, len);
+      maxlen = std::max(maxlen, RenderLength(r));
     }
     idx_t nPrintCol = 80 / (maxlen + 2);
     nPrintCol = std::max<idx_t>(nPrintCol, 1);
@@ -2181,7 +2180,7 @@ MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
     for (idx_t i = 0; i < nPrintRow; i++) {
       for (idx_t j = i; j < result.size(); j += nPrintRow) {
         Print(absl::StrCat(j < nPrintRow ? "" : "  ", result[j],
-                           std::string(maxlen - result[j].length(), ' ')));
+                           std::string(maxlen - RenderLength(result[j]), ' ')));
       }
       Print("\n");
     }

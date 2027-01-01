@@ -430,7 +430,9 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter,
       break;
     }
     default:
-      break;  // ignore INDEX page type and any other custom extensions
+      // ignore INDEX page type and any other custom extensions
+      trans.Skip(StoredPageSize(page_hdr));
+      break;
   }
   ResetPage();
 }

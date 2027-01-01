@@ -12,6 +12,7 @@
 #pragma once
 
 #include <span>
+#include <string_view>
 
 #include "server/execution/operator.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -56,6 +57,8 @@ class PhysicalJoin : public CachingPhysicalOperator {
  public:
   static void BuildJoinPipelines(Pipeline& current, MetaPipeline& meta_pipeline,
                                  PhysicalOperator& op, bool build_rhs = true);
+  void BuildSinkBothPipelines(Pipeline& current, MetaPipeline& meta_pipeline,
+                              std::string_view joins);
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override {
     PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
   }

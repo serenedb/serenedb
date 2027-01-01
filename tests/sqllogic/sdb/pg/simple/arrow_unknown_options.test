@@ -1,0 +1,53 @@
+control substitution on
+
+statement ok
+CREATE TABLE arrow_unknown_options (i integer);
+
+
+statement ok
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/arrow_unknown_options.arrow' (FORMAT arrow);
+
+
+statement error
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/arrow_unknown_options.arrow' (FORMAT arrow, COMPRESION 'zstd');
+----
+db error: ERROR: Unrecognized option "compresion" for arrow
+
+Candidate options: "compression", "compression_level", "partition_by", "codec", "preserve_order"
+
+
+statement error
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/arrow_unknown_options.arrows' (FORMAT arrows, CHUNK_SIZES 2048);
+----
+db error: ERROR: Unrecognized option "chunk_sizes" for arrows
+
+Candidate options: "chunk_size", "batch_size", "batch_size_bytes", "return_files", "return_stats"
+
+
+statement error
+COPY arrow_unknown_options FROM '${__TEST_DIR__}/arrow_unknown_options.arrow' (FORMAT arrow, UNION_BY_NAME true);
+----
+db error: ERROR: Unrecognized option "union_by_name" for arrow
+
+Candidate options: "partition_by", "file_row_number", "order_by", "chunk_size", "hive_file_pattern"
+
+
+statement error
+COPY arrow_unknown_options FROM '${__TEST_DIR__}/arrow_unknown_options.arrow' (FORMAT arrow, COMPRESSION 'zstd');
+----
+db error: ERROR: Option "compression" is not supported for reading - only for writing
+
+
+statement count 1
+COPY arrow_unknown_options FROM '${__TEST_DIR__}/arrow_unknown_options.arrow' (FORMAT arrow, UTF8_VALIDATION 'replace');
+
+
+query
+SELECT i FROM arrow_unknown_options;
+----
+i
+42
+
+
+statement ok
+DROP TABLE arrow_unknown_options;

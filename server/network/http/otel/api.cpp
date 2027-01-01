@@ -40,9 +40,9 @@ std::unique_ptr<network::HttpHandler> Handler() {
 }
 
 constexpr auto kRoutes = std::to_array<network::http::Route>({
-  {network::HttpMethod::Post, "/v1/logs", Handler<Endpoint::Logs>},
-  {network::HttpMethod::Post, "/v1/traces", Handler<Endpoint::Traces>},
-  {network::HttpMethod::Post, "/v1/metrics", Handler<Endpoint::Metrics>},
+  {irs::http::Method::Post, "/v1/logs", Handler<Endpoint::Logs>},
+  {irs::http::Method::Post, "/v1/traces", Handler<Endpoint::Traces>},
+  {irs::http::Method::Post, "/v1/metrics", Handler<Endpoint::Metrics>},
 });
 
 void Start(const network::ListenSpec& spec) {

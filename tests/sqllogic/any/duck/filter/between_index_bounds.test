@@ -1,0 +1,68 @@
+statement ok
+CREATE TEMP TABLE bounds AS SELECT nullif(i, 5)::INTEGER AS v FROM range(10) t(i);
+
+statement ok
+CREATE INDEX bounds_index ON bounds(v);
+
+query
+SELECT v FROM bounds WHERE v BETWEEN 3 AND 7 ORDER BY v;
+----
+v
+3
+4
+6
+7
+
+query
+SELECT v FROM bounds WHERE v >= 3 AND v < 7 ORDER BY v;
+----
+v
+3
+4
+6
+
+query
+SELECT v FROM bounds WHERE v > 3 AND v <= 7 ORDER BY v;
+----
+v
+4
+6
+7
+
+query
+SELECT v FROM bounds WHERE v > 3 AND v < 7 ORDER BY v;
+----
+v
+4
+6
+
+query
+SELECT v FROM bounds WHERE v BETWEEN 3 AND NULL::INTEGER;
+----
+v
+
+query
+SELECT count(*) AS n FROM bounds WHERE v BETWEEN 3::BIGINT AND 7;
+----
+n
+4
+
+query
+SELECT count(*) AS n FROM bounds WHERE v BETWEEN v AND 7;
+----
+n
+7
+
+query
+SELECT v, [v] BETWEEN [3] AND [7] AS within_bounds FROM bounds WHERE v IS NOT NULL ORDER BY v;
+----
+v	within_bounds
+0	f
+1	f
+2	f
+3	t
+4	t
+6	t
+7	t
+8	f
+9	f

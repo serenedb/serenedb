@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE ints(i INTEGER);
+
+query
+SELECT ordinal_position - 1 AS cid, column_name, upper(data_type) AS declared,
+       concat(column_name, ' ', upper(data_type)) AS definition,
+       length(column_name) AS letters, reverse(lower(data_type)) AS reversed
+FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'ints' AND ordinal_position = 1;
+----
+cid	column_name	declared	definition	letters	reversed
+0	i	INTEGER	i INTEGER	1	regetni
+
+query
+SELECT length(current_query()) > 0 AS has_query LIMIT 1;
+----
+has_query
+t
+
+query
+SELECT a, b, a + 1 AS c, b + 2 AS d, COUNT(*) AS n
+FROM (VALUES (1, 2)) AS pair(a, b) GROUP BY a, b;
+----
+a	b	c	d	n
+1	2	2	4	1
+
+query
+SELECT SUM(i) AS total FROM generate_series(0, 999999) AS values_(i);
+----
+total
+499999500000
+
+statement error ^db error: ERROR: (?:value "499999500000hello" is out of range for type integer|Could not convert string '499999500000hello' to INT32)
+SELECT concat(s::VARCHAR, 'hello')::INTEGER
+FROM (SELECT SUM(i) AS s FROM generate_series(0, 999999) AS values_(i)) AS sums;
+
+query
+SELECT 42 AS alive;
+----
+alive
+42

@@ -55,6 +55,7 @@ struct SubjectView {
   field_id field = field_limits::invalid();
   DictRef dict;
   uint32_t slop = 0;
+  uint32_t max_width = 0;
   std::span<const bstring> terms;
   std::span<const PhrasePosition> phrase;
 };
@@ -63,6 +64,7 @@ struct Subject {
   field_id field = field_limits::invalid();
   DictRef dict;
   uint32_t slop = 0;
+  uint32_t max_width = 0;
   std::vector<bstring> terms;
   std::vector<PhrasePosition> phrase;
 };
@@ -72,6 +74,7 @@ inline SubjectView ViewOf(const Subject& subject) noexcept {
     .field = subject.field,
     .dict = subject.dict,
     .slop = subject.slop,
+    .max_width = subject.max_width,
     .terms = subject.terms,
     .phrase = subject.phrase,
   };

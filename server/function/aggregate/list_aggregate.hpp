@@ -11,11 +11,43 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/list.hpp"
 #include "server/function/aggregate/list_segment.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
+
+template<typename STATE, typename LENGTH_OF, typename MAKE_WRITER>
+void FinalizeLists(Vector& state_vector, Vector& result, idx_t count,
+                   idx_t offset, LENGTH_OF length_of, MAKE_WRITER make_writer) {
+  const auto states = state_vector.Values<STATE*>();
+  auto written = ListVector::GetListSize(result);
+  auto total = written;
+  for (idx_t i = 0; i < count; i++) {
+    total += length_of(*states[i].GetValue()).value_or(0);
+  }
+  ListVector::Reserve(result, total);
+
+  auto lists = FlatVector::Writer<list_entry_t>(result, count, offset);
+  auto write = make_writer();
+  for (idx_t i = 0; i < count; i++) {
+    auto& state = *states[i].GetValue();
+    if (!length_of(state)) {
+      lists.WriteNull();
+      continue;
+    }
+    const auto begin = written;
+    written = write(state, begin);
+    lists.WriteValue({begin, written - begin});
+  }
+  D_ASSERT(written == total);
+  ListVector::SetListSize(result, written);
+  result.Verify();
+}
 
 //! The state of the "list" aggregate - shared by aggregates that buffer their
 //! input in a linked list
@@ -195,8 +227,9 @@ void ListCombineFunction(Vector& states_vector, Vector& combined,
       }
       const auto signed_multiplicity = multiplicity_data[multiplicity_idx];
       if (signed_multiplicity < 0) {
-        throw InvalidInputException(
-          "combine_aggr multiplicity must be non-negative");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("combine_aggr multiplicity must be non-negative"));
       }
       multiplicity = static_cast<idx_t>(signed_multiplicity);
     }

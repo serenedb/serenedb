@@ -34,9 +34,9 @@ Targeting specific tables, each optionally with a column list, is also accepted 
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_004" />
 
-So are PostgreSQL's options that choose how the work is done, as its tool `vacuumdb` sends them: `SKIP_DATABASE_STATS`, `ONLY_DATABASE_STATS`, `SKIP_LOCKED`, `PARALLEL`, `INDEX_CLEANUP`, `TRUNCATE`, `PROCESS_MAIN`, `PROCESS_TOAST` and `BUFFER_USAGE_LIMIT`. `ANALYZE` takes `SKIP_LOCKED` and `BUFFER_USAGE_LIMIT`.
+So are PostgreSQL's options that choose how the work is done, as its tool `vacuumdb` sends them: `FREEZE`, `VERBOSE`, `DISABLE_PAGE_SKIPPING`, `SKIP_DATABASE_STATS`, `ONLY_DATABASE_STATS`, `SKIP_LOCKED`, `PARALLEL`, `INDEX_CLEANUP`, `TRUNCATE`, `PROCESS_MAIN`, `PROCESS_TOAST` and `BUFFER_USAGE_LIMIT`. `ANALYZE` takes `VERBOSE`, `SKIP_LOCKED` and `BUFFER_USAGE_LIMIT`. They change nothing, and `VERBOSE` prints nothing.
 
-`VACUUM FULL` is not supported, and neither are `FREEZE`, `VERBOSE` and `DISABLE_PAGE_SKIPPING`:
+`VACUUM FULL` is not supported:
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_005" />
 
@@ -62,7 +62,7 @@ A committed `INSERT`, `UPDATE` or `DELETE` is visible to every snapshot taken af
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_008" />
 
-Tables and inverted indexes on views also compact in the background by default (see [Background compaction](../../../search/visibility-and-maintenance.md#background-compaction)); `COMPACT_*` merges on demand, including when background compaction is disabled. A table is merged into a single segment; a table with a [sort key](./create-table.md#sort-keys) and more than 1024 segments is merged in rounds. Set `sdb_compact_target_segments` to `N` to stop at `N` segments instead: the segments are split into `N` disjoint groups and each group is merged into one segment, so no single merge holds the whole table. Up to `threads` groups merge at once, so a larger `N` finishes sooner and holds more merges in memory at a time. Each merge uses at most `threads` CPU cores and shares them with the session's other work; cancelling the statement or reaching `statement_timeout` stops the merges in progress, and the groups merged before that keep their merged segments.
+Tables and inverted indexes on views also compact in the background by default (see [Background compaction](../../../search/visibility-and-maintenance.md#background-compaction)); `COMPACT_*` merges on demand, including when background compaction is disabled. A table is merged into a single segment, or into several when it has more than 2,147,483,646 rows, the most a segment holds; a table with a [sort key](./create-table.md#sort-keys) and more than 1024 segments is merged in rounds. Set `sdb_compact_target_segments` to `N` to stop at `N` segments instead: the segments are split into `N` disjoint groups and each group is merged into one segment, so no single merge holds the whole table. Up to `threads` groups merge at once, so a larger `N` finishes sooner and holds more merges in memory at a time. Each merge uses at most `threads` CPU cores and shares them with the session's other work; cancelling the statement or reaching `statement_timeout` stops the merges in progress, and the groups merged before that keep their merged segments.
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_011" />
 

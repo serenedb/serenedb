@@ -22,8 +22,8 @@ class WindowCustomAggregator : public WindowAggregator {
                            WindowAggregationMode mode);
 
   WindowCustomAggregator(const BoundWindowExpression& wexpr,
-                         WindowSharedExpressions& shared);
-  ~WindowCustomAggregator() override;
+                         WindowSharedExpressions& shared)
+    : WindowAggregator(wexpr, shared) {}
 
   std::unique_ptr<GlobalSinkState> GetGlobalState(
     ClientContext& context, idx_t group_count,

@@ -21,30 +21,16 @@
 #include "server/catalog/tokenizer/geo_options.hpp"
 
 #include "iresearch/analysis/tokenizers/geo.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "magic_enum/magic_enum.hpp"
 
 namespace sdb::pg::tokenizer_options {
 
-void CheckGeoJsonType(std::string_view option, std::string_view value) {
-  using Type = irs::analysis::GeoJsonTokenizer::Type;
-  if (!magic_enum::enum_cast<Type>(value, magic_enum::case_insensitive)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("invalid value in \"", option, "\" parameter"),
-                    ERR_HINT(kGeoJsonType.description));
-  }
+void CheckGeoJsonType(std::string_view /*option*/, std::string_view value) {
+  CheckEnumValue<irs::analysis::GeoJsonTokenizer::Type>(value, kGeoJsonType);
 }
 
-void CheckGeoJsonCoding(std::string_view option, std::string_view value) {
-  using Coding = irs::analysis::GeoJsonTokenizer::Coding;
-  const auto coding =
-    magic_enum::enum_cast<Coding>(value, magic_enum::case_insensitive);
-  if (!coding) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("invalid value in \"", option, "\" parameter"),
-                    ERR_HINT(kGeoJsonCoding.description));
-  }
+void CheckGeoJsonCoding(std::string_view /*option*/, std::string_view value) {
+  CheckEnumValue<irs::analysis::GeoJsonTokenizer::Coding>(value,
+                                                          kGeoJsonCoding);
 }
 
 }  // namespace sdb::pg::tokenizer_options

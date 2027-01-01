@@ -72,17 +72,17 @@ void WrittenRows::Take(WrittenRows& rows) {
 
 void RemovedRows::Start(duckdb::ClientContext& context, search::Store& store,
                         duckdb::RowIdHandling row_ids) {
-  if (row_ids != duckdb::RowIdHandling::ASSUME_UNIQUE) {
-    _once.emplace(ConnectionContext::Get(context)
-                    .Transaction()
-                    .Writes()
-                    .PinnedVersion(context, store)
-                    .Segments());
+  auto& writes = ConnectionContext::Get(context).Transaction().Writes();
+  switch (row_ids) {
+    case duckdb::RowIdHandling::ASSUME_UNIQUE:
+      break;
+    case duckdb::RowIdHandling::KEEP_FIRST:
+      _once.emplace(writes.PinnedVersion(context, store).Segments());
+      break;
+    case duckdb::RowIdHandling::KEEP_FIRST_OF_STATEMENT:
+      _of_statement = writes.RowsOfStatement(context, store);
+      break;
   }
-}
-
-bool RemovedRows::Register(duckdb::DataChunk& chunk, duckdb::idx_t row_id) {
-  return !_once || _once->Register(chunk, row_id) != 0;
 }
 
 void RemovedRows::Add(const duckdb::Vector& row_ids,
@@ -108,16 +108,6 @@ void RemovedRows::Remove(duckdb::ClientContext& context,
       context, store, std::move(positions));
   }
 }
-
-TableWrite::TableWrite(duckdb::PhysicalPlan& plan, catalog::Oid table,
-                       std::vector<duckdb::LogicalType> types,
-                       duckdb::idx_t estimated_cardinality, bool return_chunk,
-                       InsertOrder order)
-  : duckdb::PhysicalOperator{plan, duckdb::PhysicalOperatorType::EXTENSION,
-                             std::move(types), estimated_cardinality},
-    _table{table},
-    _return_chunk{return_chunk},
-    _order{order} {}
 
 void TableWrite::Start(duckdb::ClientContext& context,
                        WrittenRows& rows) const {

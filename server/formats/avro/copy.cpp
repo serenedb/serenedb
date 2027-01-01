@@ -22,14 +22,20 @@
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -44,10 +50,6 @@
 #include "server/formats/field_ids.hpp"
 
 namespace duckdb {
-
-constexpr std::initializer_list<BlockCodec> AVRO_BLOCK_CODECS = {
-  BlockCodec::DEFLATE, BlockCodec::SNAPPY, BlockCodec::ZSTD};
-
 namespace {
 
 constexpr idx_t AVRO_BLOCK_SIZE = 256 * 1024;
@@ -237,8 +239,8 @@ struct JSONSchemaGenerator {
       return;
     }
     if (it->second.empty()) {
-      throw InvalidInputException(
-        "FIELD_IDS can not be provided without a value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("FIELD_IDS can not be provided without a value"));
     }
     field_ids = FieldID::Parse(it->second[0], names, types, "list");
   }
@@ -249,15 +251,15 @@ struct JSONSchemaGenerator {
       return;
     }
     if (it->second.empty()) {
-      throw InvalidInputException(
-        "ROOT_NAME can not be provided without a value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("ROOT_NAME can not be provided without a value"));
     }
     auto& value = it->second[0];
     if (value.type().id() != LogicalTypeId::VARCHAR) {
-      throw InvalidInputException(
-        "'ROOT_NAME' is expected to be provided as VARCHAR, this is used for "
-        "the name "
-        "of the top level 'record'");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("'ROOT_NAME' is expected to be provided as VARCHAR, this is "
+                "used for the name of the top level 'record'"));
     }
     root_name = value.GetValue<std::string>();
   }
@@ -292,21 +294,21 @@ struct JSONSchemaGenerator {
  private:
   void VerifyAvroName(const std::string& name) {
     if (!IsAvroIdentifier(name)) {
-      throw InvalidInputException(
-        "'%s' is not a valid Avro identifier\nThe identifier has to match the "
-        "regex: [A-Za-z_][A-Za-z0-9_]*",
-        name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_NAME),
+        ERR_MSG("'", name,
+                "' is not a valid Avro identifier\nThe identifier has to match "
+                "the regex: [A-Za-z_][A-Za-z0-9_]*"));
     }
   }
 
   void VerifyNamedSchemaUniqueness(const std::string& name) {
     auto res = named_schemas.insert(name);
     if (!res.second) {
-      throw BinderException(
-        "Avro schema by the name of '%s' already exists, names of 'record', "
-        "'enum' and "
-        "'fixed' types have to be distinct",
-        name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+                      ERR_MSG("Avro schema by the name of '", name,
+                              "' already exists, names of 'record', 'enum' and "
+                              "'fixed' types have to be distinct"));
     }
   }
 
@@ -324,7 +326,8 @@ struct JSONSchemaGenerator {
       return name;
     }
     if (name.empty()) {
-      throw InvalidInputException("Cannot sanitize an empty Avro field name");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+                      ERR_MSG("Cannot sanitize an empty Avro field name"));
     }
     std::string result;
     result.reserve(name.size());
@@ -343,10 +346,10 @@ struct JSONSchemaGenerator {
     }
     auto entry = field_names.emplace(result, name);
     if (!entry.second) {
-      throw BinderException(
-        "SANITIZE_FIELD_NAMES maps both '%s' and '%s' to '%s' in the same Avro "
-        "record",
-        entry.first->second, name, result);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+                      ERR_MSG("SANITIZE_FIELD_NAMES maps both '",
+                              entry.first->second, "' and '", name, "' to '",
+                              result, "' in the same Avro record"));
     }
     return result;
   }
@@ -488,10 +491,11 @@ void VerifyFieldNames(const AvroWriteSchema& schema) {
   for (auto& child : schema.children) {
     if (schema.type.id() == LogicalTypeId::STRUCT &&
         !IsAvroIdentifier(child.field)) {
-      throw InvalidInputException(
-        "Invalid Avro identifier \"%s\": field names have to match the regex "
-        "[A-Za-z_][A-Za-z0-9_]*, or set SANITIZE_FIELD_NAMES",
-        child.field);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_NAME),
+        ERR_MSG("Invalid Avro identifier \"", child.field,
+                "\": field names have to match the regex "
+                "[A-Za-z_][A-Za-z0-9_]*, or set SANITIZE_FIELD_NAMES"));
     }
     VerifyFieldNames(child);
   }
@@ -504,7 +508,8 @@ std::vector<std::pair<std::string, std::string>> ParseMetadata(
     return {};
   }
   if (it->second.empty()) {
-    throw InvalidInputException("METADATA can not be provided without a value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("METADATA can not be provided without a value"));
   }
   return CopyOptionKeyValues(it->second[0], "METADATA", false);
 }
@@ -527,9 +532,7 @@ struct WriteAvroBindData final : public CopyRowsBindData {
   void WriteHeader(ClientContext&, message::Buffer& out) const final {
     std::string header;
     AvroWriteHeader(metadata, sync, header);
-    message::Writer writer(out);
-    writer.Write(header);
-    writer.Commit(false);
+    message::Append(out, header);
   }
 
  public:
@@ -673,15 +676,14 @@ class AvroValueEncoder final : public AvroColumnEncoder {
 
   void Write(idx_t begin, idx_t end, data_ptr_t* cursors,
              const const_data_ptr_t* limits) const override {
-    if constexpr (std::is_same_v<OP, AvroBytesOp>) {
-      if (limits) {
-        nullable ? WriteRows<true, true>(begin, end, cursors, limits)
-                 : WriteRows<false, true>(begin, end, cursors, limits);
-        return;
-      }
-    }
-    nullable ? WriteRows<true, false>(begin, end, cursors, limits)
-             : WriteRows<false, false>(begin, end, cursors, limits);
+    const bool has_limits = std::is_same_v<OP, AvroBytesOp> && limits;
+    irs::ResolveFlags(
+      {nullable, has_limits},
+      [&]<bool NULLABLE, bool LIMITED> IRS_FORCE_INLINE {
+        if constexpr (!LIMITED || std::is_same_v<OP, AvroBytesOp>) {
+          WriteRows<NULLABLE, LIMITED>(begin, end, cursors, limits);
+        }
+      });
   }
 
  private:
@@ -830,12 +832,8 @@ class AvroStructEncoder final : public AvroColumnEncoder {
 
  private:
   optional_ptr<const AvroColumnEncoder> RejectingChild(idx_t row) const {
-    for (auto& child : children) {
-      if (child->Rejects(row)) {
-        return child.get();
-      }
-    }
-    return nullptr;
+    return irs::FindIf(children,
+                       [&](const auto& child) { return child->Rejects(row); });
   }
 
  private:
@@ -983,18 +981,13 @@ std::unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(
 
 std::unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(
   const AvroWriteSchema& schema) {
-  switch (schema.type.InternalType()) {
-    case PhysicalType::INT16:
-      return CreateAvroDecimalEncoder<int16_t>(schema);
-    case PhysicalType::INT32:
-      return CreateAvroDecimalEncoder<int32_t>(schema);
-    case PhysicalType::INT64:
-      return CreateAvroDecimalEncoder<int64_t>(schema);
-    case PhysicalType::INT128:
-      return CreateAvroDecimalEncoder<hugeint_t>(schema);
-    default:
-      throw NotImplementedException("Unsupported decimal physical type");
-  }
+  return irs::ResolveOr<DecimalTypes>(
+    schema.type.InternalType(),
+    [&]<typename T> { return CreateAvroDecimalEncoder<T>(schema); },
+    [&] {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported decimal physical type"));
+    });
 }
 
 const AvroTypeInfo& AvroTypeOf(const LogicalType& type) {
@@ -1085,8 +1078,9 @@ const AvroTypeInfo& AvroTypeOf(const LogicalType& type) {
     case LogicalTypeId::MAP:
       return MAP;
     default:
-      throw NotImplementedException(
-        "Can't convert logical type '%s' to Avro type", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Can't convert logical type '", type.ToString(),
+                              "' to Avro type"));
   }
 }
 
@@ -1187,9 +1181,10 @@ class AvroCopyEncoder final : public CopyRowsEncoder {
       }
     }
     if (column) {
-      throw InvalidInputException(
-        "Cannot insert NULL to non-nullable field of type %s",
-        magic_enum::enum_name(column->RejectedType(row).id()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+        ERR_MSG("Cannot insert NULL to non-nullable field of type ",
+                magic_enum::enum_name(column->RejectedType(row).id())));
     }
   }
 
@@ -1220,8 +1215,8 @@ std::unique_ptr<FunctionData> WriteAvroBind(
   generator.ParseRootName(options);
   generator.ParseSanitizeFieldNames(options);
   auto root = generator.Generate();
-  const auto compression =
-    ParseCompressionOptions(options, AVRO_BLOCK_CODECS, std::nullopt, "Avro");
+  const auto compression = ParseCompressionOptions(
+    options, ReadAvro::BLOCK_CODECS, std::nullopt, "Avro");
   VerifyFieldNames(root);
   auto json_schema = CreateJSONSchema(root);
   const auto codec = compression.block;
@@ -1239,19 +1234,6 @@ std::unique_ptr<FunctionData> WriteAvroBind(
   }
   return std::make_unique<WriteAvroBindData>(std::move(root.children),
                                              std::move(metadata), codec, level);
-}
-
-std::unique_ptr<FunctionData> ReadAvroCopyBind(
-  ClientContext& context, CopyFromFunctionBindInput& input,
-  std::vector<Identifier>& expected_names,
-  std::vector<LogicalType>& expected_types) {
-  auto info = input.info.Copy();
-  TakeBlockCompressionOptions(info->options, AVRO_BLOCK_CODECS, "Avro");
-  CopyFromFunctionBindInput read_input{*info, input.tf, input.relation,
-                                       input.binder};
-  return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
-    context, read_input, expected_names, expected_types,
-    ReadAvro::GetSingleFileFunction(), ReadAvro::GetMultiFileSettings());
 }
 
 void AvroListCopyOptions(ClientContext& context, CopyOptionsInput& input) {
@@ -1286,7 +1268,8 @@ CopyFunction AvroCopyFunction::Create() {
   function.extension = "avro";
 
   function.copy_options = AvroListCopyOptions;
-  function.copy_from_bind = ReadAvroCopyBind;
+  function.copy_from_bind =
+    TableFunctionMultiFileWrapper::MultiFileBindCopyFormat<ReadAvro>;
   function.copy_from_function = *ReadAvro::GetFunctionSet().functions[0];
 
   function.copy_to_bind = WriteAvroBind;

@@ -12,7 +12,10 @@
 #include "server/function/spatial/types.hpp"
 
 #include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/types/builtin.hpp"
 #include "server/function/builtin/loader.hpp"
 
@@ -126,18 +129,17 @@ static std::unique_ptr<FunctionData> PropagateTypesInternal(
         } else {
           auto& type_crs = GeoType::GetCRS(type);
           if (!crs.Equals(type_crs)) {
-            throw BinderException(arg->GetQueryLocation(),
-                                  "Cannot call function %s with geometries of "
-                                  "different coordinate reference systems "
-                                  "(CRS).\n"
-                                  "First geometry type is in '%s' which is not "
-                                  "compatible with '%s'.\n"
-                                  " * Use 'ST_SetCRS' to explicitly override "
-                                  "the CRS of a geometry expression, without "
-                                  "performing a "
-                                  "transformation.\n",
-                                  bound_function.GetName(), crs.GetIdentifier(),
-                                  type_crs.GetIdentifier());
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_DATATYPE_MISMATCH), CURSOR_POS(*arg),
+              ERR_MSG(
+                "Cannot call function ",
+                SQLQuotedIdentifier::ToString(bound_function.GetName()),
+                " with geometries of different coordinate reference systems "
+                "(CRS).\nFirst geometry type is in '",
+                crs.GetIdentifier(), "' which is not compatible with '",
+                type_crs.GetIdentifier(),
+                "'.\n * Use 'ST_SetCRS' to explicitly override the CRS of a "
+                "geometry expression, without performing a transformation.\n"));
           }
         }
       }

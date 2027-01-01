@@ -47,10 +47,12 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/build_info.hpp"
 #include "iresearch/utils/system/cgroup.hpp"
@@ -158,8 +160,10 @@ void RuntimeConfig::SetOption(const ConfigurationOption& option,
   auto input = value.DefaultCastAs(option.type);
   if (!option.IsGeneric()) {
     absl::MutexLock lock{_set_mutex};
-    if (!option.reset_global && !_start_values.contains(option.index)) {
-      _start_values.emplace(option.index, CustomStart(option));
+    if (!option.reset_global) {
+      irs::containers::FindOrMake(_start_values, option.index, [&] {
+        return std::pair{option.index, CustomStart(option)};
+      });
     }
     option.set_global(*this, input);
     return;
@@ -284,13 +288,11 @@ optional_idx RuntimeConfig::ParseMemoryLimitSlurm(std::string_view text) {
   if (unit != 0) {
     text.remove_suffix(1);
   }
-  double number = 0;
-  const auto* const end = text.data() + text.size();
-  const auto parsed = fast_float::from_chars(text.data(), end, number);
-  if (parsed.ec != std::errc{} || parsed.ptr != end || std::isnan(number)) {
+  const auto number = irs::ParseNumber<double>(text);
+  if (!number || std::isnan(*number)) {
     return {};
   }
-  const auto bytes = number * (unit != 0 ? unit : kDefaultUnit);
+  const auto bytes = *number * (unit != 0 ? unit : kDefaultUnit);
   if (bytes < 0 || bytes >= 0x1p64) {
     return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
   }
@@ -354,10 +356,6 @@ void RuntimeConfig::SetDisabledCompressionMethods(
   std::vector<CompressionType> methods) {
   absl::MutexLock lock{_mutex};
   _disabled_compression = std::move(methods);
-}
-
-std::string RuntimeConfig::SanitizeAllowedPath(const std::string& path) const {
-  return file_system->CanonicalizePath(path);
 }
 
 std::string RuntimeConfig::AllowedDirectory(const std::string& path) const {

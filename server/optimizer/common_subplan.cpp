@@ -12,8 +12,10 @@
 #include "server/optimizer/common_subplan.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
 #include <span>
 #include <string_view>
 
@@ -21,6 +23,7 @@
 #include "iresearch/utils/containers/arena_vector.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -29,7 +32,21 @@
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/filter/expression_filter.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/column_data_get.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/join.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/operator/pivot.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/set_operation.hpp"
+#include "server/planner/operator/unnest.hpp"
+#include "server/planner/operator/window.hpp"
 
 namespace duckdb {
 
@@ -57,30 +74,22 @@ static std::vector<ColumnBinding> GetExpandedColumnBindings(
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
       auto& join = downCast<LogicalJoin>(op);
-      auto left_bindings = GetExpandedColumnBindings(*op.children[0]);
-      if (join.join_type == JoinType::SEMI ||
-          join.join_type == JoinType::ANTI) {
-        return left_bindings;
+      std::vector<ColumnBinding> result;
+      if (OutputsSide(join.join_type, 0)) {
+        result = GetExpandedColumnBindings(*op.children[0]);
       }
       if (join.join_type == JoinType::MARK) {
-        left_bindings.emplace_back(join.mark_index, ProjectionIndex(0));
-        return left_bindings;
+        result.emplace_back(join.mark_index, ProjectionIndex(0));
+      } else if (OutputsSide(join.join_type, 1)) {
+        result.append_range(GetExpandedColumnBindings(*op.children[1]));
       }
-      auto right_bindings = GetExpandedColumnBindings(*op.children[1]);
-      if (join.join_type == JoinType::RIGHT_SEMI ||
-          join.join_type == JoinType::RIGHT_ANTI) {
-        return right_bindings;
-      }
-      left_bindings.insert(left_bindings.end(), right_bindings.begin(),
-                           right_bindings.end());
-      return left_bindings;
+      return result;
     }
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
     case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN: {
       auto left_bindings = GetExpandedColumnBindings(*op.children[0]);
       auto right_bindings = GetExpandedColumnBindings(*op.children[1]);
-      left_bindings.insert(left_bindings.end(), right_bindings.begin(),
-                           right_bindings.end());
+      left_bindings.append_range(right_bindings);
       return left_bindings;
     }
     default:
@@ -107,8 +116,8 @@ class PlanSignatureColumnIndexMap {
   void Insert(const ProjectionIndex original, const ProjectionIndex canonical) {
     D_ASSERT(to_canonical.find(original) == to_canonical.end());
     D_ASSERT(restore_original.find(canonical) == restore_original.end());
-    to_canonical.emplace(std::make_pair(original, canonical));
-    restore_original.emplace(std::make_pair(canonical, original));
+    to_canonical.emplace(original, canonical);
+    restore_original.emplace(canonical, original);
   }
 
   template<ConversionType TYPE>
@@ -158,7 +167,7 @@ class PlanSignatureTableIndexMap {
  private:
   template<ConversionType TYPE>
   void Initialize(LogicalOperator& op) {
-    if (TYPE == ConversionType::TO_CANONICAL) {
+    if constexpr (TYPE == ConversionType::TO_CANONICAL) {
       // Clear temporary data structures
       to_canonical_table_index.clear();
       restore_original_table_index.clear();
@@ -174,19 +183,15 @@ class PlanSignatureTableIndexMap {
       for (const auto& child_op : op.children) {
         for (const auto& child_cb : GetExpandedColumnBindings(*child_op)) {
           const auto& original = child_cb.table_index;
-          auto it = to_canonical_table_index.find(original);
-          if (it != to_canonical_table_index.end()) {
+          const TableIndex canonical(CANONICAL_TABLE_INDEX_OFFSET +
+                                     to_canonical_table_index.size());
+          if (!to_canonical_table_index.try_emplace(original, canonical)
+                 .second) {
             continue;  // We've seen this table index before
           }
-          TableIndex canonical(CANONICAL_TABLE_INDEX_OFFSET +
-                               to_canonical_table_index.size());
-          D_ASSERT(to_canonical_table_index.find(original) ==
-                   to_canonical_table_index.end());
           D_ASSERT(restore_original_table_index.find(canonical) ==
                    restore_original_table_index.end());
-          to_canonical_table_index.emplace(std::make_pair(original, canonical));
-          restore_original_table_index.emplace(
-            std::make_pair(canonical, original));
+          restore_original_table_index.emplace(canonical, original);
         }
       }
     }
@@ -194,7 +199,7 @@ class PlanSignatureTableIndexMap {
 
   template<ConversionType TYPE>
   void ConvertTableIndices(LogicalOperator& op) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     const auto table_indices_verification = op.GetTableIndex();
 #endif
     switch (op.type) {
@@ -253,8 +258,8 @@ class PlanSignatureTableIndexMap {
       default:
         break;
     }
-#ifdef D_ASSERT_IS_ENABLED
-    if (TYPE == ConversionType::TO_CANONICAL) {
+#ifdef DEBUG
+    if constexpr (TYPE == ConversionType::TO_CANONICAL) {
       D_ASSERT(table_indices == table_indices_verification);
     }
 #endif
@@ -266,7 +271,7 @@ class PlanSignatureTableIndexMap {
       case LogicalOperatorType::LOGICAL_ANY_JOIN:
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
         auto& join = downCast<LogicalJoin>(op);
-        if (TYPE == ConversionType::TO_CANONICAL) {
+        if constexpr (TYPE == ConversionType::TO_CANONICAL) {
           D_ASSERT(projection_maps.empty());
           projection_maps.push_back(std::move(join.left_projection_map));
           projection_maps.push_back(std::move(join.right_projection_map));
@@ -280,7 +285,7 @@ class PlanSignatureTableIndexMap {
       }
       case LogicalOperatorType::LOGICAL_FILTER: {
         auto& filter = downCast<LogicalFilter>(op);
-        if (TYPE == ConversionType::TO_CANONICAL) {
+        if constexpr (TYPE == ConversionType::TO_CANONICAL) {
           D_ASSERT(projection_maps.empty());
           projection_maps.push_back(std::move(filter.projection_map));
         } else {
@@ -292,7 +297,7 @@ class PlanSignatureTableIndexMap {
       }
       case LogicalOperatorType::LOGICAL_ORDER_BY: {
         auto& order = downCast<LogicalOrder>(op);
-        if (TYPE == ConversionType::TO_CANONICAL) {
+        if constexpr (TYPE == ConversionType::TO_CANONICAL) {
           D_ASSERT(projection_maps.empty());
           projection_maps.push_back(std::move(order.projection_map));
         } else {
@@ -338,12 +343,10 @@ class PlanSignatureTableIndexMap {
           // Grab selected GET columns and populate with all possible columns
           auto& mut_column_ids = get.GetMutableColumnIds();
           column_ids = std::move(mut_column_ids);
-          for (idx_t col_idx = 0; col_idx < get.names.size(); col_idx++) {
-            mut_column_ids.push_back(ColumnIndex(col_idx));
-          }
+          mut_column_ids = irs::Indexes<ColumnIndex>(get.names.size());
           const auto virtual_start = mut_column_ids.size();
           for (const auto& vc : get.virtual_columns) {
-            mut_column_ids.push_back(ColumnIndex(vc.first));
+            mut_column_ids.emplace_back(vc.first);
           }
           absl::c_sort(std::span{mut_column_ids}.subspan(virtual_start),
                        [](const ColumnIndex& lhs, const ColumnIndex& rhs) {
@@ -619,7 +622,6 @@ class PlanSignatureCreateState {
       table_index_map(allocator) {}
 
  public:
- public:
   //! For serializing operators to a binary string
   MemoryStream stream;
   BinarySerializer serializer;
@@ -640,10 +642,9 @@ class PlanSignature {
     : stream(stream_p),
       offset(offset_p),
       length(length_p),
-      signature_hash(CombineChildHashes(
-        Hash(stream_p.GetData() + offset, length), child_signatures_p)),
       child_signatures(std::move(child_signatures_p)),
-      operator_count(operator_count_p) {}
+      operator_count(operator_count_p),
+      hash(absl::HashOf(GetSignature(), child_signatures)) {}
 
  public:
   static arena_ptr<PlanSignature> Create(
@@ -662,7 +663,7 @@ class PlanSignature {
     try {  // Operators will throw if they cannot serialize, so we need to
            // try/catch here
       op.Serialize(state.serializer);
-    } catch (std::exception&) {
+    } catch (const irs::SqlError&) {
       can_materialize = false;
     }
     state.serializer.End();
@@ -687,39 +688,17 @@ class PlanSignature {
 
   idx_t OperatorCount() const { return operator_count; }
 
-  hash_t HashSignature() const { return signature_hash; }
-
-  bool Equals(const PlanSignature& other) const {
-    if (this == &other) {
-      return true;
-    }
-    if (this->signature_hash != other.signature_hash ||
-        this->GetSignature() != other.GetSignature()) {
-      return false;
-    }
-    if (this->child_signatures.size() != other.child_signatures.size()) {
-      return false;
-    }
-    for (idx_t child_idx = 0; child_idx < this->child_signatures.size();
-         ++child_idx) {
-      if (!this->child_signatures[child_idx].get().Equals(
-            other.child_signatures[child_idx].get())) {
-        return false;
-      }
-    }
-    return true;
+  friend bool operator==(const PlanSignature& lhs, const PlanSignature& rhs) {
+    return &lhs == &rhs ||
+           (lhs.hash == rhs.hash && lhs.GetSignature() == rhs.GetSignature() &&
+            lhs.child_signatures == rhs.child_signatures);
+  }
+  template<typename H>
+  friend H AbslHashValue(H state, const PlanSignature& signature) {
+    return H::combine(std::move(state), signature.hash);
   }
 
  private:
-  static hash_t CombineChildHashes(
-    hash_t hash, const std::vector<std::reference_wrapper<PlanSignature>>&
-                   child_signatures) {
-    for (auto& child : child_signatures) {
-      hash += duckdb::Hash<hash_t>(child.get().HashSignature());
-    }
-    return hash;
-  }
-
   std::string_view GetSignature() const {
     return {const_char_ptr_cast(stream.GetData() + offset), length};
   }
@@ -777,7 +756,6 @@ class PlanSignature {
         // - case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
         // - case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
         // - case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-        // - case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR
         return false;
     }
   }
@@ -787,22 +765,10 @@ class PlanSignature {
   const idx_t offset;
   const idx_t length;
 
-  const hash_t signature_hash;
-
   const std::vector<std::reference_wrapper<PlanSignature>> child_signatures;
   const idx_t operator_count;
-};
 
-struct PlanSignatureHash {
-  std::size_t operator()(const PlanSignature& k) const {
-    return k.HashSignature();
-  }
-};
-
-struct PlanSignatureEquality {
-  bool operator()(const PlanSignature& a, const PlanSignature& b) const {
-    return a.Equals(b);
-  }
+  const hash_t hash;
 };
 
 using occurrence_map_t = arena_unordered_map<TableIndex, TableIndex>;
@@ -815,15 +781,11 @@ struct Subplan {
 
 struct SubplanInfo {
   SubplanInfo(ArenaAllocator& allocator, std::unique_ptr<LogicalOperator>& op,
-              arena_vector<idx_t>&& canonical_table_indices_p,
-              arena_vector<ColumnBinding>&& canonical_bindings,
               idx_t discovery_order_p)
-    : canonical_table_indices(std::move(canonical_table_indices_p)),
+    : canonical_table_indices(allocator),
       subplans(allocator),
       lowest_common_ancestor(op),
-      discovery_order(discovery_order_p) {
-    subplans.push_back({op, std::move(canonical_bindings), nullptr});
-  }
+      discovery_order(discovery_order_p) {}
   arena_vector<idx_t> canonical_table_indices;
   arena_vector<Subplan> subplans;
   std::reference_wrapper<std::unique_ptr<LogicalOperator>>
@@ -833,8 +795,7 @@ struct SubplanInfo {
 
 using subplan_map_t =
   irs::containers::FlatHashMap<std::reference_wrapper<PlanSignature>,
-                               SubplanInfo, PlanSignatureHash,
-                               PlanSignatureEquality>;
+                               SubplanInfo>;
 
 //===--------------------------------------------------------------------===//
 // CommonSubplanFinder
@@ -857,10 +818,7 @@ class CommonSubplanFinder {
   struct StackNode {
     StackNode(std::unique_ptr<LogicalOperator>& op_p, idx_t visit_order_p,
               bool secure_p)
-      : op(op_p),
-        visit_order(visit_order_p),
-        child_index(0),
-        secure(secure_p) {}
+      : op(op_p), visit_order(visit_order_p), secure(secure_p) {}
 
     bool HasMoreChildren() const { return child_index < op->children.size(); }
 
@@ -871,7 +829,7 @@ class CommonSubplanFinder {
 
     std::unique_ptr<LogicalOperator>& op;
     idx_t visit_order;
-    idx_t child_index;
+    idx_t child_index{0};
     bool secure;
   };
 
@@ -920,28 +878,21 @@ class CommonSubplanFinder {
         // Add to subplans (if we got actually got a signature)
         if (signature) {
           const auto current_op_table_index = current.op->GetTableIndex();
-          auto it = subplans.find(*signature);
-          if (it == subplans.end()) {
+          const auto [entry, is_new] = subplans.try_emplace(
+            *signature, state.allocator, current.op, subplans.size());
+          auto& info = entry->second;
+          if (is_new) {
             // New subplan, map table indices
-            arena_vector<idx_t> canonical_table_indices(state.allocator);
             for (auto& table_index : current_op_table_index) {
               const auto next_canonical_table_index =
                 to_canonical_table_index.size();
-              canonical_table_indices.push_back(next_canonical_table_index);
-              D_ASSERT(to_canonical_table_index.find(table_index) ==
-                       to_canonical_table_index.end());
+              info.canonical_table_indices.push_back(
+                next_canonical_table_index);
+              D_ASSERT(!to_canonical_table_index.contains(table_index));
               to_canonical_table_index.emplace(table_index,
                                                next_canonical_table_index);
             }
-
-            // Add new subplan
-            SubplanInfo subplan_info(
-              state.allocator, current.op, std::move(canonical_table_indices),
-              GetCanonicalBindings(current.op->GetColumnBindings(), nullptr),
-              subplans.size());
-            subplans.emplace(*signature, std::move(subplan_info));
           } else {
-            auto& info = it->second;
             // Matches existing subplan, map already existing table indices
             D_ASSERT(current_op_table_index.size() ==
                      info.canonical_table_indices.size());
@@ -949,15 +900,13 @@ class CommonSubplanFinder {
               to_canonical_table_index.emplace(current_op_table_index[i],
                                                info.canonical_table_indices[i]);
             }
-
-            // Add subplan to existing
-            info.subplans.push_back(
-              {current.op,
-               GetCanonicalBindings(current.op->GetColumnBindings(), nullptr),
-               nullptr});
             info.lowest_common_ancestor =
               LowestCommonAncestor(stack, info.lowest_common_ancestor);
           }
+          info.subplans.push_back(
+            {current.op,
+             GetCanonicalBindings(current.op->GetColumnBindings(), nullptr),
+             nullptr});
         }
       }
 
@@ -973,12 +922,12 @@ class CommonSubplanFinder {
       auto& signature = entry.first.get();
       auto& subplan_info = entry.second;
       if (signature.OperatorCount() == 1) {
-        to_remove.push_back(signature);  // Just one operator in this subplan
+        to_remove.emplace_back(signature);  // Just one operator in this subplan
         continue;
       }
 
       if (subplan_info.subplans.size() == 1) {
-        to_remove.push_back(signature);  // No other identical subplan
+        to_remove.emplace_back(signature);  // No other identical subplan
         continue;
       }
 
@@ -997,7 +946,7 @@ class CommonSubplanFinder {
           const auto parent_count =
             parent_subplan_count * parent_signature->OperatorCount();
           if (parent_subplan_count != 1 && parent_count >= subplan_count) {
-            to_remove.push_back(
+            to_remove.emplace_back(
               signature);  // Parent is better, this one is redundant
             continue;
           }
@@ -1006,7 +955,7 @@ class CommonSubplanFinder {
 
       IdentifyOccurrences(subplan_info);
       if (!SelectPrimarySubplan(subplan_info)) {
-        to_remove.push_back(signature);
+        to_remove.emplace_back(signature);
         continue;
       }
     }
@@ -1056,12 +1005,9 @@ class CommonSubplanFinder {
         old_bindings[subplan_idx] = subplan.op.get()->GetColumnBindings();
         old_types[subplan_idx] = subplan.op.get()->types;
         for (auto& cb : subplan.canonical_bindings) {
-          if (required_canonical_binding_set.find(cb) !=
-              required_canonical_binding_set.end()) {
-            continue;
+          if (required_canonical_binding_set.insert(cb).second) {
+            required_canonical_bindings.push_back(cb);
           }
-          required_canonical_binding_set.insert(cb);
-          required_canonical_bindings.push_back(cb);
         }
       }
 
@@ -1159,8 +1105,8 @@ class CommonSubplanFinder {
 
           // Place the projection on top
           auto proj = std::make_unique<LogicalProjection>(
-            optimizer.binder.GenerateTableIndex(), std::move(select_list));
-          proj->children.emplace_back(std::move(cte_refs.back()));
+            optimizer.binder.GenerateTableIndex(), std::move(select_list),
+            std::move(cte_refs.back()));
           cte_refs.back() = std::move(proj);
           new_bindings = cte_refs.back()->GetColumnBindings();
         }
@@ -1171,7 +1117,7 @@ class CommonSubplanFinder {
             old_bindings[subplan_idx][i], new_bindings[i]);
           const auto original_binding =
             GetOriginalBinding(old_bindings[subplan_idx][i]);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
           const auto inserted =
             generated_binding_map.emplace(new_bindings[i], original_binding);
           D_ASSERT(inserted.second);
@@ -1195,9 +1141,7 @@ class CommonSubplanFinder {
       }
       auto materialized_projection = std::make_unique<LogicalProjection>(
         optimizer.binder.GenerateTableIndex(),
-        std::move(materialized_select_list));
-      materialized_projection->children.emplace_back(
-        std::move(materialized_subplan));
+        std::move(materialized_select_list), std::move(materialized_subplan));
       auto cte = std::make_unique<LogicalMaterializedCTE>(
         Identifier(cte_name), cte_index, materialized_column_count,
         std::move(materialized_projection), std::move(remainder),
@@ -1314,16 +1258,13 @@ class CommonSubplanFinder {
     arena_vector<TableIndex> table_indices(state.allocator);
     arena_vector<std::reference_wrapper<LogicalOperator>> stack(
       state.allocator);
-    stack.push_back(root);
+    stack.emplace_back(root);
     while (!stack.empty()) {
       auto& op = stack.back().get();
       stack.pop_back();
-      for (auto& table_index : op.GetTableIndex()) {
-        table_indices.push_back(table_index);
-      }
-      for (auto child = op.children.rbegin(); child != op.children.rend();
-           ++child) {
-        stack.push_back(**child);
+      table_indices.append_range(op.GetTableIndex());
+      for (auto& child : std::views::reverse(op.children)) {
+        stack.emplace_back(*child);
       }
     }
     return table_indices;
@@ -1382,14 +1323,11 @@ class CommonSubplanFinder {
       const auto expanded_bindings =
         GetCanonicalBindings(GetExpandedColumnBindings(*subplan.op.get()),
                              subplan.occurrences.get());
-      bool contains_required_bindings = true;
-      for (auto& cb : required_bindings) {
-        if (!absl::c_linear_search(expanded_bindings, cb)) {
-          contains_required_bindings = false;
-          break;
-        }
-      }
-      if (!contains_required_bindings) {
+      const column_binding_set_t exposed(expanded_bindings.begin(),
+                                         expanded_bindings.end());
+      if (!absl::c_all_of(required_bindings, [&](const ColumnBinding& binding) {
+            return exposed.contains(binding);
+          })) {
         continue;
       }
       if (!primary_subplan_idx.IsValid() ||
@@ -1456,10 +1394,7 @@ class CommonSubplanFinder {
   GetSortedSubplans() {
     // Grab entries from map, and sort by smallest plans first
     std::vector<std::reference_wrapper<subplan_map_t::value_type>>
-      subplan_infos;
-    for (auto& entry : subplans) {
-      subplan_infos.push_back(entry);
-    }
+      subplan_infos{std::from_range, subplans};
     absl::c_sort(subplan_infos,
                  [](std::reference_wrapper<subplan_map_t::value_type> lhs,
                     std::reference_wrapper<subplan_map_t::value_type> rhs) {
@@ -1493,8 +1428,6 @@ class CommonSubplanFinder {
 //===--------------------------------------------------------------------===//
 // CommonSubplanOptimizer
 //===--------------------------------------------------------------------===//
-CommonSubplanOptimizer::CommonSubplanOptimizer(Optimizer& optimizer_p)
-  : optimizer(optimizer_p) {}
 
 std::unique_ptr<LogicalOperator> CommonSubplanOptimizer::Optimize(
   std::unique_ptr<LogicalOperator> op) {

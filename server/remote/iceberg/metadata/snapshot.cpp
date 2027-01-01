@@ -14,6 +14,8 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/metadata/manifest_list.hpp"
 #include "server/remote/iceberg/utils.hpp"
 
@@ -45,7 +47,8 @@ rest_api_objects::Snapshot IcebergSnapshot::ToRESTObject() const {
   rest_api_objects::Snapshot res;
 
   if (!snapshot_id) {
-    throw InvalidConfigurationException("snapshot.snapshot_id is not set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("snapshot.snapshot_id is not set"));
   }
   res.snapshot_id = *snapshot_id;
   res.timestamp_ms = timestamp_ms.value;
@@ -89,8 +92,9 @@ IcebergSnapshot IcebergSnapshot::ParseSnapshot(
   } else if (snapshot.manifests) {
     ret.manifests = *snapshot.manifests;
   } else {
-    throw InvalidConfigurationException(
-      "Snapshot must contain either 'manifest-list' or 'manifests'");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Snapshot must contain either 'manifest-list' or 'manifests'"));
   }
   ret.metrics = IcebergSnapshotMetrics(snapshot.summary.additional_properties);
 
@@ -108,8 +112,8 @@ IcebergSnapshot IcebergSnapshot::ParseSnapshot(
   } else if (op == "delete") {
     ret.operation = IcebergSnapshotOperationType::DELETE;
   } else {
-    throw InvalidConfigurationException("Unknown snapshot operation type: '%s'",
-                                        op);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Unknown snapshot operation type: '", op, "'"));
   }
 
   if (snapshot.first_row_id) {

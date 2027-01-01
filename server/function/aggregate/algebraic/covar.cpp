@@ -16,21 +16,11 @@
 namespace duckdb {
 
 AggregateFunction CovarPopFun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<CovarState, double, double,
-                                                double, CovarPopOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<CovarState, CovarPopOperation>();
 }
 
 AggregateFunction CovarSampFun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<CovarState, double, double,
-                                                double, CovarSampOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<CovarState, CovarSampOperation>();
 }
 
 }  // namespace duckdb

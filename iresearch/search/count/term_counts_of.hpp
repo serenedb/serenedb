@@ -28,6 +28,7 @@
 #include "iresearch/search/count/term_counts.hpp"
 #include "iresearch/search/leaf/posting_fill.hpp"
 #include "iresearch/search/leaf/posting_probe.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::count {

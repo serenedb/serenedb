@@ -65,7 +65,7 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   //! The required bits per group
   std::vector<idx_t> required_bits;
   //! The total required bits for the HT (this determines the max capacity)
-  idx_t total_required_bits;
+  idx_t total_required_bits{0};
   //! The total amount of groups
   idx_t total_groups;
   //! The tuple size

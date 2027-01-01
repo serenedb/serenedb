@@ -19,16 +19,16 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/variant/utils.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/containers/row_keys.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/selection.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 struct JSONObjectMembers {
  public:
@@ -37,28 +37,16 @@ struct JSONObjectMembers {
     const JSONNode* value;
   };
 
-  static constexpr idx_t MAX_SCANNED_SIZE = 16;
-
  public:
   void Push(const JSONNode& obj) {
     const auto begin = members.size();
-    const auto scanned = obj.size <= MAX_SCANNED_SIZE;
-    if (!scanned) {
-      positions.clear();
-      positions.reserve(obj.size);
-    }
+    keys.Start(obj.size);
     for (auto& key : obj.Keys()) {
       const Member member{string_t(key.GetString()), &key + 1};
-      auto position = begin;
-      if (scanned) {
-        while (position < members.size() &&
-               members[position].key != member.key) {
-          position++;
-        }
-      } else {
-        position =
-          positions.try_emplace(member.key, members.size()).first->second;
-      }
+      const auto position =
+        begin + keys.NumberOf(
+                  member.key, members.size() - begin,
+                  [&](size_t number) { return members[begin + number].key; });
       if (position == members.size()) {
         members.push_back(member);
       } else {
@@ -69,7 +57,7 @@ struct JSONObjectMembers {
 
  public:
   std::vector<Member> members;
-  irs::containers::FlatHashMap<string_t, idx_t, StringHash> positions;
+  irs::containers::RowKeys<string_t> keys;
 };
 
 //! Traversal state of an ARRAY or OBJECT whose children are still being
@@ -112,7 +100,7 @@ static JSONConversionFrame ConvertJSONArray(const JSONNode& arr,
                                    VariantLogicalType::ARRAY);
 
   uint32_t count = arr.size;
-  if (WRITE_DATA) {
+  if constexpr (WRITE_DATA) {
     frame.child_index = variant.children_data[result_index].offset +
                         children_offset_data[result_index];
   }
@@ -148,7 +136,7 @@ static JSONConversionFrame ConvertJSONObject(
   auto& variant = result.variant;
   uint32_t count =
     NumericCast<uint32_t>(frame.members_end - frame.members_begin);
-  if (WRITE_DATA) {
+  if constexpr (WRITE_DATA) {
     frame.child_index = variant.children_data[result_index].offset +
                         children_offset_data[result_index];
   }
@@ -180,7 +168,7 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
                                        0, VariantLogicalType::VARCHAR);
       uint32_t length = val.size;
       auto length_varint_size = EncodingUtil::LEB128Size(length);
-      if (WRITE_DATA) {
+      if constexpr (WRITE_DATA) {
         auto str_blob_data = blob_data + blob_offset_data[result_index];
         EncodingUtil::EncodeUnsignedLEB128(str_blob_data, length);
         memcpy(str_blob_data + length_varint_size, const_data_ptr_cast(val.str),
@@ -201,7 +189,7 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
       WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data,
                                        blob_offset_data[result_index], nullptr,
                                        0, VariantLogicalType::UINT64);
-      if (WRITE_DATA) {
+      if constexpr (WRITE_DATA) {
         auto value = val.unsigned_integer;
         memcpy(blob_data + blob_offset_data[result_index],
                const_data_ptr_cast(&value), sizeof(uint64_t));
@@ -213,7 +201,7 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
       WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data,
                                        blob_offset_data[result_index], nullptr,
                                        0, VariantLogicalType::INT64);
-      if (WRITE_DATA) {
+      if constexpr (WRITE_DATA) {
         auto value = val.signed_integer;
         memcpy(blob_data + blob_offset_data[result_index],
                const_data_ptr_cast(&value), sizeof(int64_t));
@@ -227,7 +215,7 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
                                        blob_offset_data[result_index], nullptr,
                                        0, VariantLogicalType::DOUBLE);
       double value;
-      if (WRITE_DATA) {
+      if constexpr (WRITE_DATA) {
         if (val.type == JSONValueType::RAW) {
           const auto token = val.GetString();
           const auto parsed = TextParse::Float<TextForm::Json>(
@@ -246,7 +234,8 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
       break;
     }
     default:
-      throw InternalException("Unknown JSON value type in ConvertJSON");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown JSON value type in ConvertJSON"));
   }
   return true;
 }
@@ -259,7 +248,7 @@ static bool ConvertJSONValue(const JSONNode& val,
                              idx_t result_index, bool is_root,
                              JSONConversionStack& stack) {
   if (val.type == JSONValueType::JSON_NULL) {
-    if (!IGNORE_NULLS) {
+    if constexpr (!IGNORE_NULLS) {
       auto values_offset_data = OffsetData::GetValues(result.offsets);
       auto blob_offset_data = OffsetData::GetBlob(result.offsets);
       HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
@@ -307,7 +296,7 @@ static bool ConvertJSON(const JSONNode& val, ToVariantGlobalResultData& result,
         continue;
       }
       const auto member = members[frame.member_index++];
-      if (WRITE_DATA) {
+      if constexpr (WRITE_DATA) {
         auto keys_index = frame.key_index++;
         auto dictionary_index = result.GetOrCreateIndex(member.key);
         auto& keys_list_entry = variant.keys_data[result_index];
@@ -328,7 +317,7 @@ static bool ConvertJSON(const JSONNode& val, ToVariantGlobalResultData& result,
       }
       child = &*frame.arr_iter;
       ++frame.arr_iter;
-      if (WRITE_DATA) {
+      if constexpr (WRITE_DATA) {
         //! Set the child index
         variant.keys_index_validity.SetInvalid(frame.child_index);
         variant.values_index_data[frame.child_index++] =
@@ -366,7 +355,7 @@ bool ConvertJSONToVariant(
     auto result_index = selvec ? selvec->get_index(i) : i;
 
     if (!source_format.validity.RowIsValid(source_index)) {
-      if (!IGNORE_NULLS) {
+      if constexpr (!IGNORE_NULLS) {
         HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
                                       blob_offset_data[result_index],
                                       values_index_selvec, i, is_root);
@@ -384,7 +373,7 @@ bool ConvertJSONToVariant(
     auto root =
       WRITE_DATA ? inputs.Parsed(val, error) : inputs.Parse(val, error);
     if (!root) {
-      if (!IGNORE_NULLS) {
+      if constexpr (!IGNORE_NULLS) {
         HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
                                       blob_offset_data[result_index],
                                       values_index_selvec, i, is_root);
@@ -400,5 +389,4 @@ bool ConvertJSONToVariant(
   return true;
 }
 
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

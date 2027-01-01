@@ -25,6 +25,8 @@
 
 #include <iterator>
 
+#include "server/catalog/types/logical.hpp"
+
 namespace irs::pg {
 namespace {
 
@@ -197,8 +199,6 @@ consteval bool AliasesSorted() {
 
 static_assert(AliasesSorted());
 
-constexpr size_t kMaxNameLength = 64;
-
 bool Valid(int32_t encoding) noexcept {
   return encoding >= 0 && static_cast<size_t>(encoding) < std::size(kEncodings);
 }
@@ -211,10 +211,10 @@ std::string_view EncodingName(int32_t encoding) noexcept {
 
 int32_t EncodingId(std::string_view name) noexcept {
   name = name.substr(0, name.find('\0'));
-  if (name.empty() || name.size() >= kMaxNameLength) {
+  if (name.empty() || name.size() >= irs::pg::kNameDataLen) {
     return -1;
   }
-  char buffer[kMaxNameLength];
+  char buffer[irs::pg::kNameDataLen];
   size_t size = 0;
   for (const char c : name) {
     if (absl::ascii_isalnum(static_cast<unsigned char>(c))) {

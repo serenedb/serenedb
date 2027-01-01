@@ -1,0 +1,111 @@
+control substitution on
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement ok
+CREATE ROLE spectators;
+
+statement ok
+CREATE ROLE pudge LOGIN PASSWORD 'fresh meat' VALID UNTIL '2099-12-31 00:00:00+00';
+
+statement ok
+CREATE ROLE chinchopa;
+
+statement ok
+CREATE ROLE "Backseat Gaming" IN ROLE spectators ROLE pudge ADMIN chinchopa;
+
+query
+SELECT r.rolname AS team, m.rolname AS player, a.admin_option
+FROM pg_auth_members a
+JOIN pg_roles r ON r.oid = a.roleid
+JOIN pg_roles m ON m.oid = a.member
+WHERE r.rolname IN ('Backseat Gaming', 'spectators')
+ORDER BY r.rolname, m.rolname;
+----
+team	player	admin_option
+Backseat Gaming	chinchopa	t
+Backseat Gaming	pudge	f
+spectators	Backseat Gaming	f
+
+statement ok
+CREATE TEMPORARY SECRET replay (TYPE s3, SCOPE 's3://pudge/missed-hooks/');
+
+statement ok
+CREATE PERSISTENT SECRET replay (TYPE s3, KEY_ID 'chinchopa', SECRET 'pord weather');
+
+statement ok
+DROP TEMPORARY SECRET replay;
+
+query
+SELECT name, persistent FROM sdb_secrets() WHERE name = 'replay';
+----
+name	persistent
+replay	t
+
+statement ok
+DROP PERSISTENT SECRET replay;
+
+statement ok
+CREATE DATABASE "Radiant Ancient";
+
+statement ok
+CREATE DATABASE "Dire Ancient";
+
+statement ok
+USE "Radiant Ancient";
+
+statement ok
+CREATE TABLE "Hook Replay" (id SMALLSERIAL, target TEXT);
+
+statement ok
+INSERT INTO "Hook Replay" (target) VALUES ('Chinchopa'), ('Pudge''s own creep');
+
+statement ok
+CHECKPOINT "Radiant Ancient";
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+COPY FROM DATABASE "Radiant Ancient" TO "Dire Ancient";
+
+statement ok
+USE "Dire Ancient";
+
+query
+SELECT id, target FROM "Hook Replay" ORDER BY id;
+----
+id	target
+1	Chinchopa
+2	Pudge's own creep
+
+statement ok
+TRUNCATE "Hook Replay" RESTART IDENTITY;
+
+statement ok
+INSERT INTO "Hook Replay" (target) VALUES ('Thin air');
+
+query
+SELECT id, target FROM "Hook Replay" ORDER BY id;
+----
+id	target
+1	Thin air
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+CREATE SEQUENCE misses AS INTEGER INCREMENT BY 2 NO MINVALUE NO MAXVALUE START 3 CACHE 1 NO CYCLE;
+
+statement ok
+CREATE TYPE excuse AS ENUM (SELECT target FROM "Radiant Ancient".public."Hook Replay" ORDER BY id);
+
+query
+SELECT nextval('misses') AS attempt, enum_range(NULL::excuse)[1] AS blamed;
+----
+attempt	blamed
+3	Chinchopa
+
+statement ok
+RESET sdb_faults;

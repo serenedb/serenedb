@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
 #include <absl/strings/str_cat.h>
 
@@ -43,6 +44,8 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -81,6 +84,7 @@
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/string.hpp"
 #include "tests/iresearch/formats/column/column_filter.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
@@ -128,8 +132,8 @@ void ExpectCorrupted(Read&& read, std::string_view message) {
     read();
     ADD_FAILURE() << "a damaged segment was read";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_EQ(e.message(), message);
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.Message(), message);
   }
 }
 
@@ -920,7 +924,7 @@ TEST_F(ColCodecsTest, SegmentsExceedTheBlock) {
   const Value value = [](uint64_t g) -> std::optional<std::string> {
     return Pseudo(g, 1500);
   };
-  Write(dir, COMPRESSION_LZ4, {}, 4096, DEFAULT_ROW_GROUP_SIZE, value);
+  Write(dir, COMPRESSION_LZ4, {}, 4096, duckdb::DEFAULT_ROW_GROUP_SIZE, value);
   irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
@@ -984,7 +988,7 @@ TEST_F(ColCodecsTest, MappedFileBlocksArePinnedInPlace) {
 TEST_F(ColCodecsTest, SegmentTargetCutsRowGroups) {
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   Write(dir, COMPRESSION_DICT_LZ4, {.segment_target = 16 * 1024}, 30000,
-        DEFAULT_ROW_GROUP_SIZE, kUniqueShort);
+        duckdb::DEFAULT_ROW_GROUP_SIZE, kUniqueShort);
   irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
@@ -996,7 +1000,8 @@ TEST_F(ColCodecsTest, DictionaryLargerThanAFrame) {
   const Value value = [](uint64_t g) -> std::optional<std::string> {
     return Pseudo(g, 200);
   };
-  RoundTrip(COMPRESSION_DICT_ZSTD, {}, 20000, DEFAULT_ROW_GROUP_SIZE, value);
+  RoundTrip(COMPRESSION_DICT_ZSTD, {}, 20000, duckdb::DEFAULT_ROW_GROUP_SIZE,
+            value);
 }
 
 TEST_F(ColCodecsTest, LaterFramesUseTheFirstFrameAsDictionary) {
@@ -1016,7 +1021,7 @@ TEST_F(ColCodecsTest, LaterFramesUseTheFirstFrameAsDictionary) {
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       Write(dir, codec,
             {.compression_level = level, .tier = irs::WriteTier::Flush}, kRows,
-            DEFAULT_ROW_GROUP_SIZE, value);
+            duckdb::DEFAULT_ROW_GROUP_SIZE, value);
       const auto dictionaries = SegmentInfo(dir, "dictionary");
       EXPECT_NE(
         std::find(dictionaries.begin(), dictionaries.end(), "first_frame"),
@@ -1094,7 +1099,7 @@ TEST_F(ColCodecsTest, CompactionsDropADictionaryThatDoesNotPay) {
   };
   const auto codec = COMPRESSION_LZ4;
   tests::IndexDir dir{TestEnv::MemoryRoot()};
-  Write(dir, codec, {}, kRows, DEFAULT_ROW_GROUP_SIZE, value);
+  Write(dir, codec, {}, kRows, duckdb::DEFAULT_ROW_GROUP_SIZE, value);
   const auto dictionaries = SegmentInfo(dir, "dictionary");
   EXPECT_EQ(absl::c_count(dictionaries, "local"), 0)
     << ::testing::PrintToString(dictionaries);
@@ -1109,7 +1114,7 @@ TEST_F(ColCodecsTest, SegmentsTooSmallToTrainUseTheFirstFrame) {
   };
   const auto codec = COMPRESSION_LZ4;
   tests::IndexDir dir{TestEnv::MemoryRoot()};
-  Write(dir, codec, {}, kRows, DEFAULT_ROW_GROUP_SIZE, value);
+  Write(dir, codec, {}, kRows, duckdb::DEFAULT_ROW_GROUP_SIZE, value);
   EXPECT_EQ(SegmentInfo(dir, "dictionary"),
             std::vector<std::string>{"first_frame"});
   Verify(dir, codec, kRows, value);
@@ -1125,7 +1130,7 @@ TEST_F(ColCodecsTest, AnEmptyFirstFrameIsNoDictionary) {
   };
   const auto codec = COMPRESSION_LZ4;
   tests::IndexDir dir{TestEnv::MemoryRoot()};
-  Write(dir, codec, {}, kRows, DEFAULT_ROW_GROUP_SIZE, value);
+  Write(dir, codec, {}, kRows, duckdb::DEFAULT_ROW_GROUP_SIZE, value);
   EXPECT_EQ(SegmentInfo(dir, "dictionary"), std::vector<std::string>{""});
   Verify(dir, codec, kRows, value);
 }
@@ -1198,8 +1203,8 @@ TEST_F(ColCodecsTest, AutoTrainsADictionaryWhereItPays) {
   for (const auto tier : {irs::WriteTier::Flush, irs::WriteTier::Merge}) {
     SCOPED_TRACE(tier == irs::WriteTier::Merge ? "merge" : "flush");
     tests::IndexDir dir{TestEnv::MemoryRoot()};
-    Write(dir, COMPRESSION_AUTO, {.tier = tier}, kRows, DEFAULT_ROW_GROUP_SIZE,
-          value);
+    Write(dir, COMPRESSION_AUTO, {.tier = tier}, kRows,
+          duckdb::DEFAULT_ROW_GROUP_SIZE, value);
     const auto dictionaries = SegmentInfo(dir, "dictionary");
     EXPECT_EQ(absl::c_count(dictionaries, "local") != 0,
               tier == irs::WriteTier::Merge)
@@ -1404,6 +1409,118 @@ TEST_F(ColCodecsTest, NamedCodecSealsEverySegment) {
   }
 }
 
+class ColTextValuesTest
+  : public ColCodecsTest,
+    public ::testing::WithParamInterface<std::tuple<bool, uint64_t>> {};
+
+INSTANTIATE_TEST_SUITE_P(
+  Rows, ColTextValuesTest,
+  ::testing::Combine(::testing::Bool(), ::testing::Values(1'000, 10'000)),
+  [](const auto& info) {
+    return absl::StrCat(std::get<1>(info.param),
+                        std::get<0>(info.param) ? "WithNulls" : "WithoutNulls");
+  });
+
+TEST_P(ColTextValuesTest, EveryRowGetsTheCodeOfItsText) {
+  const auto [has_nulls, rows] = GetParam();
+  tests::WriteScratch scratch{TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
+  const auto flush = [](const irs::codecs::Codec&, duckdb::BaseStatistics,
+                        uint64_t, std::string_view, std::string_view) {};
+  const auto text_or_null = [](const std::optional<std::string>& text) {
+    return text ? duckdb::Value{*text}
+                : duckdb::Value{duckdb::LogicalType::VARCHAR};
+  };
+  constexpr auto kRuns = std::to_array<std::pair<uint64_t, uint64_t>>(
+    {{1, 200}, {2, 200}, {127, 200}, {300, 200}, {1, 3000}, {2, 1'000'000}});
+  constexpr auto kPieces =
+    std::to_array<std::pair<uint64_t, bool>>({{1, false},
+                                              {127, false},
+                                              {128, false},
+                                              {129, false},
+                                              {2048, false},
+                                              {100, true},
+                                              {2048, true}});
+  for (const auto& [run, different] : kRuns) {
+    std::mt19937_64 random{run};
+    std::vector<std::optional<std::string>> texts(rows);
+    std::string current;
+    uint64_t bytes = 0;
+    uint64_t nulls = 0;
+    for (uint64_t row = 0; row < rows; ++row) {
+      if (row % run == 0) {
+        const auto number = random() % different;
+        current = absl::StrCat(
+          number % 3 == 0 ? "" : "longer than twelve bytes ", number);
+      }
+      if (has_nulls && random() % 7 == 0) {
+        ++nulls;
+      } else {
+        bytes += current.size();
+        texts[row] = current;
+      }
+    }
+    absl::flat_hash_map<std::optional<std::string>, uint32_t> places;
+    for (const auto& text : texts) {
+      places.try_emplace(text, places.size());
+    }
+    duckdb::Vector shared{duckdb::LogicalType::VARCHAR, places.size()};
+    duckdb::FlatVector::SetSize(shared, places.size());
+    for (const auto& [text, place] : places) {
+      shared.SetValue(place, text_or_null(text));
+    }
+    for (const auto& [piece, is_shared] : kPieces) {
+      SCOPED_TRACE(absl::StrCat("runs of ", run, " of ", different,
+                                " texts, pieces of ", piece, ", shared ",
+                                is_shared));
+      std::vector<irs::WriteChunk> chunks;
+      for (uint64_t at = 0; at < rows; at += piece) {
+        const auto count = std::min(piece, rows - at);
+        if (is_shared) {
+          duckdb::SelectionVector sel{count};
+          for (uint64_t i = 0; i < count; ++i) {
+            sel.set_index(i, places.at(texts[at + i]));
+          }
+          chunks.emplace_back(duckdb::Vector{shared, sel, count}, count);
+          continue;
+        }
+        duckdb::Vector vector{duckdb::LogicalType::VARCHAR, count};
+        duckdb::FlatVector::SetSize(vector, count);
+        for (uint64_t i = 0; i < count; ++i) {
+          vector.SetValue(i, text_or_null(texts[at + i]));
+        }
+        chunks.emplace_back(std::move(vector), count);
+      }
+      irs::codecs::ColumnTuning tuning;
+      irs::codecs::ColumnDataCheckpointData checkpoint{
+        .type = duckdb::LogicalType::VARCHAR,
+        .ctx = &ctx,
+        .flush = flush,
+        .tuning = tuning,
+        .rows = {chunks, rows},
+      };
+      const auto& values = checkpoint.Get<irs::codecs::text::Values>();
+      EXPECT_EQ(values.null_count, nulls);
+      EXPECT_EQ(values.raw, bytes);
+      ASSERT_EQ(values.codes.size(), rows);
+      for (uint64_t row = 0; row < rows; ++row) {
+        const auto code = values.codes[row];
+        if (!texts[row]) {
+          ASSERT_EQ(code, 0u) << row;
+          continue;
+        }
+        ASSERT_GE(code, 1u) << row;
+        ASSERT_LE(code, values.distinct.size()) << row;
+        ASSERT_EQ(values.distinct[code - 1].AsView(), *texts[row]) << row;
+      }
+      absl::flat_hash_set<std::string_view> distinct;
+      for (const auto& text : values.distinct) {
+        EXPECT_TRUE(distinct.insert(text.AsView()).second) << text.AsView();
+      }
+    }
+  }
+}
+
 TEST_F(ColCodecsTest, AutoChoosesPerRowGroup) {
   using irs::codecs::Shape;
   constexpr uint64_t kSwitch = 10 * STANDARD_VECTOR_SIZE;
@@ -1448,7 +1565,7 @@ TEST_F(ColCodecsTest, AutoChoosesPerRowGroup) {
   EXPECT_TRUE(all(mixed, Shape::Plain)) << ::testing::PrintToString(mixed);
 
   RoundTrip(COMPRESSION_AUTO, {.segment_target = 16 * 1024}, 3 * kSwitch,
-            DEFAULT_ROW_GROUP_SIZE, value);
+            duckdb::DEFAULT_ROW_GROUP_SIZE, value);
 }
 
 TEST_F(ColCodecsTest, AutoLeavesDisabledTextCodecsOut) {
@@ -2019,12 +2136,12 @@ TEST_F(ColCodecsTest, SampledPricesDoNotLoseToTheCandidatesTheyPrice) {
   for (const auto& arm : arms) {
     tests::IndexDir auto_dir{TestEnv::MemoryRoot()};
     Write(auto_dir, COMPRESSION_AUTO, {.segment_target = arm.segment_target},
-          arm.rows, DEFAULT_ROW_GROUP_SIZE, *arm.value);
+          arm.rows, duckdb::DEFAULT_ROW_GROUP_SIZE, *arm.value);
     tests::IndexDir named_dir{TestEnv::MemoryRoot()};
     Write(
       named_dir, arm.named,
       {.compression_level = arm.level, .segment_target = arm.segment_target},
-      arm.rows, DEFAULT_ROW_GROUP_SIZE, *arm.value);
+      arm.rows, duckdb::DEFAULT_ROW_GROUP_SIZE, *arm.value);
     const auto auto_bytes = ColumnBytes(auto_dir);
     const auto named_bytes = ColumnBytes(named_dir);
     EXPECT_LE(auto_bytes, named_bytes + named_bytes / 100)
@@ -2076,7 +2193,7 @@ TEST_F(ColCodecsTest, AutoLevelsFollowTheData) {
   const auto levels = [&](const Value& value, uint64_t rows) {
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     Write(dir, COMPRESSION_AUTO, {.segment_target = 64 * 1024}, rows,
-          DEFAULT_ROW_GROUP_SIZE, value);
+          duckdb::DEFAULT_ROW_GROUP_SIZE, value);
     std::set<std::string> out;
     for (const auto& [type, level] : BlockLevels(dir)) {
       if (!level.empty() && level != "0") {
@@ -2747,7 +2864,8 @@ TEST_F(ColCodecsTest, LengthsAndSlicesCacheTheDictionariesValuesCache) {
         return g % 9 == 0 ? std::nullopt : std::optional{std::move(text)};
       };
       tests::IndexDir dir{TestEnv::MemoryRoot()};
-      Write(dir, codec, {}, strings.rows, DEFAULT_ROW_GROUP_SIZE, value);
+      Write(dir, codec, {}, strings.rows, duckdb::DEFAULT_ROW_GROUP_SIZE,
+            value);
       const auto cached = [&](const Rows& selection, const ScanColumn& column,
                               bool filtered) {
         cache.EvictToReduceMemory(size_t{1} << 40);
@@ -2822,7 +2940,7 @@ TEST_F(ColCodecsTest, LengthsAndSlicesCacheTheDictionariesValuesCache) {
                 magic_enum::enum_name(output), " ", column.Args().take,
                 ", block ", b);
               EXPECT_LE(derived[0][b], values[0][b]) << what;
-              if (!blocks[b].codec->Functions(output).prefix_bytes) {
+              if (blocks[b].codec->Functions(output).reads_texts) {
                 EXPECT_GE(derived[1][b], values[1][b]) << what;
               }
             }
@@ -4450,7 +4568,8 @@ TEST_F(ColCodecsTest, CorruptedSegmentDictionariesAreRejected) {
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{path.string()};
-      Write(dir, COMPRESSION_LZ4, {}, 20000, DEFAULT_ROW_GROUP_SIZE, values);
+      Write(dir, COMPRESSION_LZ4, {}, 20000, duckdb::DEFAULT_ROW_GROUP_SIZE,
+            values);
       irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
@@ -4540,8 +4659,8 @@ TEST_F(ColCodecsTest, CorruptedFsstPlusPrefixesAreRejected) {
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{path.string()};
-      Write(dir, COMPRESSION_COL_FSST_PLUS, {}, 20000, DEFAULT_ROW_GROUP_SIZE,
-            values);
+      Write(dir, COMPRESSION_COL_FSST_PLUS, {}, 20000,
+            duckdb::DEFAULT_ROW_GROUP_SIZE, values);
       irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
@@ -4641,8 +4760,8 @@ TEST_F(ColCodecsTest, CorruptedOnPairDictionariesAreRejected) {
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{path.string()};
-      Write(dir, COMPRESSION_COL_ONPAIR, {}, 20000, DEFAULT_ROW_GROUP_SIZE,
-            values);
+      Write(dir, COMPRESSION_COL_ONPAIR, {}, 20000,
+            duckdb::DEFAULT_ROW_GROUP_SIZE, values);
       irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
@@ -4803,8 +4922,8 @@ TEST_F(ColCodecsTest, CorruptedFsst12TablesAreRejected) {
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{path.string()};
-      Write(dir, COMPRESSION_COL_FSST12, {}, 20000, DEFAULT_ROW_GROUP_SIZE,
-            values);
+      Write(dir, COMPRESSION_COL_FSST12, {}, 20000,
+            duckdb::DEFAULT_ROW_GROUP_SIZE, values);
       irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
@@ -4873,7 +4992,7 @@ TEST_F(ColCodecsTest, CorruptedFrameRangesAreRejectedByPointReads) {
     duckdb::CompressionType block_codec = COMPRESSION_AUTO;
     {
       tests::IndexDir dir{path.string()};
-      Write(dir, codec, {}, 20000, DEFAULT_ROW_GROUP_SIZE, values);
+      Write(dir, codec, {}, 20000, duckdb::DEFAULT_ROW_GROUP_SIZE, values);
       irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
@@ -5336,7 +5455,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentHeadersAreIndexCorruption) {
       col->Scan(state, out, STANDARD_VECTOR_SIZE);
       ADD_FAILURE() << "the scan accepted a corrupted segment";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+      EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
     }
   }
 }
@@ -5448,8 +5567,8 @@ TEST_F(ColCodecsTest, CorruptedSegmentBodiesAreIndexCorruption) {
       }
       ADD_FAILURE() << "the scan accepted a corrupted segment";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-      EXPECT_EQ(e.message(), c.error);
+      EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
+      EXPECT_EQ(e.Message(), c.error);
     }
   }
 }
@@ -5579,7 +5698,7 @@ TEST_F(ColCodecsTest, CodesHeavyDictionarySegmentsStayNearTheSegmentTarget) {
   };
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   Write(dir, COMPRESSION_DICT_LZ4, {.segment_target = kTarget}, kRows,
-        DEFAULT_ROW_GROUP_SIZE, value);
+        duckdb::DEFAULT_ROW_GROUP_SIZE, value);
   irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
@@ -5742,7 +5861,7 @@ TEST_F(ColCodecsTest, FsstSegmentsFollowAChangeInCompressibility) {
     sizes, [](uint64_t bytes) { return bytes > kTarget * 3 / 2; });
   EXPECT_LE(oversized, 2) << ::testing::PrintToString(sizes);
   RoundTrip(COMPRESSION_FSST, {.segment_target = kTarget}, kRows,
-            DEFAULT_ROW_GROUP_SIZE, value);
+            duckdb::DEFAULT_ROW_GROUP_SIZE, value);
 }
 
 TEST_F(ColCodecsTest, TheWritersTierDecidesOverTheColumnsParams) {
@@ -5836,7 +5955,7 @@ TEST_F(ColCodecsTest, CompactionsPreferFsstForTextThatSeldomRepeats) {
   };
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   Write(dir, COMPRESSION_AUTO, {.tier = irs::WriteTier::Merge}, kRows,
-        DEFAULT_ROW_GROUP_SIZE, value);
+        duckdb::DEFAULT_ROW_GROUP_SIZE, value);
   const auto codecs = SegmentInfo(dir, "codec");
   ASSERT_GT(codecs.size(), 4u);
   for (size_t i = 0; i < codecs.size(); ++i) {
@@ -5918,7 +6037,7 @@ TEST_F(ColCodecsTest, StreamingScanMatchesBlockScan) {
     bool trains;
   };
   const Data datasets[] = {
-    {"text", &kStreamedText, 12000, DEFAULT_ROW_GROUP_SIZE, {}, false},
+    {"text", &kStreamedText, 12000, duckdb::DEFAULT_ROW_GROUP_SIZE, {}, false},
     {"small blocks",
      &kStreamedText,
      6000,
@@ -5928,7 +6047,7 @@ TEST_F(ColCodecsTest, StreamingScanMatchesBlockScan) {
     {"leading empty then oversized",
      &kLeadingEmptyThenOversized,
      3000,
-     DEFAULT_ROW_GROUP_SIZE,
+     duckdb::DEFAULT_ROW_GROUP_SIZE,
      {},
      false},
     {"empty and short", &kEmptyAndShort, 3000, 1024, {}, false},
@@ -6961,7 +7080,7 @@ TEST_F(ColCodecsTest, ZstdTextWithoutALevelCompressesAtLevelThree) {
     std::filesystem::create_directories(path);
     tests::IndexDir dir{path.string()};
     Write(dir, COMPRESSION_ZSTD, {.compression_level = level}, 20000,
-          DEFAULT_ROW_GROUP_SIZE, values);
+          duckdb::DEFAULT_ROW_GROUP_SIZE, values);
     std::string file;
     {
       std::ifstream in{path / irs::FileName(kSeg, irs::kColFile),

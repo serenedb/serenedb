@@ -13,7 +13,6 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <functional>
 #include <ranges>
 #include <vector>
 
@@ -24,6 +23,7 @@
 #include "server/planner/bound_tokens.hpp"
 #include "server/planner/column_binding.hpp"
 #include "server/planner/operator/tokens.hpp"
+#include "server/planner/operator/type.hpp"
 
 namespace duckdb {
 
@@ -65,17 +65,44 @@ class LogicalOperatorVisitor {
  public:
   virtual ~LogicalOperatorVisitor() = default;
 
-  virtual void VisitOperator(std::unique_ptr<LogicalOperator>& op);
+  virtual void VisitOperator(std::unique_ptr<LogicalOperator>& op) {
+    VisitOperator(*op);
+  }
   virtual void VisitOperator(LogicalOperator& op);
   virtual void VisitExpression(std::unique_ptr<Expression>* expression);
 
   static void EnumerateExpressions(
     LogicalOperator& op,
-    const std::function<void(std::unique_ptr<Expression>* child)>& callback);
+    absl::FunctionRef<void(std::unique_ptr<Expression>* child)> callback);
   static void EnumerateExpressions(
     const LogicalOperator& op,
-    const std::function<void(const std::unique_ptr<Expression>* child)>&
-      callback);
+    absl::FunctionRef<void(const std::unique_ptr<Expression>* child)> callback);
+  static bool AnyExpression(
+    const LogicalOperator& op,
+    absl::FunctionRef<bool(const Expression& expr)> predicate);
+  template<typename F>
+  static bool AllExpressions(const LogicalOperator& op, F&& predicate) {
+    return !AnyExpression(
+      op, [&](const Expression& expr) { return !predicate(expr); });
+  }
+  static bool AnyOperator(
+    const LogicalOperator& op,
+    absl::FunctionRef<bool(const LogicalOperator& op)> predicate);
+  template<typename F>
+  static bool AllOperators(const LogicalOperator& op, F&& predicate) {
+    return !AnyOperator(
+      op, [&](const LogicalOperator& op) { return !predicate(op); });
+  }
+  static void EnumerateOperators(
+    LogicalOperator& op, absl::FunctionRef<void(LogicalOperator& op)> callback);
+  static void EnumerateOperators(
+    const LogicalOperator& op,
+    absl::FunctionRef<void(const LogicalOperator& op)> callback);
+  static bool Contains(const LogicalOperator& op, LogicalOperatorType type);
+  static optional_ptr<LogicalOperator> FindParent(
+    LogicalOperator& root, const LogicalOperator& target);
+  static bool ReadsCTE(const LogicalOperator& op, TableIndex cte_index);
+  static idx_t CountCTEReaders(const LogicalOperator& op, TableIndex cte_index);
   //! Return the projection map owned by an operator for the given child, if any
   static optional_ptr<std::vector<ProjectionIndex>> GetProjectionMap(
     LogicalOperator& op, idx_t child_index);

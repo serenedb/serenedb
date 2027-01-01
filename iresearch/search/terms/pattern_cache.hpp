@@ -81,7 +81,7 @@ class PatternCache {
                                             PatternKind kind);
 
   void SetCapacity(size_t bytes);
-  size_t Capacity() const;
+  size_t Capacity() const { return _capacity.load(std::memory_order_relaxed); }
   size_t Bytes() const;
   size_t Size() const;
   void Clear();

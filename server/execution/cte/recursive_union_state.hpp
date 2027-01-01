@@ -85,13 +85,19 @@ class RecursiveCTEUnionState : public RecursiveCTEState {
   void SetUseLocalUnionAllOutput(bool value) {
     use_local_union_all_output = value;
   }
-  void InitializeSharedOutputAppend();
+  void InitializeSharedOutputAppend() {
+    CurrentOutputTable().InitializeAppend(CurrentOutputAppendState());
+  }
   void AppendOutput(DataChunk& chunk);
   void CombineOutput(ColumnDataCollection& output);
   //! UNION dedup: one serial table until the recursion is wide enough for
   //! partitions
   bool HasDistinctPartitions() const { return !distinct_partitions.empty(); }
   void PromoteDistinctState(ClientContext& context, idx_t partition_count);
+  template<typename FindGroups>
+  idx_t KeepNewRows(absl::Mutex& lock, DataChunk& chunk,
+                    SelectionVector& new_groups, bool record_sink_metrics,
+                    FindGroups&& find_groups);
   void SinkSerialDistinct(DataChunk& chunk,
                           RecursiveCTEUnionLocalState& local_state);
   void SinkDistinct(DataChunk& chunk, RecursiveCTEUnionLocalState& local_state,
@@ -101,14 +107,15 @@ class RecursiveCTEUnionState : public RecursiveCTEState {
   ColumnDataCollection& CurrentOutputTable();
   ColumnDataCollection& CurrentInputTable();
   ColumnDataAppendState& CurrentOutputAppendState();
-  void AdvanceIterationBuffers();
-  void ResetCurrentOutputTableForReuse();
+  void AdvanceIterationBuffers() { output_is_working = !output_is_working; }
+  void ResetCurrentOutputTableForReuse() {
+    CurrentOutputTable().ResetForReuse();
+  }
   void RebindRecursiveScans();
   void InitializeOutputScan(RecursiveCTEUnionGlobalSourceState& source);
   void PrepareNextIteration();
 
  private:
-  absl::Mutex intermediate_table_lock;
   ColumnDataCollection intermediate_table;
   ColumnDataAppendState intermediate_append_state;
   ColumnDataAppendState working_append_state;

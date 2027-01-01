@@ -529,15 +529,10 @@ SELECT * FROM arelav_consumer;
 eater
 
 
-skipif postgres
-statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
 # its render depends on filename
 skipif postgres
 statement ok
-EXPLAIN ANALYZE COPY arelav_consumer FROM '${__TEST_DIR__}/arelav_consuma.csv';
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF) COPY arelav_consumer FROM '${__TEST_DIR__}/arelav_consuma.csv';
 
 
 skipif postgres

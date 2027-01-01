@@ -1,0 +1,49 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY hero_names AS keyword() WITH (frequency);
+
+statement ok
+CREATE TABLE typo_tax (id INT PRIMARY KEY, hero TEXT NOT NULL, deaths INT);
+
+statement ok
+CREATE INDEX typo_idx ON typo_tax USING inverted (hero hero_names, deaths);
+
+statement ok
+INSERT INTO typo_tax VALUES
+  (1, 'pudge', 4), (2, 'pudge', 2), (3, 'podge', 3),
+  (4, 'pudgy', 1), (5, 'chinchopa', 0);
+
+query
+SELECT sum(gold) AS tax, list_sort(ts_dict_agg(alias)) AS suspects, count(*) AS reports
+FROM (
+  SELECT hero AS alias, deaths * 50 AS gold FROM typo_idx
+  WHERE hero @@ ts_starts_with('p')
+) replay;
+----
+tax	suspects	reports
+500	{podge,pudge,pudgy}	4
+
+query
+SELECT hex(unnest(ts_dict_raw_agg(hero))) AS raw_name,
+       unnest(ts_dict_score(hero)) AS similarity,
+       unnest(ts_dict_count(hero)) AS reports
+FROM typo_idx WHERE hero @@ ts_levenshtein('pudge', 1)
+ORDER BY similarity DESC, raw_name ASC LIMIT 2;
+----
+raw_name	similarity	reports
+7075646765	1	2
+706F646765	0.8	1
+
+query
+SELECT unnest(ts_dict_agg(hero)) AS suspect, unnest(ts_dict_freq(hero)) AS mentions
+FROM typo_idx WHERE hero @@ ts_levenshtein('pudge', 1)
+ORDER BY mentions DESC, suspect DESC LIMIT 2;
+----
+suspect	mentions
+pudge	2
+pudgy	1
+
+statement error cannot be combined with other aggregates over the same scan
+SELECT ts_dict_agg(hero), count(*) FROM (SELECT hero FROM typo_idx LIMIT 2) draft;
+
+statement error requires a constant non-NULL text
+SELECT hero FROM typo_idx WHERE has_any_tokens(hero, hero, 2);

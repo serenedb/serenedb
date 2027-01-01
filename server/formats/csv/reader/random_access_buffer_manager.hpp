@@ -32,7 +32,7 @@ class CSVRandomAccessBufferManager : public CSVBufferManager {
   void ResetBufferManager() override;
 
  private:
-  void Initialize();
+  void Initialize() { cached_buffers.resize(KnownBufferCount()); }
   std::shared_ptr<CSVBufferHandle> MappedBuffer(idx_t buffer_idx) const;
 };
 

@@ -59,13 +59,12 @@ char* Put(char* out, std::string_view text) {
 
 }  // namespace
 
-TextEscaping::TextEscaping() : TextEscaping("\"", 1, '\0', false) {}
-
 TextEscaping::TextEscaping(std::string quote_p, uint32_t backslashes_p,
-                           char delimiter_p, bool controls_p)
+                           char delimiter_p, bool controls_p, char comment_p)
   : quote(std::move(quote_p)),
     backslashes(backslashes_p),
     delimiter(delimiter_p),
+    comment(comment_p),
     controls(controls_p) {
   if (quote != "\"") {
     specials.Add('"');
@@ -76,20 +75,18 @@ TextEscaping::TextEscaping(std::string quote_p, uint32_t backslashes_p,
   if (controls) {
     specials.AddRange('\b', '\r');
   }
-  if (delimiter != '\0') {
-    specials.Add(delimiter);
+  for (const char mark : {delimiter, comment}) {
+    if (mark != '\0') {
+      specials.Add(mark);
+    }
   }
-  identity =
-    quote == "\"" && backslashes == 1 && !controls && delimiter == '\0';
+  identity = quote == "\"" && backslashes == 1 && !controls &&
+             delimiter == '\0' && comment == '\0';
 }
 
 TextEscaping TextEscaping::InArray() const {
   return TextEscaping(absl::StrCat(std::string(backslashes, '\\'), quote),
-                      backslashes * 2, delimiter, controls);
-}
-
-TextEscaping TextEscaping::InRecord() const {
-  return TextEscaping(quote + quote, backslashes * 2, delimiter, controls);
+                      backslashes * 2, delimiter, controls, comment);
 }
 
 idx_t TextEscaping::EscapedLength(std::string_view raw) const {
@@ -117,10 +114,6 @@ char* TextEscaping::EscapeTo(char* out, std::string_view raw) const {
     cursor[1] = controls && IsControl(c) ? ControlLetter(c) : c;
     return cursor + 2;
   });
-}
-
-idx_t TextEscaping::Size(std::string_view raw) const {
-  return identity ? raw.size() : EscapedLength(raw);
 }
 
 char* TextEscaping::Write(char* out, std::string_view raw) const {
@@ -258,7 +251,7 @@ void TextQuotedColumn::SizePlain(const TextColumn& column, idx_t begin,
   for (idx_t i = 0; i < count; i++) {
     const auto idx = rows.Index(begin + i);
     sizes[i] = rows.Valid(idx)
-                 ? NumericCast<uint32_t>(self.View<RENDERED>(i, idx).size())
+                 ? string_t::CheckedSize(self.View<RENDERED>(i, idx).size())
                  : null_size;
   }
 }
@@ -303,7 +296,7 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
       self.classes[i] =
         CsvClassify<FORCE, CHECKS>(*framing.csv, quotes, text, sizes[i]);
     } else if constexpr (QUOTING == TextQuoting::None) {
-      sizes[i] = NumericCast<uint32_t>(framing.escaping->EscapedLength(text));
+      sizes[i] = string_t::CheckedSize(framing.escaping->EscapedLength(text));
     } else {
       bool quoted;
       if constexpr (QUOTING == TextQuoting::Array) {
@@ -313,7 +306,7 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
         quoted = text.empty() || quotes.In(text);
       }
       self.classes[i] = quoted;
-      sizes[i] = NumericCast<uint32_t>(framing.escaping->EscapedLength(text) +
+      sizes[i] = string_t::CheckedSize(framing.escaping->EscapedLength(text) +
                                        (quoted ? 2 * framing.wrap.size() : 0));
     }
   }

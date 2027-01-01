@@ -1,0 +1,30 @@
+query
+SELECT ST_AsText(ST_Normalize(
+    'MULTILINESTRING ((0 0,1 1),(2 2,1 1,0 0),(1 1,0 0))'::GEOMETRY
+)) AS creep_paths;
+----
+creep_paths
+MULTILINESTRING ((0 0, 1 1, 2 2), (0 0, 1 1), (0 0, 1 1))
+
+query
+WITH camp AS (
+    SELECT '((0 0,0 8,8 8,8 0,0 0))' AS full_camp,
+           '((0 0,0 8,8 8,8 0,0 0),(1 1,2 1,2 2,1 1))' AS sentry,
+           '((0 0,0 8,8 8,8 0,0 0),(4 4,5 4,5 5,4 4))' AS observer
+)
+SELECT ST_AsBinary(ST_Normalize(('MULTIPOLYGON(' ||
+           concat_ws(',', full_camp, sentry, observer, sentry) || ')')::GEOMETRY))
+       = ST_AsBinary(('MULTIPOLYGON(' ||
+           concat_ws(',', observer, sentry, sentry, full_camp) || ')')::GEOMETRY) AS stacked
+FROM camp;
+----
+stacked
+t
+
+query
+SELECT ST_IsRing('POINT (3 2)'::GEOMETRY) AS ward,
+       ST_IsRing('POLYGON ((0 0,0 1,1 1,0 0))'::GEOMETRY) AS pit,
+       ST_IsValid('GEOMETRYCOLLECTION (POINT (3 2), POLYGON ((0 0,3 3,3 0,0 3,0 0)))'::GEOMETRY) AS tangled;
+----
+ward	pit	tangled
+f	f	f

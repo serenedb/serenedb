@@ -648,7 +648,7 @@ def test_max_temp_directory_size(tmp_path: Path) -> None:
             ).fetchone() == ("1.0 MiB",)
             conn.execute("SET GLOBAL threads = 2")
             conn.execute("SET GLOBAL memory_limit = '32MiB'")
-            with pytest.raises(psycopg.errors.OutOfMemory,
+            with pytest.raises(psycopg.errors.ConfigurationLimitExceeded,
                                match="max_temp_directory_size"):
                 conn.execute("SELECT count(*) FROM (SELECT * FROM "
                              "range(10000000) t(i) ORDER BY i DESC)")

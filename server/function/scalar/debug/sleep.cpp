@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+
 #include "iresearch/utils/system/thread.hpp"
 #include "iresearch/vector/executor/generic.hpp"
 #include "server/function/scalar/debug/functions.hpp"
@@ -36,9 +38,7 @@ static void SleepFunction(DataChunk& input, ExpressionState& state,
       // milliseconds (clamp negative values to
       // 0)
       int64_t sleep_ms = input.val;
-      if (sleep_ms < 0) {
-        sleep_ms = 0;
-      }
+      sleep_ms = std::max<int64_t>(sleep_ms, 0);
       ThreadUtil::SleepMs(sleep_ms, context);
       return NullResultType();
     });

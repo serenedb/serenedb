@@ -21,7 +21,7 @@
 #include "server/remote/clickhouse/session.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -41,12 +41,12 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/parser/statement/drop.hpp"
 #include "server/remote/clickhouse/dialect.hpp"
 #include "server/remote/clickhouse/types.hpp"
 #include "server/remote/clickhouse/writer.hpp"
-#include "server/remote/cloud/aws/sigv4.hpp"
 #include "server/remote/sql/session.hpp"
 #include "server/remote/sql/statement.hpp"
 #include "server/remote/sql/writer.hpp"
@@ -181,6 +181,7 @@ class RelationReader final {
       SetKey();
     }
     _object->own = std::move(_own);
+    _object->version = _version.Hash();
     _object->named_only = _object->columns.empty();
     _found(std::move(*_object));
     _object.reset();
@@ -192,10 +193,11 @@ class RelationReader final {
     const auto engine = TextAt(chunk, Field::Engine, row);
     const auto comment = TextAt(chunk, Field::Comment, row);
     _primary_key = TextAt(chunk, Field::PrimaryKey, row);
+    _version = {};
+    _version.Add(engine, comment, _primary_key);
     _object.emplace(RemoteObject{
       .path = {std::string{_database}, std::string{relation}},
       .comment = std::string{comment},
-      .version = absl::HashOf(engine, comment, std::string_view{_primary_key}),
       .kind = engine.ends_with("View") ? catalog::RemoteKind::View
                                        : catalog::RemoteKind::Table,
     });
@@ -210,8 +212,7 @@ class RelationReader final {
     const auto kind = TextAt(chunk, Field::DefaultKind, row);
     const auto value = TextAt(chunk, Field::Default, row);
     const auto comment = TextAt(chunk, Field::ColumnComment, row);
-    _object->version = absl::HashOf(_object->version, column, type, in_key,
-                                    kind, value, comment);
+    _version.Add(column, type, in_key, kind, value, comment);
     if (in_key) {
       _key.push_back(static_cast<uint32_t>(_object->columns.size()));
     }
@@ -240,7 +241,7 @@ class RelationReader final {
       };
       _own->virtual_columns = {&_own->row_id_column, 1};
       _object->row_identity = catalog::RowIdentity::Stable;
-      _object->row_id.push_back(duckdb::LogicalType::BIGINT);
+      _object->row_id.emplace_back(duckdb::LogicalType::BIGINT);
       _object->row_id_columns.push_back(duckdb::COLUMN_IDENTIFIER_ROW_ID);
       _object->virtual_columns.try_emplace(duckdb::COLUMN_IDENTIFIER_ROW_ID,
                                            duckdb::Identifier{"rowid"},
@@ -257,6 +258,7 @@ class RelationReader final {
   std::unique_ptr<ClickHouseOwn> _own;
   std::vector<uint32_t> _key;
   std::string _primary_key;
+  absl::StableHasher _version;
 };
 
 class Cursor final : public SqlCursor {
@@ -370,7 +372,7 @@ std::string FetchSql(const ClickHouseOwn& own, const RemoteObject& object,
     absl::StrAppend(&found, ", t.__sdb_c", i);
   }
   std::vector<uint32_t> read{key.begin(), key.end()};
-  read.insert(read.end(), columns.begin(), columns.end());
+  read.append_range(columns);
   return absl::StrCat(
     "SELECT e.ord", found, " FROM (SELECT ", selected,
     FromText(
@@ -493,13 +495,13 @@ class ClickHouseSession final : public SqlSession {
       .timed = true,
       .bulk = true,
     };
-    irs::aws::AppendUriEncoded(request.params, sql, true);
+    irs::url::AppendEncoded(request.params, sql);
     request.params += "&lookup_structure=";
-    irs::aws::AppendUriEncoded(request.params, table.structure, true);
+    irs::url::AppendEncoded(request.params, table.structure);
     const auto batches = writer.Body();
     request.body.reserve(batches.size() + 2);
     request.body.emplace_back(head);
-    request.body.insert(request.body.end(), batches.begin(), batches.end());
+    request.body.append_range(batches);
     request.body.emplace_back(tail);
     std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT};
     std::vector<const ClickHouseType*> sources{nullptr};
@@ -556,10 +558,7 @@ class ClickHouseSession final : public SqlSession {
                                              _settings.binary_as_blob);
                        }
                      });
-    } catch (const irs::SqlException& e) {
-      if (e.error().errcode != ERRCODE_SYNTAX_ERROR) {
-        throw;
-      }
+    } catch (const irs::SyntaxError&) {
     }
     query.own = std::move(own);
     return query;
@@ -618,10 +617,7 @@ class ClickHouseSession final : public SqlSession {
             marks.emplace_back(TextAt(chunk, 0, row));
           }
         });
-    } catch (const irs::SqlException& e) {
-      if (e.error().errcode == ERRCODE_QUERY_CANCELED) {
-        throw;
-      }
+    } catch (const irs::SqlError&) {
       return parts;
     }
     std::string from;

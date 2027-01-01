@@ -15,10 +15,6 @@
 
 namespace duckdb {
 
-bool CacheValidationInfo::IsCacheReuseProhibited() const {
-  return cache_valid_until && *cache_valid_until == timestamp_t::ninfinity();
-}
-
 bool CacheValidationInfo::IsExpired() const {
   return cache_valid_until &&
          Timestamp::GetCurrentTimestamp() >= *cache_valid_until;

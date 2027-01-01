@@ -98,13 +98,11 @@ std::string ConvertToString::Operation(dtime_tz_t input) {
 }
 template<>
 std::string ConvertToString::Operation(timestamp_sec_t input) {
-  StringHeap heap;
-  return CastFromTimestampSec::Operation(input, heap).GetString();
+  return StandardStringCast(input);
 }
 template<>
 std::string ConvertToString::Operation(timestamp_ms_t input) {
-  StringHeap heap;
-  return CastFromTimestampMS::Operation(input, heap).GetString();
+  return StandardStringCast(input);
 }
 template<>
 std::string ConvertToString::Operation(timestamp_t input) {

@@ -45,6 +45,12 @@ struct CopyRowError {
   size_t column = kNoColumn;
 };
 
+size_t DecodeFields(DeserializationFunction<ColumnSink> decoder,
+                    DeserializeContext& context,
+                    std::span<const std::string_view> fields,
+                    duckdb::Vector& output, duckdb::idx_t at,
+                    std::span<uint64_t> failed);
+
 [[noreturn]] void ThrowCopyRowError(const pg::CopyInTarget& target,
                                     const CopyRowError& error,
                                     std::string_view position);
@@ -90,6 +96,7 @@ class BinaryCopyDecoder {
   std::vector<pg::DeserializationFunction<pg::ColumnSink>> _decoders;
   pg::DeserializeContext _dctx;
   std::vector<std::string_view> _fields;
+  std::vector<uint64_t> _failed;
   std::vector<size_t> _outputs;
   std::vector<size_t> _sources;
   size_t _row_number;

@@ -14,7 +14,6 @@
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/formats/arrow/batch_stats.hpp"
 #include "server/formats/arrow/ipc/codecs.hpp"
@@ -40,7 +39,11 @@ class ColumnDataCollectionSerializer {
  public:
   ColumnDataCollectionSerializer(ClientProperties options, Allocator& allocator,
                                  ArrowIpcCompressionOptions compression = {},
-                                 bool track_body_size = false);
+                                 bool track_body_size = false)
+    : options(std::move(options)),
+      allocator(allocator),
+      compression(compression),
+      track_body_size(track_body_size) {}
 
   void Init(const ArrowSchema* schema,
             const std::vector<LogicalType>& logical_types);
@@ -91,9 +94,6 @@ class ColumnDataCollectionSerializer {
   idx_t body_length = 0;
   ArrowBatchMeasure batch_measure{};
   std::vector<LogicalType> types;
-  irs::containers::FlatHashMap<idx_t,
-                               const std::shared_ptr<ArrowTypeExtensionData>>
-    extension_types;
   ArrowIpcBytes header;
 };
 

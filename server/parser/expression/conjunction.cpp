@@ -12,19 +12,13 @@
 #include "server/parser/expression/conjunction.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/parser/expression_util.hpp"
 
 namespace duckdb {
-
-ConjunctionExpression::ConjunctionExpression()
-  : ParsedExpression(ExpressionType::INVALID, ExpressionClass::CONJUNCTION) {}
-
-ConjunctionExpression::ConjunctionExpression(ExpressionType type)
-  : ParsedExpression(type, ExpressionClass::CONJUNCTION) {}
 
 ConjunctionExpression::ConjunctionExpression(
   ExpressionType type, std::vector<std::unique_ptr<ParsedExpression>> children)
@@ -56,9 +50,7 @@ void ConjunctionExpression::AddExpression(
     // expr is a conjunction of the same type: merge the expression lists
     // together
     auto& other = downCast<ConjunctionExpression>(*expr);
-    for (auto& child : other.children) {
-      children.push_back(std::move(child));
-    }
+    children.append_range(std::views::as_rvalue(other.children));
   } else {
     children.push_back(std::move(expr));
   }
@@ -91,10 +83,6 @@ std::unique_ptr<ParsedExpression> ConjunctionExpression::Conjoin(
   }
   return std::make_unique<ConjunctionExpression>(
     ExpressionType::CONJUNCTION_AND, std::move(predicates));
-}
-
-std::string ConjunctionExpression::ToString() const {
-  return ToString<ConjunctionExpression, ParsedExpression>(*this);
 }
 
 }  // namespace duckdb

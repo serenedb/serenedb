@@ -1,0 +1,14 @@
+# A map made from a JSON object can have a key twice. A later map replaces the value of its first entry and of no other key.
+
+query
+SELECT m, cardinality(m) AS entries FROM (SELECT ('{"a": 1, "a": 2, "b": 3}'::JSON)::MAP(VARCHAR, INTEGER) AS m) t;
+----
+m	entries
+{"(a,1)","(a,2)","(b,3)"}	3
+
+query
+SELECT map_concat(m, MAP {'b': 30}) AS last, map_concat(m, MAP {'b': 30, 'c': 40}, MAP {'c': 50, 'a': 60}) AS more
+FROM (SELECT ('{"a": 1, "a": 2, "b": 3}'::JSON)::MAP(VARCHAR, INTEGER) AS m) t;
+----
+last	more
+{"(a,1)","(a,2)","(b,30)"}	{"(a,60)","(a,2)","(b,30)","(c,50)"}

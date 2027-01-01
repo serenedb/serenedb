@@ -352,10 +352,8 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM (SELECT DISTINCT dur, dept FROM ev_shift) q WHERE dur > INTERVAL '1 hour';
 ----
 QUERY PLAN
-PROJECTION (est=600) Projections: dur, dept
-  HASH_GROUP_BY (est=600) Groups: #0, #1; Aggregates: first(#2)
-    PROJECTION (est=600) Projections: dur, dept, #0
-      IRESEARCH_SCAN (est=600) Table: ev_shift; Projections: dur, dept; Column Filter: (normalized_interval(dur) > '01:00:00'::INTERVAL)
+HASH_GROUP_BY (est=600) Groups: #0, #1
+  IRESEARCH_SCAN (est=600) Table: ev_shift; Projections: dur, dept; Column Filter: (normalized_interval(dur) > '01:00:00'::INTERVAL)
 
 
 query
@@ -564,7 +562,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(a), max(s), sum(n), max(t) FROM (S
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), max(#1), sum_no_overflow(#2), max(#3)
   PROJECTION (est=43233) Projections: CAST(#1 AS BIGINT), __internal_decompress_string(#2), CAST(#3 AS BIGINT), #4
-    HASH_GROUP_BY (est=43233) Groups: #0; Aggregates: first(#1), first(#2), first(#3), first(#4)
+    HASH_GROUP_BY (est=43233) Groups: #0; Aggregates: first(#1), first(#2), first(#3), first(#4); Unread Groups: #0
       PROJECTION (est=100000) Projections: CAST(k AS USMALLINT), CAST(a AS UTINYINT), __internal_compress_string_uinteger(s), CAST(n AS TINYINT), t
         IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, n, t
 
@@ -584,7 +582,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(a), max(n) FROM (SELECT DISTINCT k
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), max(#1)
   PROJECTION (est=100000) Projections: CAST(#1 AS BIGINT), CAST(#3 AS BIGINT)
-    HASH_GROUP_BY (est=100000) Groups: #0, #1, #2, #3, #4
+    HASH_GROUP_BY (est=100000) Groups: #0, #1, #2, #3, #4; Unread Groups: #0, #2, #4
       PROJECTION (est=100000) Projections: CAST(k AS USMALLINT), CAST(a AS UTINYINT), __internal_compress_string_uinteger(s), CAST(n AS TINYINT), t
         IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, n, t
 
@@ -595,7 +593,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), max(s) FROM (SELECT k, a, s, n, t FROM
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), max(#0)
   PROJECTION (est=100000) Projections: __internal_decompress_string(#2)
-    HASH_GROUP_BY (est=100000) Groups: #0, #1, #2, #3, #4
+    HASH_GROUP_BY (est=100000) Groups: #0, #1, #2, #3, #4; Unread Groups: #0, #1, #3, #4
       PROJECTION (est=100000) Projections: CAST(k AS USMALLINT), CAST(a AS UTINYINT), __internal_compress_string_uinteger(s), CAST(n AS TINYINT), t
         IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, n, t
 

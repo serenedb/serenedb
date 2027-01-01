@@ -1,0 +1,100 @@
+statement ok
+CREATE ROLE cdg_radiant;
+
+statement ok
+CREATE ROLE cdg_captain;
+
+statement ok
+CREATE ROLE cdg_coach;
+
+statement ok
+CREATE ROLE cdg_standin;
+
+statement ok
+CREATE TABLE draft_book(hero TEXT, ban_order INT);
+
+statement count 1
+INSERT INTO draft_book VALUES ('Pudge', 322);
+
+statement ok
+CREATE MACRO public_pick() AS TABLE SELECT hero FROM draft_book;
+
+statement ok
+GRANT SELECT (hero) ON draft_book TO cdg_radiant;
+
+statement ok
+GRANT cdg_radiant TO cdg_captain WITH ADMIN OPTION;
+
+statement ok
+GRANT cdg_captain TO cdg_coach WITH INHERIT FALSE, SET TRUE;
+
+statement error
+GRANT cdg_radiant TO cdg_standin GRANTED BY cdg_radiant;
+----
+db error: ERROR: permission denied to grant privileges as role "cdg_radiant"
+DETAIL: The grantor must have the ADMIN option on role "cdg_radiant".
+
+
+statement ok
+SET ROLE cdg_coach;
+
+statement error
+GRANT cdg_radiant TO cdg_standin;
+----
+db error: ERROR: no possible grantors
+
+
+statement ok
+SET ROLE cdg_captain;
+
+statement ok
+GRANT cdg_radiant TO cdg_standin WITH SET FALSE;
+
+statement ok
+GRANT cdg_radiant TO cdg_standin WITH SET TRUE;
+
+statement ok
+SET ROLE cdg_standin;
+
+query
+SELECT hero FROM public_pick() ORDER BY hero;
+----
+hero
+Pudge
+
+query
+SELECT has_column_privilege('draft_book', 'hero', 'SELECT') AS read_pick,
+       has_column_privilege('draft_book', 'ban_order', 'SELECT') AS read_ban;
+----
+read_pick	read_ban
+t	f
+
+statement ok
+RESET ROLE;
+
+query
+SELECT grantor::regrole AS captain, inherit_option, set_option
+FROM pg_auth_members
+WHERE roleid = 'cdg_radiant'::regrole AND member = 'cdg_standin'::regrole;
+----
+captain	inherit_option	set_option
+cdg_captain	t	t
+
+statement ok
+REVOKE ADMIN OPTION FOR cdg_radiant FROM cdg_captain CASCADE;
+
+query
+SELECT pg_has_role('cdg_standin', 'cdg_radiant', 'MEMBER') AS standin,
+       pg_has_role('cdg_captain', 'cdg_radiant', 'MEMBER') AS captain;
+----
+standin	captain
+f	t
+
+statement ok
+DROP MACRO TABLE public_pick;
+
+statement ok
+DROP TABLE draft_book;
+
+statement ok
+DROP ROLE cdg_standin, cdg_coach, cdg_captain, cdg_radiant;

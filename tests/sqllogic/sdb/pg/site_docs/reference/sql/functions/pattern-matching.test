@@ -685,6 +685,24 @@ id	order_id	later_order	number
 3	NULL	NULL	NULL
 4	NULL	NULL	NULL
 
+# DOCS_TEST: regexp_substr_group
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    regexp_substr(body, 'ord-(\d+)', 1, 1, 'i', 1) AS number,
+    regexp_substr(body, 'ord-(\d+)', 1, 2, 'i', 1) AS second_number
+FROM messages
+ORDER BY id;
+----
+id	number	second_number
+1	1042	NULL
+2	0977	0981
+3	NULL	NULL
+4	NULL	NULL
+
 # DOCS_TEST: regexp_replace
 
 # DOCS_TEST_BODY
@@ -708,6 +726,19 @@ SELECT
 ----
 digits	single_spaces
 15550107788	two spaces here
+
+# DOCS_TEST: regexp_replace_nth
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    regexp_replace('red, green, blue', ',', ' and', 1, 2) AS second,
+    regexp_replace('red, green, blue', '\w+', '-', 6) AS first_from_6,
+    regexp_replace('red, green, blue', 'E', '_', 6, 0, 'i') AS every_from_6;
+----
+second	first_from_6	every_from_6
+red, green and blue	red, -, blue	red, gr__n, blu_
 
 # DOCS_TEST: regexp_replace_groups
 
@@ -742,13 +773,11 @@ SELECT regexp_replace('abcdefghijkl', '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)', '\10'
 one_digit
 a0l
 
-statement error
-SELECT regexp_replace('abcabc', 'b', 'x', 1, 2);
+query
+SELECT regexp_replace('abcabc', 'b', 'x', 1, 2) AS second;
 ----
-db error: ERROR: No function matches the given name and argument types 'regexp_replace(STRING_LITERAL, STRING_LITERAL, STRING_LITERAL, INTEGER_LITERAL, INTEGER_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
-	regexp_replace(string VARCHAR, regex VARCHAR, replacement VARCHAR) -> VARCHAR
-	regexp_replace(string VARCHAR, regex VARCHAR, replacement VARCHAR, options VARCHAR) -> VARCHAR
+second
+abcaxc
 
 
 # DOCS_TEST: regexp_split_to_array
@@ -858,6 +887,19 @@ SELECT
 ----
 count_from_2	position_from_2	overlapping
 1	7	1
+
+# DOCS_TEST: regexp_instr_end
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    regexp_instr('Total: 3.50$', '(\d+)\.(\d+)') AS position,
+    regexp_instr('Total: 3.50$', '(\d+)\.(\d+)', 1, 1, 1) AS after_match,
+    regexp_instr('Total: 3.50$', '(\d+)\.(\d+)', 1, 1, 0, '', 2) AS second_group;
+----
+position	after_match	second_group
+8	12	10
 
 # DOCS_TEST: options
 

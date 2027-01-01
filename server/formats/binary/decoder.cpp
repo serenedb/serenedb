@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/binary/header.hpp"
 #include "server/formats/copy/batch_builder.hpp"
 #include "server/formats/csv/fields.hpp"
@@ -35,9 +36,33 @@
 namespace irs::pg {
 namespace {
 
+constexpr size_t kWords = STANDARD_VECTOR_SIZE / 64;
 constexpr size_t kFieldBudget = size_t{1} << 20;
 
+size_t FirstSet(const uint64_t* words, size_t count) {
+  for (size_t word = 0; word < count; ++word) {
+    if (words[word] != 0) {
+      return word * 64 + static_cast<size_t>(std::countr_zero(words[word]));
+    }
+  }
+  return count * 64;
+}
+
 }  // namespace
+
+size_t DecodeFields(DeserializationFunction<ColumnSink> decoder,
+                    DeserializeContext& context,
+                    std::span<const std::string_view> fields,
+                    duckdb::Vector& output, duckdb::idx_t at,
+                    std::span<uint64_t> failed) {
+  const auto words = (fields.size() + 63) / 64;
+  std::fill_n(failed.begin(), words, 0);
+  context.column_error = nullptr;
+  if (decoder(context, fields, output, at, failed.data()) == 0) {
+    return fields.size();
+  }
+  return FirstSet(failed.data(), words);
+}
 
 BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
                                      std::span<const duckdb::LogicalType> types,
@@ -45,6 +70,7 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
                                      duckdb::PushedFilters* filters,
                                      size_t row_number)
   : _dctx{.client = &context},
+    _failed(kWords),
     _outputs(types.size(), kNoColumn),
     _row_number{row_number},
     _max_field_rows{
@@ -170,7 +196,8 @@ duckdb::idx_t BinaryCopyDecoder::Decode(duckdb::DataChunk& output,
       continue;
     }
     if (const auto at =
-          _decoders[column](_dctx, Column(column, rows), output.data[out], row);
+          DecodeFields(_decoders[column], _dctx, Column(column, rows),
+                       output.data[out], row, _failed);
         at < first_row) {
       first_row = at;
       first_column = column;
@@ -185,8 +212,9 @@ duckdb::idx_t BinaryCopyDecoder::Decode(duckdb::DataChunk& output,
   }
   FailRow(_lines + first_row,
           first_error ? std::move(first_error)
-                      : pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION,
-                                     "incorrect binary data format"),
+                      : MakeSqlError(SQL_ERROR_DATA(
+                          ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                          ERR_MSG("incorrect binary data format"))),
           first_column);
   return 0;
 }
@@ -215,7 +243,8 @@ duckdb::idx_t BinaryCopyDecoder::DecodeFiltered(duckdb::DataChunk& output,
     } else {
       fields = fields.first(n);
     }
-    const auto failed = _decoders[column](_dctx, fields, output.data[out], 0);
+    const auto failed = DecodeFields(_decoders[column], _dctx, fields,
+                                     output.data[out], 0, _failed);
     if (failed == n) {
       return;
     }
@@ -243,8 +272,9 @@ duckdb::idx_t BinaryCopyDecoder::DecodeFiltered(duckdb::DataChunk& output,
   }
   FailRow(_lines + first_row,
           first_error ? std::move(first_error)
-                      : pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION,
-                                     "incorrect binary data format"),
+                      : MakeSqlError(SQL_ERROR_DATA(
+                          ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                          ERR_MSG("incorrect binary data format"))),
           first_column);
   return 0;
 }

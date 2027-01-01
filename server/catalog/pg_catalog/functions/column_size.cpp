@@ -25,8 +25,10 @@
 #include <string_view>
 
 #include "iresearch/types/bit.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/writer.hpp"
 #include "server/catalog/system/function_registry.hpp"
@@ -197,31 +199,21 @@ int64_t DatumSize(const duckdb::Value& value) {
 
 template<typename T>
 int64_t DecimalDatumSize(const duckdb::UnifiedVectorFormat& format,
-                         duckdb::idx_t index, uint8_t width, uint8_t scale) {
+                         duckdb::idx_t index, uint8_t scale) {
   const auto value = duckdb::UnifiedVectorFormat::GetData<T>(format)[index];
-  char buffer[64];
-  const auto length =
-    duckdb::DecimalToString::DecimalLength<T>(value, width, scale);
-  duckdb::DecimalToString::FormatDecimal<T>(value, width, scale, buffer,
-                                            static_cast<duckdb::idx_t>(length));
-  return NumericDatumSize({buffer, static_cast<size_t>(length)});
+  char buffer[duckdb::NumberText::SLACK];
+  return NumericDatumSize(
+    {buffer, duckdb::NumberText::WriteDecimal(value, scale, buffer)});
 }
 
 int64_t DecimalDatumSize(const duckdb::LogicalType& type,
                          const duckdb::UnifiedVectorFormat& format,
                          duckdb::idx_t index) {
-  const auto width = duckdb::DecimalType::GetWidth(type);
   const auto scale = duckdb::DecimalType::GetScale(type);
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::INT16:
-      return DecimalDatumSize<int16_t>(format, index, width, scale);
-    case duckdb::PhysicalType::INT32:
-      return DecimalDatumSize<int32_t>(format, index, width, scale);
-    case duckdb::PhysicalType::INT64:
-      return DecimalDatumSize<int64_t>(format, index, width, scale);
-    default:
-      return DecimalDatumSize<duckdb::hugeint_t>(format, index, width, scale);
-  }
+  return irs::Resolve<duckdb::DecimalTypes>(
+    type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      return DecimalDatumSize<T>(format, index, scale);
+    });
 }
 
 int64_t RowDatumSize(duckdb::Vector& input,

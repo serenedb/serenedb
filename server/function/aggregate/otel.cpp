@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -36,6 +37,7 @@
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/list.hpp"
@@ -139,37 +141,32 @@ template<typename T>
 void Append(std::vector<T>& source, std::vector<T>& target,
             const duckdb::AggregateInputData& input) {
   if (!MayMove(input)) {
-    target.insert(target.end(), source.begin(), source.end());
+    target.append_range(source);
     return;
   }
   if (target.size() < source.size()) {
     std::swap(target, source);
   }
-  target.insert(target.end(), std::make_move_iterator(source.begin()),
-                std::make_move_iterator(source.end()));
+  target.append_range(std::views::as_rvalue(source));
   source = std::vector<T>{};
 }
 
 void Write(duckdb::Vector& list, duckdb::idx_t row,
            std::span<const double> values) {
-  auto& child = duckdb::ListVector::GetChildMutable(list);
-  const auto offset = duckdb::ListVector::GetListSize(list);
-  duckdb::ListVector::Reserve(list, offset + values.size());
-  absl::c_copy(values,
-               duckdb::FlatVector::GetDataMutable<double>(child) + offset);
-  duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(list)[row] = {
-    offset, values.size()};
-  duckdb::ListVector::SetListSize(list, offset + values.size());
+  const auto offset = duckdb::ListVector::AppendList(list, row, values.size());
+  absl::c_copy(values, duckdb::FlatVector::GetDataMutable<double>(
+                         duckdb::ListVector::GetChildMutable(list)) +
+                         offset);
 }
 
 template<typename T, typename Rank>
 void Normalize(std::vector<T>& samples, Rank rank) {
-  absl::c_sort(samples, [&](const T& lhs, const T& rhs) {
-    return lhs.ts != rhs.ts ? lhs.ts < rhs.ts : rank(lhs) > rank(rhs);
-  });
-  const auto [first, last] = std::ranges::unique(
-    samples, [](const T& lhs, const T& rhs) { return lhs.ts == rhs.ts; });
-  samples.erase(first, last);
+  irs::containers::SortUnique(
+    samples,
+    [&](const T& lhs, const T& rhs) {
+      return lhs.ts != rhs.ts ? lhs.ts < rhs.ts : rank(lhs) > rank(rhs);
+    },
+    [](const T& lhs, const T& rhs) { return lhs.ts == rhs.ts; });
 }
 
 double Increase(double previous, double current) {
@@ -1489,7 +1486,7 @@ duckdb::AggregateFunction MakeAggregate(
 template<Counter Kind, int64_t TicksPerSecond>
 duckdb::AggregateFunction CounterFunction(const duckdb::LogicalType& ts) {
   using Op = CounterOperation<Kind, TicksPerSecond>;
-  using Result = typename Op::Result;
+  using Result = Op::Result;
   return MakeAggregate<SeriesState, Op>(
     {duckdb::LogicalType::DOUBLE, ts},
     CountsEvents(Kind) ? duckdb::LogicalType::BIGINT

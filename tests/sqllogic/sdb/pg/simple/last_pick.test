@@ -1,0 +1,34 @@
+statement ok
+CREATE TABLE lobby (player TEXT, draft MAP(VARCHAR, INTEGER));
+
+statement ok
+INSERT INTO lobby VALUES ('Pudge', map(['mid'], [322])), ('Riki', NULL);
+
+statement ok
+PREPARE last_pick AS
+SELECT player, map_concat(draft, $1)['mid'] AS mid, map_concat(draft, $1)['support'] AS support
+FROM lobby ORDER BY player;
+
+query
+EXECUTE last_pick(map(['support'], [5]));
+----
+player	mid	support
+Pudge	322	5
+Riki	NULL	5
+
+query
+EXECUTE last_pick(map(['mid'], [1]));
+----
+player	mid	support
+Pudge	1	NULL
+Riki	1	NULL
+
+query
+EXECUTE last_pick(NULL);
+----
+player	mid	support
+Pudge	322	NULL
+Riki	NULL	NULL
+
+statement ok
+DEALLOCATE last_pick;

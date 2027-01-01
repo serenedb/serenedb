@@ -64,7 +64,9 @@ struct BignumIntermediate {
   void Reallocate(ArenaAllocator& allocator, idx_t min_size);
   static uint32_t GetStartDataPos(data_ptr_t data, idx_t size,
                                   bool is_negative);
-  uint32_t GetStartDataPos() const;
+  uint32_t GetStartDataPos() const {
+    return GetStartDataPos(data, size, is_negative);
+  }
   //! In case we have unnecessary extra 0's or 1's in our bignum we trim them
   static idx_t Trim(data_ptr_t data, uint32_t& size, bool is_negative);
   //! Add a BignumIntermediate to another BignumIntermediate, equivalent of a +=
@@ -80,7 +82,9 @@ struct BignumIntermediate {
   bignum_t ToBignum(ArenaAllocator& allocator) const;
   //! Check if an over/underflow has occurred
   static bool OverOrUnderflow(data_ptr_t data, idx_t size, bool is_negative);
-  bool OverOrUnderflow() const;
+  bool OverOrUnderflow() const {
+    return OverOrUnderflow(data, size, is_negative);
+  }
 };
 
 }  // namespace duckdb

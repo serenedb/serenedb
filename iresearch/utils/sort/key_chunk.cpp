@@ -84,10 +84,6 @@ KeyLayout::KeyLayout(std::vector<duckdb::LogicalType> types,
     _ranges{std::move(ranges)},
     _plan{MakePlan(_types, _modifiers, _ranges)} {}
 
-std::unique_ptr<KeyChunk> KeyLayout::MakeChunk(size_t capacity) const {
-  return std::make_unique<KeyChunk>(_types, _modifiers, _ranges, capacity);
-}
-
 void KeyLayout::Append(KeyChunk& chunk, const duckdb::DataChunk& keys) const {
   constexpr size_t kTogether = 256;
   std::array<ordering::WordRow, kTogether> items;

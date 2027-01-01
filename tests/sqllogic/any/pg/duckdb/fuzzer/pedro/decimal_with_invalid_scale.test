@@ -3,4 +3,4 @@
 statement error
 CREATE TABLE x(x DECIMAL(38763269, 77914819));
 ----
-<REGEX>:.*(NUMERIC precision 38763269 must be between 1 and 1000|Type "decimal" does not accept type parameters \(INTEGER, INTEGER\)).*
+<REGEX>:.*(NUMERIC precision 38763269 must be between 1 and 1000|DECIMAL type width must be between 1 and 38).*

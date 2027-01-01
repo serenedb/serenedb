@@ -10,7 +10,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 #include <math.h>
+
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <span>
+#include <vector>
 
 #include "iresearch/types/limits.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -134,13 +141,12 @@ struct FilterInfoWithTotalDomains {
 
 struct Subgraph2Denominator {
  public:
-  Subgraph2Denominator()
-    : relations(nullptr), numerator_relations(nullptr), denom(1) {}
+  Subgraph2Denominator() : relations(nullptr), numerator_relations(nullptr) {}
 
  public:
   optional_ptr<JoinRelationSet> relations;
   optional_ptr<JoinRelationSet> numerator_relations;
-  double denom;
+  double denom{1};
 };
 
 struct LeftJoinDenomInfo {
@@ -153,52 +159,38 @@ struct LeftJoinDenomInfo {
   double denominator;
 };
 
-struct CompositeJoinPairStats {
+//! Two relations joined by equalities of several columns
+struct CompositeJoinPair {
  public:
   //! The row-count cap is only plausible when the candidate key cardinality is
   //! within the same order of magnitude as an observed single-column domain.
   //! Otherwise broad fact-to-fact joins can look like key lookups.
   static constexpr double MAX_CARDINALITY_TO_DISTINCT_RATIO = 8;
 
-  void RegisterDistinctCount(double distinct_count) {
-    if (!has_distinct_count) {
-      first_distinct_count = distinct_count;
-      has_distinct_count = true;
-    }
-    if (distinct_count > max_distinct_count) {
-      max_distinct_count = distinct_count;
-    }
-  }
+  CompositeJoinPair(const JoinRelationSet& relations, double distinct_count)
+    : relations(relations),
+      first_distinct_count(distinct_count),
+      max_distinct_count(distinct_count) {}
 
   bool CanApplyCap(double cap) const {
-    return has_distinct_count && max_distinct_count > 0 &&
+    return max_distinct_count > 0 &&
            cap <= max_distinct_count * MAX_CARDINALITY_TO_DISTINCT_RATIO;
   }
 
  public:
-  double first_distinct_count = 0;
-  double max_distinct_count = 0;
-  bool has_distinct_count = false;
-};
-
-struct CardinalityHelper {
- public:
-  CardinalityHelper() : cardinality_before_filters(0) {}
-  explicit CardinalityHelper(double cardinality_before_filters)
-    : cardinality_before_filters(cardinality_before_filters) {}
-
- public:
-  // Must be a double. Otherwise we can lose significance between different join
-  // orders.
-  double cardinality_before_filters;
-  std::vector<std::string> table_names_joined;
-  std::vector<std::string> column_names;
+  std::reference_wrapper<const JoinRelationSet> relations;
+  double first_distinct_count;
+  double max_distinct_count;
+  bool is_capped = false;
 };
 
 struct CardinalityEstimatorState {
   std::vector<RelationsSetToStats> relation_set_stats;
-  reference_map_t<JoinRelationSet, CardinalityHelper>
-    relation_set_2_cardinality;
+  // Must be a double. Otherwise we can lose significance between different join
+  // orders.
+  reference_map_t<JoinRelationSet, double> relation_set_2_cardinality;
+  //! The cardinality of each relation on its own, at least one
+  std::vector<double> relation_cardinality;
   std::vector<RelationStats> relation_stats;
   std::vector<optional_ptr<FilterInfo>> or_filters;
 };
@@ -308,7 +300,7 @@ void CardinalityEstimator::InitEquivalentRelations() {
   for (auto predicate_ref : predicate_model.GetPredicates()) {
     auto& filter = predicate_ref.get().GetFilter();
     if (IsJoinOrFilter(filter)) {
-      state->or_filters.push_back(filter);
+      state->or_filters.emplace_back(filter);
       continue;
     }
     if (SingleColumnFilter(filter)) {
@@ -342,7 +334,7 @@ void CardinalityEstimator::InitEquivalentRelations() {
     }
     D_ASSERT(!domain_group.empty());
     state->relation_set_stats.emplace_back(domain_group);
-    state->relation_set_stats.back().predicates.push_back(predicate);
+    state->relation_set_stats.back().predicates.emplace_back(predicate);
   }
   RemoveEmptyTotalDomains();
 }
@@ -353,19 +345,10 @@ void CardinalityEstimator::RemoveEmptyTotalDomains() {
   });
 }
 
-double CardinalityEstimator::GetNumerator(JoinRelationSet& set) {
+double CardinalityEstimator::GetNumerator(const JoinRelationSet& set) const {
   double numerator = 1;
-  for (idx_t i = 0; i < set.count; i++) {
-    auto& single_node_set = set_manager.GetJoinRelation(set.relations[i]);
-    auto entry = state->relation_set_2_cardinality.find(single_node_set);
-    D_ASSERT(entry != state->relation_set_2_cardinality.end());
-    if (entry == state->relation_set_2_cardinality.end()) {
-      continue;
-    }
-    auto& card_helper = entry->second;
-    numerator *= card_helper.cardinality_before_filters == 0
-                   ? 1
-                   : card_helper.cardinality_before_filters;
+  for (const auto relation : set.AsSpan()) {
+    numerator *= state->relation_cardinality[relation.index];
   }
   return numerator;
 }
@@ -404,55 +387,19 @@ static optional_ptr<JoinRelationSet> GetEdgeEndpoint(
               : edge.GetPredicate().GetRightSetOptional();
 }
 
-bool EdgeConnects(FilterInfoWithTotalDomains& edge,
-                  Subgraph2Denominator& subgraph,
-                  JoinRelationSetManager& set_manager) {
-  auto left_endpoint = GetEdgeEndpoint(edge, set_manager, true);
-  if (left_endpoint &&
-      JoinRelationSet::IsSubset(*subgraph.relations, *left_endpoint)) {
-    return true;
-  }
-  auto right_endpoint = GetEdgeEndpoint(edge, set_manager, false);
-  if (right_endpoint &&
-      JoinRelationSet::IsSubset(*subgraph.relations, *right_endpoint)) {
-    return true;
-  }
-  return false;
-}
-
-std::vector<idx_t> SubgraphsConnectedByEdge(
-  FilterInfoWithTotalDomains& edge,
-  std::vector<Subgraph2Denominator>& subgraphs,
-  JoinRelationSetManager& set_manager) {
-  std::vector<idx_t> res;
-  if (subgraphs.empty()) {
-    return res;
-  } else {
-    // check the combinations of subgraphs and see if the edge connects two of
-    // them, if so, return the indexes of the two subgraphs within the vector
-    for (idx_t outer = 0; outer != subgraphs.size(); outer++) {
-      // check if the edge connects two subgraphs.
-      for (idx_t inner = outer + 1; inner != subgraphs.size(); inner++) {
-        if (EdgeConnects(edge, subgraphs.at(outer), set_manager) &&
-            EdgeConnects(edge, subgraphs.at(inner), set_manager)) {
-          // order is important because we will delete the inner subgraph later
-          res.push_back(outer);
-          res.push_back(inner);
-          return res;
-        }
-      }
-      // if the edge does not connect two subgraphs, see if the edge connects
-      // with just outer merge subgraph.at(outer) with the RelationSet(s) that
-      // edge connects
-      if (EdgeConnects(edge, subgraphs.at(outer), set_manager)) {
-        res.push_back(outer);
-        return res;
-      }
+//! The first subgraphs, at most two, that have an endpoint of the edge
+static absl::InlinedVector<idx_t, 2> SubgraphsConnectedByEdge(
+  const JoinRelationSet& left_endpoint, const JoinRelationSet& right_endpoint,
+  std::span<const Subgraph2Denominator> subgraphs) {
+  absl::InlinedVector<idx_t, 2> connected;
+  for (idx_t i = 0; i < subgraphs.size() && connected.size() < 2; i++) {
+    const auto& relations = *subgraphs[i].relations;
+    if (JoinRelationSet::IsSubset(relations, left_endpoint) ||
+        JoinRelationSet::IsSubset(relations, right_endpoint)) {
+      connected.push_back(i);
     }
   }
-  // this edge connects only the relations it connects. Return an empty result
-  // so a new subgraph is created.
-  return res;
+  return connected;
 }
 
 JoinRelationSet& CardinalityEstimator::UpdateNumeratorRelations(
@@ -605,117 +552,80 @@ static optional_ptr<JoinRelationSet> GetEqualityJoinPair(
   if (!GetEqualityEdgeRelations(edge, left, right)) {
     return nullptr;
   }
-  auto& left_set = set_manager.GetJoinRelation(left);
-  auto& right_set = set_manager.GetJoinRelation(right);
-  return set_manager.Union(left_set, right_set);
+  const std::array relations = {left, right};
+  return set_manager.GetJoinRelation(relations);
 }
 
-double CardinalityEstimator::GetJoinPairCap(JoinRelationSet& join_pair) {
-  D_ASSERT(join_pair.count == 2);
-  double cap = NumericLimits<double>::Maximum();
-  for (idx_t relation_index = 0; relation_index < join_pair.count;
-       relation_index++) {
-    auto& single_relation =
-      set_manager.GetJoinRelation(join_pair.relations[relation_index]);
-    auto cardinality = GetNumerator(single_relation);
-    if (cardinality <= 0) {
-      return 0;
-    }
-    cap = std::min(cardinality, cap);
+struct DenominatorState {
+  optional_ptr<CompositeJoinPair> FindJoinPair(
+    const JoinRelationSet& relations) {
+    const auto pair =
+      absl::c_find_if(join_pairs, [&](const CompositeJoinPair& pair) {
+        return RefersToSameObject(pair.relations.get(), relations);
+      });
+    return pair == join_pairs.end() ? nullptr : &*pair;
   }
-  return cap == NumericLimits<double>::Maximum() ? 0 : cap;
-}
 
-bool CardinalityEstimator::ApplyJoinPairCap(
-  double& target_denom, JoinRelationSet& join_pair,
-  reference_map_t<JoinRelationSet, CompositeJoinPairStats>& join_pair_stats,
-  reference_set_t<JoinRelationSet>& capped_join_pairs) {
-  if (capped_join_pairs.find(join_pair) != capped_join_pairs.end()) {
-    return false;
-  }
-  const auto it = join_pair_stats.find(join_pair);
-  if (it == join_pair_stats.end()) {
-    return false;
-  }
-  auto& stats = it->second;
-  auto cap = GetJoinPairCap(join_pair);
+  std::vector<Subgraph2Denominator> subgraphs;
+  irs::containers::FlatHashSet<idx_t> applied_equivalence_groups;
+  std::vector<CompositeJoinPair> join_pairs;
+  irs::containers::FlatHashSet<idx_t> unused_edge_tdoms;
+};
+
+bool CardinalityEstimator::ApplyJoinPairCap(double& target_denom,
+                                            CompositeJoinPair& pair) const {
+  const auto& relations = pair.relations.get();
+  D_ASSERT(relations.count == 2);
+  const auto cap =
+    std::min(state->relation_cardinality[relations.relations[0].index],
+             state->relation_cardinality[relations.relations[1].index]);
   // The cap is an FK/PK heuristic. Avoid applying it to broad fact-to-fact
   // joins where the base row count is much larger than any observed
   // single-column join domain; in that case row count is a poor proxy for
   // composite NDV.
-  if (!stats.CanApplyCap(cap)) {
+  if (!pair.CanApplyCap(cap)) {
     return false;
   }
-  auto& first_d = stats.first_distinct_count;
-  if (cap <= 0 || first_d <= 0 || first_d > cap) {
+  auto& first_d = pair.first_distinct_count;
+  if (first_d <= 0 || first_d > cap) {
     return false;
   }
-  if (cap > 0 && first_d < cap && first_d > 0) {
+  if (first_d < cap) {
     // Raise weak same-pair composite evidence to the FK/PK denominator floor.
     target_denom = target_denom / first_d * cap;
     first_d = cap;
   }
-  capped_join_pairs.insert(join_pair);
+  pair.is_capped = true;
   return true;
 }
 
-bool CardinalityEstimator::ApplyJoinIncrement(
-  double& target_denom, FilterInfoWithTotalDomains& edge,
-  reference_map_t<JoinRelationSet, CompositeJoinPairStats>& join_pair_stats,
-  reference_set_t<JoinRelationSet>& capped_join_pairs, JoinRelationSet& scope,
-  optional_ptr<JoinRelationSet> join_pair) {
+bool CardinalityEstimator::ApplyJoinIncrement(double& target_denom,
+                                              FilterInfoWithTotalDomains& edge,
+                                              const JoinRelationSet& scope,
+                                              DenominatorState& denominator) {
   if (edge.IsInnerEquality()) {
-    auto target_pair = join_pair;
-    if (!target_pair) {
-      target_pair = GetEqualityJoinPair(edge, set_manager);
-    }
-    if (!target_pair) {
+    const auto relations = GetEqualityJoinPair(edge, set_manager);
+    if (!relations || !JoinRelationSet::IsSubset(scope, *relations)) {
       return false;
     }
-    if (!JoinRelationSet::IsSubset(scope, *target_pair) ||
-        !predicate_model.HasDirectCompositeEquality(*target_pair)) {
-      return false;
-    }
-    if (capped_join_pairs.find(*target_pair) != capped_join_pairs.end()) {
-      // The composite-key cap already accounts for same-pair equality
-      // predicates.
-      return true;
-    }
-    return ApplyJoinPairCap(target_denom, *target_pair, join_pair_stats,
-                            capped_join_pairs);
+    auto pair = denominator.FindJoinPair(*relations);
+    // The composite-key cap already accounts for same-pair equality predicates.
+    return pair && (pair->is_capped || ApplyJoinPairCap(target_denom, *pair));
   }
 
-  if (edge.GetPredicate().GetJoinType() == JoinType::LEFT) {
-    // LEFT joins preserve the LHS cardinality in this estimator. Additional
-    // LEFT conditions should not reduce the output or add unused-edge
-    // penalties.
-    return true;
-  }
-
-  return false;
+  // LEFT joins preserve the LHS cardinality in this estimator. Additional LEFT
+  // conditions should not reduce the output or add unused-edge penalties.
+  return edge.GetPredicate().GetJoinType() == JoinType::LEFT;
 }
 
-bool CardinalityEstimator::ApplyCompositeJoinPairCaps(
-  double& target_denom, JoinRelationSet& scope,
-  reference_map_t<JoinRelationSet, CompositeJoinPairStats>& join_pair_stats,
-  reference_set_t<JoinRelationSet>& capped_join_pairs) {
-  bool applied = false;
-  for (auto& entry : join_pair_stats) {
-    auto& join_pair = entry.first.get();
-    if (capped_join_pairs.find(join_pair) != capped_join_pairs.end()) {
-      continue;
+void CardinalityEstimator::ApplyCompositeJoinPairCaps(
+  double& target_denom, const JoinRelationSet& scope,
+  DenominatorState& denominator) const {
+  for (auto& pair : denominator.join_pairs) {
+    if (!pair.is_capped && JoinRelationSet::IsSubset(scope, pair.relations)) {
+      ApplyJoinPairCap(target_denom, pair);
     }
-    if (!JoinRelationSet::IsSubset(scope, join_pair)) {
-      continue;
-    }
-    if (!predicate_model.HasDirectCompositeEquality(join_pair)) {
-      continue;
-    }
-    applied = ApplyJoinPairCap(target_denom, join_pair, join_pair_stats,
-                               capped_join_pairs) ||
-              applied;
   }
-  return applied;
 }
 
 enum class DenominatorEdgeKind : uint8_t {
@@ -760,26 +670,20 @@ static bool CanIncrementExistingJoin(DenominatorEdgeKind kind) {
          kind == DenominatorEdgeKind::LEFT_JOIN;
 }
 
-static void RegisterEqualityJoinPair(
-  FilterInfoWithTotalDomains& edge, JoinRelationSetManager& set_manager,
-  reference_map_t<JoinRelationSet, CompositeJoinPairStats>& join_pair_stats) {
-  if (!edge.IsInnerEquality()) {
+void CardinalityEstimator::RegisterCompositeJoinPair(
+  FilterInfoWithTotalDomains& edge, DenominatorState& denominator) {
+  auto relations = GetEqualityJoinPair(edge, set_manager);
+  if (!relations || !predicate_model.HasDirectCompositeEquality(*relations)) {
     return;
   }
-  auto join_pair = GetEqualityJoinPair(edge, set_manager);
-  if (!join_pair) {
-    return;
+  const auto distinct_count = edge.GetDistinctCount();
+  if (auto pair = denominator.FindJoinPair(*relations)) {
+    pair->max_distinct_count =
+      std::max(pair->max_distinct_count, distinct_count);
+  } else {
+    denominator.join_pairs.emplace_back(*relations, distinct_count);
   }
-  join_pair_stats[*join_pair].RegisterDistinctCount(edge.GetDistinctCount());
 }
-
-struct DenominatorState {
-  std::vector<Subgraph2Denominator> subgraphs;
-  irs::containers::FlatHashSet<idx_t> applied_equivalence_groups;
-  reference_map_t<JoinRelationSet, CompositeJoinPairStats> join_pair_stats;
-  reference_set_t<JoinRelationSet> capped_join_pairs;
-  irs::containers::FlatHashSet<idx_t> unused_edge_tdoms;
-};
 
 static bool DenominatorSubgraphComplete(DenominatorState& state,
                                         JoinRelationSet& set) {
@@ -795,15 +699,13 @@ void CardinalityEstimator::ProcessDenominatorEdge(
   if (DenominatorSubgraphComplete(state, requested_set)) {
     auto& complete_subgraph = state.subgraphs.at(0);
     ApplyCompositeJoinPairCaps(complete_subgraph.denom,
-                               *complete_subgraph.relations,
-                               state.join_pair_stats, state.capped_join_pairs);
+                               *complete_subgraph.relations, state);
     if (edge_kind == DenominatorEdgeKind::REDUNDANT_TRANSITIVE_EQUALITY) {
       return;
     }
     if (CanIncrementExistingJoin(edge_kind) &&
-        ApplyJoinIncrement(complete_subgraph.denom, edge, state.join_pair_stats,
-                           state.capped_join_pairs,
-                           *complete_subgraph.relations)) {
+        ApplyJoinIncrement(complete_subgraph.denom, edge,
+                           *complete_subgraph.relations, state)) {
       return;
     }
     if (edge.HasReliableDistinctCount()) {
@@ -816,7 +718,7 @@ void CardinalityEstimator::ProcessDenominatorEdge(
   if (equality_class_index.IsValid()) {
     state.applied_equivalence_groups.insert(equality_class_index.GetIndex());
   }
-  RegisterEqualityJoinPair(edge, set_manager, state.join_pair_stats);
+  RegisterCompositeJoinPair(edge, state);
 
   auto edge_left_set = GetEdgeEndpoint(edge, set_manager, true);
   auto edge_right_set = GetEdgeEndpoint(edge, set_manager, false);
@@ -824,8 +726,8 @@ void CardinalityEstimator::ProcessDenominatorEdge(
     return;
   }
 
-  auto subgraph_connections =
-    SubgraphsConnectedByEdge(edge, state.subgraphs, set_manager);
+  const auto subgraph_connections =
+    SubgraphsConnectedByEdge(*edge_left_set, *edge_right_set, state.subgraphs);
   if (subgraph_connections.empty()) {
     CreateDenominatorSubgraph(edge, *edge_left_set, *edge_right_set, state);
   } else if (subgraph_connections.size() == 1) {
@@ -853,7 +755,7 @@ void CardinalityEstimator::CreateDenominatorSubgraph(
   left_subgraph.relations = &set_manager.Union(edge_left_set, edge_right_set);
   left_subgraph.denom = denom;
   ApplyCompositeJoinPairCaps(left_subgraph.denom, *left_subgraph.relations,
-                             state.join_pair_stats, state.capped_join_pairs);
+                             state);
   state.subgraphs.push_back(left_subgraph);
 }
 
@@ -874,11 +776,11 @@ void CardinalityEstimator::ExtendDenominatorSubgraph(
   if (JoinRelationSet::IsSubset(*left_subgraph->relations, edge_left_set) &&
       JoinRelationSet::IsSubset(*left_subgraph->relations, edge_right_set)) {
     if (can_increment_existing_join) {
-      ApplyJoinIncrement(left_subgraph->denom, edge, state.join_pair_stats,
-                         state.capped_join_pairs, *left_subgraph->relations);
+      ApplyJoinIncrement(left_subgraph->denom, edge, *left_subgraph->relations,
+                         state);
     }
     ApplyCompositeJoinPairCaps(left_subgraph->denom, *left_subgraph->relations,
-                               state.join_pair_stats, state.capped_join_pairs);
+                               state);
     return;
   }
 
@@ -890,16 +792,16 @@ void CardinalityEstimator::ExtendDenominatorSubgraph(
     &set_manager.Union(*left_subgraph->relations, *right_subgraph.relations);
   left_subgraph->denom = denom;
   ApplyCompositeJoinPairCaps(left_subgraph->denom, *left_subgraph->relations,
-                             state.join_pair_stats, state.capped_join_pairs);
+                             state);
 }
 
 void CardinalityEstimator::MergeDenominatorSubgraphs(
-  const std::vector<idx_t>& subgraph_connections,
-  FilterInfoWithTotalDomains& edge, DenominatorState& state) {
+  std::span<const idx_t> subgraph_connections, FilterInfoWithTotalDomains& edge,
+  DenominatorState& state) {
   D_ASSERT(subgraph_connections.size() == 2);
-  D_ASSERT(subgraph_connections.at(0) < subgraph_connections.at(1));
-  auto subgraph_to_merge_into = &state.subgraphs.at(subgraph_connections.at(0));
-  auto subgraph_to_delete = &state.subgraphs.at(subgraph_connections.at(1));
+  D_ASSERT(subgraph_connections[0] < subgraph_connections[1]);
+  auto subgraph_to_merge_into = &state.subgraphs.at(subgraph_connections[0]);
+  auto subgraph_to_delete = &state.subgraphs.at(subgraph_connections[1]);
   auto& numerator_relations = UpdateNumeratorRelations(
     *subgraph_to_merge_into, *subgraph_to_delete, edge);
   auto denom =
@@ -909,8 +811,7 @@ void CardinalityEstimator::MergeDenominatorSubgraphs(
   subgraph_to_merge_into->numerator_relations = &numerator_relations;
   subgraph_to_merge_into->denom = denom;
   ApplyCompositeJoinPairCaps(subgraph_to_merge_into->denom,
-                             *subgraph_to_merge_into->relations,
-                             state.join_pair_stats, state.capped_join_pairs);
+                             *subgraph_to_merge_into->relations, state);
   subgraph_to_delete->relations = nullptr;
   std::erase_if(state.subgraphs,
                 [](Subgraph2Denominator& s) { return !s.relations; });
@@ -946,16 +847,12 @@ void CardinalityEstimator::AddCrossProductRelations(JoinRelationSet& set,
   if (returning_subgraph.relations->count == set.count) {
     return;
   }
-  for (idx_t rel_index = 0; rel_index < set.count; rel_index++) {
-    auto relation_id = set.relations[rel_index];
-    auto& rel = set_manager.GetJoinRelation(relation_id);
-    if (!JoinRelationSet::IsSubset(*returning_subgraph.relations, rel)) {
-      returning_subgraph.numerator_relations =
-        &set_manager.Union(*returning_subgraph.numerator_relations, rel);
-      returning_subgraph.relations =
-        &set_manager.Union(*returning_subgraph.relations, rel);
-    }
-  }
+  auto& unconnected =
+    set_manager.Difference(set, *returning_subgraph.relations);
+  returning_subgraph.numerator_relations =
+    &set_manager.Union(*returning_subgraph.numerator_relations, unconnected);
+  returning_subgraph.relations =
+    &set_manager.Union(*returning_subgraph.relations, unconnected);
 }
 
 DenomInfo CardinalityEstimator::CreateDenominatorResult(
@@ -994,21 +891,18 @@ DenomInfo CardinalityEstimator::GetDenominator(JoinRelationSet& set) {
 template<>
 double CardinalityEstimator::EstimateCardinalityWithSet(
   JoinRelationSet& new_set) {
-  double result;
-  auto it = state->relation_set_2_cardinality.find(new_set);
-  if (it != state->relation_set_2_cardinality.end()) {
-    result = it->second.cardinality_before_filters;
-  } else {
+  const auto [it, is_new] =
+    state->relation_set_2_cardinality.try_emplace(new_set);
+  auto& cardinality = it->second;
+  if (is_new) {
     // can happen if a table has cardinality 0, or a tdom is set to 0
     auto denom = GetDenominator(new_set);
     // we pass numerator relations, because for semi and anti joins, we don't
     // want to include cardinalities of relations on the RHS of a semi/anti
     // join.
-    auto numerator = GetNumerator(denom.numerator_relations);
-    result = numerator / denom.denominator;
-    state->relation_set_2_cardinality[new_set] = CardinalityHelper(result);
+    cardinality = GetNumerator(denom.numerator_relations) / denom.denominator;
   }
-  return ApplyOrFilterSelectivities(new_set, result);
+  return ApplyOrFilterSelectivities(new_set, cardinality);
 }
 
 double CardinalityEstimator::ApplyOrFilterSelectivities(
@@ -1039,12 +933,14 @@ bool SortTdoms(const RelationsSetToStats& a, const RelationsSetToStats& b) {
 
 void CardinalityEstimator::InitCardinalityEstimatorProps(
   optional_ptr<JoinRelationSet> set, RelationStats& stats) {
-  // Get the join relation set
   D_ASSERT(stats.stats_initialized);
-  auto relation_cardinality = stats.cardinality;
-
-  auto card_helper = CardinalityHelper((double)relation_cardinality);
-  state->relation_set_2_cardinality[*set] = card_helper;
+  D_ASSERT(set->count == 1);
+  const auto cardinality = static_cast<double>(stats.cardinality);
+  state->relation_set_2_cardinality[*set] = cardinality;
+  const auto relation = set->relations[0].index;
+  auto& of_each = state->relation_cardinality;
+  of_each.resize(std::max<idx_t>(of_each.size(), relation + 1), 1);
+  of_each[relation] = std::max(cardinality, 1.0);
 
   UpdateTotalDomains(set, stats);
 
@@ -1058,19 +954,15 @@ void CardinalityEstimator::UpdateTotalDomains(optional_ptr<JoinRelationSet> set,
   auto relation_id = set->relations[0];
   //! Initialize the distinct count for all columns used in joins with the
   //! current relation.
-  for (idx_t i = 0; i < stats.columns.size(); i++) {
-    //! for every column used in a filter in the relation, get the distinct
-    //! count via HLL, or assume it to be the cardinality
-    // Update the relation_to_tdom set with the estimated distinct count (or
-    // tdom) calculated above
-    auto key = ColumnBinding(TableIndex(relation_id.index), ProjectionIndex(i));
-    auto distinct_count = stats.columns[i].distinct_count;
-    for (auto& relation_to_tdom : state->relation_set_stats) {
-      const auto& i_set = relation_to_tdom.equivalent_relations;
-      if (i_set.find(key) == i_set.end()) {
-        continue;
+  for (auto& relation_to_tdom : state->relation_set_stats) {
+    for (const auto& binding : relation_to_tdom.equivalent_relations) {
+      if (binding.table_index.index == relation_id.index &&
+          binding.column_index < stats.columns.size()) {
+        //! for every column used in a filter in the relation, get the distinct
+        //! count via HLL, or assume it to be the cardinality
+        relation_to_tdom.domain_estimate.Update(
+          stats.columns[binding.column_index].distinct_count);
       }
-      relation_to_tdom.domain_estimate.Update(distinct_count);
     }
   }
 }

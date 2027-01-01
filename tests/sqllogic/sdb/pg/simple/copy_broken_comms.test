@@ -1,0 +1,30 @@
+control substitution on
+
+statement ok
+CREATE TABLE comms (id INTEGER, ping STRUCT(words TEXT), report STRUCT(hero TEXT, mmr INTEGER), tips MAP(TEXT, INTEGER));
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, '  ()  ', '(Pudge,322)', ' {"(Pudge,50)"} '),
+    (2, '(afk)', '()', '{}'),
+    (3, '(gg)', '(Rubick,322,420)', '{}'),
+    (4, '(gg)', '("Riki,0)', '{}'),
+    (5, 'no brackets', '(Pudge,0)', '{}'),
+    (6, '(gg)', '(Pudge,0)', 'no tips'),
+    (7, '("pord, weather")', ' (Chinchopa,420) ', '{"(Pudge,10)","(Rubick,5)"}')
+) chat(id, ping, report, tips)) TO '${__TEST_DIR__}/allchat.txt' (FORMAT text);
+
+statement count 2
+COPY comms FROM '${__TEST_DIR__}/allchat.txt' (FORMAT text, IGNORE_ERRORS);
+
+query
+SELECT id, ping IS NULL AS muted, ping.words AS words, report.hero AS hero, report.mmr AS mmr,
+       map_extract_value(tips, 'Pudge') AS pudge_tip
+FROM comms ORDER BY id;
+----
+id	muted	words	hero	mmr	pudge_tip
+1	f	NULL	Pudge	322	50
+7	f	pord, weather	Chinchopa	420	10
+
+statement ok
+DROP TABLE comms;

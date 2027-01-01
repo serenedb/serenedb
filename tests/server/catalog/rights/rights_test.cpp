@@ -262,8 +262,8 @@ TEST_F(RightsTest, TheOwnerRoleOwnsOnlyWhatIsInADatabase) {
     RequireMayOwn(kDatabaseOwner, view.Get(kShop).header);
     FAIL();
   } catch (const irs::SqlException& error) {
-    EXPECT_EQ(error.error().errcode, ERRCODE_INVALID_OBJECT_DEFINITION);
-    EXPECT_EQ(error.message(),
+    EXPECT_EQ(error.Code(), ERRCODE_INVALID_OBJECT_DEFINITION);
+    EXPECT_EQ(error.Message(),
               "role \"pg_database_owner\" cannot own a database");
   }
 }
@@ -460,8 +460,8 @@ TEST_F(RightsTest, ErrorsNameTheObject) {
     try {
       Check(view, RoleOf(view, role), view.Get(object), use).Require();
     } catch (const irs::SqlException& error) {
-      EXPECT_EQ(error.error().errcode, ERRCODE_INSUFFICIENT_PRIVILEGE);
-      return error.message();
+      EXPECT_EQ(error.Code(), ERRCODE_INSUFFICIENT_PRIVILEGE);
+      return error.Message();
     }
     return {};
   };
@@ -512,7 +512,7 @@ TEST_F(RightsTest, GrantsAreGivenAndTakenBack) {
     apply(revoke);
     FAIL();
   } catch (const irs::SqlException& error) {
-    EXPECT_EQ(error.error().errcode, ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST);
+    EXPECT_EQ(error.Code(), ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST);
   }
   auto cascade = revoke;
   cascade.cascade = true;
@@ -535,7 +535,7 @@ TEST_F(RightsTest, GrantsAreGivenAndTakenBack) {
     });
     FAIL();
   } catch (const irs::SqlException& error) {
-    EXPECT_EQ(error.error().errcode, ERRCODE_INVALID_GRANT_OPERATION);
+    EXPECT_EQ(error.Code(), ERRCODE_INVALID_GRANT_OPERATION);
   }
 
   ReplaceOwner(grants, kAlice, kCarol);

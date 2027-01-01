@@ -56,7 +56,7 @@
 namespace irs::detail::builder {
 
 template<typename Family>
-using Result = typename Family::Result;
+using Result = Family::Result;
 
 template<typename Family, typename Ctx>
 ScoreRecipe RecipeOf(const SegmentView& segment, const Ctx& ctx) noexcept {
@@ -189,21 +189,13 @@ Result<Family> MakeWindowOfNodes(std::span<const PostingClause> terms,
                                  std::span<const QueryBuilder::ptr> filters,
                                  const SegmentView& segment, const Ctx& ctx) {
   std::vector<FillNode::ptr> nodes;
-  nodes.reserve(terms.size() + filters.size());
-  const auto take = [&](FillNode::ptr node) {
-    if (!node) {
-      return false;
-    }
-    nodes.emplace_back(std::move(node));
-    return true;
-  };
-  if (!VisitOrderedOf(
-        terms, filters, true, 0, std::numeric_limits<size_t>::max(),
+  if (!CollectNodes(
+        terms, filters, true, nodes,
         [&](const PostingClause& term) {
-          return take(FillOf(term, nullptr, segment));
+          return FillOf(term, nullptr, segment);
         },
         [&](const QueryBuilder& child) {
-          return take(child.PlanFill({}, ScoreMergeType::Noop));
+          return child.PlanFill({}, ScoreMergeType::Noop);
         })) {
     return {};
   }
@@ -431,20 +423,21 @@ Result BuildNegationWindow(std::span<const PostingClause> terms,
     });
 }
 
-template<typename Family, typename Ctx>
+template<typename Family, typename Ctx, typename Score = utils::Empty>
 Result<Family> MakeWindowNegation(
   std::span<const PostingClause> exclude_terms,
   std::span<const QueryBuilder::ptr> exclude_filters,
-  const SegmentView& segment, const Ctx& ctx) {
+  const SegmentView& segment, const Ctx& ctx,
+  ScoreMergeType merge = ScoreMergeType::Noop, Score score = {}) {
   return BuildNegationWindow<Result<Family>>(
     exclude_terms, exclude_filters, segment,
     [&]<typename Lead, typename Excludes>(auto&& lead,
                                           auto&& excludes) -> Result<Family> {
       return Family::template MakeWindow<Lead, utils::Empty, utils::Empty,
                                          Excludes>(
-        ctx, ScoreMergeType::Noop, utils::Empty{},
-        std::forward<decltype(lead)>(lead), std::forward_as_tuple(),
-        std::forward_as_tuple(), std::forward<decltype(excludes)>(excludes));
+        ctx, merge, score, std::forward<decltype(lead)>(lead),
+        std::forward_as_tuple(), std::forward_as_tuple(),
+        std::forward<decltype(excludes)>(excludes));
     });
 }
 

@@ -31,7 +31,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/common_table_expression_info.hpp"
 #include "server/parser/expression/columnref.hpp"
-#include "server/parser/expression/constant.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/highlight.hpp"

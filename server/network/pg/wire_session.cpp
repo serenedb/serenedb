@@ -1756,8 +1756,7 @@ BindInfo PgWireSession::ParseBindVars(irs::pg::WireReader& message,
 
   std::vector<duckdb::Value> values;
   values.reserve(params);
-  irs::pg::DeserializeContext dctx;
-  irs::pg::FillDeserializeContext(*_connection_ctx, dctx);
+  irs::pg::DeserializeContext dctx{.client = _connection_ctx};
   for (uint16_t i = 0; i < params; ++i) {
     int32_t length = 0;
     if (!message.Read(length)) [[unlikely]] {

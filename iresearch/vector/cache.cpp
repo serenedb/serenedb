@@ -43,8 +43,7 @@ class VectorCacheEntry {
         auto array_size = ArrayType::GetSize(type);
         child_caches.push_back(std::make_unique<VectorCacheEntry>(
           allocator, child_type, array_size * capacity));
-        auto child_vector =
-          std::make_unique<Vector>(child_type, array_size * capacity);
+        auto child_vector = std::make_unique<Vector>(child_type, nullptr);
         buffer = std::make_shared<VectorArrayBuffer>(std::move(child_vector),
                                                      array_size, capacity);
         break;

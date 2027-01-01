@@ -93,8 +93,7 @@ class ExpressionExecutor {
                          optional_ptr<SelectionVector> current_sel,
                          idx_t current_count);
 
-  idx_t SelectExpression(DataChunk& input,
-                         optional_ptr<SelectionVector> true_sel,
+  idx_t SelectExpression(DataChunk& input, SelectionVector& true_sel,
                          optional_ptr<SelectionVector> false_sel,
                          optional_ptr<SelectionVector> current_sel,
                          idx_t current_count);

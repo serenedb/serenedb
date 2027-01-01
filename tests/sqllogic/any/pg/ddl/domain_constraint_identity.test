@@ -1,0 +1,67 @@
+statement error
+CREATE DOMAIN posting_date AS date DEFAULT DATE '2024-02-28' DEFAULT DATE '2024-02-29';
+----
+db error: ERROR: multiple default expressions
+
+
+statement error
+CREATE DOMAIN posting_date AS text COLLATE "C" COLLATE "C";
+----
+db error: ERROR: multiple COLLATE clauses not allowed
+
+
+statement ok
+CREATE DOMAIN posting_date AS date DEFAULT DATE '2024-02-29'
+  CONSTRAINT in_year CHECK (VALUE >= DATE '2024-01-01');
+
+statement ok
+CREATE TABLE postings(id int, posted posting_date);
+
+statement ok
+COMMENT ON CONSTRAINT in_year ON DOMAIN posting_date IS 'first available day';
+
+statement ok
+ALTER DOMAIN posting_date RENAME CONSTRAINT in_year TO available;
+
+statement error constraint "in_year" for (domain|type) posting_date does not exist
+COMMENT ON CONSTRAINT in_year ON DOMAIN posting_date IS 'stale';
+
+query
+SELECT conname, obj_description(oid, 'pg_constraint') AS description
+FROM pg_constraint WHERE contypid = 'posting_date'::regtype ORDER BY conname;
+----
+conname	description
+available	first available day
+
+statement ok
+ALTER DOMAIN posting_date ADD CONSTRAINT in_year CHECK (VALUE < DATE '2025-01-01') NOT VALID;
+
+statement ok
+COMMENT ON CONSTRAINT in_year ON DOMAIN posting_date IS 'end of year';
+
+query
+SELECT conname, convalidated, obj_description(oid, 'pg_constraint') AS description
+FROM pg_constraint WHERE contypid = 'posting_date'::regtype ORDER BY conname;
+----
+conname	convalidated	description
+available	t	first available day
+in_year	f	end of year
+
+statement ok
+INSERT INTO postings(id) VALUES (1);
+
+statement error
+INSERT INTO postings VALUES (2, DATE '2025-01-01');
+----
+db error: ERROR: value for domain posting_date violates check constraint "in_year"
+
+
+statement ok
+INSERT INTO postings VALUES (3, DATE '2024-12-31');
+
+query
+SELECT id, posted FROM postings ORDER BY id;
+----
+id	posted
+1	2024-02-29
+3	2024-12-31

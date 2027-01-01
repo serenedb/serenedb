@@ -19,11 +19,19 @@
 //
 //===----------------------------------------------------------------------===/
 
-#include <absl/strings/str_cat.h>
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <memory>
+#include <span>
+#include <vector>
 
 #include "iresearch/io/cache/caching_file_system.hpp"
 #include "iresearch/io/cache/file_buffer_handle_group.hpp"
+#include "iresearch/io/files/file_range.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "parquet_types.h"
 #include "server/formats/parquet/resizable_buffer.hpp"
 
@@ -59,8 +67,9 @@ struct ReadHead {
 
   void CheckBounds(CachingFileHandle& file_handle) const {
     if (GetEnd() > file_handle.GetFileSize()) {
-      throw std::runtime_error(
-        "Prefetch registered requested for bytes outside file");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Prefetch registered requested for bytes outside file"));
     }
   }
 
@@ -129,8 +138,9 @@ struct ReadHead {
     }
     while (offset >= pin_start + pins[pin].Size()) {
       if (pin + 1 == pins.size()) {
-        throw InternalException(
-          "ReadHead: offset %llu is outside the %llu bytes read", offset, size);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("ReadHead: offset ", offset, " is outside the ",
+                                size, " bytes read"));
       }
       pin_start += pins[pin].Size();
       pin++;
@@ -142,137 +152,140 @@ struct ReadHead {
   idx_t pin_start = 0;
 };
 
-struct ReadHeadComparator {
-  static constexpr uint64_t DEFAULT_ACCEPTED_COLUMN_GAP = 1 << 14;  // 16 KiB
+class ReadAheadBuffer {
+ public:
+  static constexpr uint64_t kDefaultGap = 1 << 14;
 
-  ReadHeadComparator() = default;
-  explicit ReadHeadComparator(uint64_t accepted_column_gap_p)
-    : accepted_column_gap(accepted_column_gap_p) {}
+  ReadAheadBuffer(CachingFileHandle& file_handle, uint64_t gap)
+    : _file_handle{file_handle}, _gap{gap} {}
 
-  uint64_t accepted_column_gap = DEFAULT_ACCEPTED_COLUMN_GAP;
-
-  bool operator()(const ReadHead* a, const ReadHead* b) const {
-    auto a_start = a->location;
-    auto a_end = a->location + a->size;
-    auto b_start = b->location;
-
-    if (a_end <= std::numeric_limits<idx_t>::max() - accepted_column_gap) {
-      a_end += accepted_column_gap;
-    }
-
-    return a_start < b_start && a_end < b_start;
-  }
-};
-
-// Two-step read ahead buffer
-// 1: register all ranges that will be read, merging ranges that are consecutive
-// 2: prefetch all registered ranges
-struct ReadAheadBuffer {
-  explicit ReadAheadBuffer(CachingFileHandle& file_handle_p,
-                           uint64_t accepted_column_gap =
-                             ReadHeadComparator::DEFAULT_ACCEPTED_COLUMN_GAP)
-    : merge_set(ReadHeadComparator(accepted_column_gap)),
-      file_handle(file_handle_p) {}
-
-  // The list of read heads.
-  std::vector<std::shared_ptr<ReadHead>> read_heads;
-  // Set for merging consecutive ranges
-  std::set<ReadHead*, ReadHeadComparator> merge_set;
-
-  CachingFileHandle& file_handle;
-
-  idx_t total_size = 0;
-
-  void SetAcceptedColumnGap(uint64_t accepted_column_gap) {
-    D_ASSERT(merge_set.empty());
-    merge_set = std::set<ReadHead*, ReadHeadComparator>(
-      ReadHeadComparator(accepted_column_gap));
+  uint64_t Gap() const { return _gap; }
+  void SetGap(uint64_t gap) {
+    D_ASSERT(_registered.empty());
+    _gap = gap;
   }
 
-  // Add a read head to the prefetching list
-  void AddReadHead(idx_t pos, uint64_t len, bool merge_buffers = true) {
-    // Attempt to merge with existing
-    if (merge_buffers) {
-      ReadHead new_read_head{pos, len};
-      auto lookup_set = merge_set.find(&new_read_head);
-      if (lookup_set != merge_set.end()) {
-        auto existing_head = *lookup_set;
-        auto new_start =
-          std::min<idx_t>(existing_head->location, new_read_head.location);
-        auto new_length =
-          std::max<idx_t>(existing_head->GetEnd(), new_read_head.GetEnd()) -
-          new_start;
-        existing_head->location = new_start;
-        existing_head->size = new_length;
-        return;
+  void Register(FileRange range) {
+    Check(range);
+    _registered.push_back(range);
+  }
+
+  void FinishRegistration() {
+    JoinRanges(_registered, _gap);
+    AddHeads(_registered);
+    _registered.clear();
+  }
+
+  void Add(FileRange range) {
+    Check(range);
+    AddHeads({&range, 1});
+  }
+
+  ReadHead* Find(idx_t begin, idx_t size = 1) {
+    if (_last >= _places.size() || begin < _places[_last].begin ||
+        (_last + 1 < _places.size() && _places[_last + 1].begin <= begin)) {
+      const auto after = absl::c_upper_bound(
+        _places, begin,
+        [](idx_t at, const Place& place) { return at < place.begin; });
+      if (after == _places.begin()) {
+        return nullptr;
       }
+      _last = after - _places.begin() - 1;
     }
-
-    read_heads.insert(read_heads.begin(), std::make_shared<ReadHead>(pos, len));
-    total_size += len;
-    auto& read_head = *read_heads.front();
-
-    if (merge_buffers) {
-      merge_set.insert(&read_head);
-    }
-
-    if (read_head.GetEnd() > file_handle.GetFileSize()) {
-      throw std::runtime_error(absl::StrCat(
-        "Prefetch registered for bytes outside file: ", file_handle.GetPath(),
-        ", attempted range: [", pos, ", ", read_head.GetEnd(),
-        "), file size: ", file_handle.GetFileSize()));
-    }
-  }
-
-  // Returns the relevant read head
-  ReadHead* GetReadHead(idx_t pos) {
-    for (auto& read_head : read_heads) {
-      if (pos >= read_head->location && pos < read_head->GetEnd()) {
-        return read_head.get();
+    for (auto i = _last + 1; i-- != 0 && begin < _places[i].reach;) {
+      if (begin + size <= _places[i].end) {
+        return _heads[_places[i].head].get();
       }
     }
     return nullptr;
   }
 
-  // Prefetch all read heads
-  void Prefetch() {
-    for (auto& read_head : read_heads) {
-      if (!read_head->data_isset) {
-        read_head->Fetch(file_handle);
+  void Fetch() {
+    for (auto& head : _heads) {
+      if (!head->data_isset) {
+        head->Fetch(_file_handle);
       }
     }
   }
+
+  void Clear() {
+    _registered.clear();
+    _heads.clear();
+    _places.clear();
+  }
+
+  bool Empty() const { return _registered.empty() && _heads.empty(); }
+
+  const std::vector<std::shared_ptr<ReadHead>>& Heads() const { return _heads; }
+
+ private:
+  struct Place {
+    idx_t begin;
+    idx_t end;
+    idx_t reach;
+    idx_t head;
+  };
+
+  void Check(FileRange range) const {
+    const auto file_size = _file_handle.GetFileSize();
+    if (range.size > file_size || range.offset > file_size - range.size) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Prefetch registered for bytes outside file: ",
+                _file_handle.GetPath(), ", attempted range: ", range.size,
+                " bytes at ", range.offset, ", file size: ", file_size));
+    }
+  }
+
+  void AddHeads(std::span<const FileRange> ranges) {
+    const auto old = _places.size();
+    for (const auto& range : ranges) {
+      _places.emplace_back(range.offset, range.End(), range.End(),
+                           _heads.size());
+      _heads.push_back(std::make_shared<ReadHead>(range.offset, range.size));
+    }
+    absl::c_inplace_merge(
+      _places, _places.begin() + old,
+      [](const Place& a, const Place& b) { return a.begin < b.begin; });
+    for (size_t i = 1; i < _places.size(); ++i) {
+      _places[i].reach = std::max(_places[i].end, _places[i - 1].reach);
+    }
+  }
+
+  CachingFileHandle& _file_handle;
+  uint64_t _gap;
+  std::vector<FileRange> _registered;
+  std::vector<std::shared_ptr<ReadHead>> _heads;
+  std::vector<Place> _places;
+  size_t _last = 0;
 };
 
 class ThriftFileTransport {
  public:
   static constexpr uint64_t PREFETCH_FALLBACK_BUFFERSIZE = 1000000;
 
-  ThriftFileTransport(QueryContext context_p, CachingFileHandle& file_handle_p,
-                      bool prefetch_mode_p,
-                      uint64_t accepted_column_gap =
-                        ReadHeadComparator::DEFAULT_ACCEPTED_COLUMN_GAP)
+  ThriftFileTransport(
+    QueryContext context_p, CachingFileHandle& file_handle_p,
+    bool prefetch_mode_p,
+    uint64_t accepted_column_gap = ReadAheadBuffer::kDefaultGap)
     : context(context_p),
       file_handle(file_handle_p),
-      location(0),
       size(file_handle.GetFileSize()),
-      ra_buffer(ReadAheadBuffer(file_handle, accepted_column_gap)),
+      ra_buffer(file_handle, accepted_column_gap),
       prefetch_mode(prefetch_mode_p) {}
 
   void SetAcceptedColumnGap(uint64_t accepted_column_gap) {
-    ra_buffer.SetAcceptedColumnGap(accepted_column_gap);
+    ra_buffer.SetGap(accepted_column_gap);
   }
 
   // The accepted column gap currently used to coalesce adjacent ranges.
-  uint64_t GetAcceptedColumnGap() const {
-    return ra_buffer.merge_set.key_comp().accepted_column_gap;
-  }
+  uint64_t GetAcceptedColumnGap() const { return ra_buffer.Gap(); }
 
   //! The next [len] bytes where a prefetched head holds them in one pin,
   //! without moving past them; nullptr otherwise
   const_data_ptr_t Borrow(uint32_t len) {
-    auto head = ra_buffer.GetReadHead(location);
-    if (!head || location - head->location + len > head->size) {
+    auto head = ra_buffer.Find(location, len);
+    if (!head) {
       return nullptr;
     }
     if (!head->data_isset) {
@@ -285,8 +298,8 @@ class ThriftFileTransport {
   //! without moving past them, their count in [len]; nullptr without a head
   //! there
   const_data_ptr_t BorrowAhead(idx_t& len) {
-    auto head = ra_buffer.GetReadHead(location);
-    if (!head || location - head->location >= head->size) {
+    auto head = ra_buffer.Find(location);
+    if (!head) {
       return nullptr;
     }
     if (!head->data_isset) {
@@ -298,12 +311,7 @@ class ThriftFileTransport {
   }
 
   uint32_t read(uint8_t* buf, uint32_t len) {
-    auto prefetch_buffer = ra_buffer.GetReadHead(location);
-    if (prefetch_buffer != nullptr &&
-        location - prefetch_buffer->location + len <= prefetch_buffer->size) {
-      D_ASSERT(location - prefetch_buffer->location + len <=
-               prefetch_buffer->size);
-
+    if (auto prefetch_buffer = ra_buffer.Find(location, len)) {
       if (!prefetch_buffer->data_isset) {
         prefetch_buffer->Fetch(file_handle);
       }
@@ -317,10 +325,8 @@ class ThriftFileTransport {
       }
       Prefetch(location, std::min<uint64_t>(PREFETCH_FALLBACK_BUFFERSIZE,
                                             file_size - location));
-      auto prefetch_buffer_fallback = ra_buffer.GetReadHead(location);
-      if (!prefetch_buffer_fallback ||
-          location - prefetch_buffer_fallback->location + len >
-            prefetch_buffer_fallback->size) {
+      auto prefetch_buffer_fallback = ra_buffer.Find(location, len);
+      if (!prefetch_buffer_fallback) {
         file_handle.GetFileHandle()->Read(context, buf, len, location);
         location += len;
         return len;
@@ -342,44 +348,36 @@ class ThriftFileTransport {
   void Prefetch(idx_t pos, uint64_t len) {
     RegisterPrefetch(pos, len, false);
     FinalizeRegistration();
-    PrefetchRegistered();
+    ra_buffer.Fetch();
   }
 
   // Register a buffer for prefixing
   void RegisterPrefetch(idx_t pos, uint64_t len, bool can_merge = true) {
-    ra_buffer.AddReadHead(pos, len, can_merge);
+    if (can_merge) {
+      ra_buffer.Register({pos, len});
+    } else {
+      ra_buffer.Add({pos, len});
+    }
   }
 
-  // Prevents any further merges, should be called before PrefetchRegistered
-  void FinalizeRegistration() { ra_buffer.merge_set.clear(); }
+  // Prevents any further merges
+  void FinalizeRegistration() { ra_buffer.FinishRegistration(); }
 
-  // Prefetch all previously registered ranges
-  void PrefetchRegistered() { ra_buffer.Prefetch(); }
-
-  void ClearPrefetch() {
-    ra_buffer.read_heads.clear();
-    ra_buffer.merge_set.clear();
-  }
+  void ClearPrefetch() { ra_buffer.Clear(); }
 
   void Skip(idx_t skip_count) { location += skip_count; }
 
-  bool HasPrefetch() const {
-    return !ra_buffer.read_heads.empty() || !ra_buffer.merge_set.empty();
-  }
+  bool HasPrefetch() const { return !ra_buffer.Empty(); }
 
   void SetLocation(idx_t location_p) { location = location_p; }
 
   idx_t GetLocation() const { return location; }
 
-  optional_ptr<ReadHead> GetReadHead(idx_t pos) {
-    return ra_buffer.GetReadHead(pos);
-  }
+  optional_ptr<ReadHead> GetReadHead(idx_t pos) { return ra_buffer.Find(pos); }
 
-  std::vector<std::shared_ptr<ReadHead>>& GetReadHeads() {
-    return ra_buffer.read_heads;
+  const std::vector<std::shared_ptr<ReadHead>>& GetReadHeads() const {
+    return ra_buffer.Heads();
   }
-
-  CachingFileHandle& GetCachingFileHandle() const { return file_handle; }
 
   idx_t GetSize() const { return size; }
 
@@ -387,7 +385,7 @@ class ThriftFileTransport {
   QueryContext context;
 
   CachingFileHandle& file_handle;
-  idx_t location;
+  idx_t location{0};
   idx_t size;
 
   // Multi-buffer prefetch
@@ -406,7 +404,7 @@ bool TryReadThrift(const_data_ptr_t data, idx_t size, bool more,
   ThriftCompactReader reader(data, size);
   try {
     ThriftRead(reader, arena, object);
-  } catch (IOException&) {
+  } catch (const irs::BadCopyFileFormat&) {
     if (!more || !reader.RanOut()) {
       throw;
     }

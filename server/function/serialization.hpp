@@ -47,6 +47,10 @@ void WriteFunction(Serializer& serializer, const BoundWindowFunction& function,
 void WriteFunction(Serializer& serializer, const BoundTableFunction& function,
                    optional_ptr<FunctionData> bind_data);
 
+//! Reads a function that binds nothing but its return type
+std::unique_ptr<FunctionData> TakeReturnType(Deserializer& deserializer,
+                                             BoundScalarFunction& function);
+
 ResolvedFunction<BoundScalarFunction> ReadScalarFunction(
   Deserializer& deserializer,
   std::vector<std::unique_ptr<Expression>>& arguments,

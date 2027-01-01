@@ -27,8 +27,6 @@
 
 namespace duckdb {
 
-ExplainNode::ExplainNode(std::string label_p) : label(std::move(label_p)) {}
-
 ExplainValue::ExplainValue(ExplainNode node)
   : structured(std::make_shared<ExplainNode>(std::move(node))) {}
 
@@ -73,6 +71,16 @@ std::string ExplainValue::ToString() const {
     });
   for (auto& child : structured->children) {
     FlattenExplainNode(child, 0, result);
+  }
+  return result;
+}
+
+InsertionOrderPreservingMap<ExplainValue> ToExplainValues(
+  InsertionOrderPreservingMap<std::string> params) {
+  InsertionOrderPreservingMap<ExplainValue> result;
+  result.reserve(params.size());
+  for (auto& [name, value] : params) {
+    result.insert(std::move(name), std::move(value));
   }
   return result;
 }

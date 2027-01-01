@@ -62,15 +62,14 @@ template<typename Visit>
 duckdb::idx_t CopyInStream::Cover(duckdb::idx_t offset, duckdb::idx_t count,
                                   Visit visit) const {
   const auto end = offset + count;
-  const auto readable = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
+  const auto readable = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
     return _pulled >= end || _finished || _nudged ||
            (_pulled > offset && !_batches.Pending());
   };
-  const auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
+  const auto ready = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock) {
     return !_pulling || readable();
   };
   for (;;) {
-    bool wait = false;
     {
       absl::MutexLock lock{&_lock};
       if (readable()) {
@@ -104,14 +103,11 @@ duckdb::idx_t CopyInStream::Cover(duckdb::idx_t offset, duckdb::idx_t count,
         }
         return covered;
       }
-      wait = _pulling;
+      if (_pulling) {
+        duckdb::TaskScheduler::Await(_lock, ready);
+        continue;
+      }
       _pulling = true;
-    }
-    if (wait) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      absl::MutexLock lock{&_lock};
-      _lock.Await(absl::Condition(&ready));
-      continue;
     }
     Pull(offset, end);
   }
@@ -214,8 +210,6 @@ bool CopyInStream::Park(duckdb::idx_t offset,
   return _pulled <= offset && !_finished && !_batches.Pending() &&
          _batches.ParkUntilPush(state);
 }
-
-void CopyInStream::Parked() { _batches.Parked(); }
 
 void CopyInStream::Nudge() {
   bool pulling;

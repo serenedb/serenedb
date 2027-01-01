@@ -34,7 +34,7 @@ namespace sdb::connector {
 namespace {
 
 inet_terms::Inet Parse(std::string_view text) {
-  const auto ip = ipaddress_from_string(text.data(), text.size());
+  const auto ip = ipaddress_from_string(text).value();
   const auto value =
     inet_terms::FromAddress(static_cast<inet_terms::Family>(ip.type),
                             ip.address.upper, ip.address.lower, ip.mask);
@@ -63,7 +63,7 @@ std::vector<irs::bstring> TermsOf(inet_terms::Family family, uint64_t upper,
 }
 
 std::vector<irs::bstring> TermsOf(std::string_view text) {
-  const auto ip = ipaddress_from_string(text.data(), text.size());
+  const auto ip = ipaddress_from_string(text).value();
   return TermsOf(static_cast<inet_terms::Family>(ip.type), ip.address.upper,
                  ip.address.lower, ip.mask);
 }

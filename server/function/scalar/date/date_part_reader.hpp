@@ -22,8 +22,16 @@
 
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
+
+//! The part that a constant names
+inline bool TryGetConstantPart(const Expression& expr,
+                               DatePartSpecifier& part) {
+  const auto* name = BoundConstantExpression::TryGetText(expr);
+  return name && TryGetDatePartSpecifier(*name, part);
+}
 
 class DatePartReader {
  public:

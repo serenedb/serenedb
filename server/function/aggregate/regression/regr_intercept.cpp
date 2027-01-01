@@ -45,16 +45,6 @@ struct RegrInterceptOperation : public PairAggregate<RegrInterceptOperation> {
     RegrSlopeOperation::SetMoments(state.slope, moments);
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    target.count += source.count;
-    target.sum_x += source.sum_x;
-    target.sum_y += source.sum_y;
-    RegrSlopeOperation::Combine<RegrSlopeState, OP>(source.slope, target.slope,
-                                                    aggr_input_data);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -73,13 +63,7 @@ struct RegrInterceptOperation : public PairAggregate<RegrInterceptOperation> {
 }  // namespace
 
 AggregateFunction RegrInterceptFun::GetFunction() {
-  auto fun =
-    AggregateFunction::BinaryAggregate<RegrInterceptState, double, double,
-                                       double, RegrInterceptOperation>(
-      LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrInterceptState, RegrInterceptOperation>();
 }
 
 }  // namespace duckdb

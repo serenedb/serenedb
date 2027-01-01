@@ -1,0 +1,131 @@
+control substitution on
+
+statement ok
+SET VARIABLE events = json('{
+  "format-version":2, "table-uuid":"11111111-2222-3333-4444-555555555555",
+  "location":"${__TEST_DIR__}/draft", "last-sequence-number":0, "last-updated-ms":1, "last-column-id":2,
+  "schemas":[{"type":"struct","schema-id":0,"fields":[
+    {"id":1,"name":"id","required":true,"type":"long"},
+    {"id":2,"name":"hero","required":false,"type":"string"}
+  ]}],
+  "current-schema-id":0, "default-spec-id":0, "last-partition-id":999,
+  "partition-specs":[{"spec-id":0,"fields":[]}],
+  "properties":{"write.data.path":"${__TEST_DIR__}/draft/pord-weather/"}
+}');
+
+statement ok
+PREPARE publish AS COPY (
+  SELECT encode(json_object(
+    '/v1/namespaces/db/tables/events', json_object(
+      'metadata', json_merge_patch(getvariable('events'), $1),
+      'config', json('{"scan-planning-mode":"server"}')
+    ),
+    '/v1/namespaces/db/tables/events/plan', json('{
+      "status":"completed","file-scan-tasks":[{"data-file":{
+        "content":"data","file-path":"${__TEST_DIR__}/draft/mid.parquet","file-format":"parquet",
+        "spec-id":1,"partition":["Pudge"],"record-count":1,"file-size-in-bytes":42
+      }}]
+    }')
+  )::VARCHAR)
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE publish('{}');
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS draft (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+statement error
+SELECT * FROM draft.db.events AT (VERSION => NULL);
+----
+db error: ERROR: NULL values can not be used as the 'unit' of a time travel clause
+
+
+statement error
+SELECT * FROM iceberg_metadata('draft.db.events', snapshot_from_id => NULL);
+----
+db error: ERROR: option 'snapshot_from_id' cannot be NULL
+
+
+statement error
+SELECT * FROM iceberg_scan(['draft.db.events', 'draft.db.bans']);
+----
+db error: ERROR: 'iceberg_scan' only supports single path as input
+
+
+statement ok
+BEGIN;
+
+statement count 1
+INSERT INTO draft.db.events VALUES (1, 'Chinchopa');
+
+query
+SELECT id, hero FROM draft.db.events;
+----
+id	hero
+1	Chinchopa
+
+statement ok
+ROLLBACK;
+
+statement ok
+EXECUTE publish('{
+  "sort-orders":[{"order-id":1,"fields":[
+    {"source-id":2,"transform":"void","direction":"asc","null-order":"nulls-last"}
+  ]}],"default-sort-order-id":1
+}');
+
+statement error
+INSERT INTO draft.db.events VALUES (2, 'Pudge');
+----
+db error: ERROR: cannot sort or partition by transform void
+
+
+statement ok
+EXECUTE publish('{
+  "partition-specs":[{"spec-id":1,"fields":[
+    {"source-id":322,"field-id":1000,"name":"missing_mid","transform":"identity"}
+  ]}], "default-spec-id":1, "last-partition-id":1000,
+  "current-snapshot-id":1, "last-sequence-number":1,
+  "snapshots":[{"snapshot-id":1,"sequence-number":1,"timestamp-ms":1,"schema-id":0,
+    "manifest-list":"${__TEST_DIR__}/draft/missing.avro","summary":{"operation":"append"}}]
+}');
+
+statement error
+INSERT INTO draft.db.events VALUES (3, 'Roshan');
+----
+db error: ERROR: Partition source column with id 322 not found in schema
+
+
+statement ok
+CALL enable_logging('', level='warning', storage='memory');
+
+statement error
+SELECT * FROM draft.db.events;
+----
+db error: ERROR: Unable to plan scan for table db.events, but table's config disabled non-server-side scan planning
+
+
+query
+SELECT bool_or(contains(message, 'the table has no field 322')) AS missing_mid
+FROM sdb_logs() WHERE type = '';
+----
+missing_mid
+t
+
+statement ok
+DETACH draft;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

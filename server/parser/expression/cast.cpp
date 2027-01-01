@@ -11,7 +11,7 @@
 
 #include "server/parser/expression/cast.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -35,13 +35,6 @@ CastExpression::CastExpression(const LogicalType& target,
                                bool try_cast_p)
   : CastExpression(TypeExpression::FromLogicalType(target), std::move(child_p),
                    try_cast_p) {}
-
-CastExpression::CastExpression()
-  : ParsedExpression(ExpressionType::OPERATOR_CAST, ExpressionClass::CAST) {}
-
-std::string CastExpression::ToString() const {
-  return ToString<CastExpression, ParsedExpression>(*this);
-}
 
 void CastExpression::Serialize(Serializer& serializer) const {
   ParsedExpression::Serialize(serializer);

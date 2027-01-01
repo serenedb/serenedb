@@ -20,10 +20,12 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/status/status.h>
+#include <absl/strings/str_cat.h>
 
 #include <tuple>
 
 #include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -49,13 +51,24 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
   // the speculative comparison path); under ts_* syntax that is a user error.
   const auto exact =
     ExactColumnValue(ctx.client_context, column_info.logical_type, value);
-  SDB_ASSERT(exact);
+  if (!exact) {
+    AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
+    return;
+  }
   if (auto s = SetupTermClause(clause, column_info, *exact); !s.ok()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(s.message()),
       ERR_HINT("The value's type must match the column's indexed type."));
   }
   MaybeNegated(parent, ctx, column_info).Add(std::move(clause));
+}
+
+void ThrowRejectedText(std::string_view text, ArgError err) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG(err.label.empty() ? "Failed" : absl::StrCat(err.label, " failed"),
+            " to analyse '", text, "'"),
+    ERR_HINT(err.hint));
 }
 
 namespace {
@@ -66,9 +79,8 @@ void AnalyzeText(irs::analysis::Tokenizer& analyzer, std::string_view text,
   irs::ValueAnalyzer value_analyzer;
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Failed to analyse '", text, "'"),
-                    ERR_HINT("The column's analyzer rejected the input text."));
+    ThrowRejectedText(text,
+                      {{}, "The column's analyzer rejected the input text."});
   }
 }
 
@@ -99,8 +111,7 @@ void AppendTokenGroups(std::span<const duckdb::string_t> terms,
     for (size_t k = i; k < end; ++k) {
       group.emplace_back(terms[k].AsBytesView());
     }
-    std::sort(group.begin(), group.end());
-    group.erase(std::unique(group.begin(), group.end()), group.end());
+    irs::containers::SortUnique(group);
     i = end;
   }
 }
@@ -109,8 +120,7 @@ void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
                     TokenGroups& groups, size_t min_match, irs::score_t boost,
                     const irs::Scorer* scorer) {
   SDB_ASSERT(!groups.empty());
-  std::sort(groups.begin(), groups.end());
-  groups.erase(std::unique(groups.begin(), groups.end()), groups.end());
+  irs::containers::SortUnique(groups);
   min_match = std::min(min_match, groups.size());
   const bool stacked =
     absl::c_any_of(groups, [](const auto& group) { return group.size() > 1; });
@@ -157,8 +167,7 @@ bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text) {
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
                     const SearchColumnInfo& column_info, std::string_view text,
                     bool require_all) {
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
+  if (!IsText(column_info.logical_type.id())) {
     BuildFtsTerm(parent, ctx, column_info, duckdb::Value(text));
     return;
   }

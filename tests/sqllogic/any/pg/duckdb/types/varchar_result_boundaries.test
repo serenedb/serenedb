@@ -1,0 +1,8 @@
+hash-threshold 100
+
+query
+SELECT CASE WHEN i <> 0 AND i % 42 = 0 THEN NULL
+            ELSE repeat(chr(65 + i % 26), 4 + i % 12) END AS s
+FROM generate_series(0, 4999) t(i) ORDER BY i;
+----
+5001 values hashing to af208941e4e6bbbf875dc48425120138

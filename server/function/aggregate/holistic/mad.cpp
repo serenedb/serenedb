@@ -13,10 +13,16 @@
 
 #include <array>
 #include <span>
+#include <type_traits>
 
+#include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/abs.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -126,9 +132,9 @@ struct MadAccessor<dtime_tz_t, interval_t, dtime_t> {
 // first k + 1 elements of the union. The largest element in that combined
 // partition is the element at rank k.
 template<typename RESULT_TYPE, typename PAIR_OP, typename LEFT_OP>
-static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k,
-                           bool next, PAIR_OP&& pair, LEFT_OP&& left,
-                           RESULT_TYPE* dest, int64_t& hint) {
+void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool next,
+                    PAIR_OP&& pair, LEFT_OP&& left, RESULT_TYPE* dest,
+                    int64_t& hint) {
   D_ASSERT(k + 1 == left_count);
   D_ASSERT(next == (left_count == right_count));
 
@@ -232,7 +238,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-    using INPUT_TYPE = typename STATE::InputType;
+    using INPUT_TYPE = STATE::InputType;
     using MAD = MadAccessor<INPUT_TYPE, T, MEDIAN_TYPE>;
     D_ASSERT(finalize_data.input.bind_data);
     auto& bind_data =
@@ -244,22 +250,36 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         middle, finalize_data.result);
     };
     std::array<T, 2> middle;
+    MEDIAN_TYPE med;
     if (QuantileLongList<INPUT_TYPE>::IsLong(state.linked_list)) {
       const QuantileLongList<INPUT_TYPE> values(bind_data.context,
                                                 state.linked_list);
       const std::span interps(&interp, 1);
-      const auto med = median(values.Select(interps, false).data());
+      med = median(values.Select(interps, false).data());
       absl::c_copy(values.Select(interps, false, MAD(med)), middle.begin());
     } else {
       auto* values = FlattenedQuantileValues<INPUT_TYPE>::Flatten(
                        finalize_data, state.linked_list)
                        .Data();
-      const auto med = median(SelectInPlace(values, 0, count, interp, false));
+      med = median(SelectInPlace(values, 0, count, interp, false));
       const MAD mad(med);
       SelectInPlace(values, 0, count, interp, false, mad);
       middle = {mad(values[interp.FRN]), mad(values[interp.CRN])};
     }
     target = interp.template Extract<T, T>(middle.data(), finalize_data.result);
+    CheckDeviation(med, target);
+  }
+
+  template<typename T>
+  static void CheckDeviation(const MEDIAN_TYPE& median, const T& deviation) {
+    if constexpr (std::is_same_v<MEDIAN_TYPE, timestamp_t>) {
+      if (!median.IsFinite() && Interval::GetMicro(deviation) != 0) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+          ERR_MSG(
+            "Cannot compute the deviation of finite values from infinity"));
+      }
+    }
   }
 
   template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
@@ -279,7 +299,10 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
     auto& rmask = FlatVector::ValidityMutable(result);
 
-    QuantileIncluded<INPUT_TYPE> included(fmask, data);
+    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
+    D_ASSERT(!partition.all_valid.empty());
+    // Paged chunks do not track this but it is really necessary for performance
+    const bool all_included = fmask.CannotHaveNull() && partition.all_valid[0];
 
     D_ASSERT(aggr_input_data.bind_data);
     auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
@@ -321,7 +344,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         deviations.clear();
         deviations.reserve(n);
 
-        if (included.AllValid()) {
+        if (all_included) {
           for (const auto& frame : frames) {
             for (auto i = frame.start; i < frame.end; ++i) {
               deviations.push_back(mad(data[i]));
@@ -340,6 +363,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         D_ASSERT(deviations.size() == n);
         rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
           SelectInPlace(deviations.data(), 0, n, interp, false), result);
+        CheckDeviation(med, rdata[ridx]);
       } else {
         // The median lies between the two halves of the sorted frame values.
         // Absolute deviations decrease as values in the lower half approach the
@@ -414,23 +438,18 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
                                                               double>(type,
                                                                       type);
     case LogicalTypeId::DECIMAL:
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int16_t, int16_t, int16_t>(type, type);
-        case PhysicalType::INT32:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int32_t, int32_t, int32_t>(type, type);
-        case PhysicalType::INT64:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int64_t, int64_t, int64_t>(type, type);
-        case PhysicalType::INT128:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            hugeint_t, hugeint_t, hugeint_t>(type, type);
-        default:
-          throw NotImplementedException(
-            "Unimplemented Median Absolute Deviation DECIMAL aggregate");
-      }
+      return irs::ResolveOr<DecimalTypes>(
+        type.InternalType(),
+        [&]<typename T> {
+          return GetTypedMedianAbsoluteDeviationAggregateFunction<T, T, T>(
+            type, type);
+        },
+        [&] {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unimplemented Median Absolute Deviation DECIMAL aggregate"));
+        });
 
     case LogicalTypeId::DATE:
       return GetTypedMedianAbsoluteDeviationAggregateFunction<
@@ -448,8 +467,9 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
         dtime_tz_t, dtime_t, interval_t>(type, LogicalType::INTERVAL);
 
     default:
-      throw NotImplementedException(
-        "Unimplemented Median Absolute Deviation aggregate");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented Median Absolute Deviation aggregate"));
   }
 }
 

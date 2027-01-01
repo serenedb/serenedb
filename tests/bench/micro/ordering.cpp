@@ -192,7 +192,7 @@ void ReplayLosers(benchmark::State& state) {
   Count(state, kRows);
 }
 
-[[maybe_unused]] const bool kRegistered = [] {
+int Main(int argc, char** argv) {
   for (const auto& [values, name] : kValues) {
     benchmark::RegisterBenchmark(
       "SortPositions/" + std::string{name},
@@ -221,10 +221,13 @@ void ReplayLosers(benchmark::State& state) {
   over("Median/ours", [](std::span<WordRow> rows) {
     irs::ordering::Select(rows.data(), rows.size(), rows.size() / 2, kLess);
   });
-  return true;
-}();
+  return sdb::bench::RunBenchmarks(argc, argv);
+}
 
 BENCHMARK(SortRows)->Arg(1000)->Arg(32768)->Arg(1000000);
 BENCHMARK(ReplayLosers)->Arg(10)->Arg(100)->Arg(1000);
+
+[[maybe_unused]] const bool kMain =
+  sdb::bench::AddMain(SDB_BENCH_MODULE, &Main);
 
 }  // namespace

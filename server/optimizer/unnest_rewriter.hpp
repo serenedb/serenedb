@@ -17,16 +17,6 @@
 
 namespace duckdb {
 
-class Optimizer;
-
-struct ReplaceBinding {
-  ReplaceBinding() {}
-  ReplaceBinding(ColumnBinding old_binding, ColumnBinding new_binding)
-    : old_binding(old_binding), new_binding(new_binding) {}
-  ColumnBinding old_binding;
-  ColumnBinding new_binding;
-};
-
 struct LHSBinding {
   LHSBinding() {}
   LHSBinding(ColumnBinding binding, LogicalType type_p)
@@ -34,23 +24,6 @@ struct LHSBinding {
   ColumnBinding binding;
   LogicalType type;
   Identifier alias;
-};
-
-//! The UnnestRewriterPlanUpdater updates column bindings after changing the
-//! operator plan
-class UnnestRewriterPlanUpdater : LogicalOperatorVisitor {
- public:
-  UnnestRewriterPlanUpdater() {}
-  //! Update each operator of the plan after moving an UNNEST into a projection
-  void VisitOperator(LogicalOperator& op) override;
-  //! Visit an expression and update its column bindings after moving and UNNEST
-  //! into a projection
-  void VisitExpression(std::unique_ptr<Expression>* expression) override;
-
-  //! Contains all bindings that need to be updated
-  std::vector<ReplaceBinding> replace_bindings;
-  //! Stores the table index of the former child of the LOGICAL_UNNEST
-  TableIndex overwritten_tbl_idx;
 };
 
 //! The UnnestRewriter optimizer traverses the logical operator tree and
@@ -64,18 +37,14 @@ class UnnestRewriter {
 
  private:
   void RewriteCandidates(std::unique_ptr<LogicalOperator>& root,
-                         std::unique_ptr<LogicalOperator>& op,
-                         UnnestRewriterPlanUpdater& updater);
+                         std::unique_ptr<LogicalOperator>& op);
   void RewriteCandidate(std::unique_ptr<LogicalOperator>& root,
-                        std::unique_ptr<LogicalOperator>& candidate,
-                        UnnestRewriterPlanUpdater& updater);
+                        std::unique_ptr<LogicalOperator>& candidate);
   //! Update the bindings of the RHS sequence of LOGICAL_PROJECTION(s)
   void UpdateRHSBindings(std::unique_ptr<LogicalOperator>& plan,
-                         std::unique_ptr<LogicalOperator>& candidate,
-                         UnnestRewriterPlanUpdater& updater);
+                         std::unique_ptr<LogicalOperator>& candidate);
   //! Update the bindings of the BOUND_UNNEST expression of the LOGICAL_UNNEST
-  void UpdateBoundUnnestBindings(UnnestRewriterPlanUpdater& updater,
-                                 std::unique_ptr<LogicalOperator>& candidate);
+  void UpdateBoundUnnestBindings(std::unique_ptr<LogicalOperator>& candidate);
   //! Store all LHS expressions of the LOGICAL_PROJECTION
   void GetLHSExpressions(LogicalOperator& op);
 

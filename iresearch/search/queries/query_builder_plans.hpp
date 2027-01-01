@@ -31,6 +31,25 @@
 #include "iresearch/search/top/family.hpp"
 
 namespace irs {
+namespace detail {
+
+template<typename Family, typename Query>
+Family::Result PlanNode(const Query& query, bool scores,
+                        const ScoredCtx& scored,
+                        const typename Family::DocsContext& docs_ctx,
+                        const typename Family::ScoredContext& ctx) {
+  if (!scored.fetcher) {
+    return Plan<Family>(query, docs_ctx);
+  }
+  if (!scores) {
+    if (auto node = Plan<Family>(query, docs_ctx)) {
+      return node;
+    }
+  }
+  return Plan<Family>(query, ctx);
+}
+
+}  // namespace detail
 
 template<typename Derived, typename Base>
 count::Root::ptr QueryBuilderImpl<Derived, Base>::PlanCount(
@@ -59,49 +78,21 @@ top::Root::ptr QueryBuilderImpl<Derived, Base>::PlanTop(
 template<typename Derived, typename Base>
 lead::Node::ptr QueryBuilderImpl<Derived, Base>::PlanLead(
   const detail::ScoredCtx& ctx) const {
-  if (!ctx.fetcher) {
-    return detail::Plan<lead::Family>(Self(), lead::Family::DocsContext{});
-  }
-  if (!Base::Scores()) {
-    if (auto node =
-          detail::Plan<lead::Family>(Self(), lead::Family::DocsContext{})) {
-      return node;
-    }
-  }
-  return detail::Plan<lead::Family>(Self(), ctx);
+  return detail::PlanNode<lead::Family>(Self(), Base::Scores(), ctx, {}, ctx);
 }
 
 template<typename Derived, typename Base>
 probe::Node::ptr QueryBuilderImpl<Derived, Base>::PlanProbe(
   const detail::ScoredCtx& ctx, uint64_t interrogations) const {
-  if (!ctx.fetcher) {
-    return detail::Plan<probe::Family>(
-      Self(), probe::Family::DocsContext{interrogations});
-  }
-  if (!Base::Scores()) {
-    if (auto node = detail::Plan<probe::Family>(
-          Self(), probe::Family::DocsContext{interrogations})) {
-      return node;
-    }
-  }
-  return detail::Plan<probe::Family>(
-    Self(), probe::Family::ScoredContext{ctx, interrogations});
+  return detail::PlanNode<probe::Family>(
+    Self(), Base::Scores(), ctx, {interrogations}, {ctx, interrogations});
 }
 
 template<typename Derived, typename Base>
 fill::Node::ptr QueryBuilderImpl<Derived, Base>::PlanFill(
   const detail::ScoredCtx& ctx, ScoreMergeType merge) const {
-  if (!ctx.fetcher) {
-    return detail::Plan<fill::Family>(Self(), fill::Family::DocsContext{});
-  }
-  if (!Base::Scores()) {
-    if (auto node =
-          detail::Plan<fill::Family>(Self(), fill::Family::DocsContext{})) {
-      return node;
-    }
-  }
-  return detail::Plan<fill::Family>(Self(),
-                                    fill::Family::ScoredContext{ctx, merge});
+  return detail::PlanNode<fill::Family>(Self(), Base::Scores(), ctx, {},
+                                        {ctx, merge});
 }
 
 }  // namespace irs

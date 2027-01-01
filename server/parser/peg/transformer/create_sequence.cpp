@@ -67,6 +67,17 @@ void PEGTransformerFactory::Merge(SequenceOptions& merged,
   Take("Owned by value", merged.owned_by, added.owned_by);
 }
 
+void PEGTransformerFactory::Merge(SequenceChange& merged,
+                                  const SequenceChange& added) {
+  Merge(merged.options, added.options);
+  if (added.restart) {
+    if (std::exchange(merged.restart, true)) {
+      ThrowRedundantOptions();
+    }
+    merged.restart_with = added.restart_with;
+  }
+}
+
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSequenceStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
   const QualifiedName& name,
@@ -84,16 +95,6 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSequenceStmt(
   return info;
 }
 
-SequenceOptions PEGTransformerFactory::TransformSeqCycle(
-  PEGTransformer& transformer) {
-  return {.cycle = true};
-}
-
-SequenceOptions PEGTransformerFactory::TransformSeqNoCycle(
-  PEGTransformer& transformer) {
-  return {.cycle = false};
-}
-
 SequenceOptions PEGTransformerFactory::TransformSeqIncrement(
   PEGTransformer& transformer, const bool& by,
   std::unique_ptr<ParsedExpression> value) {
@@ -108,16 +109,6 @@ SequenceOptions PEGTransformerFactory::TransformSeqMinValue(
 SequenceOptions PEGTransformerFactory::TransformSeqMaxValue(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> value) {
   return {.max = IntegerOf(*value)};
-}
-
-SequenceOptions PEGTransformerFactory::TransformSeqNoMinValue(
-  PEGTransformer& transformer) {
-  return {.no_min = true};
-}
-
-SequenceOptions PEGTransformerFactory::TransformSeqNoMaxValue(
-  PEGTransformer& transformer) {
-  return {.no_max = true};
 }
 
 SequenceOptions PEGTransformerFactory::TransformSeqStartWith(
@@ -137,14 +128,8 @@ SequenceOptions PEGTransformerFactory::TransformSeqAsType(
 }
 
 SequenceOptions PEGTransformerFactory::TransformSeqOwnedBy(
-  PEGTransformer& transformer, const std::vector<std::string>& column) {
-  return {.owned_by =
-            QualifiedColumnName::FromParts(StringsToIdentifiers(column))};
-}
-
-SequenceOptions PEGTransformerFactory::TransformSeqOwnedByNone(
-  PEGTransformer& transformer) {
-  return {.owned_by = QualifiedColumnName{}};
+  PEGTransformer& transformer, std::vector<Identifier> column) {
+  return {.owned_by = QualifiedColumnName::FromParts(std::move(column))};
 }
 
 }  // namespace duckdb

@@ -20,7 +20,7 @@ namespace duckdb {
 struct SetColumns {
   SetColumns(const std::vector<LogicalType>* types_p,
              const std::vector<Identifier>* names_p);
-  SetColumns();
+  SetColumns() {}
   //! Return Types that were detected
   const std::vector<LogicalType>* types = nullptr;
   //! Column Names that were detected

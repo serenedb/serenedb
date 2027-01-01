@@ -37,11 +37,11 @@ IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
       Terms {Field: t(string); Values: 'alpha', 'beta', 'delta', 'gamma'}
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_bool_idx.tableoid) AS score FROM fo_bool_idx
 WHERE (t @@ ts_phrase('alpha') AND t @@ ts_phrase('beta'))::boost(2.0) AND t @@ ts_phrase('gamma');
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
   Index Filter:
     And
       Terms {Field: t(string); Values: 'alpha' (2), 'beta' (2), 'gamma'}

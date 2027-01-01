@@ -47,13 +47,14 @@ class PhraseQuery : public QueryBuilder {
     IndexFeatures::Freq | IndexFeatures::Pos;
 
   PhraseQuery(const SegmentView& segment, PhraseState&& state,
-              Positions&& positions, score_t boost,
-              PosAttr::value_t slop = 0) noexcept
+              Positions&& positions, score_t boost, PosAttr::value_t slop = 0,
+              PosAttr::value_t max_width = 0) noexcept
     : QueryBuilder{segment},
       boost{boost},
       state{std::move(state)},
       positions{std::move(positions)},
       slop{this->positions.size() > 1 ? slop : PosAttr::value_t{0}},
+      max_width{this->positions.size() > 1 ? max_width : PosAttr::value_t{0}},
       has_intervals{this->positions.size() > 1 &&
                     absl::c_any_of(this->positions,
                                    [](const auto& pos) {
@@ -104,6 +105,7 @@ class PhraseQuery : public QueryBuilder {
   PhraseState state;
   Positions positions;
   PosAttr::value_t slop{0};
+  PosAttr::value_t max_width{0};
   uint32_t rarest = 0;
   duckdb::ClientContext* client = nullptr;
   bool has_intervals;
@@ -118,8 +120,10 @@ class PhraseQueryOf
  public:
   PhraseQueryOf(const SegmentView& segment, PhraseState&& state,
                 PhraseQuery::Positions&& positions, score_t boost,
-                PosAttr::value_t slop = 0) noexcept
-    : Base{segment, std::move(state), std::move(positions), boost, slop} {
+                PosAttr::value_t slop = 0,
+                PosAttr::value_t max_width = 0) noexcept
+    : Base{segment, std::move(state), std::move(positions), boost,
+           slop,    max_width} {
     SDB_ASSERT(this->state.Fixed() == Fixed);
   }
 

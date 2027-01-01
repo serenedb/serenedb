@@ -36,7 +36,8 @@ class ColumnDataCollectionRenderInterface {
 //! calls.
 class ColumnDataCollectionWrapper : public ColumnDataCollectionRenderInterface {
  public:
-  explicit ColumnDataCollectionWrapper(const ColumnDataCollection& collection);
+  explicit ColumnDataCollectionWrapper(const ColumnDataCollection& collection)
+    : collection(collection) {}
 
   const std::vector<LogicalType>& Types() const override;
   idx_t Count() const override;

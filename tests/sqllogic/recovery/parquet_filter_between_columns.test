@@ -1,0 +1,35 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET parquet_prefetch_column_gap = 16384;
+
+statement ok
+COPY (
+    SELECT i AS a, i + 10 AS b, CASE WHEN i % 100 = 50 THEN 51 ELSE i % 100 END AS c, i % 1000 AS g
+    FROM range(24576) t(i)
+) TO '${__TEST_DIR__}/between.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048, WRITE_BLOOM_FILTER false);
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+CALL enable_logging('FileSystem');
+
+query
+SELECT sum(a + b + c + g) FROM read_parquet('${__TEST_DIR__}/between.parquet') WHERE c = 50;
+----
+NULL
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT sum(bytes) * 3 < (SELECT size FROM read_blob('${__TEST_DIR__}/between.parquet'))
+FROM sdb_logs_parsed('FileSystem') WHERE path LIKE '%between.parquet' AND op = 'READ';
+----
+t

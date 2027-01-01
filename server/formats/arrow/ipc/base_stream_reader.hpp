@@ -13,19 +13,14 @@
 
 #include "iresearch/io/files/buffered_file_reader.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "server/formats/arrow/ipc/codecs.hpp"
 #include "server/formats/arrow/ipc/metadata.hpp"
-#include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 #include "server/formats/arrow/wrapper.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
-
-struct ArrowIpcMessagePrefix {
-  uint32_t continuation_token;
-  int32_t metadata_size;
-};
+namespace duckdb::ext_arrow {
 
 //! Bytes some other object keeps alive
 struct IpcBytes {
@@ -60,24 +55,28 @@ class IPCStreamReader {
   }
   //! The body of the current message and what keeps it alive
   virtual ArrowIpcBody GetBody() {
-    throw InternalException("IPCStreamReader::GetBody not implemented");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("IPCStreamReader::GetBody not implemented"));
   }
 
   //! Sets the projection pushdown for this reader, by top level column index
-  void SetColumnProjection(const std::vector<idx_t>& column_indexes);
+  void SetColumnProjection(std::span<const idx_t> column_indexes);
   //! Gets the base schema with no projection pushdown
   const ArrowSchema* GetBaseSchema();
 
   ArrowIpcMessageType ReadNextMessage(
-    std::vector<ArrowIpcMessageType> expected_types,
+    std::span<const ArrowIpcMessageType> expected_types,
     bool end_of_stream_ok = true);
   virtual ArrowIpcMessageType ReadNextMessage() {
-    throw InternalException("IPCStreamReader::ReadNextMessage not implemented");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("IPCStreamReader::ReadNextMessage not implemented"));
   }
 
  protected:
   virtual data_ptr_t ReadData(data_ptr_t ptr, idx_t size) {
-    throw InternalException("IPCStreamReader::ReadData not implemented");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("IPCStreamReader::ReadData not implemented"));
   }
   //! Decode Message is composed of 3 steps
   ArrowIpcMessageType DecodeMessage();
@@ -88,23 +87,25 @@ class IPCStreamReader {
   //! stream
   bool DecodeHeaderBuffer(const_data_ptr_t header, idx_t size);
   //! Decodes the schema message the reader holds and prepares it for batches
-  void DecodeSchema();
+  void DecodeSchema() { SetSchema(ArrowIpcDecodeSchema(message.schema)); }
   //! Prepares the reader for batches of a schema, which a schema message or a
   //! file's footer carries
   void SetSchema(ArrowIpcSchema schema);
   //! 2. We decode the message head, if message is finished we return true
   virtual bool DecodeHeader(idx_t message_header_size) {
-    throw InternalException("IPCStreamReader::DecodeHead not implemented");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("IPCStreamReader::DecodeHead not implemented"));
   }
   //! 3. We decode the message body
   virtual void DecodeBody() {
-    throw InternalException("IPCStreamReader::DecodeBody not implemented");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("IPCStreamReader::DecodeBody not implemented"));
   }
 
-  bool HasProjection() const;
+  bool HasProjection() const { return !projected_columns.empty(); }
   //! Whether the decoder byte swaps buffers, which rewrites them outside the
   //! body
-  bool NeedsEndianSwap() const;
+  bool NeedsEndianSwap() const { return big_endian; }
 
   static const char* MessageTypeString(ArrowIpcMessageType message_type);
 
@@ -130,8 +131,6 @@ class IPCStreamReader {
   Allocator& allocator;
 
   ArrowIpcMessagePrefix message_prefix{};
-  static constexpr uint32_t kContinuationToken = 0xFFFFFFFF;
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

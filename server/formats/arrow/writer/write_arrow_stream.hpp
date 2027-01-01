@@ -14,10 +14,8 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/copy_function.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 void RegisterArrowStreamCopyFunction(BuiltinFunctions& loader);
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

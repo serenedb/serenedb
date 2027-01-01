@@ -72,7 +72,7 @@ Without a list of columns, `COPY` leaves out the [generated columns](create-tabl
 
 If a list of columns is specified, `COPY` will only copy the data in the specified columns from the file. If there are any columns in the table that are not in the column list, `COPY ... FROM` will insert the default values for those columns.
 
-A statement that names the format, as `FORMAT csv` or `CSV`, reads the CSV dialect of PostgreSQL: a comma between values, double quotes, a doubled quote inside a quoted value, no header, and an unquoted empty value read as `NULL` while a quoted one (`""`) is an empty string. The dialect is not detected from the file unless `AUTO_DETECT true` asks for it; only the line ending is. Without a format, a CSV file's delimiter, quoting and header are detected. Without a format, a file whose extension names no format, such as `.tbl`, `.tsv` or `.dat`, or that has no extension, is read and written in the `text` format.
+A statement that names the format, as `FORMAT csv` or `CSV`, reads the CSV dialect of PostgreSQL: a comma between values, double quotes, a doubled quote inside a quoted value, no header, and an unquoted empty value read as `NULL` while a quoted one (`""`) is an empty string. The dialect is not detected from the file unless `AUTO_DETECT true` asks for it; only the line ending is. Without a format, a CSV file's delimiter, quoting and header are detected, as with `AUTO_DETECT true`, and the values may have the text form of either [`RENDERING`](#rendering). Without a format, a file whose extension names no format, such as `.tbl`, `.tsv` or `.dat`, or that has no extension, is read and written in the `text` format.
 
 Copy the contents of a comma-separated file `test.csv` without a header into the table `test`:
 
@@ -149,11 +149,11 @@ In the `text` and `csv` formats, `ON_ERROR ignore` skips each row that has a val
 
 <SqlLogicTest id="reference/sql/statements/copy/on_error_ignore" />
 
-A row with more or fewer values than the table has columns fails the `COPY` either way. When the `COPY` ends, a notice reports how many rows were skipped, here `2 rows were skipped due to data type incompatibility`. `LOG_VERBOSITY verbose` adds a notice for each skipped row, such as `skipping row due to data type incompatibility at line 2 for column "sensor": "x"`, and `LOG_VERBOSITY silent` sends no notice. `REJECT_LIMIT n` fails the `COPY` once more than `n` rows are skipped:
+A row with more or fewer values than the table has columns fails the `COPY` either way. `IGNORE_ERRORS` skips such rows too, and `STORE_REJECTS` records every row it skips in the [rejects tables](../../../data/formats/csv-detection-and-errors.md#retrieving-faulty-csv-lines). When the `COPY` ends, a notice reports how many rows were skipped, here `2 rows were skipped due to data type incompatibility`, or `due to errors` when rows were skipped for other reasons. `LOG_VERBOSITY verbose` adds a notice for each skipped row, such as `skipping row due to data type incompatibility at line 2 for column "sensor": "x"`, and `LOG_VERBOSITY silent` sends no notice. `REJECT_LIMIT n` fails the `COPY` once more than `n` rows are skipped:
 
 <SqlLogicTest id="reference/sql/statements/copy/reject_limit" />
 
-`REJECT_LIMIT` requires `ON_ERROR ignore`. Neither is allowed in `COPY ... TO` or in the `binary` format.
+`REJECT_LIMIT` requires `ON_ERROR ignore` or `IGNORE_ERRORS`. None of them is allowed in `COPY ... TO` or in the `binary` format.
 
 ### Syntax
 
@@ -208,6 +208,10 @@ Copy the result of a query to the newline-delimited JSON file `query.ndjson`:
 Copy the result of a query to the JSON file `query.json`:
 
 <SqlLogicTest id="reference/sql/statements/copy/example_031" />
+
+An `INSERT`, `UPDATE`, `DELETE` or `MERGE` with a `RETURNING` clause can stand in place of the query. It makes its changes, and the rows it returns are written. Move the orders of a year from a table to a file:
+
+<SqlLogicTest id="reference/sql/statements/copy/returning_001" />
 
 The `RETURN_STATS` option makes `COPY ... TO` return one row per written file, including the filename, row `count`, the file and footer sizes in bytes, per-column statistics (min, max, null count and size) and any partition keys:
 
@@ -294,29 +298,71 @@ psql -c "COPY lineitem TO STDOUT (FORMAT arrows)" > lineitem.arrows
 psql -c "COPY lineitem FROM STDIN (FORMAT arrows)" < lineitem.arrows
 ```
 
+<a id="csv-options"></a>
+
 ## `text`, `csv` and `binary` Options
 
-The `text`, `csv` and `binary` formats take the options below, which include those of PostgreSQL's `COPY`. The `binary` format takes only `FREEZE` and `LOG_VERBOSITY`.
+The `text`, `csv` and `binary` formats take the options below, which include those of PostgreSQL's `COPY`. The `binary` format takes only `FREEZE`, `LOG_VERBOSITY` and `COMPRESSION_LEVEL`. The options go together in any combination.
 
-| Name                        | Formats                 | Description                                                                                                                                                                                                                                                                                                                    | Default                                          |
-| :-------------------------- | :---------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------- |
-| `HEADER`                    | `text`, `csv`           | `COPY ... TO` writes the column names as the first line. `COPY ... FROM` skips the first line, and with `MATCH` also checks the names in it; see [Header Line](#header-line). Without `HEADER`, `COPY ... TO` in the `csv` format writes no header, as in PostgreSQL. | `false`                                          |
-| `DELIMITER`, `DELIM`, `SEP` | `text`, `csv`           | The one-byte character between two values of a row; see [Delimiter](#delimiter).                                                                                                                                                                                                                                              | a tab in `text`, `,` in `csv`                    |
-| `NULL`, `NULLSTR`           | `text`, `csv`           | The string that stands for `NULL`; see [`NULL` Values](#null-values).                                                                                                                                                                                                                                                          | `\N` in `text`, an unquoted empty value in `csv` |
-| `DEFAULT`                   | `text`, `csv`           | `COPY ... FROM` only: the string that stands for the default value of its column; see [Default Values](#default-values).                                                                                                                                                                                                       | none                                             |
-| `QUOTE`                     | `csv`                   | The one-byte character that quotes a value.                                                                                                                                                                                                                                                                                    | `"`                                              |
-| `ESCAPE`                    | `csv`                   | The one-byte character before a `QUOTE` character inside a quoted value.                                                                                                                                                                                                                                                       | the `QUOTE` character                            |
-| `FORCE_QUOTE`               | `csv`                   | `COPY ... TO` only: a list of columns, or `*` for all, whose values other than `NULL` are always quoted.                                                                                                                                                                                                                      | none                                             |
-| `FORCE_NOT_NULL`            | `csv`                   | `COPY ... FROM` only: a list of columns, or `*` for all, whose values are never `NULL`: a value that matches the `NULL` string is read as that string.                                                                                                                                                                         | none                                             |
-| `FORCE_NULL`                | `csv`                   | `COPY ... FROM` only: a list of columns, or `*` for all, in which a value that matches the `NULL` string is `NULL` even when it is quoted.                                                                                                                                                                                    | none                                             |
-| `ON_ERROR`                  | `text`, `csv`           | `COPY ... FROM` only: `stop` fails the `COPY` at a value that does not convert to its column's type, `ignore` skips the row; see [Errors in the Data](#errors-in-the-data).                                                                                                                                                   | `stop`                                           |
-| `REJECT_LIMIT`              | `text`, `csv`           | `COPY ... FROM` with `ON_ERROR ignore` only: the number of skipped rows above which the `COPY` fails.                                                                                                                                                                                                                         | none                                             |
-| `LOG_VERBOSITY`             | `text`, `csv`, `binary` | The notices about skipped rows: `default` reports how many rows were skipped, `verbose` also reports each of them, `silent` reports nothing.                                                                                                                                                                                  | `default`                                        |
-| `ENCODING`                  | `text`, `csv`           | The character encoding of the data; see [Encoding](#encoding).                                                                                                                                                                                                                                                                 | `UTF8`                                           |
-| `RENDERING`                 | `text`, `csv`           | The text form of the values: `postgres` reads and writes them with PostgreSQL's input and output functions, `duckdb` with DuckDB's casts from and to `VARCHAR` (a list is `[1, 2]` instead of `{1,2}`, a boolean `true` instead of `t`); see [Rendering](#rendering).                                                          | `postgres`                                       |
-| `COMPRESSION`               | `text`, `csv`           | `none`, `gzip` or `zstd`.                                                                                                                                                                                                                                                                                                      | from the file name                               |
-| `COMPRESSION_LEVEL`         | `text`, `csv`, `binary` | `COPY ... TO` only: the level of a `gzip` file, from 0 to 9, or of a `zstd` file, from -131072 to 22. A lower level compresses faster, a higher one smaller.                                                                                                                                                                   | `6` for `gzip`, `3` for `zstd`                   |
-| `FREEZE`                    | `text`, `csv`, `binary` | `COPY ... FROM` only: accepted, and has no effect.                                                                                                                                                                                                                                                                             | `false`                                          |
+| Name                                  | Formats                 | Description                                                                                                                                                                                                                                                           | Default                                                            |
+| :------------------------------------ | :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------- |
+| `HEADER`                              | `text`, `csv`           | `COPY ... TO` writes the column names as the first line. `COPY ... FROM` skips the first line, and with `MATCH` also checks the names in it; see [Header Line](#header-line). Without `HEADER`, `COPY ... TO` in the `csv` format writes no header, as in PostgreSQL. | `false`                                                            |
+| `DELIMITER`, `DELIM`, `SEP`           | `text`, `csv`           | One to four bytes between two values of a row, where `'\t'` stands for a tab; see [Delimiter](#delimiter).                                                                                                                                                            | a tab in `text`, `,` in `csv`                                      |
+| `NULL`, `NULLSTR`                     | `text`, `csv`           | The string that stands for `NULL`. `COPY ... FROM` also takes a list of strings, as `NULL ['NA', '-']`; see [`NULL` Values](#null-values).                                                                                                                            | `\N` in `text`, an unquoted empty value in `csv`                   |
+| `DEFAULT`                             | `text`, `csv`           | `COPY ... FROM` only: the string that stands for the default value of its column; see [Default Values](#default-values).                                                                                                                                              | none                                                               |
+| `QUOTE`                               | `csv`                   | The one-byte character that quotes a value, or `''` for a file without quotes.                                                                                                                                                                                        | `"`                                                                |
+| `ESCAPE`                              | `csv`                   | The one-byte character before a `QUOTE` character inside a quoted value, or `''` for none.                                                                                                                                                                            | the `QUOTE` character                                              |
+| `COMMENT`                             | `text`, `csv`           | The one-byte character that starts a comment; see [Comments](#comments).                                                                                                                                                                                              | none                                                               |
+| `NEW_LINE`                            | `text`, `csv`           | The line break: `'\n'`, `'\r'` or `'\r\n'`. `COPY ... TO` takes any string.                                                                                                                                                                                           | `'\n'` in `COPY ... TO`, that of the first line in `COPY ... FROM` |
+| `FORCE_QUOTE`                         | `csv`                   | `COPY ... TO` only: a list of columns, or `*` for all, whose values other than `NULL` are always quoted.                                                                                                                                                              | none                                                               |
+| `FORCE_NOT_NULL`                      | `csv`                   | `COPY ... FROM` only: a list of columns, or `*` for all, whose values are never `NULL`: a value that matches the `NULL` string is read as that string.                                                                                                                | none                                                               |
+| `FORCE_NULL`                          | `csv`                   | `COPY ... FROM` only: a list of columns, or `*` for all, in which a value that matches the `NULL` string is `NULL` even when it is quoted.                                                                                                                            | none                                                               |
+| `DATE_FORMAT`, `DATEFORMAT`           | `text`, `csv`           | The [format](../functions/date-formatting.md) of dates.                                                                                                                                                                                                               | ISO 8601                                                           |
+| `TIMESTAMP_FORMAT`, `TIMESTAMPFORMAT` | `text`, `csv`           | The [format](../functions/date-formatting.md) of timestamps.                                                                                                                                                                                                          | ISO 8601                                                           |
+| `ON_ERROR`                            | `text`, `csv`           | `COPY ... FROM` only: `stop` fails the `COPY` at a value that does not convert to its column's type, `ignore` skips the row; see [Errors in the Data](#errors-in-the-data).                                                                                           | `stop`                                                             |
+| `IGNORE_ERRORS`                       | `text`, `csv`           | `COPY ... FROM` only: skips every row with an error, also one with too few or too many values.                                                                                                                                                                        | `false`                                                            |
+| `REJECT_LIMIT`                        | `text`, `csv`           | `COPY ... FROM` with `ON_ERROR ignore` or `IGNORE_ERRORS` only: the number of skipped rows above which the `COPY` fails.                                                                                                                                              | none                                                               |
+| `LOG_VERBOSITY`                       | `text`, `csv`, `binary` | The notices about skipped rows: `default` reports how many rows were skipped, `verbose` also reports each of them, `silent` reports nothing.                                                                                                                          | `default`                                                          |
+| `ENCODING`                            | `text`, `csv`           | The character encoding of the data; see [Encoding](#encoding).                                                                                                                                                                                                        | `UTF8`                                                             |
+| `RENDERING`                           | `text`, `csv`           | The text form of the values: `postgres` reads and writes them with PostgreSQL's input and output functions, `duckdb` with DuckDB's casts from and to `VARCHAR` (a list is `[1, 2]` instead of `{1,2}`, a boolean `true` instead of `t`); see [Rendering](#rendering). | `postgres`; `duckdb` in `COPY ... FROM` of a CSV file without `FORMAT`|
+| `COMPRESSION`                         | `text`, `csv`           | `none`, `gzip` or `zstd`.                                                                                                                                                                                                                                             | from the file name                                                 |
+| `COMPRESSION_LEVEL`                   | `text`, `csv`, `binary` | `COPY ... TO` only: the level of a `gzip` file, from 0 to 9, or of a `zstd` file, from -131072 to 22. A lower level compresses faster, a higher one smaller.                                                                                                          | `6` for `gzip`, `3` for `zstd`                                     |
+| `PREFIX`, `SUFFIX`                    | `text`, `csv`           | `COPY ... TO` only: text before the first row and after the last one. They are given together, without `HEADER`.                                                                                                                                                      | none                                                               |
+| `FREEZE`                              | `text`, `csv`, `binary` | `COPY ... FROM` only: accepted, and has no effect.                                                                                                                                                                                                                    | `false`                                                            |
+
+`COPY ... FROM` in the `text` and `csv` formats also takes these options, which are parameters of [`read_csv`](../../../data/formats/csv.md#parameters) too:
+
+| Name                            | Formats       | Description                                                                                                                                                        | Default                                                             |
+| :------------------------------ | :------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------ |
+| `AUTO_DETECT`                   | `text`, `csv` | Detects the delimiter, the header and comments, and in the `csv` format the quotes, as far as the statement does not give them.                                    | `true` for a CSV file without `FORMAT`, else `false`                |
+| `SAMPLE_SIZE`                   | `text`, `csv` | How many lines `AUTO_DETECT` samples, `-1` for all.                                                                                                                | 20480                                                               |
+| `SKIP`                          | `text`, `csv` | How many lines to skip at the start of each file, before the header.                                                                                               | 0                                                                   |
+| `NULL_PADDING`                  | `text`, `csv` | Fills the missing values at the end of a short line with `NULL`.                                                                                                   | `false`                                                             |
+| `STRICT_MODE`                   | `text`, `csv` | With `false`, reads files that break the format as far as possible: a line with too many values keeps those that fit.                                              | `true`                                                              |
+| `QUOTING`                       | `csv`         | `postgres` takes a quote character anywhere in a value and an empty line as a row; `duckdb` takes quotes only around a whole value and skips empty lines.          | `postgres`; `duckdb` with `AUTO_DETECT true` or `STRICT_MODE false` |
+| `ALLOW_QUOTED_NULLS`            | `csv`         | Does what `FORCE_NULL *` does.                                                                                                                                     | `false`                                                             |
+| `DECIMAL_SEPARATOR`             | `text`, `csv` | The character between the integer and the fraction of a number, `.` or `,`.                                                                                        | `.`                                                                 |
+| `THOUSANDS`                     | `text`, `csv` | The character that groups thousands in numbers.                                                                                                                    | none                                                                |
+| `UTF8_VALIDATION`               | `text`, `csv` | What happens to a text value that is not valid UTF-8: `strict` fails, `replace` puts `?` in place of each invalid byte sequence, `ignore` drops the invalid bytes. | `strict`                                                            |
+| `MAX_LINE_SIZE`                 | `text`, `csv` | The longest line allowed, in bytes.                                                                                                                                | none; 2000000 with `QUOTING duckdb`                                 |
+| `STORE_REJECTS`                 | `text`, `csv` | Skips the rows with errors and records them in the [rejects tables](../../../data/formats/csv-detection-and-errors.md#retrieving-faulty-csv-lines).                | `false`                                                             |
+| `REJECTS_TABLE`, `REJECTS_SCAN` | `text`, `csv` | The names of the rejects tables; giving one of them stores the rejects.                                                                                            | `reject_errors`, `reject_scans`                                     |
+| `REJECTS_LIMIT`                 | `text`, `csv` | The most errors per file to record, `0` for all.                                                                                                                   | 0                                                                   |
+| `REJECTS_LINE_SIZE_LIMIT`       | `text`, `csv` | How many bytes of a line to record, `0` for all.                                                                                                                   | 10000                                                               |
+| `BUFFER_SIZE`                   | `text`, `csv` | The size of the buffers that hold the file while it is read, in bytes.                                                                                             | `16 * MAX_LINE_SIZE`                                                |
+| `PARALLEL`                      | `text`, `csv` | Reads one file with several threads where possible.                                                                                                                | `true`                                                              |
+
+With `SKIP`, `COMMENT` and `HEADER MATCH`, a file that starts with a title and holds comments loads as it is. Given a file `stations.csv`:
+
+```text
+Stations of the city
+id,name
+1,"Harbour, north"
+# closed since May
+2,Airport
+```
+
+<SqlLogicTest id="reference/sql/statements/copy/csv_skip_comment" />
 
 Each option that takes a column list, as `FORCE_NULL (body)`, fails the `COPY` when it names a column the `COPY` does not have. An option given in the wrong direction fails the `COPY` too, as in `COPY FORCE_QUOTE cannot be used with COPY FROM`.
 
@@ -330,13 +376,19 @@ Each option that takes a column list, as `FORCE_NULL (body)`, fails the `COPY` w
 
 ### Delimiter
 
-In the `text` format `DELIMITER` is one character other than a backslash, a period, a lowercase letter, a digit, a newline or a carriage return, and it must not appear in the `NULL` string. `COPY ... TO` writes a backslash before every character of a value that equals the delimiter, whatever the column's type, so the file reads back with the same `DELIMITER`.
+`DELIMITER` has one to four bytes, such as `'||'`, and none of them is a newline or a carriage return.
 
-In the `csv` format `DELIMITER` and `QUOTE` must differ, and neither may appear in the `NULL` string. `COPY ... TO` quotes a value that holds the delimiter, the quote character or a line break, and an empty string, which would otherwise read back as `NULL`.
+In the `text` format it doesn't start with a period, a lowercase letter or a digit, holds no backslash, and must not appear in the `NULL` string. `COPY ... TO` writes a backslash before every character of a value that equals the first one of the delimiter, whatever the column's type, so the file reads back with the same `DELIMITER`.
+
+In the `csv` format `DELIMITER` must not hold the `QUOTE` character, and neither may appear in the `NULL` string. `COPY ... TO` quotes a value that holds the first character of the delimiter, the quote character or a line break, and an empty string, which would otherwise read back as `NULL`.
+
+### Comments
+
+With `COMMENT`, `COPY ... FROM` skips a line that begins with that character, after optional spaces. On any other line it drops the text from the character to the end of the line. The character has no such meaning inside quotes in the `csv` format, or after a backslash in the `text` format, so `COPY ... TO` with the same `COMMENT` quotes a value that holds it, or writes a backslash before it. It must differ from the delimiter and the quote character, and must not appear in the `NULL` string.
 
 ### `NULL` Values
 
-In the `text` format `\N` stands for `NULL`. In the `csv` format an unquoted empty value is `NULL`, and a quoted empty value `""` is an empty string. The `NULL` option names another string. In the `csv` format a quoted value never matches that string, except in the columns listed in `FORCE_NULL`, and no value matches it in the columns listed in `FORCE_NOT_NULL`. Given a file `notes.csv`:
+In the `text` format `\N` stands for `NULL`. In the `csv` format an unquoted empty value is `NULL`, and a quoted empty value `""` is an empty string. The `NULL` option names another string, and `COPY ... FROM` takes a list of them, as `NULL ['', 'NA']`. In the `csv` format a quoted value never matches that string, except in the columns listed in `FORCE_NULL`, and no value matches it in the columns listed in `FORCE_NOT_NULL`. Given a file `notes.csv`:
 
 ```text
 1,,
@@ -376,7 +428,7 @@ Without `ENCODING`, `COPY ... FROM` reads UTF-8 and fails at a byte sequence tha
 
 ### Rendering
 
-`RENDERING` picks the text form of the values. With `postgres`, the default, `COPY` reads and writes them as PostgreSQL does: an array is `{1,2}`, a boolean `t` or `f`. With `duckdb` it reads and writes them as DuckDB's casts from and to `VARCHAR` do: a list is `[1, 2]`, a boolean `true` or `false`. The quoting, escaping and `NULL` string stay those of the format:
+`RENDERING` picks the text form of the values. With `postgres`, the default of a statement that names the format, `COPY` reads and writes them as PostgreSQL does: an array is `{1,2}`, a boolean `t` or `f`. With `duckdb` it reads and writes them as DuckDB's casts from and to `VARCHAR` do: a list is `[1, 2]`, a boolean `true` or `false`; it also reads PostgreSQL's form of them, and is the default when `COPY ... FROM` reads a CSV file without `FORMAT`. The quoting, escaping and `NULL` string stay those of the format:
 
 <SqlLogicTest id="reference/sql/statements/copy/rendering" />
 
@@ -388,7 +440,7 @@ The `COPY FROM DATABASE ... TO` statement copies the entire content from one dat
 
 Copied objects keep their owners, and a sequence owned by a column, such as the one behind a `SERIAL` column, stays owned by that column in the copy. In a temporary database the copied objects belong to the role that runs the statement.
 
-An index over a [view of files](../../../search/files-and-data-lakes.md) is filled from the files, also with `SCHEMA`, and with the rights of the view's owner in the copy: the statement fails, and copies nothing, when that owner may not [read them](../../../operate/security/privileges.md#server-files-and-urls).
+An index over a view is filled with the rows that the view returns in the copy. With `SCHEMA`, one over copied tables is therefore empty, and one over a [view of files](../../../search/files-and-data-lakes.md) is not. The view is read with the rights of its owner in the copy: the statement fails, and copies nothing, when that owner may not [read the files](../../../operate/security/privileges.md#server-files-and-urls), or when the view fails on one of its rows.
 
 The copy uses its own objects: a view, function, default or domain that used a table, function or sequence of the source uses the copied one, however its name was written. A macro, and a function whose body is a string, are copied as they were written, so a name with a database in it still means that database. An object that uses a third database keeps using it. The statement fails, and copies nothing, when the target can't use what an object needs, such as an attached database of the session.
 
@@ -406,19 +458,6 @@ To only copy the **schema** of `db1` to `db2` but omit copying the data, add `SC
 
 ## Format-Specific Options
 
-### CSV Options
-
-Besides the [`text`, `csv` and `binary` options](#text-csv-and-binary-options), `COPY ... TO` in the `csv` format takes these options.
-
-| Name              | Description                                                                                                                                               | Type      | Default |
-| :---------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------- | :------ |
-| `DATEFORMAT`      | Specifies the date format to use when writing dates. See [Date Format](../functions/date-formatting.md).                                                    | `VARCHAR` | (empty) |
-| `PREFIX`          | Prefixes the CSV file with a specified string. This option must be used in conjunction with `SUFFIX` and requires `HEADER` to be set to `false`.          | `VARCHAR` | (empty) |
-| `SUFFIX`          | Appends a specified string as a suffix to the CSV file. This option must be used in conjunction with `PREFIX` and requires `HEADER` to be set to `false`. | `VARCHAR` | (empty) |
-| `TIMESTAMPFORMAT` | Specifies the date format to use when writing timestamps. See [Date Format](../functions/date-formatting.md).                                               | `VARCHAR` | (empty) |
-
-`COPY ... FROM` in the `csv` format with an option that only the [`read_csv` function](../../../data/formats/csv.md#parameters) has, such as `AUTO_DETECT` or `DATEFORMAT`, reads the file with the options of `read_csv` instead.
-
 ### Parquet Options
 
 The below options are applicable when writing Parquet files.
@@ -432,6 +471,8 @@ The below options are applicable when writing Parquet files.
 | `ROW_GROUP_SIZE`       | The target size, i.e., number of rows, of each row group.                                                                                                                                                                                                                                                                                                                                                | `BIGINT`  | 122880                                                          |
 | `ROW_GROUPS_PER_FILE`  | Create a new Parquet file if the current one has a specified number of row groups. Each file holds at most that many row groups, also while several threads write. | `BIGINT`  | (empty)                                                         |
 | `PARQUET_VERSION`      | The Parquet version to use (`V1`, `V2`).                                                                                                                                                                                                                                                                                                                                                                 | `VARCHAR` | `V1`                                                            |
+
+`BATCH_SIZE`, `BATCH_SIZE_BYTES` and `BATCHES_PER_FILE` are other names of `ROW_GROUP_SIZE`, `ROW_GROUP_SIZE_BYTES` and `ROW_GROUPS_PER_FILE`.
 
 Some examples of `FIELD_IDS` are as follows.
 

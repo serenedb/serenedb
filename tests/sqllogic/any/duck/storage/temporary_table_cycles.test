@@ -1,0 +1,44 @@
+control substitution on
+
+statement ok
+CREATE TEMP TABLE chunks(i INTEGER, s VARCHAR);
+
+loop batch 0 16
+
+statement ok
+INSERT INTO chunks SELECT i + 1024 * ${batch}, concat('thisisalongstring', i) FROM range(1024) t(i);
+
+endloop
+
+loop iteration 0 4
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TEMP TABLE copy_of_chunks(i INTEGER, s VARCHAR);
+
+statement ok
+INSERT INTO copy_of_chunks SELECT * FROM chunks;
+
+query
+SELECT count(*) AS rows_, count(DISTINCT i) AS unique_rows, count(DISTINCT s) AS labels,
+       sum(i) AS total FROM copy_of_chunks;
+----
+rows_	unique_rows	labels	total
+16384	16384	1024	134209536
+
+statement ok
+ROLLBACK;
+
+endloop
+
+statement ok
+CREATE TEMP TABLE copy_of_chunks AS SELECT * FROM chunks;
+
+query
+SELECT i, s FROM copy_of_chunks WHERE i IN (0, 16383) ORDER BY i;
+----
+i	s
+0	thisisalongstring0
+16383	thisisalongstring1023

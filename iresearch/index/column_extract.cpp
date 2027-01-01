@@ -56,18 +56,6 @@ duckdb::Vector& GatherScratch(
   return scratch;
 }
 
-void SetAllNull(duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n) {
-  auto& validity = duckdb::FlatVector::ValidityMutable(out_vec);
-  if (at == 0) {
-    validity.SetAllInvalid(n);
-    return;
-  }
-  validity.EnsureWritable();
-  for (duckdb::idx_t i = 0; i < n; ++i) {
-    validity.SetInvalidUnsafe(at + i);
-  }
-}
-
 }  // namespace
 
 const irs::ColumnReader* DirectExtractLeaf(
@@ -191,7 +179,7 @@ void ExtractBinding::ExtractPath(const Rows& rows, duckdb::Vector& out_vec,
   }
   switch (_extract_kind) {
     case ExtractKind::AllNull:
-      SetAllNull(out_vec, at, n);
+      duckdb::FlatVector::ValidityMutable(out_vec).SetInvalidRange(at, at + n);
       return;
     case ExtractKind::Variant:
       VariantExtract(rows, out_vec, at, contiguous, entire);

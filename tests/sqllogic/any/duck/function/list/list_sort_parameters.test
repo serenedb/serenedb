@@ -1,0 +1,32 @@
+statement ok
+PREPARE sort_items AS
+SELECT list_sort($1, 'ASC', 'NULLS LAST') AS ordered,
+       list_grade_up($1, 'ASC', 'NULLS LAST') AS positions;
+
+query
+EXECUTE sort_items([3, NULL, 1, 2]);
+----
+ordered	positions
+{1,2,3,NULL}	{3,4,1,2}
+
+query
+EXECUTE sort_items(['z', 'a', 'd']);
+----
+ordered	positions
+{a,d,z}	{2,3,1}
+
+query
+EXECUTE sort_items(NULL);
+----
+ordered	positions
+NULL	NULL
+
+statement ok
+SET SESSION default_order = 'DESC';
+
+query
+SELECT list_sort([3, NULL, 1, 2], 'DEFAULT', 'NULLS LAST') AS normal,
+       list_reverse_sort([3, NULL, 1, 2], 'NULLS LAST') AS reversed;
+----
+normal	reversed
+{3,2,1,NULL}	{1,2,3,NULL}

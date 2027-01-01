@@ -1,0 +1,72 @@
+statement ok
+CREATE TABLE laners(hero TEXT, lane INT);
+
+statement count 4
+INSERT INTO laners VALUES ('pudge', 1), ('chinchopa', 2), ('riki', 3), ('sniper', 1);
+
+statement ok
+CREATE TABLE last_hits(lane INT, gold INT);
+
+statement count 4
+INSERT INTO last_hits VALUES (1, 21), (1, 42), (2, 11), (2, NULL);
+
+statement ok
+CREATE TABLE bounties(gold INT);
+
+statement count 2
+INSERT INTO bounties VALUES (42), (322);
+
+query
+SELECT p.hero,
+       (SELECT best.gold FROM (SELECT max(h.gold) AS gold FROM last_hits h WHERE h.lane = p.lane) best
+        SEMI JOIN bounties b USING (gold)) AS claimed,
+       (SELECT best.gold FROM (SELECT max(h.gold) AS gold FROM last_hits h WHERE h.lane = p.lane) best
+        ANTI JOIN bounties b USING (gold)) AS denied
+FROM laners p ORDER BY p.hero;
+----
+hero	claimed	denied
+chinchopa	NULL	11
+pudge	42	NULL
+riki	NULL	NULL
+sniper	42	NULL
+
+query
+SELECT p.hero,
+       (SELECT b.gold FROM bounties b SEMI JOIN
+        (SELECT max(h.gold) AS gold FROM last_hits h WHERE h.lane = p.lane) best USING (gold)) AS claimed,
+       (SELECT min(b.gold) FROM bounties b ANTI JOIN
+        (SELECT max(h.gold) AS gold FROM last_hits h WHERE h.lane = p.lane) best USING (gold)) AS cheapest_unclaimed
+FROM laners p ORDER BY p.hero;
+----
+hero	claimed	cheapest_unclaimed
+chinchopa	NULL	42
+pudge	42	322
+riki	NULL	42
+sniper	42	322
+
+query
+SELECT p.hero, (SELECT max(reward) FROM (VALUES
+    ((SELECT min(gold) FROM last_hits h WHERE h.lane = p.lane)),
+    ((SELECT max(gold) FROM last_hits h WHERE h.lane = p.lane))
+) v(reward)) AS best
+FROM laners p ORDER BY p.hero;
+----
+hero	best
+chinchopa	11
+pudge	42
+riki	NULL
+sniper	42
+
+query
+SELECT p.hero, spare.gold
+FROM laners p LEFT JOIN LATERAL (
+    SELECT h.gold FROM last_hits h WHERE h.lane = p.lane AND h.gold IS NOT NULL
+    ORDER BY h.gold DESC OFFSET 1
+) spare ON true
+ORDER BY p.hero;
+----
+hero	gold
+chinchopa	NULL
+pudge	21
+riki	NULL
+sniper	21

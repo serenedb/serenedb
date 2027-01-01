@@ -25,8 +25,10 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/types/cast.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -40,22 +42,14 @@ std::optional<uint32_t> ParseLsnPart(std::string_view digits) {
   if (digits.empty() || digits.size() > kLsnPartDigits) {
     return std::nullopt;
   }
-  uint32_t value = 0;
-  const auto* end = digits.data() + digits.size();
-  const auto [ptr, ec] = fast_float::from_chars(digits.data(), end, value, 16);
-  if (ec != std::errc{} || ptr != end) {
-    return std::nullopt;
-  }
-  return value;
+  return ParseNumber<uint32_t>(digits, 16);
 }
 
 std::optional<irs::pg::SqlErrorData> TryParseLsn(std::string_view text,
                                                  uint64_t& lsn) {
   const auto parsed = ParseLsn(text);
   if (!parsed) {
-    return SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("invalid input syntax for type pg_lsn: \"", text, "\""));
+    return InvalidSyntax("pg_lsn", text);
   }
   lsn = *parsed;
   return std::nullopt;
@@ -128,6 +122,14 @@ std::optional<uint64_t> ParseLsn(std::string_view text) {
     return std::nullopt;
   }
   return (static_cast<uint64_t>(*high) << 32) | *low;
+}
+
+uint64_t RequireLsn(std::string_view text) {
+  const auto lsn = ParseLsn(text);
+  if (!lsn) {
+    irs::ThrowSqlError(InvalidSyntax("pg_lsn", text));
+  }
+  return *lsn;
 }
 
 size_t WriteLsn(uint64_t lsn, char* buffer) {

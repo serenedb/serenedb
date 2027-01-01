@@ -1,0 +1,112 @@
+# PREPARE reports a name that doesn't exist, also after a call whose result depends on a parameter's value
+statement ok
+CREATE TABLE pnm_prices (id INT, price NUMERIC(10,3));
+
+statement ok
+INSERT INTO pnm_prices VALUES (1, 2.555);
+
+statement error (42703)
+PREPARE pnm AS SELECT round(price, $1) AS r, no_such_col FROM pnm_prices;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT round(price, $1) AS r, pnm_prices.no_such_col FROM pnm_prices;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT round(price, $1) AS r FROM pnm_prices ORDER BY no_such_col;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT round(price, $1) AS r FROM pnm_prices WHERE no_such_col > 1;
+
+
+statement error (42P01)
+PREPARE pnm AS SELECT round(price, $1) AS r, other.id FROM pnm_prices;
+
+
+statement error (42P01)
+PREPARE pnm AS SELECT round(price, $1) AS r FROM pnm_prices UNION ALL SELECT 1 FROM no_such_table;
+
+
+statement error (42883)
+PREPARE pnm AS SELECT round(price, $1) AS r, no_such_function(1) FROM pnm_prices;
+
+
+statement error (42704)
+PREPARE pnm AS SELECT round(price, $1) AS r, 1::no_such_type FROM pnm_prices;
+
+
+statement error (42703)
+PREPARE pnm AS UPDATE pnm_prices SET price = round(price, $1), no_such_col = 1;
+
+
+statement error (42703)
+PREPARE pnm AS UPDATE pnm_prices SET price = round(price, $1) RETURNING no_such_col;
+
+
+# also after a parameter that has no type yet, wherever it stands
+statement error (42703)
+PREPARE pnm AS SELECT $1, no_such_col FROM pnm_prices;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT coalesce($1, $2), no_such_col FROM pnm_prices;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT abs($1), no_such_col FROM pnm_prices;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT id FROM pnm_prices WHERE id = $1 + 1 ORDER BY no_such_col;
+
+
+statement error (42P01)
+PREPARE pnm AS SELECT $1 UNION ALL SELECT id FROM no_such_table;
+
+
+statement error (42P01)
+PREPARE pnm AS SELECT * FROM (SELECT $1 AS x) s, no_such_table;
+
+
+statement error (42P01)
+PREPARE pnm AS WITH c AS (SELECT $1 AS x) SELECT * FROM c, no_such_table;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT * FROM (SELECT $1 AS x) s WHERE no_such_col = 1;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT (SELECT $1), no_such_col FROM pnm_prices;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT $1 AS x FROM pnm_prices ORDER BY no_such_col;
+
+
+statement error (42703)
+PREPARE pnm AS INSERT INTO pnm_prices (id) SELECT $1 RETURNING no_such_col;
+
+
+statement error (42703)
+PREPARE pnm AS VALUES ($1), ((SELECT no_such_col FROM pnm_prices));
+
+
+statement error (42883)
+PREPARE pnm AS SELECT no_such_function(x) FROM (SELECT $1 AS x) s;
+
+
+statement error (42703)
+SELECT v.no_such_col FROM (VALUES (1), (2)) v(a);
+
+
+statement ok
+PREPARE pnm AS SELECT round(price, $1) AS r, id FROM pnm_prices;
+
+query
+EXECUTE pnm(2);
+----
+r	id
+2.56	1

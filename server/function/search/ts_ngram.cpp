@@ -34,13 +34,8 @@ void FromNGram(BoolTarget filter, const FilterContext& ctx,
                const duckdb::BoundFunctionExpression& func) {
   static constexpr std::string_view kSyntaxHint =
     "Example: ts_ngram('hello', 0.7). Threshold is 0.0-1.0 (default 0.7).";
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ts_ngram field is not VARCHAR"),
-                    ERR_HINT(kSyntaxHint));
-  }
-  SDB_ASSERT(func.GetChildren().size() >= 1 && func.GetChildren().size() <= 2);
+  RequireText(column_info, {"ts_ngram", kSyntaxHint});
+  SDB_ASSERT(!func.GetChildren().empty() && func.GetChildren().size() <= 2);
 
   std::string target;
   GetVarcharArg(*func.GetChildren()[0], target, {"ts_ngram text", kSyntaxHint});

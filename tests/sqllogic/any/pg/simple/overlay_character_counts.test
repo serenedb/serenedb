@@ -1,0 +1,73 @@
+statement ok
+CREATE TABLE edits(id int, original text, replacement text, pos int, n int)
+
+statement ok
+INSERT INTO edits VALUES
+    (1, 'aé文😀b', 'Ω', 2, NULL),
+    (2, 'aé文😀b', 'Ω', 2, 0),
+    (3, 'aé文😀b', 'Ω', 2, 3),
+    (4, 'aé文😀b', '🦆é', 3, 1),
+    (5, 'aé文😀b', '', 3, 20),
+    (6, 'aé文😀b', '🐾', 9, 1),
+    (7, 'aé文😀b', '漢字', 1, 5),
+    (8, 'aé文😀b', '漢字', NULL, 3),
+    (9, '', 'β😀', 1, 0),
+    (10, '😀', NULL, 1, 1),
+    (11, NULL, '😀', 1, 1),
+    (12, 'a' || chr(769) || 'b', 'é', 2, 1),
+    (13, repeat('Ω', 9) || '𐍈z', '界', 10, 1)
+
+query
+SELECT id, overlay(original PLACING replacement FROM pos FOR n) AS counted,
+       overlay(original PLACING replacement FROM pos) AS implicit_length
+FROM edits ORDER BY id
+----
+id	counted	implicit_length
+1	NULL	aΩ文😀b
+2	aΩé文😀b	aΩ文😀b
+3	aΩb	aΩ文😀b
+4	aé🦆é😀b	aé🦆éb
+5	aé	aé文😀b
+6	aé文😀b🐾	aé文😀b🐾
+7	漢字	漢字文😀b
+8	NULL	NULL
+9	β😀	β😀
+10	NULL	NULL
+11	NULL	NULL
+12	aéb	aéb
+13	ΩΩΩΩΩΩΩΩΩ界z	ΩΩΩΩΩΩΩΩΩ界z
+
+query
+SELECT id, length(substring(original FROM pos FOR n)) AS removed_chars,
+       left(original, pos - 1) || replacement || substring(original FROM pos + n) AS rebuilt
+FROM edits
+WHERE overlay(original PLACING replacement FROM pos FOR n) IS NOT NULL
+ORDER BY id
+----
+id	removed_chars	rebuilt
+2	0	aΩé文😀b
+3	3	aΩb
+4	1	aé🦆é😀b
+5	3	aé
+6	0	aé文😀b🐾
+7	5	漢字
+9	0	β😀
+12	1	aéb
+13	1	ΩΩΩΩΩΩΩΩΩ界z
+
+query
+WITH strings AS (
+    SELECT i % 4 AS g, repeat('界ß', i % 24 + 1) AS s,
+           CASE WHEN i % 3 <> 0 THEN i % 5 END AS n
+    FROM generate_series(1, 4097) AS t(i)
+)
+SELECT g, count(*) AS rows_seen, count(overlay(s PLACING '😀' FROM 2 FOR n)) AS present,
+       sum(length(overlay(s PLACING '😀' FROM 2 FOR n))) AS chars,
+       sum(octet_length(overlay(s PLACING '😀' FROM 2 FOR n))) AS bytes
+FROM strings GROUP BY g ORDER BY g
+----
+g	rows_seen	present	chars	bytes
+0	1024	683	17057	43804
+1	1025	684	13032	33760
+2	1024	683	17055	43798
+3	1024	682	21119	53957

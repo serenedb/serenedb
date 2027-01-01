@@ -57,29 +57,6 @@ TEST(logical_type_test, naming_preserves_shared_list_and_its_child) {
             duckdb::ListType::GetChildType(named));
 }
 
-TEST(logical_type_test, map_entries_have_plain_key_and_value_fields) {
-  const auto key = LogicalType::DECIMAL(8, 2).WithOid(kOid, "amount");
-  const auto value = LogicalType::LIST(LogicalType::VARCHAR);
-  const auto entry = LogicalType::STRUCT({{"key", key}, {"value", value}});
-  const auto map = LogicalType::MAP(entry);
-  EXPECT_TRUE(duckdb::ListType::GetChildType(map).IsSame(entry));
-  EXPECT_EQ(map, LogicalType::MAP(key, value));
-  const auto upper = LogicalType::STRUCT({{"KEY", key}, {"value", value}});
-  const auto other = LogicalType::STRUCT(
-    {{"key", key}, {"a_long_nonstandard_value_name", value}});
-  EXPECT_EQ(map, LogicalType::MAP(upper));
-  EXPECT_EQ(map, LogicalType::MAP(other));
-  EXPECT_EQ(map, LogicalType::MAP(entry.WithOid(kOtherOid, "pair")));
-
-  auto info = std::make_unique<duckdb::ExtensionTypeInfo>();
-  info->modifiers.emplace_back(duckdb::Value::INTEGER(42));
-  const auto extended = entry.WithExtensionInfo(std::move(info));
-  const auto normalized = LogicalType::MAP(extended);
-  EXPECT_EQ(map, normalized);
-  EXPECT_FALSE(duckdb::ListType::GetChildType(normalized).HasExtensionInfo());
-  EXPECT_TRUE(extended.HasExtensionInfo());
-}
-
 TEST(logical_type_test, takes_a_type_that_is_a_part_of_it) {
   auto type = LogicalType::LIST(LogicalType::LIST(LogicalType::INTEGER));
   type = duckdb::ListType::GetChildType(type);

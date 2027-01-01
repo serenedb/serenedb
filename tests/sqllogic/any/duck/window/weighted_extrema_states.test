@@ -1,0 +1,42 @@
+query
+WITH batches AS (
+    SELECT seq, batch, copies, min(v) EXPORT_STATE AS lo, max(v) EXPORT_STATE AS hi
+    FROM (VALUES (1, 1, 2, [1, NULL]), (1, 1, 2, [1, 8]), (2, 1, 3, [0]),
+                 (3, 2, 0, [-1]), (4, 2, 1, [1, 8, 3]),
+                 (5, 3, 2, [2]), (6, 3, NULL, [9]), (7, 4, 5, NULL)) AS t(seq, batch, copies, v)
+    GROUP BY seq, batch, copies
+)
+SELECT seq, finalize(combine_aggr(lo, copies) OVER w) AS smallest,
+       finalize(combine_aggr(hi, copies) OVER w) AS largest
+FROM batches
+WINDOW w AS (ORDER BY batch GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW EXCLUDE TIES)
+ORDER BY seq;
+----
+seq	smallest	largest
+1	{1,8}	{1,NULL}
+2	{0}	{0}
+3	{0}	{1,NULL}
+4	{0}	{1,NULL}
+5	{1,8,3}	{2}
+6	{1,8,3}	{1,8,3}
+7	{2}	{2}
+
+query
+WITH batches AS (
+    SELECT seq, copies, min(label) EXPORT_STATE AS lo, max(label) EXPORT_STATE AS hi
+    FROM (VALUES (1, 4, 'one longer string'), (2, 0, 'zzz'), (3, 2, 'one longer string!'),
+                 (4, NULL, 'aaa'), (5, 1, NULL)) AS t(seq, copies, label)
+    GROUP BY seq, copies
+)
+SELECT seq, finalize(combine_aggr(lo, copies) OVER w) AS smallest,
+       finalize(combine_aggr(hi, copies) OVER w) AS largest
+FROM batches
+WINDOW w AS (ORDER BY seq ROWS BETWEEN CURRENT ROW AND 2 FOLLOWING)
+ORDER BY seq;
+----
+seq	smallest	largest
+1	one longer string	one longer string!
+2	one longer string!	one longer string!
+3	one longer string!	one longer string!
+4	NULL	NULL
+5	NULL	NULL

@@ -9,6 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -26,7 +29,7 @@ static void TemplatedStructSearch(const Vector& input_vector,
                                   const Vector& target, const idx_t count,
                                   Vector& result) {
   // If the return type is not a bool, return the position
-  const auto return_pos = std::is_same<RETURN_TYPE, int32_t>::value;
+  const auto return_pos = std::is_same_v<RETURN_TYPE, int32_t>;
 
   const auto& target_type = target.GetType();
 
@@ -50,7 +53,7 @@ static void TemplatedStructSearch(const Vector& input_vector,
       total_matches++;
     } else {
       member_data_ptrs.push_back(nullptr);
-      member_vectors.push_back(UnifiedVectorFormat());
+      member_vectors.emplace_back();
     }
   }
 
@@ -75,20 +78,12 @@ static void TemplatedStructSearch(const Vector& input_vector,
     const bool target_valid = target_format.validity.RowIsValid(target_row_idx);
 
     // We are finished if we are not looking for NULL, and the target is NULL.
-    const auto finished = !FIND_NULLS && !target_valid;
-    // We did not find the target (finished, or struct is empty).
-    if (finished) {
-      if (!target_valid || return_pos) {
-        result_data.WriteNull();
-      } else {
-        result_data.WriteValue(RETURN_TYPE(false));
-      }
+    if (!FIND_NULLS && !target_valid) {
+      result_data.WriteNull();
       continue;
     }
 
-    bool found = false;
-    RETURN_TYPE found_value{};
-
+    idx_t position = 0;
     for (idx_t member_idx = 0; member_idx < member_count; member_idx++) {
       auto& member_data_ptr = member_data_ptrs[member_idx];
       if (!member_data_ptr) {
@@ -105,24 +100,10 @@ static void TemplatedStructSearch(const Vector& input_vector,
                              target_data[target_row_idx]);
 
       if (is_null || both_valid_and_match) {
-        found = true;
-        if (return_pos) {
-          found_value = UnsafeNumericCast<int32_t>(member_idx + 1);
-        } else {
-          found_value = RETURN_TYPE(true);
-        }
+        position = member_idx + 1;
       }
     }
-
-    if (!found) {
-      if (return_pos) {
-        result_data.WriteNull();
-      } else {
-        result_data.WriteValue(RETURN_TYPE(false));
-      }
-    } else {
-      result_data.WriteValue(found_value);
-    }
+    WriteSearchResult(result_data, position);
   }
 }
 
@@ -157,61 +138,16 @@ static void StructSearchOp(const Vector& input_vector,
                            std::span<const Vector> members,
                            const Vector& target, const idx_t count,
                            Vector& result) {
-  const auto& target_type = target.GetType().InternalType();
-  switch (target_type) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return TemplatedStructSearch<int8_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INT16:
-      return TemplatedStructSearch<int16_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INT32:
-      return TemplatedStructSearch<int32_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INT64:
-      return TemplatedStructSearch<int64_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INT128:
-      return TemplatedStructSearch<hugeint_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT8:
-      return TemplatedStructSearch<uint8_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT16:
-      return TemplatedStructSearch<uint16_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT32:
-      return TemplatedStructSearch<uint32_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT64:
-      return TemplatedStructSearch<uint64_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT128:
-      return TemplatedStructSearch<uhugeint_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::FLOAT:
-      return TemplatedStructSearch<float, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::DOUBLE:
-      return TemplatedStructSearch<double, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::VARCHAR:
-      return TemplatedStructSearch<string_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INTERVAL:
-      return TemplatedStructSearch<interval_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::STRUCT:
-    case PhysicalType::LIST:
-    case PhysicalType::ARRAY:
-      return StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members,
-                                                     target, count, result);
-    default:
-      throw NotImplementedException(
-        "This function has not been implemented for logical type %s",
-        magic_enum::enum_name(target_type));
-  }
+  ResolveSearchedType(
+    target.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      TemplatedStructSearch<T, RETURN_TYPE, FIND_NULLS>(input_vector, members,
+                                                        target, count, result);
+    },
+    [&] {
+      StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members, target,
+                                              count, result);
+    });
 }
 
 template<typename RETURN_TYPE, bool FIND_NULLS = false>
@@ -239,7 +175,7 @@ static std::unique_ptr<FunctionData> StructContainsBind(
   D_ASSERT(bound_function.GetArguments().size() == 2);
   auto& child_type = arguments[0]->GetReturnType();
   if (child_type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   if (child_type.id() == LogicalTypeId::SQLNULL) {
@@ -258,8 +194,10 @@ static std::unique_ptr<FunctionData> StructContainsBind(
     return nullptr;
   }
   if (child_type.id() != LogicalTypeId::TUPLE) {
-    throw BinderException("%s can only be used on unnamed structs",
-                          bound_function.GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
+              " can only be used on unnamed structs"));
   }
   bound_function.GetArguments()[0] = child_type;
 
@@ -275,8 +213,8 @@ static std::unique_ptr<FunctionData> StructContainsBind(
   child_list_t<LogicalType> cast_children;
   for (idx_t i = 0; i < struct_children.size(); i++) {
     auto& child = struct_children[i];
-    cast_children.push_back(std::make_pair(
-      child.first, compatible_children[i] ? max_child_type : child.second));
+    cast_children.emplace_back(
+      child.first, compatible_children[i] ? max_child_type : child.second);
     if (compatible_children[i]) {
       bound_function.GetArguments()[1] = max_child_type;
     }

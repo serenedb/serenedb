@@ -27,8 +27,8 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupFilter(
     std::unique_ptr<LogicalOperator> child = std::move(op->children[0]);
     child = Rewrite(std::move(child));
     // moving filter's expressions
-    for (idx_t i = 0; i < op->expressions.size(); ++i) {
-      filters_expr_pullup.push_back(std::move(op->expressions[i]));
+    for (auto& expression : op->expressions) {
+      filters_expr_pullup.push_back(std::move(expression));
     }
     return child;
   }

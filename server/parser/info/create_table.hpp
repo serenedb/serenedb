@@ -20,9 +20,13 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -32,11 +36,23 @@
 #include "server/catalog/definition.hpp"
 #include "server/parser/constraint_check_mode.hpp"
 #include "server/parser/info/create.hpp"
+#include "server/parser/info/create_sequence.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node.hpp"
 
 namespace duckdb {
+
+struct ParsedIdentity {
+  using Kind = sdb::catalog::Column::Identity;
+
+  static std::string_view ToString(Kind kind);
+  std::string ToString() const;
+
+  Kind kind = Kind::ByDefault;
+  QualifiedName sequence;
+  SequenceOptions options;
+};
 
 struct ParsedColumn {
   bool IsGenerated() const noexcept {
@@ -49,6 +65,7 @@ struct ParsedColumn {
   Identifier name;
   LogicalType type;
   std::shared_ptr<const ParsedExpression> value;
+  std::optional<ParsedIdentity> identity;
   sdb::catalog::Column::Content content = sdb::catalog::Column::Content::Plain;
   bool serial = false;
   uint8_t compression_level = 0;
@@ -61,10 +78,6 @@ struct ParsedConstraint {
     Table,
     Alone,
   };
-
-  bool IsDeferred() const noexcept {
-    return check_mode == ConstraintCheckMode::DEFERRED;
-  }
 
   std::string ToString(Place place) const;
 
@@ -86,12 +99,40 @@ struct ParsedSortKey {
   OrderByNullType nulls = OrderByNullType::ORDER_DEFAULT;
 };
 
+struct LikeClause {
+  std::string ToString() const;
+
+  QualifiedName table;
+  size_t position = 0;
+  bool comments = false;
+  bool compression = false;
+  bool constraints = false;
+  bool defaults = false;
+  bool generated = false;
+  bool identity = false;
+  bool indexes = false;
+};
+
+using LikePart = bool LikeClause::*;
+
+inline constexpr std::array<std::pair<std::string_view, LikePart>, 7>
+  kLikeParts{{
+    {"COMMENTS", &LikeClause::comments},
+    {"COMPRESSION", &LikeClause::compression},
+    {"CONSTRAINTS", &LikeClause::constraints},
+    {"DEFAULTS", &LikeClause::defaults},
+    {"GENERATED", &LikeClause::generated},
+    {"IDENTITY", &LikeClause::identity},
+    {"INDEXES", &LikeClause::indexes},
+  }};
+
 struct CreateTableInfo final
   : CreateInfoOf<CreateTableInfo, sdb::catalog::Kind::Table> {
   std::string ToString() const final;
 
   std::vector<ParsedColumn> columns;
   std::vector<ParsedConstraint> constraints;
+  std::vector<LikeClause> likes;
   std::vector<ParsedSortKey> sort;
   std::vector<std::shared_ptr<const ParsedExpression>> partition;
   ParsedOptions options;

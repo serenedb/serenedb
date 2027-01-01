@@ -1,0 +1,146 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'Pudge'), (2, 'Chinchopa'), (3, 'Roshan')) t(id, hero))
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 3);
+
+statement count 1
+CREATE TABLE draft_plan AS SELECT * FROM iceberg_scan_plan('${__TEST_DIR__}/draft');
+
+statement ok
+SET VARIABLE draft = (SELECT t FROM draft_plan t);
+
+statement ok
+SET VARIABLE draft_metadata = (SELECT metadata::JSON FROM draft_plan);
+
+statement ok
+CREATE MACRO change_metadata(patch) AS [struct_update(getvariable('draft'),
+  metadata := json_merge_patch(getvariable('draft_metadata'), patch)::VARIANT)];
+
+foreach field location last-updated-ms
+
+statement error
+SELECT * FROM iceberg_scan_tasks(change_metadata('{"${field}":null}'));
+----
+db error: ERROR: iceberg_scan_tasks metadata requires location and last-updated-ms
+
+
+endloop
+
+statement error
+SELECT * FROM iceberg_scan_tasks(change_metadata('{"schemas":[{"type":"struct","fields":[]}]}'));
+----
+db error: ERROR: iceberg_scan_tasks metadata schema requires schema-id
+
+
+statement error
+SELECT * FROM iceberg_scan_tasks(change_metadata('{"partition-specs":[{"fields":[]}]}'));
+----
+db error: ERROR: iceberg_scan_tasks metadata partition spec requires spec-id
+
+
+statement error
+SELECT * FROM iceberg_scan_tasks([struct_update(getvariable('draft'), snapshot_id := -1::BIGINT)]);
+----
+db error: ERROR: Could not find snapshot with id -1
+
+
+statement error
+SELECT * FROM iceberg_scan_tasks([struct_update(getvariable('draft'), file_path := NULL::VARCHAR)]);
+----
+db error: ERROR: iceberg_scan_tasks input column 'file_path' cannot be NULL
+
+
+statement error
+SELECT * FROM iceberg_scan_tasks([struct_update(getvariable('draft'), record_count := -1::BIGINT)]);
+----
+db error: ERROR: iceberg_scan_tasks record_count cannot be negative
+
+
+statement ok
+SET VARIABLE no_columns = (SELECT list(t) FROM (SELECT * REPLACE (partition_constants AS "schema") FROM draft_plan) t);
+
+statement error
+SELECT * FROM iceberg_scan_tasks(getvariable('no_columns'));
+----
+db error: ERROR: iceberg_scan_tasks schema must contain at least one column
+
+
+statement ok
+COPY (SELECT 2 AS id) TO '${__TEST_DIR__}/bans.parquet' (FORMAT parquet, FIELD_IDS {id: 1});
+
+statement ok
+SET VARIABLE ban = (SELECT {
+  file_path: filename, file_format: 'PARQUET', content: 2, file_size_in_bytes: size::BIGINT,
+  record_count: 1::BIGINT, equality_ids: [1], referenced_data_file: NULL::VARCHAR,
+  content_offset: NULL::BIGINT, content_size_in_bytes: NULL::BIGINT
+} FROM read_blob('${__TEST_DIR__}/bans.parquet'));
+
+statement ok
+CREATE MACRO ban_hero(descriptor) AS [struct_update(getvariable('draft'), delete_files := [descriptor])];
+
+query
+SELECT id, hero FROM iceberg_scan_tasks(ban_hero(getvariable('ban'))) ORDER BY id;
+----
+id	hero
+1	Pudge
+3	Roshan
+
+statement error
+SELECT * FROM iceberg_scan_tasks(ban_hero(struct_update(getvariable('ban'), file_format := NULL::VARCHAR)));
+----
+db error: ERROR: iceberg_scan_tasks delete descriptor "file_format" cannot be NULL
+
+
+statement error
+SELECT * FROM iceberg_scan_tasks(ban_hero(nullif(getvariable('ban'), getvariable('ban'))));
+----
+db error: ERROR: iceberg_scan_tasks requires non-NULL delete descriptors of the scan-plan type
+
+
+statement error
+SELECT * FROM iceberg_scan_tasks(ban_hero(struct_update(getvariable('ban'), file_path := '')));
+----
+db error: ERROR: iceberg_scan_tasks delete file requires a path and nonnegative size and record count
+
+
+foreach field file_size_in_bytes record_count
+
+statement error
+SELECT * FROM iceberg_scan_tasks(ban_hero(struct_update(getvariable('ban'), ${field} := -1::BIGINT)));
+----
+db error: ERROR: iceberg_scan_tasks delete file requires a path and nonnegative size and record count
+
+
+endloop
+
+
+statement error
+SELECT * FROM iceberg_scan_tasks(ban_hero(struct_update(getvariable('ban'), file_format := 'GIF')));
+----
+db error: ERROR: File format 'GIF' not supported for deletes
+
+
+statement error
+SELECT * FROM iceberg_scan_tasks(ban_hero(struct_update(getvariable('ban'), equality_ids := []::INTEGER[])));
+----
+db error: ERROR: iceberg_scan_tasks equality delete requires equality_ids
+
+
+foreach id NULL 0 -1 1
+
+statement error
+SELECT * FROM iceberg_scan_tasks(ban_hero(struct_update(getvariable('ban'), equality_ids := [1, ${id}])));
+----
+db error: ERROR: iceberg_scan_tasks equality_ids must contain distinct positive field IDs
+
+
+endloop
+
+query
+SELECT id, hero FROM iceberg_scan_tasks([getvariable('draft')]) ORDER BY id;
+----
+id	hero
+1	Pudge
+2	Chinchopa
+3	Roshan

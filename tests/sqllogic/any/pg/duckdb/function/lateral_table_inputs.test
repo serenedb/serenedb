@@ -1,0 +1,36 @@
+statement ok
+CREATE TYPE lateral_input AS (outer_i BIGINT, "limit" BIGINT, label TEXT);
+
+query
+SELECT echoed.outer_i, echoed."limit" AS limit_value, echoed.label AS label_value
+FROM generate_series(0, 2) AS outer_rows(i)
+CROSS JOIN LATERAL json_populate_recordset(ROW(i, 1, 'fixed')::lateral_input, '[{}]') AS echoed
+ORDER BY echoed.outer_i;
+----
+outer_i	limit_value	label_value
+0	1	fixed
+1	1	fixed
+2	1	fixed
+
+query
+SELECT outer_rows.i, echoed.value, echoed.ordinality
+FROM generate_series(1, 3) AS outer_rows(i)
+CROSS JOIN LATERAL generate_series(1, outer_rows.i) WITH ORDINALITY AS echoed(value, ordinality)
+WHERE echoed.value >= 2
+ORDER BY outer_rows.i, echoed.value;
+----
+i	value	ordinality
+2	2	2
+3	2	2
+3	3	3
+
+query
+SELECT echoed.value, echoed.ordinality
+FROM generate_series(0, 0) AS outer_rows(i)
+CROSS JOIN LATERAL generate_series(1, 5 + outer_rows.i) WITH ORDINALITY AS echoed(value, ordinality)
+WHERE echoed.ordinality > 3
+ORDER BY echoed.ordinality;
+----
+value	ordinality
+4	4
+5	5

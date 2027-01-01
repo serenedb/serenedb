@@ -1,0 +1,157 @@
+# The name of a built-in type called with one argument is a cast.
+query
+SELECT float8(5) AS float8, int4('42') AS int4, text(42) AS text, cidr('10.0.0.0/8') AS cidr, int4(5.6) AS rounded, int8(true::int) AS int8, bpchar(5) AS bpchar, uuid('12345678-1234-1234-1234-123456789012') AS uuid, pg_catalog.float4('1.5') AS qualified;
+----
+float8	int4	text	cidr	rounded	int8	bpchar	uuid	qualified
+5	42	42	10.0.0.0/8	6	1	5	12345678-1234-1234-1234-123456789012	1.5
+
+
+query
+SELECT float8(5), int4('42'), text(DATE '2024-01-01');
+----
+float8	int4	text
+5	42	2024-01-01
+
+
+query
+SELECT pg_typeof(float8('1')) AS f8, pg_typeof(float4(1)) AS f4, pg_typeof(int2(1)) AS i2, pg_typeof(text(1)) AS t;
+----
+f8	f4	i2	t
+double precision	real	smallint	text
+
+
+query
+SELECT int4(NULL) IS NULL AS none, text(s::float8) AS text, float8(s) AS of_column FROM (VALUES ('2.5'), (NULL)) v(s) ORDER BY 3;
+----
+none	text	of_column
+t	2.5	2.5
+t	NULL	NULL
+
+
+statement error
+SELECT int4('x');
+----
+<REGEX>:.*["']x["'].*
+
+
+statement error
+SELECT int4(1, 2);
+----
+<REGEX>:.*function "?int4.* does not exist.*
+
+
+statement error
+SELECT float8(DISTINCT 5);
+----
+<REGEX>:.*float8.*
+
+
+statement error
+SELECT nosuchtype(5);
+----
+<REGEX>:.*function "?nosuchtype.* does not exist.*
+
+
+statement ok
+CREATE VIEW tcal AS SELECT int4(s) AS i, text(1) AS t FROM (VALUES ('7'), ('8')) v(s);
+
+
+query
+SELECT sum(i) AS sum, min(t) AS t FROM tcal;
+----
+sum	t
+15	1
+
+
+statement ok
+DROP VIEW tcal;
+
+
+# Stored expressions keep the cast: in a view, a default, a check and an index.
+statement ok
+CREATE VIEW tcal AS SELECT uuid('12345678-1234-1234-1234-123456789012') AS u, int4range('[1,5)') AS r, float8(int4('41') + 1) AS f;
+
+
+query
+SELECT u, r, f FROM tcal;
+----
+u	r	f
+12345678-1234-1234-1234-123456789012	[1,5)	42
+
+
+statement ok
+DROP VIEW tcal;
+
+
+statement ok
+CREATE TABLE tcal_t (s text, d int DEFAULT int4('5'), CHECK (int4(s) > 0));
+
+
+statement ok
+CREATE INDEX tcal_i ON tcal_t (int4(s));
+
+
+statement ok
+INSERT INTO tcal_t (s) VALUES ('7'), ('8');
+
+
+statement error
+INSERT INTO tcal_t (s) VALUES ('-1');
+----
+<REGEX>:.*violates check constraint.*
+
+
+query
+SELECT s, d FROM tcal_t WHERE int4(s) = 8;
+----
+s	d
+8	5
+
+
+statement ok
+DROP TABLE tcal_t;
+
+
+statement ok
+CREATE FUNCTION tcal_f(x text) RETURNS float8 LANGUAGE sql AS 'SELECT float8(x) + 1';
+
+
+query
+SELECT tcal_f('2.5') AS f;
+----
+f
+3.5
+
+
+statement ok
+DROP FUNCTION tcal_f;
+
+
+# It is a cast too where a function of that name takes no single argument, or the argument is a literal without a type.
+query
+SELECT uuid(s) AS uuid, uuid(s)::text = s AS same FROM (VALUES ('12345678-1234-1234-1234-123456789012'::text), (NULL)) AS v(s) ORDER BY s;
+----
+uuid	same
+12345678-1234-1234-1234-123456789012	t
+NULL	NULL
+
+
+query
+SELECT int4range('[1,5)') AS range, numrange('[1.500,2.500]') AS numbers, int4multirange('{[1,3),[5,7)}') AS several, int4multirange(int4range(1, 3)) AS function, int4range(NULL) IS NULL AS none;
+----
+range	numbers	several	function	none
+[1,5)	[1.500,2.500]	{[1,3),[5,7)}	{[1,3)}	t
+
+
+query
+SELECT box('(1,1),(0,0)') AS box, point('(1,2)') AS point, circle('<(1,2),3>') AS circle, polygon('((0,0),(1,1),(1,0))') AS polygon, path('((0,0),(1,1))') AS path, lseg('[(0,0),(1,1)]') AS lseg, line('{1,2,3}') AS line;
+----
+box	point	circle	polygon	path	lseg	line
+(1,1),(0,0)	(1,2)	<(1,2),3>	((0,0),(1,1),(1,0))	((0,0),(1,1))	[(0,0),(1,1)]	{1,2,3}
+
+
+query
+SELECT box(point '(1,2)') AS box_of_a_point, point(box '(2,2),(0,0)') AS center, "timestamp"('2024-01-01 12:00') AS timestamp, macaddr8(macaddr '08:00:2b:01:02:03') AS macaddr8;
+----
+box_of_a_point	center	timestamp	macaddr8
+(1,2),(1,2)	(1,1)	2024-01-01 12:00:00	08:00:2b:ff:fe:01:02:03

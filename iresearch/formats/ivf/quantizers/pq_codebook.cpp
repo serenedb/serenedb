@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/vector_kernels.hpp"
 #include "iresearch/utils/math/blas.hpp"
@@ -161,10 +162,7 @@ void PairwiseL2(int d, int nq, const float* xq, int nb, const float* xb,
   for (int j = 0; j < nb; j++) {
     dis[j] += q_norm;
   }
-  const float one = 1.0f;
-  const float minus_2 = -2.0f;
-  sgemm_("Transposed", "Not transposed", &nb, &nq, &d, &minus_2, xb, &ldb, xq,
-         &ldq, &one, dis, &ldd);
+  Gemm("T", "N", nb, nq, d, -2.f, xb, ldb, xq, ldq, 1.f, dis, ldd);
 }
 
 }  // namespace

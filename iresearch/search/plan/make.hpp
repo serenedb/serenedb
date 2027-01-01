@@ -77,35 +77,34 @@ inline constexpr bool kScoredPlan = ScoredPlan<Family, Ctx>();
 
 template<typename Family, typename Kind, typename Query>
 struct DocsMaker {
-  static typename Family::Result Make(const Query& query,
-                                      const typename Family::DocsContext& ctx);
+  static Family::Result Make(const Query& query,
+                             const Family::DocsContext& ctx);
 };
 
 template<typename Family, typename Kind, typename Query>
 struct ConstantMaker {
-  static typename Family::Result Make(const Query& query,
-                                      const typename Family::ScoredContext& ctx,
-                                      score_t value);
+  static Family::Result Make(const Query& query,
+                             const Family::ScoredContext& ctx, score_t value);
 };
 
 template<typename Family, typename Kind, typename Query>
 struct ScoredMaker {
-  static typename Family::Result Make(
-    const Query& query, const typename Family::ScoredContext& ctx);
+  static Family::Result Make(const Query& query,
+                             const Family::ScoredContext& ctx);
 };
 
 template<typename Family, typename Kind, typename Query>
 struct PrunedMaker {
-  static typename Family::Result Make(
-    const Query& query, const typename Family::ScoredContext& ctx);
-  static typename Family::Member MakeMember(
-    const Query& query, const typename Family::ScoredContext& ctx);
-  static typename Family::Clause MakeClause(
-    const Query& query, const typename Family::ScoredContext& ctx);
+  static Family::Result Make(const Query& query,
+                             const Family::ScoredContext& ctx);
+  static Family::Member MakeMember(const Query& query,
+                                   const Family::ScoredContext& ctx);
+  static Family::Clause MakeClause(const Query& query,
+                                   const Family::ScoredContext& ctx);
 };
 
 template<typename Family, typename Kind, typename Query, typename Ctx>
-typename Family::Result MakeKind(const Query& query, const Ctx& ctx) {
+Family::Result MakeKind(const Query& query, const Ctx& ctx) {
   if constexpr (!kScoredPlan<Family, Ctx>) {
     return DocsMaker<Family, Kind, Query>::Make(query, ctx);
   } else {

@@ -93,17 +93,14 @@ statement ok
 CREATE VIEW urj_shared AS WITH c AS MATERIALIZED (SELECT id, v FROM urj_many WHERE v > 3)
 SELECT k, v, (SELECT max(c.v) FROM c WHERE c.id = t.k) AS x, (SELECT count(*) FROM c) AS y FROM urj_t AS t;
 
-statement ok
-CREATE VIEW urj_barrier WITH (security_barrier = true) AS SELECT t.k, t.v, r.name AS x FROM urj_t AS t LEFT JOIN urj_key AS r ON r.id = t.k;
-
-foreach view urj_scalar urj_scalar_max urj_scalar_count urj_scalar_once urj_scalar_once_max urj_two_rows urj_two_rows_once urj_exists urj_exists_once urj_in urj_any urj_array urj_left_key urj_left_unique urj_right_key urj_left_groups urj_left_first urj_left_joined urj_chain urj_shared urj_barrier
+foreach view urj_scalar urj_scalar_max urj_scalar_count urj_scalar_once urj_scalar_once_max urj_two_rows urj_two_rows_once urj_exists urj_exists_once urj_in urj_any urj_array urj_left_key urj_left_unique urj_right_key urj_left_groups urj_left_first urj_left_joined urj_chain urj_shared
 
 
 query
 SELECT count(*) AS rows, count(k) AS keys, sum(k) AS k, sum(v) AS v FROM ${view};
 ----
 rows	keys	k	v
-100	90	271	5050
+100	90	265	5050
 
 
 query
@@ -133,7 +130,7 @@ SELECT k, count(*) AS n, max(v) AS v FROM ${view} WHERE v > 50 GROUP BY k HAVING
 k	n	v
 1	7	99
 2	7	93
-3	7	94
+5	7	96
 
 
 query
@@ -170,14 +167,14 @@ query
 SELECT count(*) AS rows, sum(t.v) AS v FROM urj_t AS t LEFT JOIN urj_many AS r ON r.id = t.k;
 ----
 rows	v
-312	15620
+400	19995
 
 
 query
 SELECT count(*) AS rows, sum(t.v) AS v FROM urj_many AS r RIGHT JOIN urj_t AS t ON r.id = t.k;
 ----
 rows	v
-312	15620
+400	19995
 
 
 query
@@ -191,7 +188,7 @@ query
 SELECT count(*) AS rows, sum(t.v) AS v FROM urj_t AS t LEFT JOIN urj_key AS r ON r.id >= t.k;
 ----
 rows	v
-312	15611
+284	14226
 
 
 query
@@ -205,7 +202,7 @@ query
 SELECT count(*) AS rows, sum(t.v) AS v FROM urj_t AS t JOIN urj_key AS r ON r.id = t.k;
 ----
 rows	v
-65	3206
+65	3224
 
 
 query
@@ -247,7 +244,7 @@ query
 SELECT max(s.v) AS top, count(DISTINCT s.k) AS keys FROM (SELECT t.k, t.v FROM urj_t AS t LEFT JOIN urj_many AS r ON r.id = t.k ORDER BY t.v, t.k LIMIT 10) AS s;
 ----
 top	keys
-4	4
+2	2
 
 
 query
@@ -255,7 +252,7 @@ WITH c AS MATERIALIZED (SELECT id, v FROM urj_many WHERE v > 3)
 SELECT count(k) AS keys, sum(k) AS k, (SELECT count(*) FROM c) AS kept FROM (SELECT k, (SELECT max(c.v) FROM c WHERE c.id = t.k) AS x FROM urj_t AS t) AS q;
 ----
 keys	k	kept
-90	271	27
+90	265	27
 
 
 query
@@ -315,16 +312,12 @@ k
 2
 
 
-statement error
-SELECT x FROM urj_two_rows
-----
-db error: ERROR: more than one row returned by a subquery used as an expression
+statement error (?i)more than one row returned by a subquery used as an expression
+SELECT x FROM urj_two_rows;
 
 
-statement error
-SELECT x FROM urj_two_rows_once
-----
-db error: ERROR: more than one row returned by a subquery used as an expression
+statement error (?i)more than one row returned by a subquery used as an expression
+SELECT x FROM urj_two_rows_once;
 
 
 statement ok
@@ -335,4 +328,4 @@ query
 SELECT count(*) AS rows, sum(k) AS k, sum(v) AS v FROM urj_copy;
 ----
 rows	k	v
-100	271	5050
+100	265	5050

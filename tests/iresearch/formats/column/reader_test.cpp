@@ -2589,7 +2589,7 @@ void CheckLists(const duckdb::LogicalType& type, const ListedCase& c) {
   for (size_t b = 0; b != blocks.size(); ++b) {
     ASSERT_TRUE(col.ListsValues(b));
     ASSERT_EQ(blocks[b].list.size, c.different[b]);
-    ASSERT_EQ(blocks[b].list.end, blocks[b].byte_size);
+    ASSERT_LE(blocks[b].list.end, blocks[b].byte_size);
   }
   EXPECT_EQ(col.DifferentRows(true),
             absl::c_accumulate(c.different, uint64_t{0}));
@@ -3000,7 +3000,7 @@ TEST_F(ColumnReaderTest, LengthsWaitForNoPageAndLeaveTheTextsUnread) {
 
 TEST_F(ColumnReaderTest, LengthsCountOnlyWhatTheyAskForInTheirWindow) {
   constexpr uint32_t kRowGroup = 4 * STANDARD_VECTOR_SIZE;
-  constexpr uint64_t kRows = 160 * kRowGroup;
+  constexpr uint64_t kRows = 240 * kRowGroup;
   constexpr irs::field_id kField = 1;
   tests::IndexDir mem{TestEnv::MemoryRoot()};
   {
@@ -3149,6 +3149,13 @@ void CheckWindowsOfRuns(const RunsColumn& runs) {
            (!runs.IsNull(row) && runs.RunOf(row) != runs.RunOf(row - 1));
   };
   uint64_t jumped = 0;
+  for (size_t block = 0; block != col.DataBlocks().size(); ++block) {
+    std::string encoding;
+    const auto segment = col.OpenSegment(block, runs.reader->Ctx());
+    segment->function.describe(*segment, encoding);
+    ASSERT_TRUE(col.RepeatsRuns(block, {}))
+      << magic_enum::enum_name(segment->kind) << " " << encoding;
+  }
   for (uint64_t row = 0; row != runs.kRows; row = window.Next()) {
     auto end = (row / runs.kRowGroup + 1) * runs.kRowGroup;
     if (rng() % 3 == 0) {

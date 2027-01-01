@@ -1,5 +1,5 @@
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -7,7 +7,7 @@ CREATE TABLE jsds_log (step INT, note TEXT);
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_run';
+SET GLOBAL sdb_faults = 'pause_job_after_run';
 
 
 statement ok
@@ -15,7 +15,7 @@ CREATE JOB jsds_after AFTER 1 SECOND AS DROP JOB jsds_after;
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_after_run:parked';
+SET GLOBAL sdb_faults = '-pause_job_after_run:parked';
 
 
 query
@@ -33,11 +33,11 @@ jobs
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_run:release';
+SET GLOBAL sdb_faults = 'pause_job_after_run:release';
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_run';
+SET GLOBAL sdb_faults = 'pause_job_after_run';
 
 
 statement ok
@@ -45,7 +45,7 @@ CREATE JOB jsds_every EVERY 1 SECOND AS DROP JOB jsds_every;
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_after_run:parked';
+SET GLOBAL sdb_faults = '-pause_job_after_run:parked';
 
 
 query
@@ -63,11 +63,11 @@ jobs
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_run:release';
+SET GLOBAL sdb_faults = 'pause_job_after_run:release';
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_run';
+SET GLOBAL sdb_faults = 'pause_job_after_run';
 
 
 statement ok
@@ -75,7 +75,7 @@ CREATE JOB jsds_script AFTER 1 SECOND AS $$BEGIN; INSERT INTO jsds_log VALUES (1
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_after_run:parked';
+SET GLOBAL sdb_faults = '-pause_job_after_run:parked';
 
 
 query
@@ -94,11 +94,11 @@ jobs	log
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_run:release';
+SET GLOBAL sdb_faults = 'pause_job_after_run:release';
 
 
 statement ok
-SET sdb_faults = 'pause_job_before_run';
+SET GLOBAL sdb_faults = 'pause_job_before_run';
 
 
 statement ok
@@ -106,23 +106,23 @@ CREATE JOB jsds_concurrent EVERY 1 SECOND CONCURRENT AS DROP JOB IF EXISTS jsds_
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_before_run:parked';
+SET GLOBAL sdb_faults = '-pause_job_before_run:parked';
 
 
 statement ok
-SET sdb_faults = 'pause_job_before_run';
+SET GLOBAL sdb_faults = 'pause_job_before_run';
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_run';
+SET GLOBAL sdb_faults = 'pause_job_after_run';
 
 
 statement ok
-SET sdb_faults = 'pause_job_before_run:release';
+SET GLOBAL sdb_faults = 'pause_job_before_run:release';
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_after_run:parked';
+SET GLOBAL sdb_faults = '-pause_job_after_run:parked';
 
 
 query
@@ -140,19 +140,19 @@ jobs
 
 
 statement ok
-SET sdb_faults = 'pause_job_after_run:release';
+SET GLOBAL sdb_faults = 'pause_job_after_run:release';
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_before_run:parked';
+SET GLOBAL sdb_faults = '-pause_job_before_run:parked';
 
 
 statement ok
-SET sdb_faults = 'pause_job_before_run:release';
+SET GLOBAL sdb_faults = 'pause_job_before_run:release';
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok

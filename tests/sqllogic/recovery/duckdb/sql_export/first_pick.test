@@ -8,7 +8,7 @@ statement ok
 SET SESSION enable_optimizer = false;
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 statement error
 SELECT (CASE WHEN slot > 0 THEN [hero COLLATE nocase] ELSE ['Pudge' COLLATE nocase] END IS NULL)
@@ -27,7 +27,7 @@ db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar functi
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement error
 EXPLAIN (SQL)

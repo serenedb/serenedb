@@ -55,9 +55,6 @@ gtest:iresearch-tests:Families/TokenizerInversionLoad.ManyDocuments/ngram	slow	t
 gtest:iresearch-tests:Families/TokenizerInversionLoad.ManyDocuments/path_hierarchy	slow	takes 6 min under asan; dev runs it
 gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressOffs1/local	slow	takes 3 min under asan; dev runs it
 gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressOffs1/sim	slow	takes 3 min under asan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.BlockFillMatchesPerValue	slow	takes 8 min under asan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.EdgeCases	slow	takes 9 min under asan; dev runs it
-gtest:iresearch-tests:TokenizerInversion.PostingsMatchEmittedTokens	slow	takes 6 min under asan; dev runs it
 gtest:iresearch-tests:TokenizerLifecycle.PooledInstancesStayEquivalent	slow	takes 4 min under asan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.conjunction_walk_is_the_intersection/memory	slow	takes 6 min under asan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.walks_match_re2_perl0/memory	slow	takes 9 min under asan; dev runs it

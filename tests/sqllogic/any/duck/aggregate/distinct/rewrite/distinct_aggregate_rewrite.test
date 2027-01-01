@@ -95,15 +95,32 @@ CREATE TABLE distinct_rewrite_filter_errors(g INTEGER, value VARCHAR, keep BOOLE
 statement ok
 INSERT INTO distinct_rewrite_filter_errors VALUES (1, 'bad', false), (1, '1', true);
 
-# FILTER does not suppress evaluation errors in aggregate arguments
+# DuckDB computes the argument for rows that the FILTER rejects, we don't
+onlyif duckdb
 statement error
 SELECT count(DISTINCT value::INTEGER) FILTER (WHERE keep)
 FROM distinct_rewrite_filter_errors;
 
+skipif duckdb
+query
+SELECT count(DISTINCT value::INTEGER) FILTER (WHERE keep)
+FROM distinct_rewrite_filter_errors;
+----
+1
+
+onlyif duckdb
 statement error
 SELECT g, count(DISTINCT value::INTEGER) FILTER (WHERE keep)
 FROM distinct_rewrite_filter_errors
 GROUP BY g;
+
+skipif duckdb
+query
+SELECT g, count(DISTINCT value::INTEGER) FILTER (WHERE keep)
+FROM distinct_rewrite_filter_errors
+GROUP BY g;
+----
+1	1
 
 statement ok
 CREATE TABLE part(p_partkey BIGINT NOT NULL, p_brand VARCHAR NOT NULL, p_type VARCHAR NOT NULL,

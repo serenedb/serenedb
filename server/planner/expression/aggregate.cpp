@@ -101,6 +101,20 @@ bool BoundAggregateExpression::IsNullWithoutRows() const {
          Expression::PropagatesNullValues();
 }
 
+Value BoundAggregateExpression::ValueWithoutRows(ArenaAllocator& arena) const {
+  // initialize an empty aggregate state and finalize it immediately
+  const auto state_size = function.GetStateSize(bind_info.get());
+  auto state = std::make_unique_for_overwrite<data_t[]>(state_size);
+  Vector state_vector(LogicalType::POINTER, 1);
+  SetStateAddresses(state_vector, state.get(), state_size, 1);
+  const AggregateStates states(function, bind_info.get(), state_vector, 1,
+                               arena);
+  Vector result(GetReturnType(), 1);
+  AggregateFinalizeInputData input(*this, arena);
+  function.GetStateFinalizeCallback()(state_vector, input, result, 1, 0);
+  return result.GetValue(0);
+}
+
 bool BoundAggregateExpression::PropagatesNullValues() const {
   const auto type = GetReturnType().InternalType();
   return type != PhysicalType::LIST && type != PhysicalType::STRUCT &&

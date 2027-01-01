@@ -209,13 +209,17 @@ CREATE TABLE mode_rewrite_errors(value VARCHAR, keep BOOLEAN);
 statement ok
 INSERT INTO mode_rewrite_errors VALUES ('bad', false), ('1', true);
 
-# FILTER does not suppress evaluation errors in aggregate arguments
-statement error
+# the argument of an aggregate isn't computed for rows that its FILTER rejects
+query
 SELECT mode(value::INTEGER) FILTER (WHERE keep) FROM mode_rewrite_errors;
+----
+1
 
-# FILTER does not suppress evaluation errors in aggregate ordering
-statement error
+# nor is its ordering
+query
 SELECT mode(value ORDER BY value::INTEGER) FILTER (WHERE keep) FROM mode_rewrite_errors;
+----
+1
 
 statement ok
 CREATE SEQUENCE mode_rewrite_seq START 1;

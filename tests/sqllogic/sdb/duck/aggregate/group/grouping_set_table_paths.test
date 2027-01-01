@@ -47,7 +47,7 @@ physical_plan	<!REGEX>:.*DISTINCT.*
 endloop
 
 statement ok
-RESET enable_optimizer;
+RESET SESSION enable_optimizer;
 
 query
 SELECT count(*) AS groups, sum(c) AS counts

@@ -188,7 +188,7 @@ FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(
 
 std::unique_ptr<AggregateRewritePlan> RewriteHistogram(
   AggregateRewriteInput& input) {
-  return FrequencyAggregateRewrite::Create(input, true, false,
+  return FrequencyAggregateRewrite::Create(input, false,
                                            FinalizeHistogramRewrite);
 }
 

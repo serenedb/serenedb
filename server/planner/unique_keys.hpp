@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/typedefs.hpp"
@@ -33,6 +35,8 @@ namespace duckdb {
 
 std::optional<ColumnBinding> KeyColumn(const Expression& key);
 void AddKeyColumns(const Expression& key, std::vector<ColumnBinding>& columns);
+std::vector<ColumnBinding> KeyColumns(
+  std::span<const std::unique_ptr<Expression>> keys);
 
 bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
                    std::vector<ColumnBinding> without_null = {});

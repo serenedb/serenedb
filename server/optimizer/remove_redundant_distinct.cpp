@@ -51,16 +51,11 @@ bool SkipsNull(const BoundAggregateFunction& function) {
 bool ArgumentsAreUnique(LogicalOperator& input, const expressions_t groups,
                         const expressions_t arguments,
                         const BoundAggregateFunction& function) {
-  std::vector<ColumnBinding> keys;
-  keys.reserve(groups.size() + arguments.size());
-  for (const auto& group : groups) {
-    AddKeyColumns(*group, keys);
-  }
+  auto keys = KeyColumns(groups);
+  keys.append_range(KeyColumns(arguments));
   std::vector<ColumnBinding> without_null;
-  for (const auto& argument : arguments) {
-    AddKeyColumns(*argument, keys);
-    if (const auto column = KeyColumn(*argument);
-        column && SkipsNull(function)) {
+  if (SkipsNull(function)) {
+    if (const auto column = KeyColumn(*arguments[0])) {
       without_null.push_back(*column);
     }
   }
@@ -75,19 +70,12 @@ bool ReturnsOnlyValue(const Expression& expression) {
 }
 
 bool GroupsAreRows(LogicalAggregate& aggr) {
-  if (!aggr.GroupsOnce() || aggr.groups.empty() ||
-      !absl::c_all_of(aggr.expressions,
-                      [](const std::unique_ptr<Expression>& aggregate) {
-                        return ReturnsOnlyValue(*aggregate);
-                      })) {
-    return false;
-  }
-  std::vector<ColumnBinding> keys;
-  keys.reserve(aggr.groups.size());
-  for (const auto& group : aggr.groups) {
-    AddKeyColumns(*group, keys);
-  }
-  return KeysAreUnique(*aggr.children[0], std::move(keys));
+  return aggr.GroupsOnce() && !aggr.groups.empty() &&
+         absl::c_all_of(aggr.expressions,
+                        [](const std::unique_ptr<Expression>& aggregate) {
+                          return ReturnsOnlyValue(*aggregate);
+                        }) &&
+         KeysAreUnique(*aggr.children[0], KeyColumns(aggr.groups));
 }
 
 std::unique_ptr<LogicalOperator> ProjectRows(

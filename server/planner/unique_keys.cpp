@@ -413,6 +413,16 @@ void AddKeyColumns(const Expression& key, std::vector<ColumnBinding>& columns) {
   }
 }
 
+std::vector<ColumnBinding> KeyColumns(
+  const std::span<const std::unique_ptr<Expression>> keys) {
+  std::vector<ColumnBinding> columns;
+  columns.reserve(keys.size());
+  for (const auto& key : keys) {
+    AddKeyColumns(*key, columns);
+  }
+  return columns;
+}
+
 bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
                    std::vector<ColumnBinding> without_null) {
   static constexpr idx_t MOST_CHECKED_JOINS = 128;

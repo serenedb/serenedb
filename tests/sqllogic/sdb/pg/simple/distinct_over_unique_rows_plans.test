@@ -191,6 +191,23 @@ physical_plan	<REGEX>:.*GROUP_BY.*
 
 endloop
 
+# INTERSECT and EXCEPT remove repeated rows once
+foreach operation INTERSECT EXCEPT
+
+query
+EXPLAIN SELECT customer FROM orders ${operation} SELECT id FROM customers
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*GROUP_BY.*HASH_JOIN.*
+
+query
+EXPLAIN SELECT customer FROM orders ${operation} SELECT id FROM customers
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*GROUP_BY.*GROUP_BY.*
+
+endloop
+
 # a series whose step stands still repeats its value
 query
 SELECT count(*) AS rows, count(DISTINCT at) AS times FROM (SELECT at FROM generate_series(TIMESTAMP '2023-02-01', TIMESTAMP '2024-01-01', INTERVAL '1 month -28 days') AS s (at) LIMIT 5) AS q

@@ -35,16 +35,6 @@ bool ReadsOrderValues(const BoundWindowExpression& wexpr) {
          WindowBoundariesState::HasFollowingRange(wexpr);
 }
 
-std::vector<ColumnBinding> KeyColumns(
-  std::span<const std::unique_ptr<Expression>> keys) {
-  std::vector<ColumnBinding> columns;
-  columns.reserve(keys.size());
-  for (const auto& key : keys) {
-    AddKeyColumns(*key, columns);
-  }
-  return columns;
-}
-
 void RemoveOrderKeys(LogicalOperator& input,
                      const std::vector<ColumnBinding>& partitions,
                      std::vector<BoundOrderByNode>& orders) {

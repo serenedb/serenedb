@@ -47,6 +47,7 @@
 #include "server/parser/parser.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/body_error.hpp"
 #include "server/planner/column_binding_map.hpp"
@@ -487,7 +488,8 @@ std::unique_ptr<Expression> Binder::BindValue(
   }
   const auto& type = *target.columns[column].type;
   if (given) {
-    return BoundCastExpression::AddCastToType(*this, std::move(given), type);
+    CastToResolvedType(*this, given, type);
+    return given;
   }
   auto value = BindDefault(target.relation, column);
   return value ? std::move(value)

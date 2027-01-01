@@ -33,7 +33,7 @@ BEGIN;
 
 connection locker
 statement ok
-CALL postgres_execute('lrtl_${__DATABASE__}', 'LOCK TABLE pg_catalog.pg_enum, pg_catalog.pg_constraint');
+CALL postgres_execute('lrtl_${__DATABASE__}', 'LOCK TABLE pg_catalog.pg_attrdef, pg_catalog.pg_description');
 
 
 connection default

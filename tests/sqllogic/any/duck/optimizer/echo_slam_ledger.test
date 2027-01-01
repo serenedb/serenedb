@@ -1,0 +1,88 @@
+statement ok
+CREATE TABLE picks(slot INTEGER, hero VARCHAR);
+
+statement ok
+INSERT INTO picks VALUES (1, 'Pudge'), (1, 'Pudge'), (2, 'Rubick'), (3, 'Chinchopa'),
+                         (4, 'Pudge'), (5, 'Pord Weather');
+
+statement ok
+CREATE TABLE slams(slot INTEGER, damage INTEGER);
+
+statement ok
+INSERT INTO slams VALUES (1, 10), (1, 20), (1, 20), (2, 25), (2, 25),
+                         (3, 40), (3, -20), (4, NULL), (5, 7), (5, 7), (5, -4);
+
+statement ok
+SET disabled_optimizers = 'projection_pullup,join_order';
+
+query
+SELECT p.hero, sum(s.damage) AS dealt
+FROM (
+  SELECT hero, slot
+  FROM picks SEMI JOIN (
+    SELECT id FROM (
+      SELECT sum(damage) AS burst, slot - 1 AS id
+      FROM slams GROUP BY slot
+    ) scores WHERE burst > 15
+  ) charged ON picks.slot = charged.id
+) p JOIN slams s ON p.slot = s.slot
+GROUP BY p.hero ORDER BY p.hero;
+----
+hero	dealt
+Pudge	100
+Rubick	50
+
+query
+SELECT p.hero, sum(s.damage) AS dealt
+FROM (
+  SELECT slot, hero FROM picks SEMI JOIN (
+    SELECT id FROM (
+      SELECT slot AS id, sum(damage) AS burst FROM slams GROUP BY slot
+    ) scores WHERE burst IS NULL OR burst < 20
+  ) unlucky ON picks.slot = unlucky.id
+) p JOIN slams s ON p.slot = s.slot
+GROUP BY p.hero ORDER BY p.hero;
+----
+hero	dealt
+Pord Weather	10
+Pudge	NULL
+
+query
+SELECT p.hero, sum(s.damage) AS dealt
+FROM picks p SEMI JOIN (
+  SELECT slot FROM slams GROUP BY slot HAVING sum(DISTINCT damage) > 25
+) eligible ON p.slot = eligible.slot
+JOIN slams s ON p.slot = s.slot
+GROUP BY p.hero ORDER BY p.hero;
+----
+hero	dealt
+Pudge	100
+
+query
+SELECT p.hero, sum(s.damage) AS dealt
+FROM picks p SEMI JOIN (
+  SELECT slot FROM slams GROUP BY slot HAVING sum(damage) FILTER (WHERE damage > 0) > 30
+) eligible ON p.slot = eligible.slot
+JOIN slams s ON p.slot = s.slot
+GROUP BY p.hero ORDER BY p.hero;
+----
+hero	dealt
+Chinchopa	20
+Pudge	100
+Rubick	50
+
+query
+SELECT p.hero, sum(s.damage) AS dealt
+FROM picks p SEMI JOIN (
+  SELECT slot FROM slams GROUP BY slot, damage HAVING sum(damage) >= 40
+) eligible ON p.slot = eligible.slot
+JOIN slams s ON p.slot = s.slot
+GROUP BY p.hero ORDER BY p.hero;
+----
+hero	dealt
+Chinchopa	20
+Pudge	100
+Rubick	50
+
+statement ok
+RESET disabled_optimizers;

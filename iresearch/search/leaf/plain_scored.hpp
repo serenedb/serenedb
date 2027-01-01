@@ -40,6 +40,36 @@
 namespace irs::detail {
 
 template<typename InputType>
+score_t PrepareConstant(PostingFill<InputType>& leaf, const PostingMeta& meta,
+                        const duckdb::InputFile* doc_in, bool has_score_bounds,
+                        const SegmentView& segment, const TermReader& field,
+                        const ScoreArgs& args) {
+  const auto features = field.meta().index_features;
+  leaf.Prepare(meta, doc_in, features, has_score_bounds,
+               FeaturesHaveFreq(features));
+  return ConstantTermOf(segment, field, args);
+}
+
+template<typename InputType, typename Visit>
+IRS_FORCE_INLINE doc_id_t VisitWords(PostingFill<InputType>& leaf, doc_id_t min,
+                                     doc_id_t max, uint64_t* IRS_RESTRICT mask,
+                                     Visit&& visit) {
+  const auto words = WindowWords(min, max);
+  Scratch own;
+  Clear(own.data(), words);
+  const auto next = leaf.FillOr(min, max, own.data());
+  for (size_t w = 0; w != words; ++w) {
+    const auto word = own[w];
+    if (word == 0) {
+      continue;
+    }
+    mask[w] |= word;
+    visit(w * kWindowBits, word);
+  }
+  return next;
+}
+
+template<typename InputType>
 class PlainFillScored {
  public:
   static constexpr bool kDefaultInit = true;
@@ -85,9 +115,8 @@ class ConstFillScored {
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
-    _value = ConstantTermOf(segment, field, args);
-    _leaf.Prepare(meta, doc_in, field.meta().index_features, has_score_bounds,
-                  FeaturesHaveFreq(field.meta().index_features));
+    _value = PrepareConstant(_leaf, meta, doc_in, has_score_bounds, segment,
+                             field, args);
   }
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
@@ -117,20 +146,12 @@ class PlainCountScored {
 
   doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts,
                  uint64_t* IRS_RESTRICT mask, score_t* IRS_RESTRICT) {
-    const auto words = WindowWords(min, max);
-    Scratch own;
-    Clear(own.data(), words);
-    const auto next = _leaf.FillOr(min, max, own.data());
-    for (size_t w = 0; w != words; ++w) {
-      const auto word = own[w];
-      if (word == 0) {
-        continue;
-      }
-      mask[w] |= word;
-      auto* const base = counts + w * kWindowBits;
-      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE { ++base[bit]; });
-    }
-    return next;
+    return VisitWords(
+      _leaf, min, max, mask, [&](size_t base, uint64_t word) IRS_FORCE_INLINE {
+        auto* const tally = counts + base;
+        ForEachSetBit(word,
+                      [&](uint32_t bit) IRS_FORCE_INLINE { ++tally[bit]; });
+      });
   }
 
  private:
@@ -151,31 +172,21 @@ class ConstCountScored {
   void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
-    _value = ConstantTermOf(segment, field, args);
-    _leaf.Prepare(meta, doc_in, field.meta().index_features, has_score_bounds,
-                  FeaturesHaveFreq(field.meta().index_features));
+    _value = PrepareConstant(_leaf, meta, doc_in, has_score_bounds, segment,
+                             field, args);
   }
 
   doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts,
                  uint64_t* IRS_RESTRICT mask, score_t* IRS_RESTRICT window) {
-    const auto words = WindowWords(min, max);
-    Scratch own;
-    Clear(own.data(), words);
-    const auto next = _leaf.FillOr(min, max, own.data());
-    for (size_t w = 0; w != words; ++w) {
-      const auto word = own[w];
-      if (word == 0) {
-        continue;
-      }
-      mask[w] |= word;
-      auto* const tally = counts + w * kWindowBits;
-      auto* const scores = window + w * kWindowBits;
-      ForEachSetBit(word, [&](uint32_t slot) IRS_FORCE_INLINE {
-        ++tally[slot];
-        irs::Merge<MergeType>(scores[slot], _value);
-      });
-    }
-    return next;
+    return VisitWords(_leaf, min, max, mask,
+                      [&](size_t base, uint64_t word) IRS_FORCE_INLINE {
+                        auto* const tally = counts + base;
+                        auto* const scores = window + base;
+                        ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
+                          ++tally[bit];
+                          irs::Merge<MergeType>(scores[bit], _value);
+                        });
+                      });
   }
 
  private:

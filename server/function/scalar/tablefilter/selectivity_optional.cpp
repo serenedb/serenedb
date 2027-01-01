@@ -150,10 +150,10 @@ static idx_t SelectivityOptionalFilterSelect(
 
 ScalarFunction SelectivityOptionalFilterScalarFun::GetFunction(
   const LogicalType& input_type) {
-  auto func = MakeTableFilterFunction(
-    NAME, input_type, SelectivityOptionalFilterInitLocalState,
-    SelectivityOptionalFilterSelect, OptionalFilterScalarFun::FilterPrune,
-    SelectivityOptionalFilterSerialize);
+  auto func = MakeTableFilterFunction(NAME, input_type,
+                                      SelectivityOptionalFilterInitLocalState,
+                                      SelectivityOptionalFilterSelect, nullptr,
+                                      SelectivityOptionalFilterSerialize);
   // Construction refines this from the private row predicate.
   func.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
   return func;

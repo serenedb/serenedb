@@ -26,7 +26,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
   const std::optional<OnConflictAction>& or_action,
   std::unique_ptr<BaseTableRef> insert_target,
   const std::optional<InsertColumnOrder>& by_name_or_position,
-  const std::optional<std::vector<std::string>>& insert_column_list,
+  std::optional<std::vector<Identifier>> insert_column_list,
   const std::optional<InsertOverriding>& overriding, InsertValues insert_values,
   std::optional<std::unique_ptr<OnConflictInfo>> on_conflict_clause,
   std::optional<ReturningClause> returning_clause) {
@@ -61,7 +61,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
     by_name_or_position.value_or(InsertColumnOrder::INSERT_BY_POSITION);
   node.overriding = overriding.value_or(InsertOverriding::NONE);
   if (insert_column_list) {
-    node.columns = StringsToIdentifiers(*insert_column_list);
+    node.columns = std::move(*insert_column_list);
   }
   node.default_values = insert_values.default_values;
   node.select_statement = std::move(insert_values.select_statement);
@@ -78,26 +78,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
   return result;
 }
 
-InsertOverriding PEGTransformerFactory::TransformOverridingSystem(
-  PEGTransformer& transformer) {
-  return InsertOverriding::SYSTEM_VALUE;
-}
-
-InsertOverriding PEGTransformerFactory::TransformOverridingUser(
-  PEGTransformer& transformer) {
-  return InsertOverriding::USER_VALUE;
-}
-
-OnConflictAction PEGTransformerFactory::TransformInsertOrReplace(
-  PEGTransformer& transformer) {
-  return OnConflictAction::REPLACE;
-}
-
-OnConflictAction PEGTransformerFactory::TransformInsertOrIgnore(
-  PEGTransformer& transformer) {
-  return OnConflictAction::NOTHING;
-}
-
 std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformInsertTarget(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> base_table_name,
   const std::optional<Identifier>& insert_alias) {
@@ -105,11 +85,6 @@ std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformInsertTarget(
     base_table_name->alias = *insert_alias;
   }
   return base_table_name;
-}
-
-Identifier PEGTransformerFactory::TransformInsertAlias(
-  PEGTransformer& transformer, const Identifier& identifier) {
-  return identifier;
 }
 
 std::unique_ptr<OnConflictInfo>
@@ -169,33 +144,6 @@ InsertValues PEGTransformerFactory::TransformSelectInsertValues(
   InsertValues result;
   result.select_statement = std::move(select_statement_internal);
   return result;
-}
-
-InsertValues PEGTransformerFactory::TransformDefaultValues(
-  PEGTransformer& transformer) {
-  InsertValues result;
-  result.default_values = true;
-  return result;
-}
-
-InsertColumnOrder PEGTransformerFactory::TransformInsertByName(
-  PEGTransformer& transformer) {
-  return InsertColumnOrder::INSERT_BY_NAME;
-}
-
-InsertColumnOrder PEGTransformerFactory::TransformInsertByPosition(
-  PEGTransformer& transformer) {
-  return InsertColumnOrder::INSERT_BY_POSITION;
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformInsertColumnList(
-  PEGTransformer& transformer, const std::vector<std::string>& column_list) {
-  return column_list;
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformColumnList(
-  PEGTransformer& transformer, const std::vector<Identifier>& col_id) {
-  return IdentifiersToStrings(col_id);
 }
 
 ReturningNames PEGTransformerFactory::TransformOldRowName(

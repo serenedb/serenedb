@@ -35,8 +35,8 @@
 #include "server/parser/info/write.hpp"
 #include "server/parser/statement/update.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/definition_recorder.hpp"
-#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/default.hpp"
 #include "server/planner/expression_binder/update.hpp"
 #include "server/planner/expression_binder/where.hpp"
@@ -153,8 +153,7 @@ void Binder::BindAssignments(
       }
       value = FieldOf(row->Copy(), i - first, fields);
       if (!keeps_type) {
-        value =
-          BoundCastExpression::AddCastToType(*this, std::move(value), type);
+        CastToResolvedType(*this, value, type);
       }
     }
     assigned.Add(target, column, BindValue(target, column, std::move(value)));

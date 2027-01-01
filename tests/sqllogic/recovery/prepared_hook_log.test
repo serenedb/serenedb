@@ -7,7 +7,7 @@ statement ok
 INSERT INTO hooks VALUES ('Pudge', 4), ('Riki', 0);
 
 statement ok
-SET sdb_faults = 'verify_statement_prepared';
+SET GLOBAL sdb_faults = 'verify_statement_prepared';
 
 query
 WITH replay AS (
@@ -40,7 +40,7 @@ Chinchopa	Pudge
 3	6
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT hero, landed FROM read_csv('${__TEST_DIR__}/landed.csv', header = true) ORDER BY hero;

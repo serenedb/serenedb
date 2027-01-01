@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "iresearch/types/value.hpp"
@@ -21,6 +22,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
 
@@ -102,5 +104,7 @@ struct OpenFileInfo {
   }
   bool operator<(const OpenFileInfo& rhs) const { return path < rhs.path; }
 };
+
+OpenFileInfo ImmutableFile(std::string path, optional_idx size = {});
 
 }  // namespace duckdb

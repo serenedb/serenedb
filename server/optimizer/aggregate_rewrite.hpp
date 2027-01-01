@@ -134,7 +134,7 @@ using frequency_aggregate_finalize_t =
 //! aggregates and projection to the function.
 struct FrequencyAggregateRewrite {
   static std::unique_ptr<AggregateRewritePlan> Create(
-    AggregateRewriteInput& input, bool ignore_nulls, bool retain_order,
+    AggregateRewriteInput& input, bool retain_order,
     frequency_aggregate_finalize_t finalize);
 };
 

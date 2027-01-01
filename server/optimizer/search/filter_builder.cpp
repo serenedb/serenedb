@@ -38,7 +38,6 @@
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/filters/automaton.hpp"
 #include "iresearch/search/filters/boolean.hpp"
@@ -93,6 +92,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/index/expression.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/index_terms.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
 
@@ -3106,6 +3106,17 @@ static std::optional<duckdb::LocalTimes> LocalTimesNotBefore(
     context, instant.value + (strict ? 1 : 0));
 }
 
+bool EqualsSkippedTime(duckdb::ClientContext& context,
+                       const duckdb::LogicalType& type,
+                       const duckdb::Value& value, const duckdb::Value& exact) {
+  const auto times = LocalTimesNotBefore(context, type, &value, false);
+  return times &&
+         CastToColumn(
+           context, duckdb::Value::TIMESTAMP(duckdb::timestamp_t{times->begin}),
+           type)
+             .value != exact;
+}
+
 void AddNumericRange(BoolTarget target, const FilterContext& ctx,
                      const SearchColumnInfo& info, const duckdb::Value* min,
                      bool min_strict, const duckdb::Value* max,
@@ -3676,7 +3687,7 @@ absl::Status MakeSearchFilter(
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =
-    duckdb::Settings::Get<"sdb_levenshtein_max_terms", uint32_t>(context);
+    duckdb::Settings::Get<duckdb::SdbLevenshteinMaxTermsSetting>(context);
 
   FilterContext ctx{
     .negated = false,

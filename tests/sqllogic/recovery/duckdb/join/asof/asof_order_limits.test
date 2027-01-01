@@ -13,7 +13,7 @@ foreach debug False True
 
 onlyif debug=True
 statement ok
-SET sdb_faults = 'asof_iejoin';
+SET GLOBAL sdb_faults = 'asof_iejoin';
 
 query
 SELECT p.id AS probe_id, e.id AS event_id

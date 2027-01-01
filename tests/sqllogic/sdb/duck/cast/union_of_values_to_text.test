@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE union_rows(i BIGINT, u UNION(num BIGINT, str VARCHAR, l VARCHAR[]));
+
+statement ok
+INSERT INTO union_rows SELECT i, i FROM range(0, 3000) r(i);
+
+statement ok
+INSERT INTO union_rows SELECT i, 'a text of some length ' || i FROM range(3000, 6000) r(i);
+
+statement ok
+INSERT INTO union_rows SELECT i, ['x', 'it''s element ' || i] FROM range(6000, 9000) r(i);
+
+statement ok
+CREATE TABLE mixed_unions AS SELECT i, u FROM union_rows ORDER BY i % 1000, i;
+
+query
+SELECT count(*) AS same FROM mixed_unions WHERE u::VARCHAR = CASE WHEN i < 3000 THEN i::VARCHAR WHEN i < 6000 THEN 'a text of some length ' || i ELSE ['x', 'it''s element ' || i]::VARCHAR END;
+----
+same
+9000
+
+
+query
+SELECT count(*) AS same FROM mixed_unions WHERE [u]::VARCHAR = CASE WHEN i < 3000 THEN [i]::VARCHAR WHEN i < 6000 THEN ['a text of some length ' || i]::VARCHAR ELSE [['x', 'it''s element ' || i]]::VARCHAR END;
+----
+same
+9000
+
+
+query
+SELECT i, u::VARCHAR AS u FROM (VALUES (1, union_value(s := 'a text of some length')::UNION(s VARCHAR, n INTEGER)), (2, union_value(n := NULL::INTEGER)::UNION(s VARCHAR, n INTEGER)), (3, NULL)) t(i, u) ORDER BY i;
+----
+i	u
+1	a text of some length
+2	NULL
+3	NULL
+
+
+query
+SELECT i, {'u': union_value(s := 'a, constant text'), 'i': i}::VARCHAR AS s FROM range(3) r(i) ORDER BY i;
+----
+i	s
+0	{'u': 'a, constant text', 'i': 0}
+1	{'u': 'a, constant text', 'i': 1}
+2	{'u': 'a, constant text', 'i': 2}

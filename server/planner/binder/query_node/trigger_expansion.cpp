@@ -66,7 +66,7 @@
 #include "server/planner/operator/write.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/planner/table_binding.hpp"
-#include "server/session/settings/config.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -329,7 +329,7 @@ std::vector<const Object*> Binder::FiringTriggers(const QueryNode& node,
             absl::c_linear_search(created->As<TriggerDefinition>().events,
                                   event));
   });
-  const auto role = sdb::GetReplicationRole(context);
+  const auto role = Settings::Get<SessionReplicationRoleSetting>(context);
   const auto add = [&](TriggerTiming timing, TriggerEventType event) {
     for (const auto* trigger : triggers) {
       const auto& definition = trigger->As<TriggerDefinition>();

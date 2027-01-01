@@ -41,7 +41,7 @@ CREATE INDEX icrr_c ON icrr USING inverted (c);
 
 connection s2
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection s2

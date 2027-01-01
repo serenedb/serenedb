@@ -30,6 +30,7 @@
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/index_vector.hpp"
 #include "server/planner/operator/write.hpp"
+#include "server/storage/keys/conflict_target.hpp"
 
 namespace duckdb {
 
@@ -61,6 +62,7 @@ class LogicalMergeInto final : public LogicalWrite {
   idx_t row_id_start = 0;
   optional_idx source_marker;
   std::vector<idx_t> delete_return_columns;
+  sdb::search::ConflictTarget conflict_target;
   std::map<MergeActionCondition,
            std::vector<std::unique_ptr<BoundMergeIntoAction>>>
     actions;

@@ -24,7 +24,7 @@ SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
 614400	1	1228799
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

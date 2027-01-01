@@ -180,6 +180,8 @@ class PageDecoder {
 
   OutputArgs Args() const noexcept { return _args; }
 
+  size_t PagesRead() const noexcept { return _pages_read; }
+
   size_t Decode(encoding::Texts& texts, size_t page, duckdb::Vector& heap,
                 Value* out) {
     const size_t count = texts.TextsIn(page);
@@ -194,7 +196,7 @@ class PageDecoder {
       const size_t bytes = texts.BytesIn(page);
       if constexpr (O == ColumnOutput::Values) {
         auto* const at = HeapRoom(heap, bytes);
-        texts.Read(page, at, _ends.data());
+        ReadPage(texts, page, at);
         TextsAt(at, _ends.data(), count, at, out);
         return bytes;
       }
@@ -209,7 +211,7 @@ class PageDecoder {
       if (!at) {
         auto* const to =
           own ? HeapRoom(heap, bytes) : RoomFor(_scratch, bytes + kTextRoom);
-        texts.Read(page, to, _ends.data(), _wanted);
+        ReadPage(texts, page, to);
         at = to;
       }
       for (size_t i = 0; i != count; ++i) {
@@ -233,7 +235,7 @@ class PageDecoder {
                   string_t* out) {
     const size_t bytes = texts.BytesIn(page);
     auto* const at = stream ? RoomFor(_scratch, bytes + kTextRoom) : to;
-    texts.Read(page, at, _ends.data());
+    ReadPage(texts, page, at);
     TextsAt(at, _ends.data(), texts.TextsIn(page), to, out);
     if (stream) {
       StreamCopy(to, at, bytes);
@@ -242,6 +244,11 @@ class PageDecoder {
   }
 
  private:
+  void ReadPage(encoding::Texts& texts, size_t page, char* to) {
+    texts.Read(page, to, _ends.data(), _wanted);
+    ++_pages_read;
+  }
+
   static char* HeapRoom(duckdb::Vector& heap, size_t bytes) {
     return duckdb::char_ptr_cast(
       duckdb::StringVector::GetStringAllocator(heap).Allocate(bytes +
@@ -250,6 +257,7 @@ class PageDecoder {
 
   OutputArgs _args;
   size_t _wanted;
+  size_t _pages_read = 0;
   ScratchVector<char> _scratch;
   std::array<uint32_t, kPageTexts + 1> _ends;
 };
@@ -330,7 +338,7 @@ class TextPart final : private encoding::PieceTables {
   }
 
   void Hold() {
-    if (_dictionary && !_decoded && Fits() && MayKeep()) {
+    if (_dictionary && _pool && !_decoded && Fits() && MayKeep()) {
       DecodeWhole();
     }
   }
@@ -471,11 +479,12 @@ class Entries {
       if (!_values && !_part.Decoded()) {
         _part.DecodeWhole();
       }
-    } else if (_left != 0) {
-      _part.Hold();
     }
     Allocate();
     for (size_t page = 0; _left != 0; ++page) {
+      if (_decoder.PagesRead() * 2 > page) {
+        _part.Hold();
+      }
       Need(page);
     }
     return _dictionary;
@@ -1278,7 +1287,6 @@ class TextScan final : public SegmentScanState {
         const bool few = CountBits(holding.data(), holding.size()) < kFewOfPage;
         if (!few && !_decoder.Look(texts, at, _page.data())) {
           _decoder.Decode(texts, at, *batch, _page.data());
-          ++_pages_read;
         }
         for (size_t word = 0; word != holding.size(); ++word) {
           ForEachSetBit(holding[word], [&](uint32_t bit) {
@@ -1328,7 +1336,7 @@ class TextScan final : public SegmentScanState {
       auto* const to = RoomFor(_read, texts.BytesIn(page) + kTextRoom);
       texts.Read(page, to, ends.data());
       from = to;
-      ++_pages_read;
+      ++_searched_pages;
     }
     return TextsWith(*_needle, from,
                      std::span{ends}.first(texts.TextsIn(page) + 1));
@@ -1377,11 +1385,12 @@ class TextScan final : public SegmentScanState {
     auto& texts = _part.Texts();
     std::vector<uint64_t> kept(texts.Size() / 64 + 2);
     const bool by_needle = HasNeedle(executor);
-    _pages_read = 0;
+    const size_t read_before = _decoder.PagesRead() + _searched_pages;
     for (size_t page = 0; page < texts.Pages(); page += kPages) {
       const size_t end = std::min(page + kPages, texts.Pages());
       auto* const words = kept.data() + page * kPageTexts / 64;
-      if (!by_needle || _pages_read * 2 > page) {
+      const size_t read = _decoder.PagesRead() + _searched_pages - read_before;
+      if (!by_needle || read * 2 > page) {
         _part.Hold();
       }
       if (by_needle) {
@@ -1625,7 +1634,7 @@ class TextScan final : public SegmentScanState {
   std::optional<duckdb::TextNeedle> _needle;
   std::optional<encoding::PieceSearch> _search;
   ScratchVector<char> _read;
-  size_t _pages_read = 0;
+  size_t _searched_pages = 0;
 };
 
 uint64_t ExpectedRows(const ColumnSegment& segment,

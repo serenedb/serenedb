@@ -47,7 +47,7 @@ SELECT count(*) AS n FROM again_tbl WHERE n <> 'x' AND n::INT > 290;
 n
 4500
 
-statement error 22P02: invalid input syntax for type integer: "x"
+statement error Could not convert string 'x' to INT32
 SELECT count(*) FROM again_tbl WHERE n::INT > 290;
 
 endloop

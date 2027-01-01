@@ -178,9 +178,8 @@ struct VariantBuilder {
 
   //! Emit a primitive value sourced from a VariantNode-like cursor. The
   //! fixed-width payload is fetched by value via 'it.GetData<T>()' (chosen by
-  //! 'type_id'); strings via 'it.GetString()'; decimals via
-  //! 'it.GetDecimalProperties()' followed by 'it.GetData<T>()' at the physical
-  //! type implied by the width.
+  //! 'type_id'); strings via 'it.GetString()'; decimals via 'it.GetDecimal()',
+  //! whose value is read at the physical type implied by the width.
   template<typename NODE>
   void EmitPrimitiveNode(const NODE& it, VariantLogicalType type_id) {
     BeginValue(type_id);
@@ -225,13 +224,13 @@ struct VariantBuilder {
       case VariantLogicalType::BOOL_FALSE:
         break;
       case VariantLogicalType::DECIMAL: {
-        auto properties = it.GetDecimalProperties();
-        VariantBuilderAppendVarint(blob, properties.width);
-        VariantBuilderAppendVarint(blob, properties.scale);
+        const auto decimal = it.GetDecimal();
+        VariantBuilderAppendVarint(blob, decimal.width);
+        VariantBuilderAppendVarint(blob, decimal.scale);
         irs::Resolve<DecimalTypes>(
-          VariantDecimalData::PhysicalTypeOf(properties.width),
+          VariantDecimalData::PhysicalTypeOf(decimal.width),
           [&]<typename T> IRS_FORCE_INLINE {
-            VariantBuilderAppendFixed(blob, it.template GetData<T>());
+            VariantBuilderAppendFixed(blob, decimal.template GetValue<T>());
           });
         break;
       }
@@ -276,8 +275,9 @@ class VariantEmitter {
 
       const auto i = frame.index++;
       if (const auto* object = std::get_if<ObjectT>(&frame.children)) {
-        builder.AssignObjectChild(frame.block, i, object->Key(i));
-        Begin(object->Value(i), builder);
+        const auto& [key, position] = frame.keys[i];
+        builder.AssignObjectChild(frame.block, i, key);
+        Begin(object->Value(position), builder);
       } else {
         builder.AssignArrayChild(frame.block, i);
         Begin(std::get<ArrayT>(frame.children)[i], builder);
@@ -286,12 +286,16 @@ class VariantEmitter {
   }
 
  private:
-  using ObjectT =
-    decltype(SortedVariantObject(std::declval<NODE>().GetObjectChildren()));
-  using ArrayT = decltype(std::declval<NODE>().GetArrayChildren());
+  using ObjectT = NODE::Object;
+  using ArrayT = NODE::Array;
 
   struct Frame {
+    template<typename CHILDREN>
+    Frame(std::in_place_type_t<CHILDREN> type, const NODE& node)
+      : children(type, node) {}
+
     std::variant<ObjectT, ArrayT> children;
+    const VariantObjectKey* keys;
     idx_t count;
     idx_t block;
     idx_t index = 0;
@@ -303,20 +307,23 @@ class VariantEmitter {
       return;
     }
     const auto type_id = node.GetTypeId();
-    const auto open = [&](auto&& children) {
-      const auto count = children.size();
-      const auto block = builder.BeginContainer(type_id, count);
-      if (count) {
-        stack.emplace_back(std::move(children), count, block);
-      }
-    };
     switch (type_id) {
-      case VariantLogicalType::OBJECT:
-        open(SortedVariantObject(node.GetObjectChildren()));
+      case VariantLogicalType::OBJECT: {
+        const auto depth = stack.size();
+        auto& frame = stack.emplace_back(std::in_place_type<ObjectT>, node);
+        const auto keys =
+          key_sorter.Sort(std::get<ObjectT>(frame.children), depth);
+        frame.keys = keys.data();
+        frame.count = keys.size();
+        frame.block = builder.BeginContainer(type_id, frame.count);
         break;
-      case VariantLogicalType::ARRAY:
-        open(node.GetArrayChildren());
+      }
+      case VariantLogicalType::ARRAY: {
+        auto& frame = stack.emplace_back(std::in_place_type<ArrayT>, node);
+        frame.count = std::get<ArrayT>(frame.children).size();
+        frame.block = builder.BeginContainer(type_id, frame.count);
         break;
+      }
       default:
         builder.EmitPrimitiveNode(node, type_id);
         break;
@@ -324,6 +331,7 @@ class VariantEmitter {
   }
 
   std::vector<Frame> stack;
+  VariantKeySorter key_sorter;
 };
 
 //===--------------------------------------------------------------------===//

@@ -179,8 +179,7 @@ struct JSONConverter {
   static void VisitObject(const NODE& object, idx_t depth,
                           VariantJSONWriter& json) {
     const auto children = object.GetObjectChildren();
-    const auto keys =
-      SortVariantKeys(children, json.KeyBuffer(depth, children.size()));
+    const auto keys = json.KeySorter().Sort(children, depth);
     json.Writer().StartObject();
     for (idx_t i = 0; i < keys.size(); i++) {
       const auto& [key, position] = keys[i];

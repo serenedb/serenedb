@@ -421,8 +421,6 @@ BoundStatement Binder::Bind(AlterStatement& statement) {
       return BindAlterFunction(*this, downCast<AlterFunctionInfo>(info));
     case Domain:
       return BindAlterDomain(*this, downCast<AlterDomainInfo>(info));
-    case Enum:
-      return BindAlterEnum(*this, downCast<AlterEnumInfo>(info));
     case Job:
       return BindAlterJob(*this, downCast<AlterJobInfo>(info));
     case Schema:

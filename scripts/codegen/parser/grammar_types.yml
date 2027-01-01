@@ -240,7 +240,6 @@ AlterInfo:
     - AlterDatabaseStmt
     - AlterDefaultPrivilegesStmt
     - AlterDomainStmt
-    - AlterTypeStmt
     - AlterFunctionStmt
     - AlterGroupStmt
     - AlterIndexStmt
@@ -265,9 +264,6 @@ AlterInfo:
     - AlterJobSetSchedule
     - AlterJobSuspend
     - AlterDomainAction
-    - AlterTypeAction
-    - AddEnumValue
-    - RenameEnumValue
     - AddDomainConstraint
     - DomainDropConstraint
     - DomainDropDefault
@@ -1601,13 +1597,6 @@ ConstraintAttribute:
     - NotDeferrableAttribute: ConstraintAttribute::NotDeferrable
     - InitiallyDeferred: ConstraintAttribute::InitiallyDeferred
     - InitiallyImmediate: ConstraintAttribute::InitiallyImmediate
-
-EnumNeighbor:
-  type: "AlterEnumInfo::Neighbor"
-  rules:
-    - EnumNeighbor
-    - EnumBefore
-    - EnumAfter
 
 TriggerTiming:
   type: "TriggerTiming"

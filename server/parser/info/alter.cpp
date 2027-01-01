@@ -415,32 +415,6 @@ std::string AlterDomainInfo::ToString() const {
       action));
 }
 
-std::string AlterEnumInfo::ToString() const {
-  return Alter(
-    target, std::visit(absl::Overload{
-                         [](const AddValue& add) {
-                           auto text = absl::StrCat(
-                             "ADD VALUE ",
-                             add.if_not_exists ? "IF NOT EXISTS " : "",
-                             SQLString::ToString(add.value));
-                           if (add.neighbor) {
-                             absl::StrAppend(
-                               &text,
-                               add.neighbor->place == Place::Before ? " BEFORE "
-                                                                    : " AFTER ",
-                               SQLString::ToString(add.neighbor->value));
-                           }
-                           return text;
-                         },
-                         [](const RenameValue& rename) {
-                           return absl::StrCat(
-                             "RENAME VALUE ", SQLString::ToString(rename.value),
-                             " TO ", SQLString::ToString(rename.new_value));
-                         },
-                       },
-                       action));
-}
-
 std::string AlterJobInfo::ToString() const {
   if (schedule) {
     return Alter(target, absl::StrCat("SET SCHEDULE ", schedule->ToString()));

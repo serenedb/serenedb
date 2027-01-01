@@ -53,17 +53,13 @@ CREATE TYPE bla AS ENUM ('sad','sad');
 statement ok
 CREATE TYPE mood_2 AS ENUM ('sad','Sad','SAD');
 
-# only serened adds values to an enum, and neither engine removes one
-onlyif duckdb
+#We should be able to update enums eventually
+# both engines refuse these statements; serened's docs on enums say ALTER TYPE ... ADD VALUE isn't supported
 statement error
 ALTER TYPE mood ADD VALUE 'depressive';
 ----
 <REGEX>:.*syntax error at or near.*
 
-
-skipif duckdb
-statement ok
-ALTER TYPE mood ADD VALUE 'depressive';
 
 statement error
 ALTER TYPE mood REMOVE VALUE 'depressive';

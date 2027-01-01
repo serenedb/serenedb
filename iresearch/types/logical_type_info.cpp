@@ -134,7 +134,8 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
       (server != 0 && name != other.name)) {
     return false;
   }
-  if (sdb::catalog::IsBuiltin(oid) &&
+  const bool is_stored = !sdb::catalog::IsBuiltin(oid);
+  if (!is_stored &&
       !ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
     return false;
   }
@@ -145,7 +146,8 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
     return false;
   }
   StackDepth::Check();
-  return EqualsInternal(&other);
+  return (is_stored && type == LogicalTypeInfoType::ENUM_TYPE_INFO) ||
+         EqualsInternal(&other);
 }
 
 bool LogicalTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
@@ -260,21 +262,17 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(
       absl::StrCat("Corrupted enum: enum size ", values_count,
                    " exceeds maximum ", std::numeric_limits<uint32_t>::max()));
   }
-  auto result = irs::Resolve<EnumTypes>(
-    EnumTypeInfo::DictType(values_count),
-    [&]<typename T> -> std::unique_ptr<EnumTypeInfo> {
+  auto enum_internal_type = EnumTypeInfo::DictType(values_count);
+  return irs::Resolve<EnumTypes>(
+    enum_internal_type, [&]<typename T> -> std::unique_ptr<LogicalTypeInfo> {
       return EnumTypeInfoTemplated<T>::Deserialize(
         deserializer, NumericCast<uint32_t>(values_count));
     });
-  deserializer.ReadPropertyWithDefault<uint32_t>(202, "layout", result->layout);
-  return result;
 }
 
+// Equalities are only used in enums with different catalog entries
 bool EnumTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<EnumTypeInfo>(*other_p);
-  if (!sdb::catalog::IsBuiltin(oid)) {
-    return other.layout == layout;
-  }
   if (dict_type != other.dict_type) {
     return false;
   }
@@ -306,7 +304,6 @@ void EnumTypeInfo::Serialize(Serializer& serializer) const {
   serializer.WriteList(
     201, "values", dict_size,
     [&](Serializer::List& list, idx_t i) { list.WriteElement(strings[i]); });
-  serializer.WritePropertyWithDefault<uint32_t>(202, "layout", layout);
 }
 
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
@@ -316,7 +313,6 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
     });
   }();
   CopyBaseInfo(*result);
-  downCast<EnumTypeInfo>(*result).layout = layout;
   return result;
 }
 

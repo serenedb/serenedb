@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/sql/statements/create_type
 title: CREATE TYPE
-description: "Define custom ENUM, STRUCT or UNION types with CREATE TYPE. Create type aliases, and rename, move or extend a type with ALTER TYPE."
+description: "Define custom ENUM, STRUCT or UNION types with CREATE TYPE. Create type aliases, or move a type to another schema with ALTER TYPE."
 split: headings
 sidebar_position: 22
 ---
@@ -46,7 +46,7 @@ Move a type to another schema:
 
 <SqlLogicTest id="reference/sql/statements/create-type/example_006" />
 
-`ALTER TYPE ... SET SCHEMA` needs the `CREATE` privilege on the target schema, which must not already hold a type, table or view of that name. Moving a type into the schema it is already in changes nothing. `ALTER TYPE name RENAME TO new_name` renames a type and `ALTER TYPE name OWNER TO new_owner` gives it to another role. Columns, functions and views that use the type follow it. `ALTER TYPE ... ADD VALUE` and `ALTER TYPE ... RENAME VALUE` [change the values of an `ENUM` type](../types/enum.md#changing-values).
+`ALTER TYPE ... SET SCHEMA` needs the `CREATE` privilege on the target schema, which must not already hold a type, table or view of that name. Moving a type into the schema it is already in changes nothing. `ALTER TYPE name RENAME TO new_name` renames a type and `ALTER TYPE name OWNER TO new_owner` gives it to another role. Columns, functions and views that use the type follow it.
 
 ## Syntax
 

@@ -1849,18 +1849,6 @@ idx_t EnumType::GetSize(const LogicalType& type) {
   return downCast<EnumTypeInfo>(info).GetDictSize();
 }
 
-uint32_t EnumType::GetLayout(const LogicalType& type) {
-  D_ASSERT(type.id() == LogicalTypeId::ENUM);
-  return downCast<EnumTypeInfo>(type.GetTypeInfo()).GetLayout();
-}
-
-LogicalType EnumType::WithLayout(const LogicalType& type, uint32_t layout) {
-  D_ASSERT(type.id() == LogicalTypeId::ENUM);
-  auto info = type.GetTypeInfo().Copy();
-  downCast<EnumTypeInfo>(*info).SetLayout(layout);
-  return LogicalType{LogicalTypeId::ENUM, std::move(info)};
-}
-
 PhysicalType EnumType::GetPhysicalType(const LogicalType& type) {
   D_ASSERT(type.id() == LogicalTypeId::ENUM);
   auto& info = downCast<EnumTypeInfo>(type.GetTypeInfo());

@@ -73,9 +73,6 @@ class ConstantExpression : public ParsedExpression {
     Deserializer& deserializer);
 
   ObjectMark Reference() const {
-    if (literal.names_label) {
-      return {};
-    }
     return {.oid = literal.named_oid, .builtin = literal.named_builtin};
   }
 

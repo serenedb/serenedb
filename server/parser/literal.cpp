@@ -577,8 +577,6 @@ void Literal::Serialize(Serializer& serializer) const {
     102, "named_builtin", named_builtin, sdb::catalog::Kind::None);
   serializer.WritePropertyWithDefault<sdb::catalog::Oid>(103, "named_oid",
                                                          named_oid, 0);
-  serializer.WritePropertyWithDefault<bool>(104, "names_label", names_label,
-                                            false);
 }
 
 Literal Literal::Deserialize(Deserializer& deserializer) {
@@ -590,8 +588,6 @@ Literal Literal::Deserialize(Deserializer& deserializer) {
       102, "named_builtin", result.named_builtin, sdb::catalog::Kind::None);
     deserializer.ReadPropertyWithExplicitDefault<sdb::catalog::Oid>(
       103, "named_oid", result.named_oid, 0);
-    result.names_label = deserializer.ReadPropertyWithExplicitDefault<bool>(
-      104, "names_label", false);
   }
   bool valid = true;
   switch (result.kind) {

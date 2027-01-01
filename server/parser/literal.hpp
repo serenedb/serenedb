@@ -115,9 +115,8 @@ struct Literal {
   LiteralKind kind = LiteralKind::INVALID;
   //! Whether an INTEGER holds negative and magnitude; any other literal holds
   //! text
-  bool holds_magnitude : 1 = false;
-  bool negative : 1 = false;
-  bool names_label : 1 = false;
+  bool holds_magnitude = false;
+  bool negative = false;
   sdb::catalog::Kind named_builtin = sdb::catalog::Kind::None;
   sdb::catalog::Oid named_oid = 0;
   union {
@@ -141,7 +140,6 @@ inline Literal::Literal(const Literal& other)
   : kind(other.kind),
     holds_magnitude(other.holds_magnitude),
     negative(other.negative),
-    names_label(other.names_label),
     named_builtin(other.named_builtin),
     named_oid(other.named_oid) {
   if (holds_magnitude) {
@@ -155,7 +153,6 @@ inline Literal::Literal(Literal&& other) noexcept
   : kind(other.kind),
     holds_magnitude(other.holds_magnitude),
     negative(other.negative),
-    names_label(other.names_label),
     named_builtin(other.named_builtin),
     named_oid(other.named_oid) {
   if (holds_magnitude) {

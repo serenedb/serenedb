@@ -252,20 +252,16 @@ void Change::Follow(const Object& before, const Object& after) {
       });
     }
   }
-  FollowType(after, how == RowChange::Types ? TypeChange::FieldTypes
-                                            : TypeChange::Fields);
+  FollowRow(after, how == RowChange::Types);
 }
 
-std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
-  const bool of_labels =
-    change == TypeChange::Labels || change == TypeChange::Positions;
+void Change::FollowRow(const Object& after, bool is_retyped) {
   const auto row = duckdb::TypeOf(after);
   const auto refuse = [&](std::string_view user) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG(_refusal, " because ", user, " uses its row type"));
   };
   irs::containers::FlatHashSet<Oid> retyped{after.header.oid};
-  std::vector<Oid> tables;
   std::vector<Oid> types;
   AppendTypes(types, after);
   for (size_t next = 0; next != types.size(); ++next) {
@@ -275,16 +271,7 @@ std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
       if (!user || key.object == after.header.oid) {
         return;
       }
-      const auto* table = user->If<TableDefinition>();
-      if (table && of_labels &&
-          absl::c_any_of(table->columns, [&](const Column& column) {
-            return HoldsType(column.type, row.Oid());
-          })) {
-        if (retyped.insert(key.object).second) {
-          tables.push_back(key.object);
-          AppendTypes(types, *user);
-        }
-      } else if (table && !of_labels) {
+      if (const auto* table = user->If<TableDefinition>()) {
         const auto* column = ColumnOf(*table, key.part);
         if (column && HoldsType(column->type, row.Oid())) {
           refuse(_names.Sees(*user)
@@ -292,7 +279,7 @@ std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
                                   column->name, "\"")
                    : OtherObjects(1));
         }
-      } else if (key.kind == Kind::Index && key.part != 0 && !of_labels) {
+      } else if (key.kind == Kind::Index && key.part != 0) {
         refuse(DescribeDependent(_names, *user));
       } else if (retyped.insert(key.object).second) {
         if (auto definition = Retyped(*user, row)) {
@@ -305,18 +292,11 @@ std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
       }
       if (IsBoundAgain(user->header.kind)) {
         AddUser(key.object);
-      } else if (change == TypeChange::FieldTypes) {
+      } else if (is_retyped) {
         refuse(DescribeDefinition(_names, *user, key.part));
       }
     });
   }
-  if (change == TypeChange::Labels) {
-    for (const auto table : tables) {
-      const auto& user = Get(table);
-      Add({user.header, Retyped(user, row), user.running});
-    }
-  }
-  return tables;
 }
 
 const Object& Change::Put(const Object& before, Header header) {
@@ -326,26 +306,6 @@ const Object& Change::Put(const Object& before, Header header) {
 const Object& Change::Put(const Object& before,
                           std::shared_ptr<const Definition> definition) {
   return Put({before.header, std::move(definition), before.running});
-}
-
-std::vector<Oid> Change::PutLabels(const Object& before,
-                                   std::shared_ptr<const Definition> definition,
-                                   TypeChange change) {
-  _refusal = absl::StrCat("cannot alter type \"", before.header.name, "\"");
-  return FollowType(Put(before, std::move(definition)), change);
-}
-
-void Change::Relabel(const RenamedLabel& renamed) {
-  irs::containers::FlatHashSet<Oid> seen;
-  View().ForEachReference(renamed.type, [&](const ReferenceKey& key) {
-    const auto* user = Find(key.object);
-    if (!user || !seen.insert(key.object).second) {
-      return;
-    }
-    if (auto definition = Relabeled(*user, renamed)) {
-      Add({user->header, std::move(definition), user->running});
-    }
-  });
 }
 
 void Change::Drop(Oid oid) { Set(oid, catalog::Drop{oid}); }

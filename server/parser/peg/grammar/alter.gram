@@ -10,7 +10,6 @@ AlterOptions <-
 	AlterSequenceStmt /
 	AlterFunctionStmt /
 	AlterDomainStmt /
-	AlterTypeStmt /
 	AlterJobStmt /
 	AlterSchemaStmt /
 	AlterDatabaseSettingsStmt /
@@ -154,14 +153,6 @@ AddServerOption <- 'ADD' ColLabel StringLiteral
 SetServerOption <- 'SET' ColLabel StringLiteral
 DropServerOption <- 'DROP' ColLabel
 PlainServerOption <- ColLabel StringLiteral
-
-AlterTypeStmt <- 'TYPE' QualifiedName AlterTypeAction
-AlterTypeAction <- AddEnumValue / RenameEnumValue
-AddEnumValue <- 'ADD' 'VALUE' IfNotExists? StringLiteral EnumNeighbor?
-EnumNeighbor <- EnumBefore / EnumAfter
-EnumBefore <- 'BEFORE' StringLiteral
-EnumAfter <- 'AFTER' StringLiteral
-RenameEnumValue <- 'RENAME' 'VALUE' StringLiteral 'TO' StringLiteral
 
 AlterDomainStmt <- 'DOMAIN' QualifiedName AlterDomainAction
 AlterDomainAction <- DomainSetDefault / DomainDropDefault / DomainSetNotNull / DomainDropNotNull /

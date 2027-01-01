@@ -35,7 +35,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/catalog/definition.hpp"
-#include "server/catalog/definition/references.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
@@ -44,13 +43,6 @@
 #include "server/catalog/view.hpp"
 
 namespace sdb::catalog {
-
-enum class TypeChange : uint8_t {
-  Fields,
-  FieldTypes,
-  Labels,
-  Positions,
-};
 
 class Change final {
  public:
@@ -88,10 +80,6 @@ class Change final {
   const Object& Put(const Object& before, Header header);
   const Object& Put(const Object& before,
                     std::shared_ptr<const Definition> definition);
-  std::vector<Oid> PutLabels(const Object& before,
-                             std::shared_ptr<const Definition> definition,
-                             TypeChange change);
-  void Relabel(const RenamedLabel& renamed);
   void Drop(Oid oid);
   void ReplaceRows(Oid table) { _emptied.push_back(table); }
   void Send(RemoteChange change) {
@@ -117,7 +105,7 @@ class Change final {
   const Object& Add(Object object);
   void AddUser(Oid user);
   void Follow(const Object& before, const Object& after);
-  std::vector<Oid> FollowType(const Object& after, TypeChange change);
+  void FollowRow(const Object& after, bool is_retyped);
   void Claim(const Object& relation,
              std::shared_ptr<const TableDefinition> after) const;
   void ClaimLayouts() const;

@@ -166,8 +166,6 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
       return "ALTER SEQUENCE";
     case Domain:
       return "ALTER DOMAIN";
-    case Enum:
-      return "ALTER TYPE";
     case Job:
       return "ALTER JOB";
     case Schema:

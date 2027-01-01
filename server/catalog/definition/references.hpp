@@ -47,19 +47,8 @@ std::vector<Oid> UsesInTrees(const Object& object);
 std::vector<Oid> PartsOf(const Object& object);
 
 bool HoldsType(const duckdb::LogicalType& type, Oid part);
-duckdb::LogicalType Retyped(const duckdb::LogicalType& type,
-                            const duckdb::LogicalType& part);
 std::shared_ptr<const Definition> Retyped(const Object& object,
                                           const duckdb::LogicalType& row);
-
-struct RenamedLabel {
-  Oid type = 0;
-  std::string_view label;
-  std::string_view new_label;
-};
-
-std::shared_ptr<const Definition> Relabeled(const Object& object,
-                                            const RenamedLabel& renamed);
 
 std::vector<Oid> UsesOf(const duckdb::ParsedExpression& expression);
 std::vector<Oid> UsesOf(const duckdb::QueryNode& query);

@@ -90,33 +90,6 @@ struct AlterDomainInfo final : AlterInfoOf<AlterDomainInfo, AlterType::Domain> {
   Action action;
 };
 
-struct AlterEnumInfo final : AlterInfoOf<AlterEnumInfo, AlterType::Enum> {
-  enum class Place : uint8_t {
-    Before,
-    After,
-  };
-  struct Neighbor {
-    Place place = Place::After;
-    std::string value;
-  };
-  struct AddValue {
-    std::string value;
-    bool if_not_exists = false;
-    std::optional<Neighbor> neighbor;
-  };
-  struct RenameValue {
-    std::string value;
-    std::string new_value;
-  };
-
-  using Action = std::variant<AddValue, RenameValue>;
-
-  std::string ToString() const final;
-
-  AlterTarget target;
-  Action action;
-};
-
 struct AlterJobInfo final : AlterInfoOf<AlterJobInfo, AlterType::Job> {
   std::string ToString() const final;
 

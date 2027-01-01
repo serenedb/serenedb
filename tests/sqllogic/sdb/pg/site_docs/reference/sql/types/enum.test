@@ -312,54 +312,6 @@ SELECT enum_range(NULL::mood) AS my_enum_range;
 my_enum_range
 {sad,ok,happy}
 
-# DOCS_TEST: add_value
-
-statement ok
-CREATE TYPE ticket_state AS ENUM ('new', 'closed');
-
-statement ok
-CREATE TABLE tickets (id INTEGER, state ticket_state);
-
-statement ok
-INSERT INTO tickets VALUES (1, 'closed'), (2, 'new');
-
-# DOCS_TEST_BODY
-
-statement ok
-ALTER TYPE ticket_state ADD VALUE 'reopened';
-
-statement ok
-ALTER TYPE ticket_state ADD VALUE 'open' AFTER 'new';
-
-statement ok
-INSERT INTO tickets VALUES (3, 'open'), (4, 'reopened');
-
-query
-SELECT id, state
-FROM tickets
-ORDER BY state;
-----
-id	state
-2	new
-3	open
-1	closed
-4	reopened
-
-# DOCS_TEST: rename_value
-
-# DOCS_TEST_BODY
-
-statement ok
-ALTER TYPE ticket_state RENAME VALUE 'closed' TO 'solved';
-
-query
-SELECT id, state
-FROM tickets
-WHERE state = 'solved';
-----
-id	state
-1	solved
-
 # DOCS_TEST: example_020
 
 statement ok

@@ -76,7 +76,6 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
       deserializer.ThrowInvalid(absl::StrCat(
         "Corrupted enum: expected ", size, " values, but found ", read_count));
     }
-    FlatVector::SetSize(values_insert_order, size);
     return std::make_unique<EnumTypeInfoTemplated>(values_insert_order, size);
   }
 

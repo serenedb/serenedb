@@ -664,9 +664,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindBody(const sdb::catalog::Object& function,
                           RoutineBody body);
   std::vector<LogicalType> TypesOfView(const sdb::catalog::Object& view);
-  BoundStatement BindTrigger(const sdb::catalog::Object& trigger,
-                             QueryNode& body, const SeenRelation& rows,
-                             uint32_t node);
+  void BindTrigger(const sdb::catalog::Object& trigger, QueryNode& body,
+                   const SeenRelation& rows, uint32_t node);
   std::unique_ptr<TableRef> ReaderFor(const FileRef& file);
   std::vector<PivotColumnEntry> ValuesOfEnum(const PivotRef& ref, idx_t pivot);
   TableBinding& AddRows(const sdb::catalog::Object& relation,

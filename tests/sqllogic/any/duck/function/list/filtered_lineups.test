@@ -1,0 +1,23 @@
+query
+WITH captains(team_id, captain) AS (VALUES
+    (1, {hero: 'Pudge', items: ['blink', 'boots']}),
+    (2, {hero: 'Riki', items: ['dust']}),
+    (3, {hero: 'Chinchopa', items: []}),
+    (4, NULL)
+), pairs(team_id, partner) AS (VALUES
+    (4, {hero: 'Lina', items: ['wand']}),
+    (3, {hero: 'Oracle', items: ['wards', NULL]}),
+    (1, {hero: 'Lion', items: NULL})
+), lineups AS (
+    SELECT team_id, list_value(captain, partner) AS picks
+    FROM captains JOIN pairs USING (team_id)
+)
+SELECT team_id, picks[1].hero AS captain, picks[2].hero AS partner,
+       picks[1].items[2] AS second_item,
+       len(flatten(list_transform(picks, lambda p: p.items))) AS slots
+FROM lineups ORDER BY team_id;
+----
+team_id	captain	partner	second_item	slots
+1	Pudge	Lion	boots	2
+3	Chinchopa	Oracle	NULL	2
+4	NULL	Lina	NULL	1

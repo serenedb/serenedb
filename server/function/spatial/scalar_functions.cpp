@@ -709,6 +709,9 @@ struct ST_AsSVG {
     }
 
     sgl::vertex_xy last_vert = geom->get_vertex_xy(0);
+    if (rel) {
+      last_vert = Round(last_vert, max_digits);
+    }
     buffer.push_back('M');
     buffer.push_back(' ');
     MathUtil::format_coord(last_vert.x, -last_vert.y, buffer, max_digits);
@@ -721,7 +724,6 @@ struct ST_AsSVG {
     buffer.push_back(rel ? 'l' : 'L');
 
     if (rel) {
-      last_vert = Round(last_vert, max_digits);
       for (uint32_t i = 1; i < vertex_count; i++) {
         if (i == vertex_count - 1 && close) {
           buffer.push_back(' ');

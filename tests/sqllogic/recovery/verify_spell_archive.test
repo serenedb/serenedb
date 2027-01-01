@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE spells (hero VARCHAR, skill VARCHAR, points INTEGER[]);
+
+statement count 3
+INSERT INTO spells VALUES
+  ('Pudge', 'Meat Hook', [1, NULL, 4]),
+  ('Riki', NULL, NULL),
+  ('Rubick', 'Spell Steal', []);
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET debug_verification_mode = 'verify_serialization';
+
+statement ok
+SET sdb_faults = 'verify_vector_shredded_vector';
+
+query
+SELECT hero, {'ability': skill, 'levels': points}::VARIANT AS replay
+FROM spells ORDER BY hero;
+----
+hero	replay
+Pudge	{"ability":"Meat Hook","levels":[1,null,4]}
+Riki	{"ability":null,"levels":null}
+Rubick	{"ability":"Spell Steal","levels":[]}
+
+query
+SELECT hero, CASE WHEN hero = 'Riki' THEN NULL::VARIANT
+                  WHEN hero = 'Rubick' THEN skill::VARIANT
+                  ELSE points::VARIANT END AS stolen
+FROM spells ORDER BY hero;
+----
+hero	stolen
+Pudge	[1,null,4]
+Riki	NULL
+Rubick	"Spell Steal"
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

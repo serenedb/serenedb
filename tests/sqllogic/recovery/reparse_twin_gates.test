@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE gate (id INT PRIMARY KEY);
+
+statement ok
+CREATE TABLE teleport (
+    hero TEXT, entry INT CONSTRAINT "From Gate" REFERENCES gate(id),
+    exit_id INT CONSTRAINT "To Gate" REFERENCES gate(id)
+);
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement ok
+ALTER TABLE teleport ALTER CONSTRAINT "From Gate" DEFERRABLE INITIALLY DEFERRED;
+
+statement ok
+ALTER TABLE teleport ALTER CONSTRAINT "To Gate" DEFERRABLE INITIALLY IMMEDIATE;
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+statement ok
+LOCK TABLE gate, teleport IN ACCESS SHARE MODE;
+
+statement ok
+SET CONSTRAINTS "From Gate", "To Gate" DEFERRED;
+
+statement ok
+INSERT INTO teleport VALUES ('Underlord', 1, 2);
+
+statement ok
+INSERT INTO gate VALUES (1), (2);
+
+statement ok
+SET CONSTRAINTS ALL IMMEDIATE;
+
+statement ok
+COMMIT;
+
+statement ok
+ALTER TABLE teleport ALTER CONSTRAINT "To Gate" NOT DEFERRABLE;
+
+query
+SELECT conname, condeferrable, condeferred FROM pg_constraint
+WHERE conrelid = 'teleport'::regclass ORDER BY conname;
+----
+conname	condeferrable	condeferred
+From Gate	t	t
+To Gate	f	f
+
+query
+SELECT hero, entry, exit_id FROM teleport;
+----
+hero	entry	exit_id
+Underlord	1	2
+
+statement ok
+RESET sdb_faults;

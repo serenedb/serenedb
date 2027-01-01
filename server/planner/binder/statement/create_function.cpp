@@ -84,6 +84,12 @@ std::vector<ResultColumn> OutputsOf(const FunctionDefinition& function) {
 
 void TakeAttributes(Binder& binder, const FunctionAttributes& given,
                     FunctionDefinition& definition) {
+  if (definition.type == FunctionDefinition::Type::Procedure &&
+      (given.volatility || given.strict || given.cost || given.rows ||
+       given.parallel || given.leakproof)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+                    ERR_MSG("invalid attribute in procedure definition"));
+  }
   definition.volatility = given.volatility.value_or(definition.volatility);
   definition.strict = given.strict.value_or(definition.strict);
   definition.security_definer =
@@ -346,11 +352,6 @@ BoundStatement BindAlterFunction(Binder& binder, AlterFunctionInfo& info) {
   }
   auto definition = std::make_shared<FunctionDefinition>(
     found.object->As<FunctionDefinition>());
-  if (definition->type == FunctionDefinition::Type::Procedure &&
-      (info.attributes.volatility || info.attributes.strict)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
-                    ERR_MSG("invalid attribute in procedure definition"));
-  }
   TakeAttributes(binder, info.attributes, *definition);
   return BindRedefine(binder, kCommand, *found.object, std::move(definition));
 }

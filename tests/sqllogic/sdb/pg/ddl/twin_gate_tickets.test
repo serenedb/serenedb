@@ -1,0 +1,87 @@
+statement ok
+CREATE SCHEMA radiant;
+
+
+statement ok
+CREATE SCHEMA dire;
+
+
+statement ok
+CREATE TABLE radiant.gate (ticket INT NOT NULL DEFAULT 0, hero TEXT);
+
+
+statement error
+ALTER TABLE radiant.gate ALTER COLUMN ticket ADD GENERATED ALWAYS AS IDENTITY;
+----
+db error: ERROR: column "ticket" of relation "gate" already has a default value
+
+
+statement ok
+ALTER TABLE radiant.gate ALTER COLUMN ticket DROP DEFAULT;
+
+
+statement error
+ALTER TABLE radiant.gate ALTER COLUMN ticket ADD GENERATED ALWAYS AS IDENTITY
+(SEQUENCE NAME dire.tickets);
+----
+db error: ERROR: sequence must be in same schema as table it is linked to
+
+
+statement ok
+CREATE SEQUENCE dire.tickets START WITH 1;
+
+
+statement ok
+ALTER TABLE radiant.gate ALTER COLUMN ticket ADD GENERATED ALWAYS AS IDENTITY
+(SEQUENCE NAME radiant.tickets START WITH 322);
+
+
+statement ok
+CREATE ROLE twin_gate_keeper;
+
+
+statement ok
+GRANT USAGE ON SCHEMA radiant, dire TO twin_gate_keeper;
+
+
+statement ok
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA radiant TO twin_gate_keeper;
+
+
+statement ok
+GRANT INSERT, SELECT ON radiant.gate TO twin_gate_keeper;
+
+
+statement ok
+SET ROLE twin_gate_keeper;
+
+
+query
+INSERT INTO radiant.gate (hero) VALUES ('Underlord') RETURNING ticket, hero;
+----
+ticket	hero
+322	Underlord
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT has_sequence_privilege('twin_gate_keeper', 'radiant.tickets', 'USAGE') AS home,
+       has_sequence_privilege('twin_gate_keeper', 'dire.tickets', 'USAGE') AS away;
+----
+home	away
+t	f
+
+
+statement ok
+DROP SCHEMA radiant CASCADE;
+
+
+statement ok
+DROP SCHEMA dire CASCADE;
+
+
+statement ok
+DROP ROLE twin_gate_keeper;

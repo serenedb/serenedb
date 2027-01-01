@@ -1,0 +1,37 @@
+control substitution on
+
+system ok
+"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+    -c ".mode duckbox" -c ".maxwidth 130" \
+    -c "CREATE TABLE teams(id INT PRIMARY KEY, captain TEXT UNIQUE, buyback INT DEFAULT 322);
+        CREATE TABLE team_radiant AS PIVOT (
+            SELECT 'pick_' || lpad(i::TEXT, 2, '0') AS slot, i AS gold FROM range(1, 24) AS t(i)
+        ) ON slot USING first(gold);
+        CREATE TABLE team_dire(ancient INT);
+        CREATE VIEW team_coach AS SELECT captain FROM teams;" \
+    -c "DESCRIBE teams;" -c ".tables" -c ".maxwidth 30" -c "DESCRIBE team_radiant;" \
+    > "$__TEST_DIR__/board"
+
+query
+SELECT regexp_replace(trim(split_part(line, '│', 2)), ' +', ' ', 'g') AS field
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/board'))
+WHERE contains(line, ' unique') OR contains(line, ' default') OR contains(line, ' not null')
+ORDER BY field;
+----
+field
+buyback integer default 322
+captain varchar unique
+id integer not null
+
+query
+WITH tags AS (
+    SELECT unnest(regexp_extract_all(content, 'team_[a-z]+|pick_[0-9]+')) AS tag
+    FROM read_text('${__TEST_DIR__}/board')
+)
+SELECT count(DISTINCT tag) FILTER (WHERE starts_with(tag, 'pick_')) AS slots,
+       count(*) FILTER (WHERE starts_with(tag, 'pick_')) AS occurrences,
+       string_agg(tag, ', ' ORDER BY tag) FILTER (WHERE starts_with(tag, 'team_')) AS teams
+FROM tags;
+----
+slots	occurrences	teams
+23	46	team_coach, team_dire, team_radiant, team_radiant

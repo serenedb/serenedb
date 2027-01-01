@@ -306,7 +306,7 @@ void WindowSegmentTreePart::WindowSegmentValue(
   if (l_idx == 0) {
     // Check the leaves when they cross chunk boundaries
     while (begin < end) {
-      if (!cursor->RowIsVisible(begin)) {
+      if (!cursor->state.Contains(begin)) {
         FlushStates(false);
         cursor->Seek(begin);
       }

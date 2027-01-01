@@ -149,7 +149,7 @@ BindResult ExpressionBinder::BindExpression(
     case ExpressionClass::LAMBDA: {
       const std::vector<LogicalType> function_child_types;
       return BindExpression(downCast<LambdaExpression>(expr_ref), depth,
-                            function_child_types, nullptr, nullptr);
+                            function_child_types, nullptr);
     }
     case ExpressionClass::PATTERN:
       // a row pattern is matched by MATCH_RECOGNIZE rather than evaluated, so

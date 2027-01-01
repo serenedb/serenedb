@@ -147,9 +147,7 @@ std::vector<std::vector<WsToken>> GroupWebsearch(
 void ParseWebsearchQuery(std::string_view text,
                          const SearchColumnInfo& column_info,
                          const FilterContext& ctx, BoolTarget parent) {
-  const auto type = column_info.logical_type.id();
-  const bool is_text = type == duckdb::LogicalTypeId::VARCHAR ||
-                       type == duckdb::LogicalTypeId::BLOB;
+  const bool is_text = IsText(column_info.logical_type.id());
   auto groups = GroupWebsearch(LexWebsearch(text));
   if (is_text) {
     const auto is_blank = [&](const WsToken& tok) {

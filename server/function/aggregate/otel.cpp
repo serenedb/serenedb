@@ -153,14 +153,10 @@ void Append(std::vector<T>& source, std::vector<T>& target,
 
 void Write(duckdb::Vector& list, duckdb::idx_t row,
            std::span<const double> values) {
-  auto& child = duckdb::ListVector::GetChildMutable(list);
-  const auto offset = duckdb::ListVector::GetListSize(list);
-  duckdb::ListVector::Reserve(list, offset + values.size());
-  absl::c_copy(values,
-               duckdb::FlatVector::GetDataMutable<double>(child) + offset);
-  duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(list)[row] = {
-    offset, values.size()};
-  duckdb::ListVector::SetListSize(list, offset + values.size());
+  const auto offset = duckdb::ListVector::AppendList(list, row, values.size());
+  absl::c_copy(values, duckdb::FlatVector::GetDataMutable<double>(
+                         duckdb::ListVector::GetChildMutable(list)) +
+                         offset);
 }
 
 template<typename T, typename Rank>

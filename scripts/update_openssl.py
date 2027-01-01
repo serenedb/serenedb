@@ -9,12 +9,11 @@ import subprocess
 import sys
 import tempfile
 
-from generated_from import Stamp
+import generated_from
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(ROOT, "third_party/openssl")
 DEST = os.path.join(ROOT, "third_party/openssl-cmake")
-STAMP = Stamp(DEST, __file__, sources=[SOURCE])
 OPTIONS = ("no-zlib", "no-ktls")
 ARCHIVES = ("libcrypto.a", "libssl.a", "providers/libcommon.a", "providers/libdefault.a", "providers/liblegacy.a")
 LEFT_OUT = re.compile(r"^(crypto/engine/|crypto/srp/|crypto/bn/bn_srp\.c$|ssl/tls_srp\.c$)")
@@ -220,7 +219,7 @@ def main():
             print(f"CMakeLists.txt, {where}: remove {source}")
     if any(add or remove for _, add, remove in reports):
         return 1
-    STAMP.write()
+    generated_from.record(__file__)
     return 0
 
 

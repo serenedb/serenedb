@@ -731,15 +731,15 @@ WHERE id < 3
 GROUP BY GROUPING SETS ((brand), (color))
 ----
 QUERY PLAN
-CTE (est=0) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=1) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=1) Index: gsf_idx; Lookup: search; Projections: brand, color; Column Filter: (id < 3)
   UNION
-    PROJECTION (est=0) Projections: #0, NULL::VARCHAR, #1
-      HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1) Projections: #0, NULL::VARCHAR, #1
+      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
         PROJECTION (est=1) Projections: brand
           CTE_SCAN (est=1) CTE Index: 7
-    PROJECTION (est=0) Projections: NULL::VARCHAR, #0, #1
-      HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1) Projections: NULL::VARCHAR, #0, #1
+      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
         PROJECTION (est=1) Projections: color
           CTE_SCAN (est=1) CTE Index: 7
 
@@ -762,7 +762,7 @@ EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n FROM gsf_idx
 GROUP BY GROUPING SETS ((brand), (color), ())
 ----
 QUERY PLAN
-CTE (est=5) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=2) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=5) Index: gsf_idx; Lookup: search; Projections: brand, color
   UNION
     PROJECTION (est=2) Projections: #0, NULL::VARCHAR, #1
@@ -773,8 +773,8 @@ CTE (est=5) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mod
       HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
         PROJECTION (est=5) Projections: color
           CTE_SCAN (est=5) CTE Index: 7
-    PROJECTION (est=1) Projections: NULL::VARCHAR, NULL::VARCHAR, #0
-      UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    PROJECTION (est=2) Projections: NULL::VARCHAR, NULL::VARCHAR, #0
+      UNGROUPED_AGGREGATE (est=2) Aggregates: count_star()
         CTE_SCAN (est=5) CTE Index: 7
 
 query TTI
@@ -814,7 +814,7 @@ EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n, GROUPING(brand) AS 
 GROUP BY GROUPING SETS ((brand), (color))
 ----
 QUERY PLAN
-CTE (est=4) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=2) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=5) Index: gsf_idx; Lookup: search; Projections: brand, color
   UNION
     PROJECTION (est=2) Projections: #0, NULL::VARCHAR, #1, 0
@@ -1012,17 +1012,18 @@ EXPLAIN (FORMAT compact) SELECT a, lower(b) AS lb, count(*) AS n FROM ftwo_idx
 GROUP BY GROUPING SETS ((a), (lower(b)))
 ----
 QUERY PLAN
-CTE (est=2) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
-  IRESEARCH_SCAN (est=2) Index: ftwo_idx; Lookup: search; Projections: a, b
+CTE (est=1) CTE Name: __grouping_sets_input_cte_8; Table Index: 8; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=2) Projections: #0, #1, lower(b)
+    IRESEARCH_SCAN (est=2) Index: ftwo_idx; Lookup: search; Projections: a, b
   UNION
     PROJECTION (est=1) Projections: #0, NULL::VARCHAR, #1
       HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
         PROJECTION (est=2) Projections: a
-          CTE_SCAN (est=2) CTE Index: 7
+          CTE_SCAN (est=2) CTE Index: 8
     PROJECTION (est=1) Projections: NULL::VARCHAR, #0, #1
       HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
-        PROJECTION (est=2) Projections: lower(b)
-          CTE_SCAN (est=2) CTE Index: 7
+        PROJECTION (est=2) Projections: #2
+          CTE_SCAN (est=2) CTE Index: 8
 
 # The nullable set key's NULL group stays filter-exact under a claimable
 # WHERE, and its zero-count groups vanish.

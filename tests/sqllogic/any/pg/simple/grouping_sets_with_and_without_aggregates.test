@@ -1,17 +1,20 @@
 control substitution on
 
-# description: grouping sets without aggregates, GROUPING() in a plain GROUP BY, and thousands of sets give the same answers whether the optimizer shares their work or not
+# description: grouping sets over few and over many rows, without aggregates, and thousands of them give the same answers whether the optimizer shares their work or not
 
 statement ok
-CREATE TABLE gsw AS SELECT CASE WHEN i % 4 < 3 THEN i % 4 END AS a, i % 3 AS b, 'text ' || (i % 5) AS s, i AS v FROM generate_series(0, 599) r(i);
+CREATE TABLE gsw AS SELECT CASE WHEN i % 4 < 3 THEN i % 4 END AS a, i % 3 AS b, 'text ' || (i % 5) AS s, i AS v FROM generate_series(0, 5999) r(i);
+
+statement ok
+CREATE TABLE gsw_few AS SELECT * FROM gsw WHERE v < 600;
 
 statement ok
 CREATE TABLE gsw_empty (a INT, b INT, v INT);
 
 statement ok
-CREATE TABLE gsw_wide AS SELECT i % 2 AS a, i % 3 AS b, i % 4 AS c, i % 5 AS d, i AS v FROM generate_series(1, 12) r(i);
+CREATE TABLE gsw_wide AS SELECT i % 2 AS a, i % 3 AS b, i % 4 AS c, i % 5 AS d, i AS v FROM generate_series(1, 3000) r(i);
 
-foreach optimizer,disabled true,none true,grouping_sets false,none
+foreach rows,optimizer,disabled gsw,true,none gsw,true,grouping_sets gsw,false,none gsw_few,true,none gsw_few,false,none
 
 skipif postgres
 statement ok
@@ -29,7 +32,7 @@ RESET disabled_optimizers;
 
 
 query
-SELECT a, b, GROUPING(a) AS no_a, GROUPING(a, b) AS left_out FROM gsw WHERE b < 2 GROUP BY ROLLUP (a, b) ORDER BY left_out, a, b;
+SELECT a, b, GROUPING(a) AS no_a, GROUPING(a, b) AS left_out FROM ${rows} WHERE b < 2 GROUP BY ROLLUP (a, b) ORDER BY left_out, a, b;
 ----
 a	b	no_a	left_out
 0	0	0	0
@@ -48,7 +51,7 @@ NULL	NULL	1	3
 
 
 query
-SELECT a, s FROM gsw WHERE s < 'text 2' GROUP BY GROUPING SETS ((a), (s), (a), ()) ORDER BY a, s;
+SELECT a, s FROM ${rows} WHERE s < 'text 2' GROUP BY GROUPING SETS ((a), (s), (a), ()) ORDER BY a, s;
 ----
 a	s
 0	NULL
@@ -65,7 +68,7 @@ NULL	NULL
 
 
 query
-SELECT count(*) AS rows, count(a) AS a, count(b) AS b, count(s) AS s FROM (SELECT a, b, s FROM gsw GROUP BY CUBE (a, b, s)) q;
+SELECT count(*) AS rows, count(a) AS a, count(b) AS b, count(s) AS s FROM (SELECT a, b, s FROM ${rows} WHERE v < 600 GROUP BY CUBE (a, b, s)) q;
 ----
 rows	a	b	s
 120	72	90	100
@@ -93,7 +96,7 @@ NULL	0	NULL	1
 
 
 query
-SELECT a, GROUPING(a) AS g, count(*) AS n FROM gsw GROUP BY a HAVING GROUPING(a) = 0 AND count(*) > 10 ORDER BY a;
+SELECT a, GROUPING(a) AS g, count(*) AS n FROM ${rows} WHERE v < 600 GROUP BY a HAVING GROUPING(a) = 0 AND count(*) > 10 ORDER BY a;
 ----
 a	g	n
 0	0	150
@@ -103,7 +106,7 @@ NULL	0	150
 
 
 query
-SELECT a, b, GROUPING(b, a) AS g, max(v) AS top FROM gsw GROUP BY a, b ORDER BY a, b LIMIT 4;
+SELECT a, b, GROUPING(b, a) AS g, max(v) AS top FROM ${rows} WHERE v < 600 GROUP BY a, b ORDER BY a, b LIMIT 4;
 ----
 a	b	g	top
 0	0	0	588
@@ -113,13 +116,82 @@ a	b	g	top
 
 
 query
-SELECT GROUPING(a) AS g, array_agg(v ORDER BY v DESC) AS latest FROM gsw WHERE v < 9 GROUP BY a ORDER BY latest;
+SELECT GROUPING(a) AS g, array_agg(v ORDER BY v DESC) AS latest FROM ${rows} WHERE v < 9 GROUP BY a ORDER BY latest;
 ----
 g	latest
 0	{5,1}
 0	{6,2}
 0	{7,3}
 0	{8,4,0}
+
+
+query
+SELECT a, b, count(*) AS n, count(a) AS a_s, sum(v) AS total, sum(v * 1.5) AS half, (avg(v) * 2)::INT AS twice_mean, min(s) AS lowest, max(s) AS highest,
+       bool_and(v >= 0) AS every_one, bool_or(v = 7) AS has_7, bit_or(v % 8) AS bits, round(stddev_samp(v)::NUMERIC, 4) AS spread, round(corr(v, b)::NUMERIC, 4) AS r,
+       count(*) FILTER (WHERE v % 2 = 0) AS even
+FROM ${rows} WHERE v < 600 GROUP BY CUBE (a, b) ORDER BY GROUPING(a, b), a, b;
+----
+a	b	n	a_s	total	half	twice_mean	lowest	highest	every_one	has_7	bits	spread	r	even
+0	0	50	50	14700	22050.0	588	text 0	text 4	t	f	4	174.9286	NULL	50
+0	1	50	50	14900	22350.0	596	text 0	text 4	t	f	4	174.9286	NULL	50
+0	2	50	50	15100	22650.0	604	text 0	text 4	t	f	4	174.9286	NULL	50
+1	0	50	50	15150	22725.0	606	text 0	text 4	t	f	5	174.9286	NULL	0
+1	1	50	50	14750	22125.0	590	text 0	text 4	t	f	5	174.9286	NULL	0
+1	2	50	50	14950	22425.0	598	text 0	text 4	t	f	5	174.9286	NULL	0
+2	0	50	50	15000	22500.0	600	text 0	text 4	t	f	6	174.9286	NULL	50
+2	1	50	50	15200	22800.0	608	text 0	text 4	t	f	6	174.9286	NULL	50
+2	2	50	50	14800	22200.0	592	text 0	text 4	t	f	6	174.9286	NULL	50
+NULL	0	50	0	14850	22275.0	594	text 0	text 4	t	f	7	174.9286	NULL	0
+NULL	1	50	0	15050	22575.0	602	text 0	text 4	t	t	7	174.9286	NULL	0
+NULL	2	50	0	15250	22875.0	610	text 0	text 4	t	f	7	174.9286	NULL	0
+0	NULL	150	150	44700	67050.0	596	text 0	text 4	t	f	4	173.7815	0.0189	150
+1	NULL	150	150	44850	67275.0	598	text 0	text 4	t	f	5	173.7815	-0.0094	0
+2	NULL	150	150	45000	67500.0	600	text 0	text 4	t	f	6	173.7815	-0.0094	150
+NULL	NULL	150	0	45150	67725.0	602	text 0	text 4	t	t	7	173.7815	0.0189	0
+NULL	0	200	150	59700	89550.0	597	text 0	text 4	t	f	7	173.6376	NULL	100
+NULL	1	200	150	59900	89850.0	599	text 0	text 4	t	t	7	173.6376	NULL	100
+NULL	2	200	150	60100	90150.0	601	text 0	text 4	t	f	7	173.6376	NULL	100
+NULL	NULL	600	450	179700	269550.0	599	text 0	text 4	t	t	7	173.3494	0.0047	300
+
+
+query
+SELECT a, sum(v) AS total, count(DISTINCT s) AS texts, string_agg(s, ',' ORDER BY v) FILTER (WHERE v < 3) AS first_texts
+FROM ${rows} WHERE v < 600 GROUP BY ROLLUP (a) ORDER BY GROUPING(a), a;
+----
+a	total	texts	first_texts
+0	44700	5	text 0
+1	44850	5	text 1
+2	45000	5	text 2
+NULL	45150	5	NULL
+NULL	179700	5	text 0,text 1,text 2
+
+
+query
+SELECT date_trunc('day', TIMESTAMP '2026-12-30 12:00:00' + v * INTERVAL '1 hour') AS day, a, count(*) AS n FROM ${rows}
+WHERE v < 72 GROUP BY ROLLUP (day, a) ORDER BY GROUPING(a), day, a;
+----
+day	a	n
+2026-12-30 00:00:00	0	3
+2026-12-30 00:00:00	1	3
+2026-12-30 00:00:00	2	3
+2026-12-30 00:00:00	NULL	3
+2026-12-31 00:00:00	0	6
+2026-12-31 00:00:00	1	6
+2026-12-31 00:00:00	2	6
+2026-12-31 00:00:00	NULL	6
+2027-01-01 00:00:00	0	6
+2027-01-01 00:00:00	1	6
+2027-01-01 00:00:00	2	6
+2027-01-01 00:00:00	NULL	6
+2027-01-02 00:00:00	0	3
+2027-01-02 00:00:00	1	3
+2027-01-02 00:00:00	2	3
+2027-01-02 00:00:00	NULL	3
+2026-12-30 00:00:00	NULL	12
+2026-12-31 00:00:00	NULL	24
+2027-01-01 00:00:00	NULL	24
+2027-01-02 00:00:00	NULL	12
+NULL	NULL	72
 
 
 endloop
@@ -135,7 +207,7 @@ FROM (SELECT sum(v) AS total, count(*) AS n, GROUPING(a, b, c, d) AS g FROM gsw_
       GROUP BY CUBE (a, b, c, d, a + 1, b + 1, c + 1, d + 1, a + 2, b + 2, c + 2), ROLLUP (d + 2)) q;
 ----
 rows	total	n	least	most
-48119	319488	49152	0	15
+189288	18438144000	12288000	0	15
 
 
 query
@@ -143,7 +215,7 @@ SELECT count(*) AS rows, sum(total) AS total FROM (SELECT sum(v) AS total FROM g
       GROUP BY GROUPING SETS (CUBE (a, b, c, d, a + 1, b + 1, c + 1, d + 1, a + 2, b + 2, c + 2), (d + 2))) q;
 ----
 rows	total
-23632	159822
+84133	9223573500
 
 
 query
@@ -151,11 +223,11 @@ SELECT count(*) AS rows, count(a) AS a, count(d) AS d FROM (SELECT a, d FROM gsw
       GROUP BY GROUPING SETS (CUBE (a, b, c, d, a + 1, b + 1, c + 1, d + 1, a + 2, b + 2, c + 2), (d + 2))) q;
 ----
 rows	a	d
-23632	11832	12246
+84133	42240	52580
 
 
 query
-SELECT count(*) AS rows, sum(latest) AS latest FROM (SELECT (array_agg(v ORDER BY v DESC))[1] AS latest FROM gsw_wide
+SELECT count(*) AS rows, sum(latest) AS latest FROM (SELECT (array_agg(v ORDER BY v DESC))[1] AS latest FROM gsw_wide WHERE v < 13
       GROUP BY GROUPING SETS (CUBE (a, b, c, d, a + 1, b + 1, c + 1, d + 1, a + 2, b + 2, c + 2), (d + 2))) q;
 ----
 rows	latest

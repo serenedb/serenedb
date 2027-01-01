@@ -64,13 +64,13 @@ bool ArgumentsAreUnique(LogicalOperator& input, const expressions_t groups,
       without_null.push_back(*column);
     }
   }
-  return KeysAreUnique(input, std::move(keys), true, std::move(without_null));
+  return KeysAreUnique(input, std::move(keys), std::move(without_null));
 }
 
 bool ReturnsOnlyValue(const Expression& expression) {
   const auto& aggregate = downCast<BoundAggregateExpression>(expression);
   return aggregate.Function().HasSingleValueIdentity() &&
-         !aggregate.GetFilter() &&
+         !aggregate.GetFilter() && !aggregate.IsVolatile() &&
          aggregate.StateExportMode() == AggregateStateExportMode::NONE;
 }
 
@@ -87,7 +87,7 @@ bool GroupsAreRows(LogicalAggregate& aggr) {
   for (const auto& group : aggr.groups) {
     AddKeyColumns(*group, keys);
   }
-  return KeysAreUnique(*aggr.children[0], std::move(keys), true);
+  return KeysAreUnique(*aggr.children[0], std::move(keys));
 }
 
 std::unique_ptr<LogicalOperator> ProjectRows(

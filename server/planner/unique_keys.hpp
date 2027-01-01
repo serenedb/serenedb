@@ -35,7 +35,6 @@ std::optional<ColumnBinding> KeyColumn(const Expression& key);
 void AddKeyColumns(const Expression& key, std::vector<ColumnBinding>& columns);
 
 bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
-                   bool trace_sources = false,
                    std::vector<ColumnBinding> without_null = {});
 
 bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
@@ -43,8 +42,7 @@ bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
 bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
                    const Expression& expr);
 
-bool MatchesAtMostOneRow(LogicalComparisonJoin& join, idx_t side = 1,
-                         bool trace_sources = false);
+bool MatchesAtMostOneRow(LogicalComparisonJoin& join, idx_t side = 1);
 
 bool RepeatsMatter(const LogicalOperator& op, idx_t child, bool matter_above);
 

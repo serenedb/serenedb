@@ -106,7 +106,7 @@ bool HasUniqueOrder(LogicalOperator& input, expressions_t keys,
   for (auto& order : orders) {
     keys.emplace_back(*order.expression);
   }
-  return KeysAreUnique(input, GetColumns(keys), true);
+  return KeysAreUnique(input, GetColumns(keys));
 }
 
 expressions_t ToExpressions(

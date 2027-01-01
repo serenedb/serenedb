@@ -71,7 +71,7 @@ void RemoveOrderKeys(LogicalOperator& input,
     for (const auto& order : std::span(orders).first(count)) {
       AddKeyColumns(*order.expression, keys);
     }
-    return KeysAreUnique(input, std::move(keys), true);
+    return KeysAreUnique(input, std::move(keys));
   };
   if (kept < 2 || !are_unique(kept - 1)) {
     return;
@@ -103,13 +103,12 @@ void RemovePartitionKeys(LogicalOperator& input,
   }
   partitions.erase(partitions.begin() + kept, partitions.end());
 
-  if (partitions.size() < 2 ||
-      !KeysAreUnique(input, KeyColumns(partitions), true)) {
+  if (partitions.size() < 2 || !KeysAreUnique(input, KeyColumns(partitions))) {
     return;
   }
   const auto unique_alone =
     absl::c_find_if(partitions, [&](const std::unique_ptr<Expression>& key) {
-      return KeysAreUnique(input, KeyColumns({&key, 1}), true);
+      return KeysAreUnique(input, KeyColumns({&key, 1}));
     });
   if (unique_alone != partitions.end()) {
     std::swap(partitions.front(), *unique_alone);
@@ -119,7 +118,7 @@ void RemovePartitionKeys(LogicalOperator& input,
   for (idx_t i = partitions.size(); i-- > 0;) {
     auto key = std::move(partitions[i]);
     partitions.erase(partitions.begin() + i);
-    if (!KeysAreUnique(input, KeyColumns(partitions), true)) {
+    if (!KeysAreUnique(input, KeyColumns(partitions))) {
       partitions.insert(partitions.begin() + i, std::move(key));
     }
   }

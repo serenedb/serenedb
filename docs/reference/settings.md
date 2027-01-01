@@ -869,7 +869,7 @@ Settings that fit none of the groups above.
 | `integer_division` | Whether `/` between two integers divides as integers. On, `5 / 2` is `2`. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `integer_overflow` | What integer `+`, `-`, `*` and unary minus do when the result does not fit its type. `ERROR` raises an error, and `WRAP` keeps the low bits of the result. | `VARCHAR` | `SESSION` | `user` | `ERROR` |
 | `merge_http_secret_into_s3_request` | Adds the parameters of an `http` secret to S3 requests. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `perfect_ht_threshold` | The key width in bits, from 0 to 32, up to which a `GROUP BY` may use a perfect hash table. | `UBIGINT` | `SESSION` | `user` | `12` |
+| `perfect_ht_threshold` | The key width in bits, from 0 to 32, up to which a `GROUP BY` may use [a perfect hash table](https://serenedb.com/blog/time-histograms-perfect-hash). | `UBIGINT` | `SESSION` | `user` | `12` |
 | `pin_threads` | Whether threads are pinned to CPU cores on Linux: `on`, `off`, or `auto` to pin them on machines with more than 64 cores. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |
 | `pivot_filter_threshold` | Up to this many pivot values, `PIVOT` uses filtered aggregates. Above it, it uses a dedicated operator. | `UBIGINT` | `SESSION` | `user` | `20` |
 | `pivot_limit` | The most columns one `PIVOT` may produce. | `UBIGINT` | `SESSION` | `user` | `100000` |

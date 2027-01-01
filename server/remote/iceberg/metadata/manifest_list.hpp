@@ -11,11 +11,14 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -222,6 +225,10 @@ struct IcebergManifestMetrics {
 
 struct IcebergManifestListEntry {
  public:
+  using Entries = std::vector<IcebergManifestEntry>;
+  using EntryStorage = std::variant<std::monostate, Entries,
+                                    std::reference_wrapper<const Entries>>;
+
   IcebergManifestListEntry() = default;
   IcebergManifestListEntry(IcebergManifestFile file) : file(std::move(file)) {}
   IcebergManifestListEntry(IcebergManifestFile file,
@@ -233,27 +240,31 @@ struct IcebergManifestListEntry {
     FileSystem& fs, sequence_number_t sequence_number,
     const IcebergTableMetadata& table_metadata,
     const IcebergManifestMetadata& manifest_metadata,
-    std::vector<IcebergManifestEntry>&& manifest_entries, int64_t& next_row_id);
-  bool HasManifestEntries() const { return manifest_entries.has_value(); }
-  std::vector<IcebergManifestEntry>& GetManifestEntries() {
-    D_ASSERT(manifest_entries);
-    return *manifest_entries;
+    EntryStorage&& manifest_entries, int64_t& next_row_id);
+  bool HasManifestEntries() const {
+    return !std::holds_alternative<std::monostate>(manifest_entries);
   }
-  const std::vector<IcebergManifestEntry>& GetManifestEntries() const {
-    D_ASSERT(manifest_entries);
-    return *manifest_entries;
-  }
-  std::vector<IcebergManifestEntry>& GetOrCreateManifestEntries() {
-    if (!manifest_entries) {
-      manifest_entries.emplace();
+  const Entries& GetManifestEntries() const {
+    D_ASSERT(HasManifestEntries());
+    if (const auto* entries = std::get_if<Entries>(&manifest_entries)) {
+      return *entries;
     }
-    return *manifest_entries;
+    return std::get<std::reference_wrapper<const Entries>>(manifest_entries);
+  }
+  Entries& GetOrCreateManifestEntries() {
+    if (auto* entries = std::get_if<Entries>(&manifest_entries)) {
+      return *entries;
+    }
+    if (HasManifestEntries()) {
+      return manifest_entries.emplace<Entries>(GetManifestEntries());
+    }
+    return manifest_entries.emplace<Entries>();
   }
 
  public:
   IcebergManifestFile file;
   std::optional<IcebergManifestMetadata> manifest_metadata;
-  std::optional<std::vector<IcebergManifestEntry>> manifest_entries;
+  EntryStorage manifest_entries;
   //! Metrics gathered during 'CreateFromEntries'
   std::optional<IcebergManifestMetrics> metrics;
 };

@@ -267,9 +267,7 @@ class JoinHashTable {
     Vector rhs_pointers;
     // it records the LHS sel vector for the result chunk
     SelectionVector lhs_sel_vector;
-    // these two variable records the last match results
     idx_t last_match_count{0};
-    SelectionVector last_sel_vector;
 
     // Thread-local probe match count, flushed when the current chunk's pointer
     // scan is exhausted.
@@ -689,15 +687,9 @@ class JoinHashTable {
                            TupleDataChunkState& key_state,
                            ProbeState& probe_state,
                            const DictionaryView& dictionary);
-  //! Constant-vector variant of Probe. Returns false if there are too few keys
-  //! for it to pay off.
-  bool TryProbeConstant(ScanStructure& scan_structure, DataChunk& keys,
-                        TupleDataChunkState& key_state,
-                        ProbeState& probe_state);
   void ResolveProbeKeys(ScanStructure& scan, DataChunk& keys, ProbeState& state,
                         std::span<uint64_t> results,
                         const SelectionVector& result_sel);
-  template<bool CONSTANT>
   void ExpandProbeResults(ScanStructure& scan, DataChunk& keys,
                           TupleDataChunkState& key_state,
                           std::span<const uint64_t> results,

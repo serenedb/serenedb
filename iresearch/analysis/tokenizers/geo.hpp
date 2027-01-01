@@ -27,13 +27,13 @@
 #include <s2/util/coding/coder.h>
 #include <simdjson.h>
 
-#include <span>
 #include <string>
 #include <tuple>
 
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/geo/coding.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs {
@@ -74,7 +74,7 @@ class GeoTokenizer : private util::Noncopyable {
   GeoTokenizer(const S2RegionTermIndexer::Options& options, bool wkb);
 
   size_t ScratchMemoryUsage() const noexcept {
-    return _json_cap + _covering.capacity() * sizeof(S2CellId);
+    return _json.CopyCapacity() + _covering.capacity() * sizeof(S2CellId);
   }
 
   void ClearStaged() noexcept {
@@ -104,9 +104,7 @@ class GeoTokenizer : private util::Noncopyable {
   S2RegionCoverer _coverer;
   std::vector<S2CellId> _covering;
   S2CellId _point_id = S2CellId::None();
-  simdjson::ondemand::parser _json_parser;
-  std::unique_ptr<char[]> _json_buf;
-  size_t _json_cap = 0;
+  sdb::utils::JsonParser _json;
 };
 
 class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
@@ -146,12 +144,6 @@ class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
 #endif
 
  private:
-  static bool FindDouble(simdjson::ondemand::object& object,
-                         std::span<const std::string> path, double& out);
-
-  bool ParsePoint(simdjson::ondemand::value json, S2LatLng& out) const;
-
-  bool _from_array;
   std::vector<std::string> _latitude;
   std::vector<std::string> _longitude;
 };

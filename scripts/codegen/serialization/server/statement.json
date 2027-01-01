@@ -122,6 +122,12 @@
         "type": "identifier_set_t"
       },
       {
+        "id": 108,
+        "name": "overriding",
+        "type": "InsertOverriding",
+        "default": "InsertOverriding::NONE"
+      },
+      {
         "id": 16492,
         "name": "on_conflict_update",
         "type": "bool",

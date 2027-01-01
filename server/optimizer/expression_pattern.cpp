@@ -151,8 +151,7 @@ bool TypePattern::Fits(const LogicalType& type) const {
     case Is::Plain:
       return type == LogicalType{id};
     case Is::PlainInteger64:
-      return type.IsIntegral() && type.id() != LogicalTypeId::HUGEINT &&
-             type.id() != LogicalTypeId::UHUGEINT &&
+      return type.IsIntegral() && !LogicalType::Is128Bit(type.id()) &&
              type == LogicalType{type.id()};
     case Is::Numeric:
       return type.IsNumeric();

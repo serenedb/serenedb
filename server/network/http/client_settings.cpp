@@ -36,6 +36,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/system/build_info.hpp"
 #include "iresearch/utils/system/timeout.hpp"
 
@@ -46,20 +47,18 @@ void ParseProxy(std::string_view value, Proxy& proxy) {
     value.remove_prefix(7);
   }
   const auto colon = value.find(':');
-  proxy.host = std::string{value.substr(0, colon)};
+  proxy.host = value.substr(0, colon);
   proxy.port = 80;
   if (colon == std::string_view::npos) {
     return;
   }
-  uint32_t port = 0;
-  if (value.find(':', colon + 1) != std::string_view::npos ||
-      !absl::SimpleAtoi(value.substr(colon + 1), &port) || port == 0 ||
-      port > 65535) {
+  const auto port = ParsePort(value.substr(colon + 1));
+  if (!port) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Failed to parse http_proxy '", value, "' into a host and port"));
   }
-  proxy.port = static_cast<uint16_t>(port);
+  proxy.port = *port;
 }
 
 void MergeHeaders(const duckdb::Value& headers,

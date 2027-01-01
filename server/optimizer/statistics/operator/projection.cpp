@@ -28,7 +28,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     auto stats = PropagateExpression(proj.expressions[i]);
     if (stats) {
       ColumnBinding binding(proj.table_index, ProjectionIndex(i));
-      statistics_map.insert(std::make_pair(binding, std::move(stats)));
+      statistics_map.emplace(binding, std::move(stats));
     }
   }
   return std::move(node_stats);

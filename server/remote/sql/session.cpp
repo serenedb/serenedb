@@ -29,6 +29,7 @@
 #include <utility>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -102,10 +103,8 @@ const SqlOwn& OwnOf(const catalog::RemoteObject& object) noexcept {
 
 const SqlVirtualColumn* FindVirtual(const SqlOwn& own,
                                     duckdb::column_t column) {
-  const auto it = absl::c_find_if(own.virtual_columns, [&](const auto& known) {
-    return known.column == column;
-  });
-  return it == own.virtual_columns.end() ? nullptr : &*it;
+  return irs::FindIf(own.virtual_columns,
+                     [&](const auto& known) { return known.column == column; });
 }
 
 std::string Conditions(const SqlDialect& dialect,

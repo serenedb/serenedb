@@ -12,7 +12,8 @@
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "server/remote/iceberg/expression/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -47,13 +48,28 @@ optional_ptr<const LogicalType> IcebergPartitionConstants::GetType(
   return source_type;
 }
 
+const LogicalType& IcebergPartitionConstants::GetSourceType(
+  const IcebergPartitionSpecField& field, const IcebergTableSchema& schema,
+  const IcebergTableMetadata& metadata) {
+  const auto type = GetType(field.source_id, schema, metadata.GetSchemas());
+  if (!type) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Partition ", field.GetPartitionSpecFieldName(),
+              " with field_id ", field.partition_field_id, " with source_id ",
+              field.source_id, " not found in any table schema"));
+  }
+  return *type;
+}
+
 irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
   int32_t spec_id, std::span<const IcebergPartitionInfo> partition_values,
   const IcebergTableMetadata& metadata, const IcebergTableSchema& schema) {
   auto spec = metadata.partition_specs.find(spec_id);
   if (spec == metadata.partition_specs.end()) {
-    throw InvalidConfigurationException(
-      "'partition_spec_id' %d doesn't exist in the metadata", spec_id);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("'partition_spec_id' ", spec_id,
+                            " doesn't exist in the metadata"));
   }
   irs::containers::FlatHashMap<int32_t, idx_t> field_indexes;
   for (idx_t i = 0; i < spec->second.fields.size(); i++) {
@@ -69,14 +85,9 @@ irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
     if (!type) {
       continue;
     }
-    for (auto& partition : partition_values) {
-      if (partition.field_id == field.partition_field_id) {
-        constants.emplace(item.first, partition.value.IsNull()
-                                        ? Value(*type)
-                                        : IcebergValue::TransformPartitionValue(
-                                            partition.value, *type));
-        break;
-      }
+    if (const auto* value =
+          FindPartitionValue(partition_values, field.partition_field_id)) {
+      constants.emplace(item.first, value->DefaultCastAs(*type));
     }
   }
   return constants;

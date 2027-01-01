@@ -1,0 +1,84 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS lobby (TYPE postgres);
+
+statement ok
+CALL postgres_execute('lobby', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH lobby;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS radiant (TYPE postgres);
+
+statement ok
+CALL postgres_execute('radiant', 'CREATE TABLE replays (id INTEGER PRIMARY KEY, caster TEXT)');
+
+statement ok
+CALL postgres_execute('radiant', 'CREATE PUBLICATION highlights FOR TABLE replays');
+
+statement ok
+CREATE TABLE replays (id INTEGER PRIMARY KEY, caster TEXT);
+
+statement ok
+CREATE SUBSCRIPTION skip_replay CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}'
+PUBLICATION highlights WITH (enabled = false, copy_data = false);
+
+statement ok
+CALL postgres_execute('radiant', 'INSERT INTO replays VALUES (322, ''pord weather''), (420, ''muted'')');
+
+statement ok
+CREATE VIEW replay_commits AS
+SELECT lsn FROM postgres_query('radiant', $$
+  SELECT encode(substring(data from 2 for 4), 'hex') || '/' ||
+         encode(substring(data from 6 for 4), 'hex') AS lsn
+  FROM pg_logical_slot_peek_binary_changes('skip_replay', NULL, NULL,
+       'proto_version', '1', 'publication_names', 'highlights')
+  WHERE get_byte(data, 0) = ascii('B')
+$$);
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS transactions FROM replay_commits;
+----
+transactions
+1
+
+let target_lsn
+SELECT lsn FROM replay_commits;
+
+statement ok
+DROP VIEW replay_commits;
+
+statement ok
+ALTER SUBSCRIPTION skip_replay SKIP (lsn = '${target_lsn}');
+
+query
+SELECT subskiplsn = '${target_lsn}'::pg_lsn AS armed FROM pg_subscription WHERE subname = 'skip_replay';
+----
+armed
+t
+
+statement ok
+CALL postgres_execute('radiant', 'INSERT INTO replays VALUES (17, ''Chinchopa'')');
+
+statement ok
+ALTER SUBSCRIPTION skip_replay ENABLE;
+
+query ok retry 120 backoff 250ms
+SELECT id, caster FROM replays ORDER BY id;
+----
+id	caster
+17	Chinchopa
+
+query
+SELECT subskiplsn, subenabled FROM pg_subscription WHERE subname = 'skip_replay';
+----
+subskiplsn	subenabled
+0/0	t
+
+statement ok
+DROP SUBSCRIPTION skip_replay;
+
+statement ok
+DETACH radiant;

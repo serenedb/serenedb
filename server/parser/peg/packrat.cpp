@@ -15,12 +15,6 @@
 
 namespace duckdb {
 
-ParserPackratCache::ParserPackratCache(ParseResultAllocator& allocator_p,
-                                       idx_t first_token_p, idx_t slot_count_p)
-  : allocator(allocator_p),
-    first_token(first_token_p),
-    slot_count(slot_count_p) {}
-
 void ParserPackratCache::AddBlock(idx_t index) {
   if (index >= blocks.size()) {
     const auto count =

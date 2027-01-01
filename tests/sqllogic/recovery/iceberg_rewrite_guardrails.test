@@ -1,0 +1,101 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'Pudge'), (2, 'Chinchopa')) t(id, hero))
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+SET VARIABLE draft = (
+  SELECT json_merge_patch(content, '{
+    "schemas":[{"type":"struct","schema-id":0,"identifier-field-ids":[1],"fields":[
+      {"id":1,"name":"id","required":true,"type":"int"},
+      {"id":2,"name":"hero","required":false,"type":"string"}
+    ]}]
+  }') FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json')
+);
+
+statement ok
+PREPARE publish AS COPY (
+  SELECT encode(json_object('/v1/namespaces/db/tables/events', json_object(
+    'metadata', json_merge_patch(getvariable('draft'), $1),
+    'config', json('{"scan-planning-mode":"client"}')
+  ))::VARCHAR)
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE publish('{}');
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS radiant (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+query
+SELECT metadata::JSON -> 'schemas' -> 0 -> 'identifier-field-ids' ->> 0 AS pick_key
+FROM iceberg_scan_plan('radiant.db.events');
+----
+pick_key
+1
+
+statement ok
+BEGIN;
+
+statement ok
+COMMENT ON TABLE radiant.db.events IS 'pord weather';
+
+statement error
+CALL iceberg_rewrite_data_files('radiant.db.events');
+----
+db error: ERROR: cannot rewrite the files of table "events" because this transaction has changed it
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+EXECUTE publish('{
+  "partition-specs":[{"spec-id":0,"fields":[]},{"spec-id":1,"fields":[
+    {"name":"pick","transform":"identity","source-id":2,"field-id":1000}
+  ]}],
+  "default-spec-id":1,"last-partition-id":1000
+}');
+
+statement error
+CALL iceberg_rewrite_data_files('radiant.db.events');
+----
+db error: ERROR: iceberg_rewrite_data_files: table has data files written under partition spec 0 but current default spec is 1; partition spec evolution is not yet supported
+
+
+statement ok
+EXECUTE publish('{"format-version":3,"next-row-id":2}');
+
+statement error
+CALL iceberg_rewrite_data_files('radiant.db.events');
+----
+db error: ERROR: iceberg_rewrite_data_files does not yet support V3 tables
+
+
+statement ok
+EXECUTE publish('{}');
+
+query
+SELECT id, hero FROM radiant.db.events ORDER BY id;
+----
+id	hero
+1	Pudge
+2	Chinchopa
+
+statement ok
+DETACH radiant;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

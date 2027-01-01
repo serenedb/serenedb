@@ -1,0 +1,118 @@
+statement ok
+CREATE TABLE cse (x INTEGER, y INTEGER);
+
+
+statement ok
+INSERT INTO cse VALUES (0, 1), (2, 2), (5, 3);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT y * 3, CASE WHEN x > 0 THEN y * 3 ELSE 0 END FROM cse;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: #0, CASE  WHEN ((x > 0)) THEN (#0) ELSE 0 END
+  PROJECTION (est=3) Projections: (y * 3), x
+    IRESEARCH_SCAN (est=3) Table: cse; Projections: y, x
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CASE WHEN x > 0 THEN y * 3 ELSE 0 END, y * 3 FROM cse;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: CASE  WHEN ((x > 0)) THEN (#1) ELSE 0 END, #1
+  PROJECTION (est=3) Projections: x, (y * 3)
+    IRESEARCH_SCAN (est=3) Table: cse; Projections: x, y
+
+
+query
+SELECT CASE WHEN x > 0 THEN y * 3 ELSE 0 END AS a, y * 3 AS b FROM cse ORDER BY b;
+----
+a	b
+0	3
+6	6
+9	9
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CASE WHEN x > 0 THEN y * 3 ELSE 0 END, (y * 3) + 1, (y * 3) + 1 FROM cse;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: CASE  WHEN ((x > 0)) THEN (#1) ELSE 0 END, #2, #2
+  PROJECTION (est=3) Projections: x, #1, (#1 + 1)
+    PROJECTION (est=3) Projections: x, (y * 3)
+      IRESEARCH_SCAN (est=3) Table: cse; Projections: x, y
+
+
+query
+SELECT CASE WHEN x > 0 THEN y * 3 ELSE 0 END AS a, (y * 3) + 1 AS b, (y * 3) + 1 AS c FROM cse ORDER BY b;
+----
+a	b	c
+0	4	4
+6	7	7
+9	10	10
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(CASE WHEN x > 0 THEN y * 3 END), sum(y * 3) FROM cse;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0), sum_no_overflow(#1)
+  PROJECTION (est=3) Projections: CASE  WHEN ((x > 0)) THEN (#1) ELSE NULL::INTEGER END, #1
+    PROJECTION (est=3) Projections: x, (y * 3)
+      IRESEARCH_SCAN (est=3) Table: cse; Projections: x, y
+
+
+query
+SELECT sum(CASE WHEN x > 0 THEN y * 3 END) AS a, sum(y * 3) AS b FROM cse;
+----
+a	b
+15	18
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CASE WHEN x <> 0 THEN 10 // x END, CASE WHEN x <> 0 THEN 10 // x END + 1, CASE WHEN x <> 0 THEN (10 // x) * 2 END FROM cse;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: #0, (#0 + 1), CASE  WHEN (#1) THEN (((10 // x) * 2)) ELSE NULL::INTEGER END
+  PROJECTION (est=3) Projections: CASE  WHEN (#0) THEN ((10 // x)) ELSE NULL::INTEGER END, #0, x
+    PROJECTION (est=3) Projections: (x != 0), x
+      IRESEARCH_SCAN (est=3) Table: cse; Projections: x
+
+
+query
+SELECT
+  CASE WHEN x <> 0 THEN 10 // x END AS a,
+  CASE WHEN x <> 0 THEN 10 // x END + 1 AS b,
+  CASE WHEN x <> 0 THEN (10 // x) * 2 END AS c
+FROM cse ORDER BY x;
+----
+a	b	c
+NULL	NULL	NULL
+5	6	10
+2	3	4
+
+
+query
+EXPLAIN (FORMAT compact) SELECT TRY(10 // x), TRY(10 // x) + 1 FROM cse;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: #0, (#0 + 1)
+  PROJECTION (est=3) Projections: TRY((10 // x))
+    IRESEARCH_SCAN (est=3) Table: cse; Projections: x
+
+
+query
+SELECT TRY(10 // x) AS a, TRY(10 // x) + 1 AS b FROM cse ORDER BY x;
+----
+a	b
+NULL	NULL
+5	6
+2	3
+
+
+query
+EXPLAIN (FORMAT compact) SELECT CASE WHEN x > 0 THEN random() END, random() FROM cse;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: CASE  WHEN ((x > 0)) THEN (random()) ELSE NULL::DOUBLE END, random()
+  IRESEARCH_SCAN (est=3) Table: cse; Projections: x

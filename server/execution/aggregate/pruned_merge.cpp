@@ -193,10 +193,6 @@ void PrunedMerge::CombineRows(const duckdb::SelectionVector& sel,
                      _alive, _chunks.Offset());
 }
 
-bool PrunedMerge::IsTableFull() const {
-  return _table.Count() + STANDARD_VECTOR_SIZE > _table.ResizeThreshold();
-}
-
 void PrunedMerge::TryStartFilter() {
   const size_t rows = _chunks.UnfinishedRows();
   if (_plan.filter != RowFilter::WaitsForFloor ||

@@ -173,8 +173,9 @@ bool ReadsWholeStrings(const ColumnSegment& segment, ColumnScanState& state) {
   if constexpr (kMeasuresCodes<Leaf> && O == ColumnOutput::Substring) {
     const auto& scan = utils::downCast<PlainScan<Leaf>>(*state.scan_state);
     return !HeadsSave(scan.entries.header, segment.column);
+  } else {
+    return false;
   }
-  return false;
 }
 
 template<typename Leaf, ColumnOutput O>
@@ -218,6 +219,6 @@ inline constexpr DecompressionFunction kPlainOutput = [] consteval {
 
 template<typename Leaf>
 inline constexpr OutputFunctions kStringOutputs<PlainScan<Leaf>> =
-  TablesOf([]<ColumnOutput O>() { return &kPlainOutput<Leaf, O>; });
+  TablesOf([]<ColumnOutput O> { return &kPlainOutput<Leaf, O>; });
 
 }  // namespace irs::codecs::text

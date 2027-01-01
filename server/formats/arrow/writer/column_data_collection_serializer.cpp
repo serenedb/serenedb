@@ -16,27 +16,28 @@
 #include <cstring>
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/formats/arrow/appender.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 void CheckEncodableField(const ArrowSchema& field, const char* column) {
   if (field.dictionary) {
-    throw NotImplementedException(
-      "Arrow IPC output does not support ENUM values in column \"%s\", cast it "
-      "to "
-      "VARCHAR",
-      column);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Arrow IPC output does not support ENUM values in column \"",
+              column, "\", cast it to VARCHAR"));
   }
   const std::string format(field.format);
   if (format == "vu" || format == "vz" || format == "+vl" || format == "+vL") {
-    throw NotImplementedException(
-      "Arrow IPC output does not support the Arrow view type \"%s\" in column "
-      "\"%s\", reset arrow_output_version or the arrow view settings",
-      field.format, column);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Arrow IPC output does not support the Arrow view type \"",
+              field.format, "\" in column \"", column,
+              "\", reset arrow_output_version or the arrow view settings"));
   }
   for (int64_t i = 0; i < field.n_children; i++) {
     CheckEncodableField(*field.children[i], column);
@@ -56,22 +57,12 @@ ArrowIpcBytes CopyBytes(Allocator& allocator, const std::string& bytes) {
 ArrowSchemaWrapper CreateArrowIpcSchema(std::span<const LogicalType> types,
                                         std::span<const Identifier> names,
                                         ClientProperties& options) {
-  ArrowSchemaWrapper schema;
-  ArrowConverter::ToArrowSchema(schema.get(), types,
-                                IdentifiersToStrings(names), options);
+  auto schema = ToArrowSchema(types, names, options);
   for (int64_t i = 0; i < schema->n_children; i++) {
     CheckEncodableField(*schema->children[i], schema->children[i]->name);
   }
   return schema;
 }
-
-ColumnDataCollectionSerializer::ColumnDataCollectionSerializer(
-  ClientProperties options, Allocator& allocator,
-  ArrowIpcCompressionOptions compression, bool track_body_size)
-  : options(std::move(options)),
-    allocator(allocator),
-    compression(compression),
-    track_body_size(track_body_size) {}
 
 void ColumnDataCollectionSerializer::Init(
   const ArrowSchema* schema, const std::vector<LogicalType>& logical_types) {
@@ -83,14 +74,11 @@ void ColumnDataCollectionSerializer::Init(
       options.client_context, allocator, compression);
   }
   types = logical_types;
-  extension_types = ArrowTypeExtensionData::GetExtensionTypes(
-    *options.client_context, logical_types);
 }
 
 std::unique_ptr<ArrowAppender> ColumnDataCollectionSerializer::NewAppender(
   idx_t capacity) const {
-  return std::make_unique<ArrowAppender>(types, capacity, options,
-                                         extension_types);
+  return std::make_unique<ArrowAppender>(types, capacity, options);
 }
 
 void ColumnDataCollectionSerializer::SetHeader(const std::string& message) {
@@ -104,8 +92,9 @@ void ColumnDataCollectionSerializer::SerializeSchema(const ArrowSchema* schema,
     *schema, compression.type != ArrowIpcCodec::NONE);
   if (reserved_size) {
     if (reserved_size < message.size()) {
-      throw InternalException(
-        "Arrow IPC schema does not fit in its reserved message");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Arrow IPC schema does not fit in its reserved message"));
     }
     // Include padding in the message length to keep record batch offsets
     // unchanged
@@ -180,7 +169,7 @@ idx_t ColumnDataCollectionSerializer::Serialize(
   }
   auto appender = NewAppender(buffer.Count());
   for (auto& chunk : buffer.Chunks()) {
-    appender->Append(chunk, 0, chunk.size(), chunk.size());
+    appender->Append(chunk, 0, chunk.size());
   }
   return Serialize(*appender);
 }
@@ -190,21 +179,6 @@ namespace {
 struct ArrowBodyHolder {
   ArrowArrayWrapper array;
   std::vector<ArrowIpcCompressedBuffer> compressed;
-};
-
-class ArrowBodyPiece final : public AsyncWriteBuffer {
- public:
-  ArrowBodyPiece(std::shared_ptr<ArrowBodyHolder> holder_p,
-                 const_data_ptr_t data, idx_t size)
-    : holder(std::move(holder_p)), data(data), size(size) {}
-
-  data_ptr_t Ptr() override { return const_cast<data_ptr_t>(data); }
-  idx_t Size() const override { return size; }
-
- private:
-  std::shared_ptr<ArrowBodyHolder> holder;
-  const_data_ptr_t data;
-  idx_t size;
 };
 
 constexpr idx_t kOwnedPieceBytes = 64 * 1024;
@@ -224,7 +198,8 @@ ArrowIpcBlock ColumnDataCollectionSerializer::Flush(CopyFileWriter& file) {
   for (const auto& piece : body_pieces) {
     if (piece.size >= kOwnedPieceBytes) {
       batch.WriteData(
-        std::make_unique<ArrowBodyPiece>(holder, piece.data, piece.size));
+        std::make_unique<HeldPayload<std::shared_ptr<ArrowBodyHolder>>>(
+          holder, const_cast<data_ptr_t>(piece.data), piece.size));
     } else if (piece.size > 0) {
       batch.WriteData(piece.data, piece.size);
     }
@@ -261,5 +236,4 @@ ArrowIpcBytes ColumnDataCollectionSerializer::GetMessage() {
   return message;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

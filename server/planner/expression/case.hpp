@@ -28,7 +28,9 @@ class BoundCaseExpression : public Expression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_CASE;
 
  public:
-  explicit BoundCaseExpression(LogicalType type);
+  explicit BoundCaseExpression(LogicalType type)
+    : Expression(ExpressionType::CASE_EXPR, ExpressionClass::BOUND_CASE,
+                 std::move(type)) {}
   BoundCaseExpression(std::unique_ptr<Expression> when_expr,
                       std::unique_ptr<Expression> then_expr,
                       std::unique_ptr<Expression> else_expr);

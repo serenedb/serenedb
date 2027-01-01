@@ -30,6 +30,7 @@
 #include <string_view>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin.hpp"
@@ -117,7 +118,7 @@ TypeArgument ConvertTo(const LogicalType& type, const TypeArgument& argument,
       ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
       ERR_MSG("Type parameter ", parameter(), " for type ",
               SQLQuotedIdentifier::ToString(type_name), " cannot be NULL"),
-      CURSOR_POS(location.CursorPosition()));
+      CURSOR_POS(location));
   }
   std::string error;
   auto converted = value.DefaultTryCastAs(type, &error);
@@ -128,7 +129,7 @@ TypeArgument ConvertTo(const LogicalType& type, const TypeArgument& argument,
               SQLQuotedIdentifier::ToString(type_name), " must be of type ",
               type.ToString(), ", but ", value.ToString(),
               " could not be converted: ", error),
-      CURSOR_POS(location.CursorPosition()));
+      CURSOR_POS(location));
   }
   return {name, *std::move(converted), location};
 }
@@ -160,18 +161,17 @@ std::vector<TypeArgument> Arrange(const FunctionSignature& signature,
       case NameConflict::None:
         break;
       case NameConflict::GivenTwice:
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
-          ERR_MSG("Duplicate type parameter ", name, " for type ",
-                  SQLQuotedIdentifier::ToString(type_name)),
-          CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("Duplicate type parameter ", name, " for type ",
+                                SQLQuotedIdentifier::ToString(type_name)),
+                        CURSOR_POS(argument.GetQueryLocation()));
       case NameConflict::GivenByPosition:
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("Type parameter ", SQLQuotedIdentifier::ToString(name),
                   " for type ", SQLQuotedIdentifier::ToString(type_name),
                   " was provided both by position and by name"),
-          CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+          CURSOR_POS(argument.GetQueryLocation()));
     }
     if (place.parameter.IsValid()) {
       placed[place.parameter.GetIndex()] = &argument;
@@ -220,7 +220,7 @@ LogicalType Collated(optional_ptr<ClientContext> context,
   if (type.id() != LogicalTypeId::VARCHAR) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("Only VARCHAR columns can have collations!"),
-                    CURSOR_POS(written.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(written.GetQueryLocation()));
   }
   const auto collation = ConvertTo(LogicalType::VARCHAR, written,
                                    written.GetName(), 0, type.ToString());
@@ -308,7 +308,7 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name),
                               " does not take any type parameters"),
-                      CURSOR_POS(location.CursorPosition()));
+                      CURSOR_POS(location));
     }
   }
 
@@ -320,7 +320,7 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
                       ERR_MSG("Type parameter ", ToValue(argument).ToString(),
                               " for type ", SQLQuotedIdentifier::ToString(name),
                               " cannot follow a named type parameter"),
-                      CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+                      CURSOR_POS(argument.GetQueryLocation()));
     }
     types.push_back(
       argument.IsTypeArgument()
@@ -330,8 +330,7 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
   }
   const auto cheapest = ChooseOverloads(*this, types);
   if (cheapest.empty()) {
-    std::vector<uint32_t> all(functions.size());
-    std::iota(all.begin(), all.end(), 0);
+    const auto all = irs::Indexes<uint32_t>(functions.size());
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name),
@@ -339,7 +338,7 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
                                 : " does not accept type parameters ",
               arguments.empty() ? std::string{} : ArgumentsOf(arguments),
               CandidatesOf(*this, all)),
-      CURSOR_POS(location.CursorPosition()));
+      CURSOR_POS(location));
   }
   if (cheapest.size() > 1) {
     THROW_SQL_ERROR(
@@ -349,7 +348,7 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
               ArgumentsOf(arguments),
               ". In order to select one, please add explicit type casts.",
               CandidatesOf(*this, cheapest)),
-      CURSOR_POS(location.CursorPosition()));
+      CURSOR_POS(location));
   }
   const auto& constructor = *functions[cheapest.front()];
   const auto modifiers =
@@ -393,7 +392,7 @@ LogicalType BindType(optional_ptr<ClientContext> context,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("type modifier is not allowed for type \"",
                             object.header.name, "\""),
-                    CURSOR_POS(location.CursorPosition()));
+                    CURSOR_POS(location));
   }
   return TypeOf(object);
 }

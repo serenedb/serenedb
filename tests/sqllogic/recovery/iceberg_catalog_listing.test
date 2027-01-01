@@ -1,0 +1,230 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS doge (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+PREPARE reply AS COPY (
+  SELECT encode(json_object('/v1/namespaces' || $1, $2::JSON)::VARCHAR)
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE reply('', '{"namespaces":[["doge_park"],["bikini_bottom"]],"next-page-token":null}');
+
+query
+SELECT schema_name FROM sdb_schemas() WHERE database_name = 'doge' ORDER BY schema_name;
+----
+schema_name
+bikini_bottom
+doge_park
+
+statement ok
+EXECUTE reply('/db/tables', '{"identifiers":[{"namespace":["db"],"name":"bonk"},{"namespace":["db"],"name":"stonks"}]}');
+
+query
+SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db' ORDER BY table_name;
+----
+table_name
+bonk
+stonks
+
+statement ok
+EXECUTE reply('/db', '{"namespace":["db"],"properties":{"temperature":"pord","forecast":"much wow"}}');
+
+query
+SELECT key, value FROM iceberg_schema_properties('doge.db') ORDER BY key;
+----
+key	value
+forecast	much wow
+temperature	pord
+
+statement ok
+SET warnings_as_errors = true;
+
+statement ok
+EXECUTE reply('', '{"namespaces":{}}');
+
+statement error
+SELECT schema_name FROM sdb_schemas() WHERE database_name = 'doge';
+----
+db error: ERROR: catalog listing skipped server "doge": ListNamespacesResponse property 'namespaces_tmp' is not of type 'array', found JSON type 8 instead
+
+
+statement ok
+EXECUTE reply('', '{"namespaces":["dire",["db"]]}');
+
+statement error
+SELECT schema_name FROM sdb_schemas() WHERE database_name = 'doge';
+----
+db error: ERROR: catalog listing skipped server "doge": Namespace property 'value' is not of type 'array', found JSON type 6 instead
+
+
+statement ok
+EXECUTE reply('', '{"next-page-token":false}');
+
+statement error
+SELECT schema_name FROM sdb_schemas() WHERE database_name = 'doge';
+----
+db error: ERROR: catalog listing skipped server "doge": PageToken property 'value' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE reply('/db/tables', '{"identifiers":[{"name":"wow"}]}');
+
+statement error
+SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
+----
+db error: ERROR: catalog listing skipped schema "doge"."db": TableIdentifier required property 'namespace' is missing
+
+
+statement ok
+EXECUTE reply('/db/tables', '{"identifiers":[{"namespace":["db"]}]}');
+
+statement error
+SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
+----
+db error: ERROR: catalog listing skipped schema "doge"."db": TableIdentifier required property 'name' is missing
+
+
+statement ok
+EXECUTE reply('/db/tables', '{"identifiers":[{"namespace":["db"],"name":false}]}');
+
+statement error
+SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
+----
+db error: ERROR: catalog listing skipped schema "doge"."db": TableIdentifier property 'name' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE reply('/db/tables', '{"identifiers":[{"namespace":"db","name":"bonk"}]}');
+
+statement error
+SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
+----
+db error: ERROR: catalog listing skipped schema "doge"."db": Namespace property 'value' is not of type 'array', found JSON type 6 instead
+
+
+statement ok
+EXECUTE reply('/db/tables', '{"identifiers":{}}');
+
+statement error
+SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
+----
+db error: ERROR: catalog listing skipped schema "doge"."db": ListTablesResponse property 'identifiers_tmp' is not of type 'array', found JSON type 8 instead
+
+
+statement ok
+EXECUTE reply('/db/tables', '{"next-page-token":false}');
+
+statement error
+SELECT table_name FROM sdb_tables() WHERE database_name = 'doge' AND schema_name = 'db';
+----
+db error: ERROR: catalog listing skipped schema "doge"."db": PageToken property 'value' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE reply('/db', '{}');
+
+statement error
+SELECT * FROM iceberg_schema_properties('doge.db');
+----
+db error: ERROR: GetNamespaceResponse required property 'namespace' is missing
+
+
+statement ok
+EXECUTE reply('/db', '{"namespace":false}');
+
+statement error
+SELECT * FROM iceberg_schema_properties('doge.db');
+----
+db error: ERROR: Namespace property 'value' is not of type 'array', found JSON type 2 instead
+
+
+statement ok
+EXECUTE reply('/db', '{"namespace":["db"],"properties":[]}');
+
+statement error
+SELECT * FROM iceberg_schema_properties('doge.db');
+----
+db error: ERROR: GetNamespaceResponse property 'properties_tmp' is not of type 'object'
+
+
+statement ok
+EXECUTE reply('/db', '{"namespace":["db"],"properties":{"temperature":false,"weather":"pord"}}');
+
+statement error
+SELECT * FROM iceberg_schema_properties('doge.db');
+----
+db error: ERROR: GetNamespaceResponse property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE reply('/db/tables/doom', '{}');
+
+statement error
+SELECT * FROM doge.db.doom;
+----
+db error: ERROR: LoadTableResult required property 'metadata' is missing
+
+
+statement ok
+EXECUTE reply('/db/tables/doom', '{"metadata":{}}');
+
+statement error
+SELECT * FROM doge.db.doom;
+----
+db error: ERROR: TableMetadata required property 'format-version' is missing
+
+
+statement ok
+EXECUTE reply('/db/tables/doom', '{"metadata":{"format-version":2,"table-uuid":"8e086f51-b33b-4667-9573-7357855bcafe"},"metadata-location":false}');
+
+statement error
+SELECT * FROM doge.db.doom;
+----
+db error: ERROR: LoadTableResult property 'metadata_location_tmp' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE reply('/db/tables/doom', '{"metadata":{"format-version":2,"table-uuid":"8e086f51-b33b-4667-9573-7357855bcafe"},"config":[]}');
+
+statement error
+SELECT * FROM doge.db.doom;
+----
+db error: ERROR: LoadTableResult property 'config_tmp' is not of type 'object'
+
+
+statement ok
+EXECUTE reply('/db/tables/doom', '{"metadata":{"format-version":2,"table-uuid":"8e086f51-b33b-4667-9573-7357855bcafe"},"config":{"gank":false,"weather":"pord"}}');
+
+statement error
+SELECT * FROM doge.db.doom;
+----
+db error: ERROR: LoadTableResult property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE reply('/db/tables/doom', '{"metadata":{"format-version":2,"table-uuid":"8e086f51-b33b-4667-9573-7357855bcafe"},"storage-credentials":{}}');
+
+statement error
+SELECT * FROM doge.db.doom;
+----
+db error: ERROR: LoadTableResult property 'storage_credentials_tmp' is not of type 'array', found JSON type 8 instead
+
+
+statement ok
+DETACH doge;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

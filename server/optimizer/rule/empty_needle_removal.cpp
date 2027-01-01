@@ -83,14 +83,8 @@ std::unique_ptr<Expression> EmptyConcatRemovalRule::Apply(
   if (operands.size() == 1) {
     return Expression::PreserveReturnType(type, std::move(operands[0]));
   }
-  FunctionBinder binder(rewriter.context);
-  auto result = binder.BindScalarFunction(
-    root.Function().GetDefinition(), std::move(operands), root.IsOperator());
-  if (result->GetReturnType() != type) {
-    return BoundCastExpression::AddCastToType(rewriter.context,
-                                              std::move(result), type);
-  }
-  return result;
+  return ConcatFlatteningRule::Rebind(rewriter.context, root,
+                                      std::move(operands));
 }
 
 std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(

@@ -1,0 +1,54 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+
+statement ok
+SET SESSION Calendar = 'buddhist';
+
+
+query
+WITH moments(id, earlier, later) AS (
+    VALUES (1, TIMESTAMPTZ '2024-02-29 23:59:59.999999+00', TIMESTAMPTZ '2024-03-01 00:00:00.000001+00'),
+           (2, TIMESTAMPTZ '2024-03-01 12:00:00.000901+00', TIMESTAMPTZ '2024-03-01 12:00:00.001100+00'),
+           (3, TIMESTAMPTZ '2024-03-01 12:00:00.000005+00', TIMESTAMPTZ '2024-03-02 12:00:00.000005+00'),
+           (4, TIMESTAMPTZ '2024-03-01 12:00:00.000005+00', TIMESTAMPTZ '2024-03-01 12:00:00.000009+00'),
+           (5, NULL, TIMESTAMPTZ '2024-03-01 12:00:00+00')
+)
+SELECT id, epoch_us(age(later, earlier)) AS forward_us,
+       epoch_us(age(earlier, later)) AS backward_us
+FROM moments ORDER BY id;
+----
+id	forward_us	backward_us
+1	2	-2
+2	199	-199
+3	86400000000	-86400000000
+4	4	-4
+5	NULL	NULL
+
+
+query
+SELECT id, date_part('year', instant)::INTEGER AS calendar_year,
+       date_part('doy', instant)::INTEGER AS day_number,
+       date_part('microseconds', instant)::BIGINT AS fractional_second
+FROM (VALUES (1, TIMESTAMPTZ '2023-12-31 23:59:59.999999+00'),
+             (2, TIMESTAMPTZ '2024-01-01 00:00:00.000001+00'),
+             (3, TIMESTAMPTZ '2024-02-29 23:59:59.000001+00'),
+             (4, TIMESTAMPTZ '2024-03-01 00:00:00.000002+00'),
+             (5, TIMESTAMPTZ 'infinity'), (6, NULL)) t(id, instant)
+ORDER BY id;
+----
+id	calendar_year	day_number	fractional_second
+1	2566	365	59999999
+2	2567	1	1
+3	2567	60	59000001
+4	2567	61	2
+5	NULL	NULL	NULL
+6	NULL	NULL	NULL
+
+
+statement ok
+RESET Calendar;
+
+
+statement ok
+RESET TimeZone;

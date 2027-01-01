@@ -92,15 +92,26 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
   if (values.GetVectorType() == duckdb::VectorType::FLAT_VECTOR) {
     duckdb::FlatVector::SetSize(values, count);
   }
-  if (sel_count != count) {
+  if (sel_count != count && !filter_state.speculative) {
     return filter_state.executor->FilterSelection(sel, values, count,
                                                   sel_count);
   }
-  duckdb::SelectionVector every_row;
-  filter_state.executor->FilterSelection(every_row, values, count, sel_count);
+  duckdb::SelectionVector rows;
   if (sel_count != count) {
-    sel.Initialize(every_row);
+    rows.Initialize(sel);
   }
+  auto approved = sel_count;
+  const auto filter = [&] {
+    filter_state.executor->FilterSelection(rows, values, count, approved);
+  };
+  if (!filter_state.Run(filter)) {
+    filter_state.failed = true;
+    return sel_count;
+  }
+  if (approved != sel_count) {
+    sel = std::move(rows);
+  }
+  sel_count = approved;
   return sel_count;
 }
 

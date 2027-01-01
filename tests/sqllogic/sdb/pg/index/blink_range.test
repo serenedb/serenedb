@@ -1,0 +1,59 @@
+control substitution on
+
+statement ok
+CREATE MACRO blink(distance) AS list_append(list_resize([0], 16, 0), distance)::FLOAT[17];
+
+statement ok
+CREATE TABLE escapes (tick INT PRIMARY KEY, destination FLOAT[17]);
+
+statement ok
+CREATE INDEX dagger ON escapes USING inverted (tick, destination hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+CREATE INDEX force_staff ON escapes USING inverted (tick, destination ivf (metric = 'l2', quant = 'none'));
+
+statement count 1024
+INSERT INTO escapes SELECT i, blink(i) FROM range(1024) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) escapes;
+
+statement ok
+SET sdb_hnsw_ef_search = 1024;
+
+statement ok
+SET sdb_ivf_search_nprobe = 1000;
+
+foreach item dagger force_staff
+
+query
+SELECT tick, destination <-> blink(322.25) AS distance
+FROM ${item} ORDER BY distance LIMIT 3;
+----
+tick	distance
+322	0.25
+323	0.75
+321	1.25
+
+endloop
+
+statement count 1
+DELETE FROM escapes WHERE tick = 322;
+
+foreach item dagger force_staff
+
+query
+SELECT tick FROM ${item} ORDER BY destination <-> blink(322.25) LIMIT 3;
+----
+tick
+323
+321
+324
+
+endloop
+
+statement ok
+RESET sdb_hnsw_ef_search;
+
+statement ok
+RESET sdb_ivf_search_nprobe;

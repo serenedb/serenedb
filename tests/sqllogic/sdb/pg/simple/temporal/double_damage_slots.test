@@ -1,0 +1,73 @@
+statement ok
+CREATE TABLE rune_windows(hero VARCHAR, part VARCHAR, moment TIMESTAMP, width BIGINT);
+
+statement count 3
+INSERT INTO rune_windows VALUES
+    ('Pudge', 'hour', TIMESTAMP '2024-12-31 23:59:59.999999', 3600000000),
+    ('Chinchopa', 'minute', TIMESTAMP '1969-12-31 03:22:05.001', 60000000),
+    ('Riki', 'second', TIMESTAMP '2000-01-01 03:22:05.001', NULL);
+
+query
+SELECT hero, __internal_time_of_day_bucket(moment, width) AS slot,
+       __internal_time_of_day_bucket(moment::TIMESTAMP_NS, width) AS ns_slot,
+       date_trunc(part, moment) AS moment,
+       date_trunc(part, TIMESTAMP '-infinity') AS missed
+FROM rune_windows ORDER BY hero;
+----
+hero	slot	ns_slot	moment	missed
+Chinchopa	202	202	1969-12-31 03:22:00	-infinity
+Pudge	23	23	2024-12-31 23:00:00	-infinity
+Riki	NULL	NULL	2000-01-01 03:22:05	-infinity
+
+statement ok
+SET SESSION TimeZone = 'Asia/Kathmandu';
+
+statement error
+SELECT __internal_icu_date_trunc_bucket(part, moment::TIMESTAMPTZ) FROM rune_windows;
+----
+db error: ERROR: Time zone bucket functions need a constant part
+
+
+statement error
+SELECT __internal_icu_date_trunc_bucket('hour', moment::TIMESTAMPTZ, width, 0) FROM rune_windows;
+----
+db error: ERROR: Time zone bucket functions need a constant width
+
+
+statement error
+SELECT __internal_icu_date_trunc_unbucket('hour', 0, 3600000000, width) FROM rune_windows;
+----
+db error: ERROR: Time zone bucket functions need a constant anchor
+
+
+statement error
+SELECT __internal_icu_cyclic_bucket(part, moment::TIMESTAMPTZ) FROM rune_windows;
+----
+db error: ERROR: Time zone cyclic buckets need a constant part
+
+
+statement ok
+SET SESSION Calendar = 'buddhist';
+
+statement error
+SELECT __internal_icu_date_trunc_bucket('day', moment::TIMESTAMPTZ) FROM rune_windows;
+----
+db error: ERROR: Time zone bucket functions need a Gregorian calendar
+
+
+query
+SELECT part, year(date_trunc(part, TIMESTAMPTZ '2024-03-15 00:00:00+00')) AS first_year,
+       date_sub(part, TIMESTAMPTZ '1024-03-15 00:00:00+00', TIMESTAMPTZ '2024-08-15 00:00:00+00') AS cooldown
+FROM (VALUES ('millennium'), ('century'), ('decade')) t(part)
+ORDER BY part;
+----
+part	first_year	cooldown
+century	2501	10
+decade	2560	100
+millennium	2001	1
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

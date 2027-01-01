@@ -58,7 +58,7 @@ class Table {
   uint64_t Decode(const uint8_t* stream, uint64_t first, uint64_t count,
                   char* out, uint64_t capacity) const {
     return Resolve<BoolAxis>(count * kMaxToken > capacity,
-                             [&]<bool Tail>() IRS_FORCE_INLINE {
+                             [&]<bool Tail> IRS_FORCE_INLINE {
                                [[clang::noinline]] return Copy<Tail>(
                                  stream, first, count, out, capacity);
                              });

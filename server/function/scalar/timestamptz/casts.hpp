@@ -20,21 +20,19 @@ class BuiltinFunctions;
 struct ICUMakeDate : public ICUDateFunc {
   static date_t Operation(Calendar* calendar, timestamp_tz_t instant);
 
+  template<typename SOURCE>
   static bool CastToDate(Vector& source, Vector& result, idx_t count,
                          CastParameters& parameters);
-  static bool CastNsToDate(Vector& source, Vector& result, idx_t count,
-                           CastParameters& parameters);
 
   static BoundCastInfo BindCastToDate(BindCastInput& input,
                                       const LogicalType& source,
                                       const LogicalType& target);
-  static BoundCastInfo BindCastNsToDate(BindCastInput& input,
-                                        const LogicalType& source,
-                                        const LogicalType& target);
 
   static void AddCasts(BuiltinFunctions& loader);
 
-  static date_t ToDate(ClientContext& context, timestamp_tz_t instant);
+  static date_t ToDate(ClientContext& context, timestamp_tz_t instant) {
+    return Operation(BindData::Gregorian(context)->calendar.get(), instant);
+  }
 };
 
 struct ICUToTimeTZ : public ICUDateFunc {
@@ -47,25 +45,16 @@ struct ICUToTimeTZ : public ICUDateFunc {
                        dtime_tz_t& result,
                        optional_ptr<std::string> error_message = nullptr);
 
+  template<typename SOURCE>
   static bool CastToTimeTZ(Vector& source, Vector& result, idx_t count,
                            CastParameters& parameters);
-  static bool CastToTimeTZNs(Vector& source, Vector& result, idx_t count,
-                             CastParameters& parameters);
   template<typename SOURCE>
   static bool CastFromTime(Vector& source, Vector& result, idx_t count,
                            CastParameters& parameters);
-  template<typename SOURCE>
-  static bool CastFromTimestamp(Vector& source, Vector& result, idx_t count,
-                                CastParameters& parameters);
-
   static BoundCastInfo BindCastToTimeTZ(BindCastInput& input,
                                         const LogicalType& source,
                                         const LogicalType& target);
-  static BoundCastInfo BindCastFromTime(BindCastInput& input,
-                                        const LogicalType& source,
-                                        const LogicalType& target);
-
-  static void AddCasts(BuiltinFunctions& loader);
+  static void AddCasts();
 };
 
 }  // namespace duckdb

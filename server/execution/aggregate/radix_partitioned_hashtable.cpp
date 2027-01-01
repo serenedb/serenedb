@@ -19,6 +19,7 @@
 #include <bit>
 #include <functional>
 #include <limits>
+#include <ranges>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/pool.hpp"
@@ -27,6 +28,8 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
@@ -47,11 +50,6 @@
 #include "server/execution/sort/top_n_rows.hpp"
 
 namespace duckdb {
-
-RadixPartitionedHashTable::RadixPartitionedHashTable(
-  GroupingSet& grouping_set_p, const GroupedAggregateData& op_p,
-  TupleDataValidityType group_validity_p)
-  : GroupingSetTable(grouping_set_p, op_p, group_validity_p) {}
 
 void RadixPartitionedHashTable::AddParams(
   InsertionOrderPreservingMap<std::string>& result) const {
@@ -82,10 +80,9 @@ enum class AggregatePartitionState : uint8_t {
 
 struct AggregatePartition : StateWithBlockableTasks {
   explicit AggregatePartition(std::unique_ptr<TupleDataCollection> data_p)
-    : state(AggregatePartitionState::READY_TO_FINALIZE),
-      data(std::move(data_p)) {}
+    : data(std::move(data_p)) {}
 
-  AggregatePartitionState state;
+  AggregatePartitionState state{AggregatePartitionState::READY_TO_FINALIZE};
   bool combined_in_place = false;
   std::atomic<bool> finalized{false};
 
@@ -343,7 +340,7 @@ struct RadixHTSinkData {
     data->Combine(*other.data);
     absl::c_transform(table_counts, other.table_counts, table_counts.begin(),
                       std::plus{});
-    absl::c_move(other.spare_data, std::back_inserter(spare_data));
+    spare_data.append_range(std::views::as_rvalue(other.spare_data));
     spare_data.push_back(std::move(other.data));
   }
 
@@ -366,6 +363,12 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   idx_t GetThreadLimit() const {
     return temporary_memory_state->GetReservation() / number_of_threads / 10 *
            8;
+  }
+  bool IsOverLimit(const idx_t thread_bytes) const {
+    const auto share = GetThreadLimit();
+    return thread_bytes > share &&
+           (external || held_bytes.load(std::memory_order_relaxed) >
+                          share * number_of_threads);
   }
   bool HasFewThreads() const {
     static constexpr idx_t MANY_THREADS = 8;
@@ -413,9 +416,10 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   //! If any thread has called combine
   std::atomic<bool> any_combined;
   //! Whether we've called Finalize
-  bool finalized;
+  bool finalized{false};
   //! Whether we are doing an external aggregation
   std::atomic<bool> external;
+  std::atomic<idx_t> held_bytes{0};
 
   //! The radix HT
   const RadixPartitionedHashTable& radix_ht;
@@ -441,7 +445,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   bool has_spare_data = false;
   //! Allocators used during the Sink/Finalize
   std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
-  idx_t stored_allocators_size;
+  idx_t stored_allocators_size{0};
 
   //! Partitions that are finalized during GetData
   std::vector<std::unique_ptr<AggregatePartition>> partitions;
@@ -449,10 +453,10 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   std::atomic<idx_t> finalize_done;
 
   //! Total count before combining
-  idx_t count_before_combining;
+  idx_t count_before_combining{0};
   std::atomic<idx_t> sink_rows = 0;
   //! Maximum partition size if all unique
-  idx_t max_partition_size;
+  idx_t max_partition_size{0};
 
   std::unique_ptr<irs::CountedGroups> found_groups;
   std::unique_ptr<irs::SharedGroups> first_groups;
@@ -482,7 +486,6 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
     block_alloc_size(
       BufferManager::GetBufferManager(context).GetBlockAllocSize()),
     any_combined(false),
-    finalized(false),
     external(false),
     radix_ht(radix_ht_p),
     input_rows(static_cast<double>(input.rows)),
@@ -491,10 +494,7 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
     spill_plan(
       AggregateStateSpilling::TryCreateSpillPlan(radix_ht.GetLayout())),
     config(*this),
-    stored_allocators_size(0),
-    finalize_done(0),
-    count_before_combining(0),
-    max_partition_size(0) {
+    finalize_done(0) {
   spill_phase = SpillPhase::NATIVE_ALLOWED;
   stored_allocators.reserve(number_of_threads);
   if (radix_ht.grouping_set.size() == radix_ht.op.GroupCount()) {
@@ -813,9 +813,10 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   //! This also serves as the maximum HT sink capacity
   static constexpr idx_t ADAPTIVITY_THRESHOLD = 1048576;
   //! Whether we have decided to adapt our strategy
-  bool adapted;
+  bool adapted{false};
   bool may_grow = true;
   bool sampled = false;
+  idx_t held_bytes = 0;
   idx_t last_bytes = 0;
   idx_t next_check_bytes = 0;
   idx_t table_count = 1;
@@ -831,7 +832,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   idx_t judged_groups = 0;
   idx_t roomy_groups = 0;
   //! Sink capacity for this thread
-  idx_t local_sink_capacity;
+  idx_t local_sink_capacity{DConstants::INVALID_INDEX};
 
   //! Data that is abandoned ends up here (only if we're doing external
   //! aggregation)
@@ -847,8 +848,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
 };
 
 RadixHTLocalSinkState::RadixHTLocalSinkState(
-  ClientContext&, const RadixPartitionedHashTable& radix_ht)
-  : adapted(false), local_sink_capacity(DConstants::INVALID_INDEX) {
+  ClientContext&, const RadixPartitionedHashTable& radix_ht) {
   // If there are no groups we create a fake group so everything has the same
   // group
   group_chunk.InitializeEmpty(radix_ht.group_types);
@@ -898,6 +898,7 @@ void RadixHTLocalSinkState::ResetForReuse(
   groups_in_bound.reset();
   bounded_groups.reset();
   sampled = false;
+  held_bytes = 0;
   last_bytes = 0;
   next_check_bytes = 0;
   table_count = 1;
@@ -961,6 +962,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
   gstate.SizeForThreads(context, thread_count);
   gstate.finalized = false;
   gstate.external = false;
+  gstate.held_bytes = 0;
   gstate.any_combined = false;
   gstate.uncombined_exported_data.clear();
   {
@@ -1512,6 +1514,18 @@ void GrowExportedData(
   exported = std::move(grown);
 }
 
+static void GrowExportedDataToRadixBits(ClientContext& context,
+                                        RadixHTGlobalSinkState& gstate,
+                                        RadixHTLocalSinkState& lstate,
+                                        const idx_t radix_bits) {
+  auto& exported = lstate.abandoned_exported_data;
+  const auto partition_count =
+    RadixPartitioning::NumberOfPartitions(radix_bits);
+  if (!exported.empty() && exported.size() < partition_count) {
+    GrowExportedData(context, gstate, exported, partition_count);
+  }
+}
+
 // Export the abandoned states to spillable storage, so that their arena can be
 // freed. Every abandoned partition is exported sequentially into its own column
 // collection, so only one collection is being appended to at any time.
@@ -1524,13 +1538,7 @@ void ExportAbandonedData(ClientContext& context, RadixHTGlobalSinkState& gstate,
   const auto radix_bits =
     RadixPartitioning::RadixBitsOfPowerOfTwo(partition_count);
   const auto hash_col_idx = gstate.radix_ht.GetLayout().ColumnCount() - 1;
-  if (!lstate.abandoned_exported_data.empty() &&
-      lstate.abandoned_exported_data.size() < partition_count) {
-    // The abandoned data has grown to more radix bits since we last exported,
-    // grow to match
-    GrowExportedData(context, gstate, lstate.abandoned_exported_data,
-                     partition_count);
-  }
+  GrowExportedDataToRadixBits(context, gstate, lstate, radix_bits);
   if (lstate.abandoned_exported_data.size() < partition_count) {
     lstate.abandoned_exported_data.resize(partition_count);
   }
@@ -1674,6 +1682,7 @@ static bool MustLeaveMemory(ClientContext& context,
   while (BufferPool::Get().MissingFor(
            context, gstate.number_of_threads * (step + least_step)) != 0) {
     if (step <= least_step) {
+      gstate.config.SetRadixBitsToExternal();
       return true;
     }
     step /= 2;
@@ -1697,13 +1706,16 @@ static void KeepWithinLimit(ClientContext& context,
   const auto total_size = aggregate_allocator_size +
                           ht.GetPartitionedData().SizeInBytes() +
                           ht.Capacity() * sizeof(ht_entry_t);
-  if (total_size > gstate.GetThreadLimit()) {
+  gstate.held_bytes.fetch_add(
+    total_size - std::exchange(lstate.held_bytes, total_size),
+    std::memory_order_relaxed);
+  if (gstate.IsOverLimit(total_size)) {
     // We're over the thread memory limit
     if (!gstate.external) {
       // We haven't yet triggered out-of-core behavior, but maybe we don't have
       // to, grab the lock and check again
       const absl::MutexLock guard{gstate.lock};
-      if (total_size > gstate.GetThreadLimit()) {
+      if (gstate.IsOverLimit(total_size)) {
         // Out-of-core would be triggered below, update minimum reservation and
         // try to increase the reservation
         GrowReservation(context, gstate, aggregate_allocator_size, total_size);
@@ -1711,8 +1723,11 @@ static void KeepWithinLimit(ClientContext& context,
     }
   }
 
-  if (total_size > gstate.GetThreadLimit()) {
+  if (gstate.IsOverLimit(total_size)) {
     if (gstate.config.SetRadixBitsToExternal()) {
+      SDB_IF_FAILURE("groups_leave_memory") {
+        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      }
       // We're approaching the memory limit, unpin the data
       const auto external_radix_bits = config.GetRadixBits();
       auto& abandoned_data =
@@ -2057,6 +2072,8 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     // grow it to match before combining
     GrowAbandonedDataToRadixBits(context.client, gstate, lstate,
                                  gstate.config.GetRadixBits());
+    GrowExportedDataToRadixBits(context.client, gstate, lstate,
+                                gstate.config.GetRadixBits());
     D_ASSERT(lstate.abandoned_data->PartitionCount() ==
              lstate.ht->GetPartitionedData().PartitionCount());
     D_ASSERT(
@@ -2148,7 +2165,8 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
   if (const auto sink_data = gstate.sink_data.Take()) {
     gstate.uncombined_data = std::move(sink_data->data);
     table_counts = std::move(sink_data->table_counts);
-    absl::c_move(sink_data->spare_data, std::back_inserter(gstate.spare_data));
+    gstate.spare_data.append_range(
+      std::views::as_rvalue(sink_data->spare_data));
   }
 
   if (!gstate.uncombined_exported_data.empty() &&
@@ -2325,7 +2343,7 @@ struct GroupRankSource {
       top(allocator, rank.keyed_rows, irs::TopNRows::Texts::Copied, threads,
           rank.known) {
     auto types = rank.keyed_rows.OrderTypes();
-    types.push_back(LogicalType::POINTER);
+    types.emplace_back(LogicalType::POINTER);
     chunk.Initialize(allocator, types);
     if (!rank.group_columns.empty()) {
       TupleDataCollection::InitializeChunkState(gather_state, layout.GetTypes(),
@@ -2484,9 +2502,9 @@ SourceResultType RadixHTGlobalSourceState::AssignTask(
       lstate.scan_status = RadixHTScanStatus::INIT;
       return SourceResultType::HAVE_MORE_OUTPUT;
     default:
-      throw InternalException(
-        "Unexpected AggregatePartitionState in "
-        "RadixHTLocalSourceState::Finalize!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected AggregatePartitionState in "
+                              "RadixHTLocalSourceState::Finalize!"));
   }
 }
 
@@ -2539,8 +2557,9 @@ void RadixHTLocalSourceState::ExecuteTask(RadixHTGlobalSinkState& sink,
       Scan(sink, gstate, chunk);
       break;
     default:
-      throw InternalException(
-        "Unexpected RadixHTSourceTaskType in ExecuteTask!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected RadixHTSourceTaskType in ExecuteTask!"));
   }
 }
 

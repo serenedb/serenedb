@@ -62,11 +62,11 @@ VACUUM (FLUSH_TABLE) sc
 
 query
 SELECT count(*) AS n, sum(id)::BIGINT AS ids, sum(g)::BIGINT AS gs,
-       sum(hash(tag))::HUGEINT AS tags
+       sum(substr(tag, 2)::INT)::BIGINT AS tags
 FROM sc_idx;
 ----
 n	ids	gs	tags
-120000	7199940000	59645340	1125555325021297682213777
+120000	7199940000	59645340	1799985
 
 
 query
@@ -96,11 +96,11 @@ SET threads = 16
 
 query
 SELECT count(*) AS n, sum(id)::BIGINT AS ids, sum(g)::BIGINT AS gs,
-       sum(hash(tag))::HUGEINT AS tags
+       sum(substr(tag, 2)::INT)::BIGINT AS tags
 FROM sc_idx;
 ----
 n	ids	gs	tags
-120000	7199940000	59645340	1125555325021297682213777
+120000	7199940000	59645340	1799985
 
 
 query

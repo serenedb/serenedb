@@ -31,7 +31,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/app/run_history.hpp"
 #include "server/catalog/definition.hpp"
@@ -94,8 +94,8 @@ class JobState final : public catalog::Running,
               const catalog::Object& job) const;
   bool Ended() const ABSL_LOCKS_EXCLUDED(_mutex);
   void Arm() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  duckdb::ErrorData Run(Work work, duckdb::ClientContext* caller,
-                        uint64_t timer) ABSL_LOCKS_EXCLUDED(_mutex);
+  irs::pg::SqlErrorData Run(Work work, duckdb::ClientContext* caller,
+                            uint64_t timer) ABSL_LOCKS_EXCLUDED(_mutex);
   catalog::Login LoginOf(const Work& work) const;
   void RunWork(Work& work, duckdb::ClientContext* caller)
     ABSL_LOCKS_EXCLUDED(_mutex);

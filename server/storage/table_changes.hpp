@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <algorithm>
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -40,9 +38,7 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/selection.hpp"
-#include "iresearch/vector/sequence.hpp"
 #include "iresearch/vector/size.hpp"
-#include "iresearch/vector/type.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/storage/row_position.hpp"
@@ -53,39 +49,21 @@ namespace sdb::search {
 
 inline void AddRowPositions(irs::DocRemovalBuilder& positions,
                             const duckdb::Vector& rows) {
-  if (rows.GetVectorType() == duckdb::VectorType::SEQUENCE_VECTOR) {
-    const auto& sequence =
-      irs::utils::downCast<duckdb::SequenceBuffer>(rows.Buffer());
-    if (sequence.increment == 1) {
-      const auto first = connector::RowPositionDoc(sequence.start);
-      positions.AddRange(connector::RowPositionIndex(sequence.start), first,
-                         first + static_cast<irs::doc_id_t>(rows.size()));
-      return;
-    }
+  using connector::RowPositions;
+  const auto count = rows.size();
+  const RowPositions places{rows, count};
+  if (count != 0 && places.IsRun(0, count)) {
+    const auto doc = connector::RowPositionDoc(places[0]);
+    positions.AddRange(connector::RowPositionIndex(places[0]), doc,
+                       doc + static_cast<irs::doc_id_t>(count));
+    return;
   }
-  const auto places = rows.Values<int64_t>();
-  std::array<irs::doc_id_t, STANDARD_VECTOR_SIZE> docs;
-  for (duckdb::idx_t i = 0; i < places.size();) {
-    const auto limit = std::min<duckdb::idx_t>(places.size() - i, docs.size());
-    const auto first = static_cast<uint64_t>(places.GetValueUnsafe(i));
-    const auto index = connector::RowPositionIndex(first);
-    docs[0] = connector::RowPositionDoc(first);
-    size_t count = 1;
-    for (; count < limit; ++count) {
-      const auto next = static_cast<uint64_t>(places.GetValueUnsafe(i + count));
-      const auto doc = connector::RowPositionDoc(next);
-      if (connector::RowPositionIndex(next) != index ||
-          doc <= docs[count - 1]) {
-        break;
-      }
-      docs[count] = doc;
-    }
-    if (docs[count - 1] - docs[0] == static_cast<irs::doc_id_t>(count - 1)) {
-      positions.AddRange(index, docs[0], docs[count - 1] + 1);
-    } else {
-      positions.Group(index).AddSorted(std::span{docs}.first(count));
-    }
-    i += count;
+  for (duckdb::idx_t i = 0; i < count;) {
+    const auto [first, docs, end] = places.WordAt(i);
+    positions.Group(connector::RowPositionIndex(first))
+      .AddWord(connector::RowPositionDoc(first) / RowPositions::kWordDocs,
+               docs);
+    i = end;
   }
 }
 
@@ -179,7 +157,7 @@ struct LocalTableChangesEntry {
   }
 
   bool HasBufferedRows() const noexcept {
-    return collection != nullptr && collection->Count() > 0;
+    return collection && collection->Count() > 0;
   }
 
   const std::shared_ptr<const irs::Segment>& RowsSegment(uint64_t id);
@@ -198,8 +176,7 @@ struct LocalTableChangesEntry {
   }
 
   bool Empty() const noexcept {
-    return collection == nullptr && removals.empty() && patches.empty() &&
-           !truncate;
+    return !collection && removals.empty() && patches.empty() && !truncate;
   }
 };
 

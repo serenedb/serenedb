@@ -1,0 +1,96 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+SET TimeZone = 'UTC';
+
+foreach format YY-MM-DD DD.MM.YY YYMMDD MM/DD/YY HH12:MI:SS_PM_DD.MM.YY YY-MM-DD"T"HH24:MI:SS.US
+
+query
+SELECT count(*), count(*) FILTER (WHERE to_date(to_char(d, '${format}'), '${format}') = d), count(*) FILTER (WHERE to_timestamp(to_char(d, '${format}'), '${format}') = d) FROM (SELECT date '1970-01-01' + i * 73 AS d FROM generate_series(0, 499) i) t;
+----
+500	500	500
+
+endloop
+
+query
+SELECT i, t, to_date(t, 'DD.MM.YY') FROM (VALUES (1, '01.02.69'), (2, '01.02.70'), (3, '01.02.00'), (4, '01.02.99'), (5, '01.02.1999'), (6, '1.2.99'), (7, '01.02.519'), (8, '01.02.520'), (9, '01.02.9'), (10, '01.02.24 and more'), (11, NULL), (12, '01.02.24x')) v(i, t) ORDER BY i;
+----
+1	01.02.69	2069-02-01
+2	01.02.70	1970-02-01
+3	01.02.00	2000-02-01
+4	01.02.99	1999-02-01
+5	01.02.1999	1999-02-01
+6	1.2.99	1999-02-01
+7	01.02.519	2519-02-01
+8	01.02.520	1520-02-01
+9	01.02.9	2009-02-01
+10	01.02.24 and more	2024-02-01
+11	NULL	NULL
+12	01.02.24x	2024-02-01
+
+query
+SELECT i, t, to_timestamp(t, 'YYMMDDHH24MI') AT TIME ZONE 'UTC' FROM (VALUES (1, '6912312359'), (2, '7001010000'), (3, '2402291200'), (4, NULL), (5, '240229120007')) v(i, t) ORDER BY i;
+----
+1	6912312359	2069-12-31 23:59:00
+2	7001010000	1970-01-01 00:00:00
+3	2402291200	2024-02-29 12:00:00
+4	NULL	NULL
+5	240229120007	2024-02-29 12:07:00
+
+query
+SELECT to_date('01.02', 'DD.MM') < date '0001-01-01', to_date('2 24', 'MM YY'), to_date('124', 'YYY'), to_date('4', 'Y');
+----
+t	2024-02-01	2124-01-01	2004-01-01
+
+statement error
+SELECT to_date(t, 'DD.MM.YY') FROM (VALUES ('01.02.24'), ('30.02.24')) v(t);
+----
+<REGEX>:.*date/time field value out of range: "30.02.24".*
+
+
+statement error
+SELECT to_date(t, 'HH12 DD.MM.YY') FROM (VALUES ('01 01.02.24'), ('13 01.02.24')) v(t);
+----
+<REGEX>:.*hour "13" is invalid for the 12-hour clock.*
+
+
+query
+SELECT i, to_timestamp(t, 'YYYY-MM-DD HH12:MI a.m.') AT TIME ZONE 'UTC' FROM (VALUES (1, '2024-01-02 05:30 p.m.'), (2, '2024-01-02 12:00 a.m.'), (3, '2024-01-02 11:59 A.M.'), (4, NULL)) v(i, t) ORDER BY i;
+----
+1	2024-01-02 17:30:00
+2	2024-01-02 00:00:00
+3	2024-01-02 11:59:00
+4	NULL
+
+query
+SELECT i, to_timestamp(t, 'YYYY-MM-DD HH12:MI A.M.') AT TIME ZONE 'UTC', to_timestamp(t, 'YYYY-MM-DD HH12:MI P.M.') AT TIME ZONE 'UTC', to_timestamp(t, 'YYYY-MM-DD HH12:MI p.m.') AT TIME ZONE 'UTC' FROM (VALUES (1, '2024-01-02 05:30 P.M.'), (2, '2024-01-02 12:00 a.m.')) v(i, t) ORDER BY i;
+----
+1	2024-01-02 17:30:00	2024-01-02 17:30:00	2024-01-02 17:30:00
+2	2024-01-02 00:00:00	2024-01-02 00:00:00	2024-01-02 00:00:00
+
+query
+SELECT i, to_date(t, 'FMDDth FMMonth YYYY') FROM (VALUES (1, '1st March 2024'), (2, '22nd May 2024'), (3, '3rd December 2023')) v(i, t) ORDER BY i;
+----
+1	2024-03-01
+2	2024-05-22
+3	2023-12-03
+
+query
+SELECT i, to_date(t, 'DD.MM.YYYY DD') FROM (VALUES (1, '05.01.2024 05'), (2, '06.01.2024 06')) v(i, t) ORDER BY i;
+----
+1	2024-01-05
+2	2024-01-06
+
+statement error
+SELECT to_date(t, 'DD.MM.YYYY DD') FROM (VALUES ('05.01.2024 05'), ('06.01.2024 07')) v(t);
+----
+<REGEX>:(?s).*conflicting values for "DD" field in formatting string.*
+
+
+query
+SELECT i, to_timestamp(t, 'YYYY-MM-DD HH24:MI:SS.US YYYY-MM-DD HH24') AT TIME ZONE 'UTC' FROM (VALUES (1, '2024-01-02 03:04:05.000006 2024-01-02 03'), (2, '2023-11-12 13:14:15.161718 2023-11-12 13')) v(i, t) ORDER BY i;
+----
+1	2024-01-02 03:04:05.000006
+2	2023-11-12 13:14:15.161718

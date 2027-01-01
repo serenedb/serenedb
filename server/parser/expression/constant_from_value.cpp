@@ -18,6 +18,8 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/scalar/generic/common.hpp"
@@ -318,8 +320,8 @@ static std::unique_ptr<ParsedExpression> NestedValueExpression(
                          {Identifier(), ArrayType::GetChildType(type)});
       break;
     default:
-      throw NotImplementedException(
-        "The nested value type has no SQL constructor");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("The nested value type has no SQL constructor"));
   }
   for (idx_t i = 0; i < child_types.size(); i++) {
     auto child = NestedValueExpression(child_types[i].second,
@@ -345,8 +347,9 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(
     auto result =
       ExportAggregateFunction::StateToSQL(type, FromValue(storage.GetValue(0)));
     if (!result) {
-      throw NotImplementedException(
-        "Aggregate state SQL parameters are not representable");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Aggregate state SQL parameters are not representable"));
     }
     return result;
   }
@@ -375,8 +378,8 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(
         return child.id() == LogicalTypeId::ENUM &&
                EnumType::GetSize(child) == 0;
       })) {
-    throw NotImplementedException(
-      "The nested value type has no SQL constructor");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("The nested value type has no SQL constructor"));
   }
   if (RequiresTypeWitness(type) || type.id() == LogicalTypeId::TUPLE) {
     return NestedValueExpression(type, value);
@@ -438,8 +441,10 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(
       Vector vector(value, count_t(1));
       VariantIterator iterator(vector);
       if (HasUnsupportedVariantKeys(iterator.Root(0))) {
-        throw NotImplementedException(
-          "VARIANT object keys cannot be represented by a struct literal");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG(
+            "VARIANT object keys cannot be represented by a struct literal"));
       }
       auto payload = VariantValue::GetValue(value);
       return CastTo(type, CastTo(payload.type(), FromValue(payload)));

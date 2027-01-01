@@ -1,0 +1,46 @@
+statement ok
+CREATE TYPE narrow_labels AS ENUM ('0', '1', '257', 'other');
+
+statement ok
+CREATE TYPE wide_labels AS ENUM (SELECT i::VARCHAR FROM range(258) t(i) ORDER BY i DESC);
+
+query
+SELECT id, TRY_CAST(v AS wide_labels)::VARCHAR AS widened,
+       TRY_CAST(v AS INTEGER) AS num, v::VARIANT::VARCHAR AS txt
+FROM (VALUES (1, '0'::narrow_labels), (2, '257'), (3, 'other'), (4, NULL)) t(id, v)
+ORDER BY id;
+----
+id	widened	num	txt
+1	0	0	0
+2	257	257	257
+3	NULL	NULL	other
+4	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(v AS narrow_labels)::VARCHAR AS narrowed,
+       v::VARIANT::VARCHAR AS txt, v::INTEGER AS num
+FROM (VALUES (1, '1'::wide_labels), (2, '255'), (3, '257'), (4, NULL)) t(id, v)
+ORDER BY id;
+----
+id	narrowed	txt	num
+1	1	1	1
+2	NULL	255	255
+3	257	257	257
+4	NULL	NULL	NULL
+
+query
+SELECT count(TRY_CAST(v AS narrow_labels)) AS matching, min(v::INTEGER) AS low,
+       max(v::INTEGER) AS high, sum(v::INTEGER) AS total
+FROM (SELECT i::VARCHAR::wide_labels AS v FROM range(258) t(i)) labels;
+----
+matching	low	high	total
+3	0	257	33153
+
+query
+SELECT count(*) AS rows_seen, count(a) AS non_null,
+       count(TRY_CAST(a AS narrow_labels)) AS fits, sum(a::INT) AS total
+FROM (SELECT CASE WHEN i % 17 <> 0 THEN (i % 258)::VARCHAR::wide_labels END AS a
+      FROM range(4097) t(i)) labels;
+----
+rows_seen	non_null	fits	total
+4097	3856	44	492094

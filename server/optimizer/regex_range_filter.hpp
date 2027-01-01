@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-class Optimizer;
-
 class RegexRangeFilter {
  public:
   RegexRangeFilter() {}

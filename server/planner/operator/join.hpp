@@ -28,8 +28,9 @@ class LogicalJoin : public LogicalOperator {
     LogicalOperatorType::LOGICAL_INVALID;
 
  public:
-  explicit LogicalJoin(JoinType type, LogicalOperatorType logical_type =
-                                        LogicalOperatorType::LOGICAL_JOIN);
+  explicit LogicalJoin(JoinType join_type, LogicalOperatorType logical_type =
+                                             LogicalOperatorType::LOGICAL_JOIN)
+    : LogicalOperator(logical_type), join_type(join_type) {}
 
  public:
   //! Gets the set of table references that are reachable from this node
@@ -55,13 +56,16 @@ class LogicalJoin : public LogicalOperator {
   std::vector<ProjectionIndex> right_projection_map;
 
  public:
-  std::vector<ColumnBinding> GetColumnBindings() override;
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GetDerivedColumnBindings();
+  }
   std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
 
  protected:
   void ResolveTypes() override;
-  optional_ptr<LogicalOperator> GetBindingChild() override;
+  optional_ptr<LogicalOperator> GetBindingChild() override {
+    return children[OutputsSide(join_type, 0) ? 0 : 1].get();
+  }
   void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) override;
 };
 

@@ -13,62 +13,19 @@
 
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
-
-//! The limits of the Gregorian calendar fields. The year limits follow from the
-//! range of Julian days that can be represented as milliseconds.
-static const int32_t GREGORIAN_LIMITS[CAL_FIELD_COUNT][4] = {
-  //  minimum, greatest minimum, least maximum, maximum
-  {0, 0, 1, 1},                        // ERA
-  {1, 1, 140742, 144683},              // YEAR
-  {0, 0, 11, 11},                      // MONTH
-  {1, 1, 52, 53},                      // WEEK_OF_YEAR
-  {-1, -1, -1, -1},                    // WEEK_OF_MONTH
-  {1, 1, 28, 31},                      // DATE
-  {1, 1, 365, 366},                    // DAY_OF_YEAR
-  {-1, -1, -1, -1},                    // DAY_OF_WEEK
-  {-1, -1, 4, 5},                      // DAY_OF_WEEK_IN_MONTH
-  {-1, -1, -1, -1},                    // AM_PM
-  {-1, -1, -1, -1},                    // HOUR
-  {-1, -1, -1, -1},                    // HOUR_OF_DAY
-  {-1, -1, -1, -1},                    // MINUTE
-  {-1, -1, -1, -1},                    // SECOND
-  {-1, -1, -1, -1},                    // MILLISECOND
-  {-1, -1, -1, -1},                    // ZONE_OFFSET
-  {-1, -1, -1, -1},                    // DST_OFFSET
-  {-140742, -140742, 140742, 144683},  // YEAR_WOY
-  {-1, -1, -1, -1},                    // DOW_LOCAL
-  {-140742, -140742, 140742, 144683},  // EXTENDED_YEAR
-  {-1, -1, -1, -1},                    // JULIAN_DAY
-  {-1, -1, -1, -1},                    // MILLISECONDS_IN_DAY
-  {-1, -1, -1, -1},                    // IS_LEAP_MONTH
-  {0, 0, 11, 11},                      // ORDINAL_MONTH
-};
-
-int32_t GregorianCalendar::HandleGetLimit(CalendarField field,
-                                          LimitType type) const {
-  return GREGORIAN_LIMITS[field][int32_t(type)];
-}
+namespace duckdb::datetime {
 
 int64_t GregorianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month,
                                                    bool) const {
-  // move a month outside of the year into range, adjusting the year with it
-  if (month < 0 || month > 11) {
-    const auto years = int64_t(eyear) + FloorDiv::Divide(month, 12, month);
-    if (years < std::numeric_limits<int32_t>::min() ||
-        years > std::numeric_limits<int32_t>::max()) {
-      Fail();
-      return 0;
-    }
-    eyear = int32_t(years);
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
   }
 
   auto is_leap = eyear % 4 == 0;
   const int64_t y = int64_t(eyear) - 1;
   // the Julian calendar day of the day before the first of January
   int64_t julian_day =
-    365 * y + FloorDiv::Divide(y, int64_t(4)) + JULIAN_1_CE - 3;
+    365 * y + DateTrunc::FloorDiv(y, int64_t(4)) + JULIAN_1_CE - 3;
 
   is_gregorian = (eyear >= cutover_year);
   if (invert_gregorian) {
@@ -87,14 +44,10 @@ int64_t GregorianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month,
 
 int32_t GregorianCalendar::HandleGetMonthLength(int32_t eyear,
                                                 int32_t month) const {
-  if (month < 0 || month > 11) {
-    eyear += FloorDiv::Divide(month, 12, month);
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
   }
   return Grego::MonthLength(month, IsLeapYear(eyear));
-}
-
-int32_t GregorianCalendar::HandleGetYearLength(int32_t eyear) const {
-  return IsLeapYear(eyear) ? 366 : 365;
 }
 
 int32_t GregorianCalendar::HandleComputeJulianDay(CalendarField best_field) {
@@ -144,11 +97,10 @@ void GregorianCalendar::HandleComputeFields(int32_t julian_day) {
     // the Julian calendar epoch day is zero on Saturday December 30, 0
     // (Gregorian)
     const auto julian_epoch_day = julian_day - (JULIAN_1_CE - 2);
-    int32_t unused;
-    eyear = int32_t(FloorDiv::Divide(4 * int64_t(julian_epoch_day) + 1464,
-                                     int32_t(1461), unused));
+    eyear = int32_t(
+      DateTrunc::FloorDiv(4 * int64_t(julian_epoch_day) + 1464, int64_t{1461}));
 
-    const auto january1 = 365 * (eyear - 1) + FloorDiv::Divide(eyear - 1, 4);
+    const auto january1 = 365 * (eyear - 1) + DateTrunc::FloorDiv(eyear - 1, 4);
     doy = julian_epoch_day - january1;
 
     // Julian leap years are every four years throughout, which is the proleptic
@@ -170,19 +122,8 @@ void GregorianCalendar::HandleComputeFields(int32_t julian_day) {
     doy += Grego::GregorianShift(eyear);
   }
 
-  InternalSet(CAL_MONTH, month);
-  InternalSet(CAL_ORDINAL_MONTH, month);
-  InternalSet(CAL_DATE, dom);
-  InternalSet(CAL_DAY_OF_YEAR, doy);
-  InternalSet(CAL_EXTENDED_YEAR, eyear);
-
-  auto era = AD;
-  if (eyear < 1) {
-    era = BC;
-    eyear = 1 - eyear;
-  }
-  InternalSet(CAL_ERA, era);
-  InternalSet(CAL_YEAR, eyear);
+  const auto is_bc = eyear < 1;
+  SetDate(is_bc ? BC : AD, is_bc ? 1 - eyear : eyear, eyear, month, dom, doy);
 }
 
 int32_t GregorianCalendar::HandleGetExtendedYear() {
@@ -227,14 +168,6 @@ int32_t BuddhistCalendar::HandleGetExtendedYear() {
   return InternalGet(CAL_YEAR, EPOCH_YEAR - ERA_START) + ERA_START;
 }
 
-int32_t BuddhistCalendar::HandleGetLimit(CalendarField field,
-                                         LimitType type) const {
-  if (field == CAL_ERA) {
-    return BE;
-  }
-  return GregorianCalendar::HandleGetLimit(field, type);
-}
-
 //===--------------------------------------------------------------------===//
 // Republic of China
 //===--------------------------------------------------------------------===//
@@ -263,15 +196,4 @@ int32_t ROCCalendar::HandleGetExtendedYear() {
   return year + ERA_START;
 }
 
-int32_t ROCCalendar::HandleGetLimit(CalendarField field, LimitType type) const {
-  if (field != CAL_ERA) {
-    return GregorianCalendar::HandleGetLimit(field, type);
-  }
-  if (type == LimitType::MINIMUM || type == LimitType::GREATEST_MINIMUM) {
-    return BEFORE_MINGUO;
-  }
-  return MINGUO;
-}
-
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

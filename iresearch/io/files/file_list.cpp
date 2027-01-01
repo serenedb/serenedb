@@ -15,7 +15,7 @@
 #include <utility>
 
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 
 namespace duckdb {
 
@@ -68,10 +68,6 @@ std::vector<OpenFileInfo> MultiFileList::GetDisplayFileList(
   return files;
 }
 
-std::vector<OpenFileInfo> MultiFileList::GetAllFiles() const {
-  return MultiFileList::GetDisplayFileList();
-}
-
 std::vector<OpenFileInfo> MultiFileList::GetSchemaFiles(ClientContext&,
                                                         idx_t max_files) const {
   std::vector<OpenFileInfo> files;
@@ -82,10 +78,6 @@ std::vector<OpenFileInfo> MultiFileList::GetSchemaFiles(ClientContext&,
     files.push_back(std::move(file));
   }
   return files;
-}
-
-MultiFileCount MultiFileList::GetFileCount(idx_t min_exact_count) const {
-  return MultiFileCount(GetTotalFileCount());
 }
 
 bool MultiFileList::Scan(MultiFileListScanData& iterator,
@@ -106,8 +98,6 @@ bool MultiFileList::Scan(MultiFileListScanData& iterator,
   iterator.current_file_idx++;
   return true;
 }
-
-bool MultiFileList::FileIsAvailable(idx_t i) const { return true; }
 
 bool MultiFileList::TakeFiles(MultiFileListScanData& taken,
                               std::vector<OpenFileInfo>& files) {
@@ -134,10 +124,6 @@ static std::vector<OpenFileInfo> NumberedFiles(
 SimpleMultiFileList::SimpleMultiFileList(std::vector<OpenFileInfo> paths_p)
   : paths(NumberedFiles(std::move(paths_p))) {}
 
-std::vector<OpenFileInfo> SimpleMultiFileList::GetAllFiles() const {
-  return paths;
-}
-
 FileExpandResult SimpleMultiFileList::GetExpandResult() const {
   if (paths.size() > 1) {
     return FileExpandResult::MULTIPLE_FILES;
@@ -155,8 +141,6 @@ OpenFileInfo SimpleMultiFileList::GetFile(idx_t i) const {
 
   return paths[i];
 }
-
-idx_t SimpleMultiFileList::GetTotalFileCount() const { return paths.size(); }
 
 //===--------------------------------------------------------------------===//
 // LazyFileList
@@ -226,7 +210,7 @@ bool LazyMultiFileList::ExpandAhead(idx_t count) const {
   try {
     ExpandPath();
     return true;
-  } catch (const InterruptException&) {
+  } catch (const irs::QueryCanceled&) {
     throw;
   } catch (...) {
     error = std::current_exception();

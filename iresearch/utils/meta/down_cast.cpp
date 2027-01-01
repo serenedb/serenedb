@@ -21,17 +21,17 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 
 #include <absl/debugging/internal/demangle.h>
-#include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::utils {
 
 void ThrowWrongCast(const std::type_info& from, const std::type_info& to) {
   using absl::debugging_internal::DemangleString;
-  throw duckdb::InternalException(
-    absl::StrCat("Failed to cast ", DemangleString(from.name()), " to ",
-                 DemangleString(to.name())));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Failed to cast ", DemangleString(from.name()),
+                          " to ", DemangleString(to.name())));
 }
 
 }  // namespace irs::utils

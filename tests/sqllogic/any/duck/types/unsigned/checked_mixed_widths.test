@@ -1,0 +1,68 @@
+query
+SELECT (100::USMALLINT + (-30)::TINYINT)::USMALLINT AS added,
+       (10::BIGINT - 30::UINTEGER)::BIGINT AS subtracted,
+       (10::UTINYINT * 20::INT)::UTINYINT AS multiplied,
+       (1000::UBIGINT // 3::INTEGER)::UBIGINT AS divided;
+----
+added	subtracted	multiplied	divided
+70	-20	200	333
+
+query
+SELECT (100::UINTEGER + (-40)::TINYINT)::UINTEGER AS added,
+       (100::BIGINT - 250::UINTEGER)::BIGINT AS subtracted,
+       ((-7)::SMALLINT * 6::UTINYINT)::SMALLINT AS multiplied,
+       ((-100)::INT // 10::UTINYINT)::INT AS divided;
+----
+added	subtracted	multiplied	divided
+60	-150	-42	-10
+
+query
+SELECT try_cast(250::UTINYINT + 10::INT AS UTINYINT) AS addition,
+       try_cast(5::USMALLINT + (-10)::INT AS USMALLINT) AS negative,
+       try_cast((-30000)::SMALLINT - 5000::USMALLINT AS SMALLINT) AS subtraction,
+       try_cast(200::SMALLINT * 200::USMALLINT AS SMALLINT) AS product;
+----
+addition	negative	subtraction	product
+NULL	NULL	NULL	NULL
+
+query
+SELECT try(100::UINTEGER // 0::SMALLINT) AS zero_divisor,
+       try_cast((-128)::TINYINT // (-1)::BIGINT AS TINYINT) AS overflowed,
+       ((-128)::TINYINT // 2::BIGINT)::TINYINT AS halved;
+----
+zero_divisor	overflowed	halved
+NULL	NULL	-64
+
+query
+WITH bounds AS (
+    SELECT '9223372036854775807'::BIGINT AS hi, '-9223372036854775808'::BIGINT AS lo,
+           '18446744073709551615'::UBIGINT AS u
+)
+SELECT try_cast(hi * u AS BIGINT) AS positive, try_cast(lo * u AS BIGINT) AS negative,
+       try_cast((-1)::BIGINT * u AS BIGINT) AS negated, try_cast(2::BIGINT * u AS BIGINT) AS twice,
+       (-100)::BIGINT // 2::UBIGINT AS signed_quotient, (-100)::BIGINT // u AS truncated
+FROM bounds;
+----
+positive	negative	negated	twice	signed_quotient	truncated
+NULL	NULL	NULL	NULL	-50	0
+
+query
+WITH bounds AS (
+    SELECT '9223372036854775807'::BIGINT AS hi, '-9223372036854775808'::BIGINT AS lo,
+           '18446744073709551615'::UBIGINT AS u
+)
+SELECT try_cast(hi + 1::UBIGINT AS BIGINT) AS overflowed, try_cast(lo - 1::UBIGINT AS BIGINT) AS underflowed,
+       try_cast(0::BIGINT + u AS BIGINT) AS too_high, try_cast((-1)::BIGINT - u AS BIGINT) AS too_low,
+       (0::BIGINT + hi::UBIGINT)::BIGINT AS added, (0::BIGINT - hi::UBIGINT)::BIGINT AS subtracted
+FROM bounds;
+----
+overflowed	underflowed	too_high	too_low	added	subtracted
+NULL	NULL	NULL	NULL	9223372036854775807	-9223372036854775807
+
+query
+SELECT try_cast((-1)::TINYINT AS UTINYINT) AS u8, try_cast((-1)::INTEGER AS UINTEGER) AS u32,
+       try_cast((-1)::BIGINT AS UBIGINT) AS u64, try_cast(300::SMALLINT AS UTINYINT) AS too_large,
+       true::TINYINT AS one, false::UINTEGER AS zero;
+----
+u8	u32	u64	too_large	one	zero
+NULL	NULL	NULL	NULL	1	0

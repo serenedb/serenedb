@@ -13,7 +13,12 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
+
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/kind.hpp"
@@ -43,12 +48,10 @@ bool ReadsAsLambda(const OperatorExpression& op) {
     *op.GetChildren()[0], [&](const ColumnRefExpression& name) {
       names.insert(name.GetColumnName());
     });
-  bool used = false;
-  ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
+  return ParsedExpressionIterator::AnyExpression<ColumnRefExpression>(
     *op.GetChildren()[1], [&](const ColumnRefExpression& name) {
-      used |= names.contains(name.ColumnNames().front());
+      return names.contains(name.ColumnNames().front());
     });
-  return used;
 }
 
 }  // namespace
@@ -65,7 +68,9 @@ LogicalType ExpressionBinder::ResolveNotType(
 LogicalType ExpressionBinder::ResolveCoalesceType(
   OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children) {
   if (children.empty()) {
-    throw InternalException("COALESCE requires at least a single child node");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("COALESCE needs at least one child"),
+                    CURSOR_POS(op));
   }
   // get the maximum type from the children
   LogicalType max_type =
@@ -74,10 +79,12 @@ LogicalType ExpressionBinder::ResolveCoalesceType(
     auto child_return = ExpressionBinder::GetExpressionReturnType(*children[i]);
     if (!LogicalType::TryGetMaxLogicalType(context, max_type, child_return,
                                            max_type)) {
-      throw BinderException(op,
-                            "Cannot mix values of type %s and %s in COALESCE "
-                            "operator - an explicit cast is required",
-                            max_type.ToString(), child_return.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("Cannot mix values of type ", max_type.ToString(), " and ",
+                child_return.ToString(),
+                " in COALESCE operator - an explicit cast is required"),
+        CURSOR_POS(op.GetQueryLocation()));
     }
   }
 
@@ -96,7 +103,7 @@ LogicalType ExpressionBinder::ResolveOperatorType(
     case ExpressionType::OPERATOR_IS_NOT_NULL:
       // IS (NOT) NULL always returns a boolean, and does not cast its children
       if (!children[0]->GetReturnType().IsValid()) {
-        throw ParameterNotResolvedException();
+        throw irs::ParameterNotResolved{};
       }
       return LogicalType::BOOLEAN;
     case ExpressionType::COMPARE_IN:
@@ -116,14 +123,10 @@ LogicalType ExpressionBinder::ResolveOperatorType(
     case ExpressionType::OPERATOR_NOT:
       return ResolveNotType(op, children);
     default:
-      throw InternalException(
-        "Unrecognized expression type for ResolveOperatorType");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unrecognized expression type for ResolveOperatorType"));
   }
-}
-
-BindResult ExpressionBinder::BindGroupingFunction(OperatorExpression& op,
-                                                  idx_t depth) {
-  return BindResult("GROUPING function is not supported here");
 }
 
 BindResult ExpressionBinder::BindOperatorAsFunction(
@@ -148,7 +151,7 @@ BindResult ExpressionBinder::BindGroupingInEnclosingScope(
   OperatorExpression& op,
   std::vector<std::reference_wrapper<ParsedExpression>>& children, idx_t owner,
   idx_t depth) {
-  ErrorData bind_error;
+  std::unique_ptr<irs::pg::SqlErrorData> bind_error;
   for (optional_idx scope = owner; scope.IsValid();
        scope = ResolveOuterGroup(children, scope.GetIndex() + 1)) {
     // BindGroupingFunction qualifies the children against the scope binding
@@ -163,11 +166,18 @@ BindResult ExpressionBinder::BindGroupingInEnclosingScope(
       ExtractCorrelatedExpressions(binder, *result.expression);
       return result;
     }
-    if (!bind_error.HasError()) {
+    if (!bind_error) {
       bind_error = std::move(result.error);
     }
   }
   return BindResult(std::move(bind_error));
+}
+
+BindResult ExpressionBinder::BindGroupingFunction(OperatorExpression& op,
+                                                  idx_t depth) {
+  return BIND_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+                    ERR_MSG("GROUPING function is not supported here"),
+                    CURSOR_POS(op));
 }
 
 BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
@@ -179,7 +189,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
     if (!binder.GetEnclosingScopes().empty()) {
       std::vector<std::reference_wrapper<ParsedExpression>> children;
       for (auto& child : op.GetChildrenMutable()) {
-        children.push_back(*child);
+        children.emplace_back(*child);
       }
       auto owner = ResolveOuterGroup(children, 0);
       if (owner.IsValid() && owner.GetIndex() != 0) {
@@ -192,7 +202,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
 
   // Bind the children of the operator expression. We already create bound
   // expressions. Only those children that trigger an error are not yet bound.
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::vector<std::unique_ptr<Expression>> children;
   if (operator_type == ExpressionType::OPERATOR_TRY) {
     D_ASSERT(op.GetChildrenMutable().size() == 1);
@@ -210,11 +220,9 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
     }
   }
 
-  if (error.HasError()) {
+  if (error) {
     if (ReadsAsLambda(op)) {
-      auto extra_info = error.ExtraInfo();
-      extra_info["hint"] = LAMBDA_SYNTAX_HINT;
-      return BindResult(BinderException(extra_info, error.RawMessage()));
+      error->errhint = LAMBDA_SYNTAX_HINT;
     }
     return BindResult(std::move(error));
   }
@@ -223,8 +231,10 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
   std::string_view function_name;
   switch (op.GetExpressionType()) {
     case ExpressionType::OPERATOR_UNPACK:
-      return BindResult(
-        "UNPACK not allowed here, should have been resolved earlier");
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("UNPACK not allowed here, should have been resolved earlier"),
+        CURSOR_POS(op));
     case ExpressionType::ARRAY_EXTRACT: {
       auto& b_exp = *children[0];
       const auto& b_exp_type = b_exp.GetReturnType();
@@ -269,13 +279,18 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
       auto& name_exp = *children[1];
       const auto& extract_expr_type = extract_exp.GetReturnType();
       if (TypeVisitor::Contains(extract_expr_type, LogicalTypeId::UNKNOWN)) {
-        throw ParameterNotResolvedException();
+        throw irs::ParameterNotResolved{};
       }
       if (!HasFields(extract_expr_type)) {
-        return BindResult(absl::StrCat(
-          "Cannot extract field ", name_exp.ToString(), " from expression \"",
-          extract_exp.ToString(),
-          "\" because it is not a struct, union, map, json or geometry"));
+        return BIND_ERROR(
+          ERR_CODE(extract_expr_type.id() == LogicalTypeId::TUPLE
+                     ? ERRCODE_UNDEFINED_COLUMN
+                     : ERRCODE_WRONG_OBJECT_TYPE),
+          ERR_MSG(
+            "Cannot extract field ", name_exp.ToString(), " from expression \"",
+            extract_exp.ToString(),
+            "\" because it is not a struct, union, map, json or geometry"),
+          CURSOR_POS(op));
       }
       if (extract_expr_type.id() == LogicalTypeId::UNION) {
         function_name = "union_extract";
@@ -308,12 +323,17 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
     case ExpressionType::OPERATOR_TRY: {
       auto& expr = *children[0];
       if (expr.HasSubquery()) {
-        throw BinderException(
-          "TRY can not be used in combination with a scalar subquery");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("TRY can not be used in combination with a scalar subquery"),
+          CURSOR_POS(op));
       }
       if (expr.IsVolatile()) {
-        throw BinderException(
-          "TRY can not be used in combination with a volatile function");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG(
+            "TRY can not be used in combination with a volatile function"),
+          CURSOR_POS(op));
       }
       break;
     }
@@ -332,20 +352,14 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
 
   // now resolve the types
   LogicalType result_type = ResolveOperatorType(op, children);
-  if (op.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
-    if (children.empty()) {
-      throw BinderException("COALESCE needs at least one child");
-    }
-    if (children.size() == 1) {
-      return BindResult(std::move(children[0]));
-    }
+  if (op.GetExpressionType() == ExpressionType::OPERATOR_COALESCE &&
+      children.size() == 1) {
+    return BindResult(std::move(children[0]));
   }
 
   auto result = std::make_unique<BoundOperatorExpression>(
     op.GetExpressionType(), result_type);
-  for (auto& child : children) {
-    result->GetChildrenMutable().push_back(std::move(child));
-  }
+  result->GetChildrenMutable().append_range(std::views::as_rvalue(children));
   return BindResult(std::move(result));
 }
 

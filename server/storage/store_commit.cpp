@@ -28,6 +28,7 @@
 #include <array>
 #include <bit>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/formats/column/hot_reader.hpp"
@@ -37,6 +38,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/writer.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -96,9 +98,8 @@ class PieceRuns {
 };
 
 const StoreEntry* FindEntry(const StoreVersion& state, uint64_t id) noexcept {
-  const auto it = absl::c_find_if(
-    state.entries, [&](const auto& entry) { return entry->Id() == id; });
-  return it == state.entries.end() ? nullptr : it->get();
+  return irs::FindIf(state.entries,
+                     [&](const auto& entry) { return entry->Id() == id; });
 }
 
 using EntryIds = absl::InlinedVector<uint64_t, 4>;
@@ -142,8 +143,7 @@ const MovedSegment* FindMoved(const StoreVersion& state, uint64_t id) noexcept {
   if (!state.moved) {
     return nullptr;
   }
-  const auto it = state.moved->find(id);
-  return it == state.moved->end() ? nullptr : it->second.get();
+  return irs::FindIn(*state.moved, id);
 }
 
 void SetDeletes(StoreEntry& entry, irs::DocumentMask&& mask) {
@@ -867,7 +867,7 @@ void MergeSegmentPatches(std::vector<SegmentPatch>& into,
                                     return lhs.field == rhs.field;
                                   });
     if (it->same_rows && !it->rows.empty() && !patch.rows.empty()) {
-      absl::c_move(patch.rows, std::back_inserter(it->rows));
+      it->rows.append_range(std::views::as_rvalue(patch.rows));
     } else {
       it->rows.clear();
     }
@@ -1237,11 +1237,6 @@ Tick Store::Conflict(const irs::DocRemoval& removal, Tick snapshot) const {
            : 0;
 }
 
-std::vector<SegmentPatch> Store::Resolve(
-  std::vector<SegmentPatch>&& patches) const {
-  return ResolvePatches(*State(), std::move(patches));
-}
-
 StoreDelta Store::CommitDelta(const StoreCommit& commit,
                               LoggedRows&& rows) const {
   absl::MutexLock lock{&_state_mutex};
@@ -1366,9 +1361,9 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     if (!patch.staged.empty()) {
       SDB_ASSERT(patch.staged.size() == patch.fields.size());
       target->staged.resize(target->patches.size());
-      absl::c_copy(patch.staged, std::back_inserter(target->staged));
+      target->staged.append_range(patch.staged);
     }
-    absl::c_copy(patch.fields, std::back_inserter(target->patches));
+    target->patches.append_range(patch.fields);
   }
   delta.manifest = commit.manifest;
   return delta;

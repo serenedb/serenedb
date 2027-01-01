@@ -1,0 +1,72 @@
+control substitution on
+
+statement ok
+CREATE TEMP TABLE smoke_party(hero TEXT);
+
+statement ok
+CREATE TEMP TYPE smoke_rune AS ENUM ('Pudge', 'Chinchopa');
+
+statement ok
+CREATE TEMP MACRO smoke_hook(x) AS x + 1;
+
+let squad
+SELECT 'smoke_party'::regclass::oid;
+
+let rune
+SELECT oid FROM pg_type WHERE typname = 'smoke_rune';
+
+let runes
+SELECT typarray FROM pg_type WHERE typname = 'smoke_rune';
+
+let hook
+SELECT oid FROM pg_proc WHERE proname = 'smoke_hook';
+
+query
+SELECT pg_table_is_visible(${squad}::oid) AS squad,
+       pg_type_is_visible(${rune}::oid) AS rune,
+       pg_type_is_visible(${runes}::oid) AS runes,
+       pg_temp.smoke_hook(321) AS damage;
+----
+squad	rune	runes	damage
+t	t	t	322
+
+connection dire
+query
+SELECT pg_table_is_visible(${squad}::oid) AS squad,
+       pg_type_is_visible(${rune}::oid) AS rune,
+       pg_type_is_visible(${runes}::oid) AS runes,
+       pg_function_is_visible(${hook}::oid) AS hook;
+----
+squad	rune	runes	hook
+f	f	f	f
+
+connection dire
+query
+SELECT pg_table_is_visible(${rune}::oid) AS rune_as_table,
+       pg_type_is_visible(${hook}::oid) AS hook_as_type,
+       pg_function_is_visible(${squad}::oid) AS squad_as_function;
+----
+rune_as_table	hook_as_type	squad_as_function
+NULL	NULL	NULL
+
+connection dire
+query
+SELECT to_regtype('pg_temp.smoke_rune') AS their_rune,
+       to_regclass('pg_temp.smoke_party') AS their_squad,
+       to_regtype('pg_temp.int4') AS borrowed_type;
+----
+their_rune	their_squad	borrowed_type
+NULL	NULL	NULL
+
+connection dire
+statement ok
+CREATE TEMP TYPE smoke_rune AS ENUM ('Riki');
+
+connection dire
+query
+SELECT 'Riki'::smoke_rune AS own_rune,
+       'smoke_rune'::regtype::oid <> ${rune}::oid AS distinct_oid,
+       pg_type_is_visible(${rune}::oid) AS their_rune;
+----
+own_rune	distinct_oid	their_rune
+Riki	t	f

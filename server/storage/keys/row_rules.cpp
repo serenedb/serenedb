@@ -32,6 +32,7 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -83,11 +84,12 @@ class Unseen {
   }
 
   const Rows& Of(uint64_t id) {
-    if (const auto it = _rows.find(id); it != _rows.end()) {
-      return it->second;
+    const auto [it, is_new] = _rows.try_emplace(id);
+    auto& rows = it->second;
+    if (is_new) {
+      rows = Find(id);
     }
-    auto rows = Find(id);
-    return _rows.emplace(id, std::move(rows)).first->second;
+    return rows;
   }
 
  private:
@@ -123,7 +125,7 @@ class Unseen {
   const StoreVersion& _now;
   irs::containers::FlatHashSet<uint64_t> _seen;
   irs::containers::FlatHashMap<uint64_t, std::vector<uint64_t>> _sources;
-  irs::containers::FlatHashMap<uint64_t, Rows> _rows;
+  irs::containers::NodeHashMap<uint64_t, Rows> _rows;
 };
 
 std::vector<irs::ColumnstoreProjection> ProjectionsOf(
@@ -237,7 +239,7 @@ class RuleExecutor {
     for (const auto& rule : rules.rules) {
       if (rule.check) {
         _executor.AddExpression(*rule.check);
-        types.push_back(duckdb::LogicalType::BOOLEAN);
+        types.emplace_back(duckdb::LogicalType::BOOLEAN);
       }
     }
     if (!types.empty()) {
@@ -390,13 +392,20 @@ void CheckRules(duckdb::ClientContext& context, const catalog::Object& table,
     return;
   }
   const auto bound = BindRules(context, table, rules);
-  irs::On(context)(rows.size(), [&](size_t i) {
+  const auto check_part = [&](size_t i) {
     RuleExecutor executor{context, table, bound, check};
     const auto& [segment, some] = rows[i];
     ScanRows(context, segment, some ? &*some : nullptr, bound.columns,
              bound.types,
              [&](duckdb::DataChunk& chunk) { executor.Check(chunk); });
-  });
+  };
+  if (absl::c_any_of(bound.rules, [](const Rule& rule) {
+        return rule.check && rule.check->IsParallelUnsafe();
+      })) {
+    irs::Serial(rows.size(), check_part);
+  } else {
+    irs::On(context)(rows.size(), check_part);
+  }
 }
 
 }  // namespace sdb::search

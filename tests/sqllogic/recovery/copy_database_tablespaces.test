@@ -1,0 +1,132 @@
+control substitution on
+
+statement ok
+CREATE TABLESPACE stash LOCATION '${__TEST_DIR__}/secret_shop';
+
+statement ok
+CREATE ROLE spectator;
+
+statement ok
+CREATE DATABASE radiant;
+
+statement ok
+USE radiant;
+
+statement ok
+CREATE TABLE picks (hero TEXT, gold INTEGER) TABLESPACE stash;
+
+statement ok
+GRANT SELECT (hero) ON picks TO spectator;
+
+statement ok
+INSERT INTO picks VALUES ('Pudge', -50), ('Chinchopa', 600);
+
+statement ok
+ALTER TABLE picks ADD CONSTRAINT no_debt CHECK (gold >= 0) NOT VALID;
+
+statement count 2
+COPY (SELECT * FROM picks ORDER BY hero) TO '${__TEST_DIR__}/draft.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW draft AS SELECT * FROM read_parquet('${__TEST_DIR__}/draft.parquet');
+
+statement ok
+CREATE INDEX draft_order ON draft USING inverted (hero, gold) TABLESPACE stash;
+
+query
+SELECT relname, reltablespace = (SELECT oid FROM pg_tablespace WHERE spcname = 'stash') AS in_stash
+FROM pg_class WHERE relname IN ('picks', 'draft_order') ORDER BY relname;
+----
+relname	in_stash
+draft_order	t
+picks	t
+
+query
+SELECT has_column_privilege('spectator', 'picks', 'hero', 'SELECT') AS watching;
+----
+watching
+t
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+ATTACH ':memory:' AS replay;
+
+statement ok
+COPY FROM DATABASE radiant TO replay;
+
+statement ok
+USE replay;
+
+query
+SELECT relname, reltablespace FROM pg_class WHERE relname IN ('picks', 'draft_order') ORDER BY relname;
+----
+relname	reltablespace
+draft_order	0
+picks	0
+
+query
+SELECT has_column_privilege('spectator', 'picks', 'hero', 'SELECT') AS watching;
+----
+watching
+f
+
+query
+SELECT hero, gold FROM picks ORDER BY hero;
+----
+hero	gold
+Chinchopa	600
+Pudge	-50
+
+query
+SELECT conname, convalidated FROM pg_constraint WHERE conrelid = 'picks'::regclass ORDER BY conname;
+----
+conname	convalidated
+no_debt	f
+
+statement error
+INSERT INTO picks VALUES ('Doge', -1);
+----
+db error: ERROR: new row for relation "picks" violates check constraint "no_debt"
+DETAIL: Failing row contains (Doge, -1).
+
+
+statement ok
+UPDATE picks SET gold = 0 WHERE hero = 'Pudge';
+
+statement ok
+ALTER TABLE picks VALIDATE CONSTRAINT no_debt;
+
+query
+SELECT gold FROM picks WHERE hero = 'Pudge';
+----
+gold
+0
+
+query
+SELECT gold FROM draft_order WHERE hero @@ 'Pudge';
+----
+gold
+-50
+
+query
+SELECT gold FROM radiant.public.picks WHERE hero = 'Pudge';
+----
+gold
+-50
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DETACH replay;
+
+statement ok
+DROP DATABASE radiant;
+
+statement ok
+DROP TABLESPACE stash;
+
+statement ok
+DROP ROLE spectator;

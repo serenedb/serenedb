@@ -321,7 +321,7 @@ TEST(centroids_builder_test, readers_share_the_quantizer_statistics) {
 }
 
 TEST(centroids_builder_test,
-     a_rotation_stays_in_the_cache_only_while_it_is_used) {
+     a_rotation_from_the_cache_is_held_only_until_the_query_is_rotated) {
   constexpr auto kQuant = VectorQuantization::None;
   constexpr uint32_t kDim = 192;
   constexpr size_t kRotation = size_t{kDim} * kDim * sizeof(float);
@@ -350,21 +350,20 @@ TEST(centroids_builder_test,
   appender.Append(bytes.GetData(), bytes.GetPosition());
   appender.Finish();
   const CentroidsTree tree{meta, 0, *file};
-  {
-    const auto read = [&] {
-      duckdb::InputFileReader in{*file};
-      return tree.Stats(in, kQuant);
-    };
-    const auto first = read();
-    const auto second = read();
-    ASSERT_NE(nullptr, first);
-    ASSERT_NE(nullptr, second);
-    EXPECT_NE(first, second);
-    cache.ForbidReuse(*file);
-    const auto held = cache.GetStatistics().used - before;
-    EXPECT_GE(held, kRotation);
-    EXPECT_LT(held, 2 * kRotation);
-  }
+  const auto read = [&] {
+    duckdb::InputFileReader in{*file};
+    return tree.Stats(in, kQuant);
+  };
+  auto stats = read();
+  ASSERT_NE(nullptr, stats);
+  EXPECT_NE(stats, read());
+  const auto codebook = stats->MakeCodebook(std::span{points}.first(kDim));
+  ASSERT_NE(nullptr, codebook);
+  cache.ForbidReuse(*file);
+  const auto held = cache.GetStatistics().used - before;
+  EXPECT_GE(held, kRotation);
+  EXPECT_LT(held, 2 * kRotation);
+  stats.reset();
   EXPECT_EQ(before, cache.GetStatistics().used);
 }
 

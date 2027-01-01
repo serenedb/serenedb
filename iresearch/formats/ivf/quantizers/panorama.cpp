@@ -410,20 +410,18 @@ class PanoramaQuantizerStats final : public QuantizerStats {
 template<VectorMetric M>
 class PanoramaQuantizerCodebook final : public QuantizerCodebook {
  public:
-  PanoramaQuantizerCodebook(
-    std::shared_ptr<const PanoramaQuantizerStats<M>> stats,
-    std::span<const float> query)
-    : _stats{std::move(stats)}, _levels{_stats->Levels()} {
-    const auto d = _stats->Dim();
-    SDB_ASSERT(query.size() == d);
+  PanoramaQuantizerCodebook(const PanoramaQuantizerStats<M>& stats,
+                            std::span<const float> query)
+    : _d{stats.Dim()}, _levels{stats.Levels()} {
+    SDB_ASSERT(query.size() == _d);
     if (_levels == 0) {
       _query.assign(query.begin(), query.end());
       return;
     }
     if constexpr (M != VectorMetric::L1) {
-      _query.resize(d);
-      RotateVector(_stats->Rotation(), query.data(), _query.data(), d);
-      _pano = MakePanorama(d, kPanoramaBatch);
+      _query.resize(_d);
+      RotateVector(stats.Rotation(), query.data(), _query.data(), _d);
+      _pano = MakePanorama(_d, kPanoramaBatch);
       _cums.resize(_levels + 1);
       CumulativeNorms(*_pano, _query.data(), 1, _cums.data());
     }
@@ -431,7 +429,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
 
   std::unique_ptr<QuantizerReader> MakeReader() const final;
 
-  uint32_t Dim() const noexcept { return _stats->Dim(); }
+  uint32_t Dim() const noexcept { return _d; }
   uint32_t Levels() const noexcept { return _levels; }
   const byte_type* Query() const noexcept {
     return reinterpret_cast<const byte_type*>(_query.data());
@@ -444,7 +442,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
   }
 
  private:
-  std::shared_ptr<const PanoramaQuantizerStats<M>> _stats;
+  uint32_t _d;
   uint32_t _levels;
   std::vector<float> _query;
   std::vector<float> _cums;
@@ -560,8 +558,7 @@ std::unique_ptr<QuantizerReader> PanoramaQuantizerCodebook<M>::MakeReader()
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
 PanoramaQuantizerStats<M>::MakeCodebook(std::span<const float> query) const {
-  return MakeCodebookT<PanoramaQuantizerStats<M>, PanoramaQuantizerCodebook<M>>(
-    this, query);
+  return std::make_shared<const PanoramaQuantizerCodebook<M>>(*this, query);
 }
 
 }  // namespace

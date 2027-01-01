@@ -120,9 +120,7 @@ std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
   duckdb::InputFileReader& in, VectorQuantization quant, uint32_t d,
   VectorMetric metric, bool row_major) {
   const size_t size = in.Read<uint64_t>();
-  auto pin = quant == VectorQuantization::None
-               ? in.PinShared(in.Position(), size)
-               : in.Pin(in.Position(), size);
+  auto pin = in.Pin(in.Position(), size);
   in.Skip(size);
   return MakePinnedQuantizerStats(quant, d, std::move(pin), metric, row_major);
 }

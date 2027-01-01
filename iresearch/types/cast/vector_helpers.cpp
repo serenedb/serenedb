@@ -161,22 +161,39 @@ optional_idx StructFieldNames::Find(const string_t& key) {
 bool SplitStructText(const string_t& input, idx_t row,
                      StructFieldNames& child_names, Vector& key_strings,
                      std::span<NestedTextParts> children) {
+  auto& last_keys = child_names.last_keys;
   optional_idx named;
+  idx_t next_key = 0;
   idx_t next_child = 0;
   return SplitDuckDBStruct(
     input.AsView(),
-    [&](std::string_view key) {
+    [&](std::string_view rest) -> idx_t {
+      if (next_key >= last_keys.size() ||
+          !rest.starts_with(last_keys[next_key].text)) {
+        return 0;
+      }
+      named = last_keys[next_key].child_idx;
+      return last_keys[next_key].text.size();
+    },
+    [&](std::string_view key, std::string_view text) {
       if (IsNull(key)) {
         return false;
       }
       named = child_names.Find(HandleString<false>(key_strings, key));
-      return named.IsValid();
+      if (!named.IsValid()) {
+        return false;
+      }
+      if (next_key < last_keys.size()) {
+        last_keys[next_key] = {text, named.GetIndex()};
+      }
+      return true;
     },
     [&](std::string_view value, bool plain) {
       idx_t child_idx;
       if (named.IsValid()) {
         child_idx = named.GetIndex();
         named = optional_idx();
+        next_key++;
       } else if (next_child == children.size()) {
         return false;
       } else {

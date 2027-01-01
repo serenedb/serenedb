@@ -329,8 +329,12 @@ bool SplitDuckDBMap(std::string_view text, KEY&& key, VALUE&& value,
 //! `value` each value with an empty name, and allows a trailing comma. Values
 //! are trimmed, empty when blank, and come with whether they are plain; a
 //! callback returns false to reject the text.
-template<typename KEY, typename VALUE>
-bool SplitDuckDBStruct(std::string_view text, KEY&& key, VALUE&& value) {
+//! `key` also gets the text from the name's first byte through its colon, empty
+//! when an escape reaches over either end. Where such a text comes again,
+//! `known` may return its size instead of having the name scanned.
+template<typename KNOWN, typename KEY, typename VALUE>
+bool SplitDuckDBStruct(std::string_view text, KNOWN&& known, KEY&& key,
+                       VALUE&& value) {
   idx_t pos = SkipArraySpace(text, 0);
   if (pos == text.size() || (text[pos] != '{' && text[pos] != '(')) {
     return false;
@@ -347,16 +351,25 @@ bool SplitDuckDBStruct(std::string_view text, KEY&& key, VALUE&& value) {
   const auto match = DuckDBElementMatch(',', close);
   while (true) {
     if (close == '}') {
-      idx_t begin;
-      idx_t end;
-      pos = ScanDuckDBKey(text, pos, ':', escape_at, begin, end);
-      if (pos == DConstants::INVALID_INDEX ||
-          begin == DConstants::INVALID_INDEX ||
-          !key(text.substr(begin, end - begin))) {
-        return false;
+      const bool escaped = escape_at != DConstants::INVALID_INDEX;
+      if (const idx_t size = escaped ? 0 : known(text.substr(pos))) {
+        pos += size;
+      } else {
+        const idx_t first = pos;
+        idx_t begin;
+        idx_t end;
+        pos = ScanDuckDBKey(text, pos, ':', escape_at, begin, end);
+        if (pos == DConstants::INVALID_INDEX ||
+            begin == DConstants::INVALID_INDEX ||
+            !key(text.substr(begin, end - begin),
+                 escaped || escape_at == pos
+                   ? std::string_view()
+                   : text.substr(first, pos + 1 - first))) {
+          return false;
+        }
+        escape_at = CarryDuckDBEscape(text, pos, escape_at);
+        pos++;
       }
-      escape_at = CarryDuckDBEscape(text, pos, escape_at);
-      pos++;
     }
     std::string_view element;
     bool plain;

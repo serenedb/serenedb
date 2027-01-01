@@ -64,12 +64,9 @@ string_t WriteBoundedString(StringHeap& heap, size_t size, size_t bound,
     arena.ShrinkHead(bound);
     return result;
   }
-  if (length > string_t::MAX_STRING_SIZE) {
-    string_t::ThrowTooLarge(length);
-  }
+  const auto checked = string_t::CheckedSize(length);
   arena.ShrinkHead(bound - length);
-  return string_t(const_char_ptr_cast(data),
-                  UnsafeNumericCast<uint32_t>(length));
+  return string_t(const_char_ptr_cast(data), checked);
 }
 inline idx_t FindByte(const unsigned char* haystack, idx_t haystack_size,
                       unsigned char byte) {

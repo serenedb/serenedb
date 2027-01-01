@@ -21,7 +21,7 @@ statement ok
 SET debug_verification = true;
 
 statement ok
-SET sdb_faults = 'verify_stats';
+SET GLOBAL sdb_faults = 'verify_stats';
 
 query
 SELECT id, nickname::TEXT AS hero, forecast::TEXT AS local_weather
@@ -43,7 +43,7 @@ missing_forecasts
 0
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET debug_verification;

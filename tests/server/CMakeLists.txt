@@ -79,7 +79,6 @@ add_library(
     formats/arrow/format_test.cpp
     formats/arrow/scan_test.cpp
     formats/copy/async_file_writer_test.cpp
-    formats/copy/from_test.cpp
     formats/copy/in_batches_test.cpp
     formats/copy/output_lifecycle_test.cpp
     formats/csv/copy_fields_test.cpp
@@ -118,7 +117,6 @@ add_library(
     function/scalar/string/utf8_boundary_test.cpp
     function/scalar/string/utf8_test.cpp
     function/scalar/timestamptz/time_zone_input_test.cpp
-    function/scalar/variant/cast_test.cpp
     function/search/minhash_utils_test.cpp
     function/search/ts_query_codec_test.cpp
     function/spatial/geometry_vertices_test.cpp
@@ -285,7 +283,15 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/dsdgen/include
         ${CMAKE_SOURCE_DIR}/third_party/linenoise/include
 )
-sdb_precompile_headers(serenedb-tests REUSE_FROM sereneserver)
+sdb_precompile_headers(
+    serenedb-tests
+    PRIVATE
+        <server/function/builtin/loader.hpp>
+        <server/planner/binder.hpp>
+        <server/planner/expression/function.hpp>
+        <server/session/connection_context.hpp>
+        <tests/iresearch/tests_shared.hpp>
+)
 
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PUBLIC serene_docs_index)

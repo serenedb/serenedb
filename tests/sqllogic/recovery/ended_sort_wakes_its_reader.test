@@ -13,11 +13,11 @@ CREATE TABLE numbers WITH (compaction_interval = 0) AS SELECT hash(i) AS h FROM 
 # A helper stops with a part of the sorted rows in its hands, so the reader has to wait for it
 
 statement ok
-SET sdb_faults = 'pause_part_ahead';
+SET GLOBAL sdb_faults = 'pause_part_ahead';
 
 
 statement ok
-SET sdb_faults = 'pause_waiting_reader';
+SET GLOBAL sdb_faults = 'pause_waiting_reader';
 
 
 connection sorter
@@ -29,34 +29,34 @@ db error: FATAL: terminating connection due to administrator command
 
 connection default
 statement ok retry 120 backoff 250ms
-SET sdb_faults = '-pause_part_ahead:parked';
+SET GLOBAL sdb_faults = '-pause_part_ahead:parked';
 
 
 connection default
 statement ok retry 120 backoff 250ms
-SET sdb_faults = '-pause_waiting_reader:parked';
+SET GLOBAL sdb_faults = '-pause_waiting_reader:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_woken_task';
+SET GLOBAL sdb_faults = 'pause_woken_task';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_waiting_reader:release';
+SET GLOBAL sdb_faults = 'pause_waiting_reader:release';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_part_ahead:release';
+SET GLOBAL sdb_faults = 'pause_part_ahead:release';
 
 
 # The helper has finished the part and is about to wake the reader
 
 connection default
 statement ok retry 120 backoff 250ms
-SET sdb_faults = '-pause_woken_task:parked';
+SET GLOBAL sdb_faults = '-pause_woken_task:parked';
 
 
 connection default
@@ -74,7 +74,7 @@ SELECT pg_sleep(0.5);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_woken_task:release';
+SET GLOBAL sdb_faults = 'pause_woken_task:release';
 
 
 connection sorter

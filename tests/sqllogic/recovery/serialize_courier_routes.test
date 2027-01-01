@@ -8,7 +8,7 @@ statement ok
 SET debug_verification = true;
 
 statement ok
-SET sdb_faults = 'verify_statement_serialize';
+SET GLOBAL sdb_faults = 'verify_statement_serialize';
 
 query rowsort
 WITH redirect(hero, destination) AS (VALUES ('Pudge', 'bot'), ('Chen', 'mid'), ('Chinchopa', 'top'))
@@ -31,7 +31,7 @@ hero	cost
 Chinchopa	17
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT * FROM routes ORDER BY hero;

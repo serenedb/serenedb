@@ -38,7 +38,7 @@ SET sdb_ivf_search_nprobe = 2;
 
 
 statement ok
-SET sdb_faults = 'irs::IvfReadsColumns';
+SET GLOBAL sdb_faults = 'irs::IvfReadsColumns';
 
 
 statement error
@@ -58,7 +58,7 @@ count
 
 
 statement ok
-SET sdb_faults = '-irs::IvfReadsColumns';
+SET GLOBAL sdb_faults = '-irs::IvfReadsColumns';
 
 
 statement ok
@@ -93,4 +93,4 @@ rows	kept
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

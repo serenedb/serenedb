@@ -4,7 +4,7 @@ SELECT 'set_config_alone_absent(integer)' AS name;
 
 
 statement ok
-SET sdb_faults = 'set_config_applied';
+SET GLOBAL sdb_faults = 'set_config_applied';
 
 
 connection set_config_alone
@@ -23,12 +23,12 @@ calls
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-set_config_applied:parked';
+SET GLOBAL sdb_faults = '-set_config_applied:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_procedure_in_after_find';
+SET GLOBAL sdb_faults = 'pause_procedure_in_after_find';
 
 
 connection default
@@ -38,14 +38,14 @@ SELECT pg_sleep(3);
 
 connection default
 statement error
-SET sdb_faults = '-pause_procedure_in_after_find:parked';
+SET GLOBAL sdb_faults = '-pause_procedure_in_after_find:parked';
 ----
 db error: ERROR: failure point '-pause_procedure_in_after_find:parked' not set
 
 
 connection default
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 wait

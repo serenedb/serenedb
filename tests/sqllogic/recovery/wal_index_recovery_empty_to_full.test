@@ -28,7 +28,7 @@ statement ok
 INSERT INTO ef_t SELECT i, 'doc_' || i FROM range(0, 5000) AS t(i);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

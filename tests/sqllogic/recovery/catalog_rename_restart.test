@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -352,7 +352,7 @@ ALTER TABLE rr8b_renamed.t RENAME TO t_renamed;
 
 connection s5
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection s5
@@ -362,7 +362,7 @@ CREATE TABLE rr8_trigger (x INTEGER);
 
 connection s5
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection s3
@@ -461,7 +461,7 @@ COMMIT;
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

@@ -89,7 +89,7 @@ glr_owner2	glr_s2	glr_reader=r/glr_owner2,glr_writer=r/glr_owner2
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

@@ -43,6 +43,7 @@
 #include "server/planner/sql_export/helpers.hpp"
 #include "server/planner/sql_export/plan_exporter.hpp"
 #include "server/session/connection.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/server/check_result.hpp"
 #include "tests/server/engine_context.hpp"
 #include "tests/server/planner/sql_export/plan.hpp"
@@ -306,10 +307,9 @@ TEST(SqlExportPlanChunksTest,
   for (idx_t count :
        std::vector<idx_t>{STANDARD_VECTOR_SIZE,
                           STANDARD_VECTOR_SIZE + STANDARD_VECTOR_SIZE / 2}) {
+    const ::tests::WorkerThreads one_worker{1};
     Connection connection;
-    connection
-      .Query("SET GLOBAL threads=1; SET max_streaming_buffer_size='1b'")
-      ->ThrowIfError();
+    connection.Query("SET max_streaming_buffer_size='1b'")->ThrowIfError();
     auto collection = MakeChunks(
       {LogicalType::VARCHAR}, count * 2,
       [count](idx_t, idx_t row) { return Value(row < count ? "1" : "bad"); },
@@ -485,11 +485,12 @@ TEST(SqlExportPlanChunksTest,
       SCOPED_TRACE(count);
       SCOPED_TRACE(combined);
 
+      const ::tests::WorkerThreads one_worker{1};
       Connection connection;
       connection
         .Query(
-          "SET GLOBAL threads=1; SET max_streaming_buffer_size='1b'; SET "
-          "SESSION preserve_insertion_order=true")
+          "SET max_streaming_buffer_size='1b'; SET SESSION "
+          "preserve_insertion_order=true")
         ->ThrowIfError();
 
       auto left = MakeChunks(

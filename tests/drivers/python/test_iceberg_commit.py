@@ -166,3 +166,20 @@ def test_a_merged_manifest_keeps_the_row_ids(shell, tmp_path):
         result = query(shell, catalog, *written, *look, "INSERT INTO lake.db.events VALUES (5, 'k5')", *look)
         old = ["1,100", "2,101", "3,200", "4,201"]
         assert rows(result) == [*old, "2,6", *old, "5,300", "2,7"]
+
+
+def test_a_total_that_the_other_engine_got_wrong_is_left_out(shell, tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "metadata").mkdir()
+    with Catalog(tmp_path) as catalog:
+        catalog.metadata["partition-specs"][0]["fields"] = [
+            {"source-id": 1, "field-id": 1001, "name": "id", "transform": "identity"}]
+        snapshot = catalog.metadata["snapshots"][0]
+        snapshot["manifest-list"] = f"{tmp_path}/metadata/list.avro"
+        snapshot["summary"] |= {"total-data-files": "2", "total-records": "1", "total-files-size": "1"}
+        result = query(shell, catalog, *files_with_a_manifest_each(tmp_path, "{{id: {i}::BIGINT}}", "id: 1001", 1),
+                       "TRUNCATE lake.db.events", "SELECT count(*) FROM lake.db.events")
+        assert rows(result) == ["0"]
+        assert catalog.metadata["snapshots"][-1]["summary"] == {
+            "operation": "delete", "total-data-files": "0", "deleted-data-files": "2", "deleted-records": "2",
+            "removed-files-size": "2000"}

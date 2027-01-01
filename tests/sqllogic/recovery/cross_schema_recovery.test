@@ -64,7 +64,7 @@ DROP SCHEMA vedernikoff_ml_paper_core;
 
 
 statement ok
-SET sdb_faults = 'crash_on_drop';
+SET GLOBAL sdb_faults = 'crash_on_drop';
 
 
 statement error (?i)connection closed|server closed|terminat|reset|EOF

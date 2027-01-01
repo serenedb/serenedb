@@ -15,12 +15,16 @@
 #include <absl/strings/match.h>
 
 #include <cstdint>
+#include <optional>
+#include <set>
+#include <span>
 
+#include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -61,13 +65,8 @@ OpenFileInfo IcebergMultiFileReader::FileInfo(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Iceberg data file requires a path and nonnegative size"));
   }
-  OpenFileInfo result(path);
-  result.extended_info = std::make_shared<ExtendedOpenFileInfo>();
+  auto result = ImmutableFile(path, static_cast<idx_t>(size));
   auto& options = result.extended_info->options;
-  result.extended_info->file_size = NumericCast<idx_t>(size);
-  options["validate_external_file_cache"] = Value::BOOLEAN(false);
-  result.extended_info->etag = std::string();
-  result.extended_info->last_modified = timestamp_t(0);
   if (first_row_id) {
     options["first_row_id"] = Value::BIGINT(*first_row_id);
   }
@@ -421,7 +420,8 @@ static void ApplyPartitionConstants(
   const irs::containers::FlatHashMap<int32_t, Value>& constants,
   const irs::containers::FlatHashSet<int32_t>& local_ids,
   const IcebergTableMetadataSchemas& schemas, MultiFileReaderData& reader_data,
-  std::vector<MultiFileColumnDefinition>& scan_columns,
+  std::span<const MultiFileColumnDefinition> scan_columns,
+  std::span<MultiFileColumnDefinition> private_columns,
   std::span<const ColumnIndex> scan_column_ids) {
   if (constants.empty()) {
     return;
@@ -431,14 +431,15 @@ static void ApplyPartitionConstants(
     if (id.IsVirtualColumn()) {
       continue;
     }
-    auto& column = scan_columns[id.GetPrimaryIndex()];
+    const auto& column = scan_columns[id.GetPrimaryIndex()];
     const auto field_id = column.GetIdentifierFieldId();
     const auto value = constants.find(field_id);
     if (value != constants.end() && !local_ids.contains(field_id)) {
       reader_data.constant_map.Add(MultiFileGlobalIndex(i),
                                    value->second.DefaultCastAs(column.type));
-    } else {
-      DefaultToPartitionValues(constants, local_ids, schemas, column);
+    } else if (!column.children.empty()) {
+      DefaultToPartitionValues(constants, local_ids, schemas,
+                               private_columns[id.GetPrimaryIndex()]);
     }
   }
 }
@@ -476,19 +477,23 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
   MultiFileGlobalState& gstate, const IcebergTableMetadataSchemas& schemas,
   std::span<const IcebergFieldMapping> mappings, IcebergDeletePlan delete_plan,
   const irs::containers::FlatHashMap<int32_t, Value>& partition_constants) {
-  auto& iceberg_state = downCast<IcebergMultiFileReaderGlobalState>(
-    *gstate.multi_file_reader_state);
-  auto file_id = reader_data.reader->file_list_idx.GetIndex();
-
-  //! Make a copy of the global columns+column_ids, if we have equality deletes
-  //! we will add columns to this This is done so CreateMapping treats these
-  //! columns as required for the current file, and sets up
-  //! local_column_ids+expressions for these columns.
-  auto scan_columns = global_columns;
   auto scan_column_ids = ColumnsToRead(bind_data, global_column_ids);
-  auto read_columns = AddEqualityDeleteColumns(
-    schemas, delete_plan.equality_deletes, scan_columns, scan_column_ids,
-    reader_data, context);
+  std::span<const MultiFileColumnDefinition> scan_columns = global_columns;
+  std::vector<MultiFileColumnDefinition> private_columns;
+  std::vector<IcebergEqualityDeleteReadColumn> read_columns;
+  const auto is_nested = [&](const ColumnIndex& id) {
+    return !id.IsVirtualColumn() &&
+           !global_columns[id.GetPrimaryIndex()].children.empty();
+  };
+  if (!delete_plan.equality_deletes.empty() ||
+      (!partition_constants.empty() &&
+       absl::c_any_of(scan_column_ids, is_nested))) {
+    private_columns = global_columns;
+    read_columns = AddEqualityDeleteColumns(
+      schemas, delete_plan.equality_deletes, private_columns, scan_column_ids,
+      reader_data, context);
+    scan_columns = private_columns;
+  }
 
   MultiFileReader::FinalizeBind(
     reader_data, bind_data.file_options, bind_data.reader_bind, scan_columns,
@@ -510,35 +515,35 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
     CollectFieldIds(local_columns, known_fields);
   }
   ApplyPartitionConstants(partition_constants, known_fields, schemas,
-                          reader_data, scan_columns, scan_column_ids);
-  for (const auto& [field, value] : partition_constants) {
-    known_fields.insert(field);
-  }
-  IcebergEqualityDeleteReadState equality_delete_state(std::move(read_columns),
-                                                       known_fields);
+                          reader_data, scan_columns, private_columns,
+                          scan_column_ids);
 
-  std::vector<bool> accelerated_files;
-  if (Settings::Get<IcebergEqualityDeleteFastFilterSetting>(context)) {
-    auto built = iceberg_state.GetOrCreateEqualityDeleteFastFilter(
-      delete_plan.equality_deletes, equality_delete_state, context,
-      BufferAllocator::Get(context));
-    if (!delete_plan.equality_deletes.empty()) {
-      idx_t accelerated_count = 0;
-      for (auto accelerated : built.accelerated_files) {
-        accelerated_count += accelerated;
-      }
+  if (!delete_plan.equality_deletes.empty()) {
+    for (const auto& [field, value] : partition_constants) {
+      known_fields.insert(field);
+    }
+    IcebergEqualityDeleteReadState equality_deletes(std::move(read_columns),
+                                                    known_fields);
+    auto& iceberg_state = downCast<IcebergMultiFileReaderGlobalState>(
+      *gstate.multi_file_reader_state);
+    std::vector<bool> accelerated_files;
+    if (Settings::Get<IcebergEqualityDeleteFastFilterSetting>(context)) {
+      auto built = iceberg_state.GetOrCreateEqualityDeleteFastFilter(
+        delete_plan.equality_deletes, equality_deletes, context,
+        BufferAllocator::Get(context));
+      equality_deletes.fast_filter = std::move(built.filter);
+      accelerated_files = std::move(built.accelerated_files);
       DUCKDB_LOG(
         context, IcebergLogType,
         "Accelerated %llu of %llu equality-delete files using a hash filter",
-        accelerated_count, delete_plan.equality_deletes.size());
+        static_cast<idx_t>(absl::c_count(accelerated_files, true)),
+        delete_plan.equality_deletes.size());
     }
-    equality_delete_state.fast_filter = std::move(built.filter);
-    accelerated_files = std::move(built.accelerated_files);
+    equality_deletes.expression = CreateEqualityDeleteExpression(
+      delete_plan.equality_deletes, equality_deletes, accelerated_files);
+    iceberg_state.CacheEqualityDeleteReadState(reader.file_list_idx.GetIndex(),
+                                               std::move(equality_deletes));
   }
-  equality_delete_state.expression = CreateEqualityDeleteExpression(
-    delete_plan.equality_deletes, equality_delete_state, accelerated_files);
-  iceberg_state.CacheEqualityDeleteReadState(file_id,
-                                             std::move(equality_delete_state));
 
   return CreateMapping(context, reader_data, scan_columns, scan_column_ids,
                        table_filters, gstate.file_list, bind_data.reader_bind,
@@ -562,10 +567,6 @@ IcebergMultiFileReader::CreateEqualityDeleteExpression(
     delete_files,
   const IcebergEqualityDeleteReadState& read_state,
   const std::vector<bool>& accelerated_files) {
-  if (delete_files.empty()) {
-    return nullptr;
-  }
-
   //! Create a big CONJUNCTION_AND of all the rows, illustrative example:
   //! WHERE
   //! (col1 != 'A' OR col2 != 'B') AND
@@ -656,31 +657,30 @@ void IcebergMultiFileReader::FinalizeChunk(
                                  global_state);
 
   auto file_id = reader.file_list_idx.GetIndex();
-  auto& equality_delete_state =
-    iceberg_state.GetEqualityDeleteReadState(file_id);
-  auto equality_delete_expression = equality_delete_state.expression.get();
-  if (equality_delete_expression || equality_delete_state.fast_filter) {
+  const auto* deletes = iceberg_state.FindEqualityDeleteReadState(file_id);
+  if (deletes) {
+    SDB_ASSERT(deletes->expression || deletes->fast_filter);
     ExpressionExecutor equality_delete_executor(context);
-    for (auto& column : equality_delete_state.columns) {
+    for (auto& column : deletes->columns) {
       D_ASSERT(column.expression_index < reader_data.expressions.size());
       equality_delete_executor.AddExpression(
         *reader_data.expressions[column.expression_index]);
     }
     DataChunk equality_delete_chunk;
-    equality_delete_chunk.Initialize(context, equality_delete_state.types);
+    equality_delete_chunk.Initialize(context, deletes->types);
     equality_delete_executor.Execute(input_chunk, equality_delete_chunk);
 
     auto input_count = equality_delete_chunk.size();
     auto sel_vec = SelectionVector::Incremental(input_count);
     idx_t result_count = input_count;
-    if (equality_delete_expression) {
-      ExpressionExecutor filter_executor(context, *equality_delete_expression);
+    if (deletes->expression) {
+      ExpressionExecutor filter_executor(context, *deletes->expression);
       result_count =
         filter_executor.SelectExpression(equality_delete_chunk, sel_vec);
     }
-    if (equality_delete_state.fast_filter) {
-      result_count = equality_delete_state.fast_filter->Filter(
-        equality_delete_chunk, sel_vec, result_count);
+    if (deletes->fast_filter) {
+      result_count = deletes->fast_filter->Filter(equality_delete_chunk,
+                                                  sel_vec, result_count);
     }
     output_chunk.Slice(sel_vec, result_count);
   }

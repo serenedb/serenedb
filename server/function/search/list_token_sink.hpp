@@ -99,7 +99,7 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
     _row = kNoRow;
     _cursor = 0;
     for_each_row([&](uint32_t row, std::span<const duckdb::string_t> tokens) {
-      tokenizer.FillTokens(tokens, row, _writer, {irs::TokenLayout::Terms, {}});
+      tokenizer.FillTokens(tokens, row, _writer);
     });
     _writer.Finish();
   }

@@ -30,8 +30,18 @@ struct ICUHelpers {
   static uint64_t SetTime(Calendar* calendar, timestamp_tz_t date);
   //! Extracts the field from the calendar
   static int32_t ExtractField(Calendar* calendar, CalendarField field);
+  static void UseISOWeeks(Calendar* calendar) {
+    calendar->SetFirstDayOfWeek(CAL_MONDAY);
+    calendar->SetMinimalDaysInFirstWeek(4);
+  }
+  static int32_t ExtractISOField(Calendar* calendar, CalendarField field) {
+    UseISOWeeks(calendar);
+    return ExtractField(calendar, field);
+  }
   static TimestampComponents GetComponents(timestamp_tz_t ts,
                                            Calendar* calendar);
+  static uint64_t SetComponents(Calendar* calendar,
+                                const TimestampComponents& local);
 };
 
 }  // namespace duckdb

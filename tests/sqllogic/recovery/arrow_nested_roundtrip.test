@@ -10,7 +10,7 @@ foreach verify off on
 
 onlyif verify=on
 statement ok
-SET sdb_faults = 'verify_statement_serialize';
+SET GLOBAL sdb_faults = 'verify_statement_serialize';
 
 query
 SELECT i FROM constants ORDER BY i;
@@ -31,7 +31,7 @@ i
 endloop
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE VIEW integers AS SELECT i FROM range(10000) t(i) UNION ALL SELECT NULL;

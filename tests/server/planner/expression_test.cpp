@@ -25,10 +25,16 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/aggregate_function.hpp"
+#include "server/function/window_function.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/planner/result_modifier.hpp"
 
 namespace {
 
@@ -76,6 +82,39 @@ TEST(ExpressionTest, AskingWhetherADeepExpressionIsFoldableStaysNearItsTop) {
     Both(duckdb::ExpressionType::CONJUNCTION_AND,
          LevelsAbove(Constant(), kLevels), LevelsAbove(Column(), 3));
   EXPECT_FALSE(deep->IsFoldable());
+}
+
+TEST(ExpressionTest, ACopyOfAWindowKeepsTheStatisticsOfItsKeys) {
+  const auto stats = [] {
+    return duckdb::BaseStatistics::FromConstant(duckdb::Value::BOOLEAN(true))
+      .ToUnique();
+  };
+  const auto key = [&] {
+    return duckdb::BoundOrderByNode{duckdb::OrderType::ASCENDING,
+                                    duckdb::OrderByNullType::NULLS_LAST,
+                                    Column(), stats()};
+  };
+  duckdb::BoundWindowExpression window{duckdb::LogicalType::BIGINT, nullptr,
+                                       nullptr, nullptr};
+  window.PartitionsMutable().push_back(Column());
+  window.PartitionsStatsMutable().push_back(stats());
+  window.OrderByMutable().push_back(key());
+  window.ArgOrdersMutable().push_back(key());
+  window.ExprStatsMutable().push_back(nullptr);
+  window.ExprStatsMutable().push_back(stats());
+
+  const auto expression = window.Copy();
+  const auto& copy =
+    irs::utils::downCast<duckdb::BoundWindowExpression>(*expression);
+  ASSERT_EQ(copy.PartitionsStats().size(), 1);
+  EXPECT_NE(copy.PartitionsStats()[0], nullptr);
+  ASSERT_EQ(copy.OrderBy().size(), 1);
+  EXPECT_NE(copy.OrderBy()[0].stats, nullptr);
+  ASSERT_EQ(copy.ArgOrders().size(), 1);
+  EXPECT_NE(copy.ArgOrders()[0].stats, nullptr);
+  ASSERT_EQ(copy.ExprStats().size(), 2);
+  EXPECT_EQ(copy.ExprStats()[0], nullptr);
+  EXPECT_NE(copy.ExprStats()[1], nullptr);
 }
 
 }  // namespace

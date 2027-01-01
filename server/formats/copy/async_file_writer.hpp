@@ -79,7 +79,7 @@ class AsyncFileWriter : public WriteStream,
   BatchGuard StartBatch() { return BatchGuard(*this); }
   //! Wait until all registered writes have reached the file handle, and rethrow
   //! any async write error.
-  void WaitAll() { WaitAllInternal(BatchDrainMode::PRESERVE_BATCH); }
+  void WaitAll();
   //! Help drain async writes when pending bytes exceed the current memory
   //! budget. No-op while a batch is open.
   void ApplyBackpressure();
@@ -96,19 +96,7 @@ class AsyncFileWriter : public WriteStream,
   idx_t GetPhysicalFileSize();
 
  private:
-  enum class FileWritePublicationState : uint8_t {
-    //! The underlying file handle has not completed a close attempt.
-    NOT_ATTEMPTED,
-    //! The underlying file handle closed successfully.
-    PUBLISHED,
-    //! The underlying file handle threw while closing, so publication is
-    //! unknown.
-    UNKNOWN,
-  };
-
-  using BatchDrainMode = ManagedAsyncWriteStreamQueue::BatchDrainMode;
   using ScheduleMode = ManagedAsyncWriteStreamQueue::ScheduleMode;
-  using SchedulePolicy = ManagedAsyncWriteStreamQueue::SchedulePolicy;
 
   //! Copy the provided bytes into owned storage and register them for
   //! asynchronous writing.
@@ -116,19 +104,7 @@ class AsyncFileWriter : public WriteStream,
 
   //! Register an owned buffer for writing, using the configured
   //! synchronous/asynchronous mode.
-  void RegisterWrite(std::unique_ptr<AsyncWriteBuffer> buffer,
-                     ScheduleMode schedule_mode = ScheduleMode::ALLOW);
-  //! Register an owned buffer whose bytes were already counted in
-  //! total_written.
-  void RegisterStagedWrite(std::unique_ptr<AsyncWriteBuffer> buffer,
-                           idx_t offset,
-                           ScheduleMode schedule_mode = ScheduleMode::ALLOW);
-  //! Add a buffer with its assigned file offset to the configured sync/async
-  //! write path.
-  void RegisterWriteInternal(std::unique_ptr<AsyncWriteBuffer> buffer,
-                             idx_t offset, ScheduleMode schedule_mode) {
-    write_queue->RegisterWrite(std::move(buffer), offset, schedule_mode);
-  }
+  void RegisterWrite(std::unique_ptr<AsyncWriteBuffer> buffer);
   //! Write caller-owned bytes through the local staging buffer when async
   //! draining is disabled.
   void WriteDataSynchronously(data_ptr_t buffer, idx_t write_size);
@@ -137,6 +113,7 @@ class AsyncFileWriter : public WriteStream,
   void WriteDataInternal(const_data_ptr_t buffer, idx_t write_size);
   //! Adopt an owned write buffer after public error handling has run.
   void WriteDataInternal(std::unique_ptr<AsyncWriteBuffer> buffer);
+  void Stage(const_data_ptr_t buffer, idx_t write_size);
   //! Move any staged copied bytes into the pending write queue.
   void SealCopiedBuffer(ScheduleMode schedule_mode = ScheduleMode::ALLOW);
   //! Enter a registration batch, delaying async draining until the batch is
@@ -146,6 +123,7 @@ class AsyncFileWriter : public WriteStream,
   void LeaveBatch() noexcept { write_queue->LeaveBatch(); }
   //! Rethrow the first terminal stream error.
   void RethrowError() const;
+  void VerifyOpen();
 
   //! Return the file handle's write ordering contract.
   FileWriteMode GetWriteMode() override { return handle->GetWriteMode(); }
@@ -161,9 +139,6 @@ class AsyncFileWriter : public WriteStream,
   void Write(data_ptr_t buffer, idx_t size) override;
   //! Surface an error thrown by an async drain task.
   void RethrowTaskError();
-  //! Wait for scheduled writes, optionally restoring an active registration
-  //! batch afterwards.
-  void WaitAllInternal(BatchDrainMode batch_drain_mode);
 
  private:
   QueryContext context;
@@ -173,9 +148,6 @@ class AsyncFileWriter : public WriteStream,
   bool local_in_place;
   //! Set once the handle has been closed or detached.
   bool finished = false;
-  //! Result of the underlying file handle's close attempt.
-  FileWritePublicationState publication_state =
-    FileWritePublicationState::NOT_ATTEMPTED;
   std::unique_ptr<FileHandle> handle;
   //! Managed queue that owns stream scheduling, backpressure, and write
   //! coalescing.

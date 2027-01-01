@@ -1,0 +1,20 @@
+query
+SELECT hero, stash[[1, 2]] AS backpack, stash[[3, 4]] AS courier
+FROM (
+    SELECT hero, {'[1, 2]': first_item, '[3, 4]': second_item}::MAP(INTEGER[], VARCHAR) AS stash
+    FROM (VALUES ('Pudge', 'Blink', 'Smoke'), ('Riki', NULL, 'Dust')) shop(hero, first_item, second_item)
+) inventory ORDER BY hero;
+----
+hero	backpack	courier
+Pudge	Blink	Smoke
+Riki	NULL	Dust
+
+query
+SELECT count(*) AS players,
+       count(try_cast(MAP {'01': 'Blink', '1': 'Ward'} AS MAP(INTEGER, VARCHAR))) AS collisions,
+       count(try_cast(MAP {'Riki': 'Dust'} AS MAP(INTEGER, VARCHAR))) AS missing,
+       count(try_cast(MAP {'1': 'Blink', '2': 'Ward'} AS MAP(INTEGER, VARCHAR))) AS valid
+FROM range(5);
+----
+players	collisions	missing	valid
+5	0	0	5

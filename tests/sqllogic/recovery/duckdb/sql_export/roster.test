@@ -21,7 +21,7 @@ statement ok
 COPY roster TO '${__TEST_DIR__}/draft.parquet' (FORMAT parquet);
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT summary, "first pick", misses
@@ -70,4 +70,4 @@ pick	misses	ping
 3	NULL	NULL
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

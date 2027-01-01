@@ -67,14 +67,8 @@ const LogicalType& IcebergPartitionConstants::GetSourceType(
 irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
   int32_t spec_id, std::span<const IcebergPartitionInfo> partition_values,
   const IcebergTableMetadata& metadata, const IcebergTableSchema& schema) {
-  auto spec = metadata.partition_specs.find(spec_id);
-  if (spec == metadata.partition_specs.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                    ERR_MSG("'partition_spec_id' ", spec_id,
-                            " doesn't exist in the metadata"));
-  }
   irs::containers::FlatHashMap<int32_t, Value> constants;
-  for (const auto& field : spec->second.fields) {
+  for (const auto& field : metadata.GetPartitionSpecById(spec_id).fields) {
     const auto source_id = static_cast<int32_t>(field.source_id);
     if (field.transform != IcebergTransformType::IDENTITY ||
         constants.contains(source_id)) {

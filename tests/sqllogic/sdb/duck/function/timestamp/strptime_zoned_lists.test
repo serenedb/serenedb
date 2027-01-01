@@ -1,0 +1,95 @@
+# A list of formats whose first one has no offset reads its rows 256 at a time and gives them the session's time zone. The digests come from Python's zoneinfo: a local time that a clock change skips has the offset from before it, one that the change repeats is the later of the two.
+
+statement ok
+CREATE TABLE texts AS
+SELECT i, wall, CASE i % 11 WHEN 3 THEN NULL WHEN 7 THEN strftime(wall, '%Y-%m-%d %H:%M:%S-03:30') WHEN 9 THEN 'row ' || i ELSE strftime(wall, '%Y-%m-%d %H:%M:%S') END AS s
+FROM (SELECT i::INTEGER AS i, ([TIMESTAMP '2024-03-08', TIMESTAMP '2024-10-31', TIMESTAMP '2024-03-29', TIMESTAMP '2024-10-25', TIMESTAMP '1890-01-01'])[1 + i // 500]
+             + to_minutes(i % 500 * CASE WHEN i < 2000 THEN 17 ELSE 216433 END) AS wall
+      FROM range(2500) r(i)) walls;
+
+statement ok
+CREATE TABLE expected AS
+SELECT * FROM (VALUES
+	('America/New_York', '691006529fe490bd135cbd21a90c79b6'),
+	('Europe/Berlin', 'b29e9abac2333289fe2909895f234fe3'),
+	('Asia/Kolkata', 'b68bbcb4bfa65e4f80e8a2b588d19f38'),
+	('Etc/GMT+9', '9831ef050fa994aebedfe2f64d9cbb2a'),
+	('UTC', '80298b3741155e2e2ba8a74c697dc248')) t(zone, digest);
+
+control substitution on
+
+foreach calendar gregorian buddhist
+
+statement ok
+SET Calendar = '${calendar}';
+
+foreach zone America/New_York Europe/Berlin Asia/Kolkata Etc/GMT+9 UTC
+
+statement ok
+SET TimeZone = '${zone}';
+
+query
+SELECT count(*) AS rows, count(tried) AS instants, md5(string_agg(epoch_us(tried)::VARCHAR, ',' ORDER BY i)) = (SELECT digest FROM expected WHERE zone = '${zone}') AS same,
+       count(*) FILTER (WHERE offset_first IS DISTINCT FROM tried) AS wrong_order, count(*) FILTER (WHERE few IS DISTINCT FROM CASE WHEN i % 100 = 0 THEN tried END) AS wrong_few
+FROM (SELECT i, try_strptime(s, ['%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M:%S%z']) AS tried, try_strptime(s, ['%Y-%m-%d %H:%M:%S%z', '%Y-%m-%d %H:%M:%S']) AS offset_first,
+             try_strptime(CASE WHEN i % 100 = 0 THEN s END, ['%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M:%S%z']) AS few FROM texts) t;
+----
+rows	instants	same	wrong_order	wrong_few
+2500	2046	t	0	0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE strptime(s, ['%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M:%S%z']) IS DISTINCT FROM try_strptime(s, ['%Y-%m-%d %H:%M:%S%z', '%Y-%m-%d %H:%M:%S'])) AS wrong
+FROM texts WHERE i % 11 <> 9;
+----
+rows	wrong
+2273	0
+
+
+endloop
+
+endloop
+
+statement ok
+SET Calendar = 'gregorian';
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+# Shorter and longer texts, days past the end of their month and special values are read alone.
+
+query
+SELECT id, timezone('UTC', try_strptime(s, ['%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M:%S%z', '%d.%m.%Y'])) AS utc
+FROM (VALUES (1, '2024-03-10 02:30:00'), (2, '2024-3-10 2:30:00'), (3, '2024-11-03 01:30:00'), (4, ' 2024-11-03 01:30:00  '), (5, '2024-02-30 00:00:00'), (6, 'infinity'), (7, 'epoch'),
+             (8, '29.02.2024'), (9, '2024-11-03 01:30:00-04'), (10, '2024-11-03 01:30:00-04:56:02'), (11, '2024-11-03 01:30:60'), (12, ''), (13, NULL)) t(id, s) ORDER BY id;
+----
+id	utc
+1	2024-03-10 07:30:00
+2	2024-03-10 07:30:00
+3	2024-11-03 06:30:00
+4	2024-11-03 06:30:00
+5	2024-03-01 05:00:00
+6	infinity
+7	1970-01-01 00:00:00
+8	2024-02-29 05:00:00
+9	2024-11-03 05:30:00
+10	2024-11-03 06:26:02
+11	NULL
+12	NULL
+13	NULL
+
+
+statement error
+SELECT strptime(s, ['%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M:%S%z']) FROM texts WHERE i = 9;
+----
+db error: ERROR: Could not parse string "row 9" according to format specifier "%Y-%m-%d %H:%M:%S"
+row 9
+^
+Error: Expected a number
+
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

@@ -14,6 +14,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/geometry.hpp"
+#include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "server/remote/iceberg/expression/value.hpp"

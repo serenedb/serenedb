@@ -34,7 +34,7 @@ statement ok
 INSERT INTO bo_t VALUES (2, 'delta echo foxtrot');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

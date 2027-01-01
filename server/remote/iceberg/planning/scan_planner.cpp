@@ -16,6 +16,7 @@
 
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
@@ -178,14 +179,6 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
       auto& manifest_entry =
         batch.entries[data_view_cursor.current_batch_offset];
       auto& data_file = manifest_entry.data_file;
-      IcebergPartition partition{manifest_file.partition_spec_id,
-                                 data_file.partition_info};
-      if (GetOptions().allow_moved_paths) {
-        shared_state->data_file_partitions[GetOpenPath(data_file.file_path)] =
-          partition;
-      }
-      shared_state->data_file_partitions[data_file.file_path] =
-        std::move(partition);
       if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
         continue;
       }
@@ -286,7 +279,7 @@ IcebergScanPlanner::GetPartitionConstants(idx_t file_id) const {
   EnsureScanOrderApplied(guard);
   const auto& entry = data_manifest_entries.at(file_id);
   return IcebergPartitionConstants::Resolve(
-    CreateDataFileDescriptor(entry).partition_spec_id,
+    data_manifests[entry.manifest_file_idx].entry.file.partition_spec_id,
     entry.entry.data_file.partition_info, GetMetadata(), GetSchema());
 }
 
@@ -372,14 +365,26 @@ void IcebergScanPlanner::GetStatistics(
 
 IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
   std::string_view file_path) const {
+  SDB_ASSERT(!GetOptions().allow_moved_paths);
   absl::MutexLock guard(shared_state->lock);
-  auto entry = shared_state->data_file_partitions.find(file_path);
-  if (entry != shared_state->data_file_partitions.end()) {
-    return entry->second;
+  auto& partitions = shared_state->data_file_partitions;
+  if (partitions.empty()) {
+    InitializeView(guard);
+    FinishScanTasks(guard);
+    for (const auto& manifest : data_manifests) {
+      for (const auto& entry : manifest.entry.GetManifestEntries()) {
+        if (entry.status != IcebergManifestEntryStatusType::DELETED) {
+          partitions.try_emplace(entry.data_file.file_path,
+                                 manifest.entry.file.partition_spec_id,
+                                 entry.data_file.partition_info);
+        }
+      }
+    }
   }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-    ERR_MSG("Could not find data file '", file_path, "' in manifest entries"));
+  const auto entry = partitions.find(file_path);
+  SDB_ENSURE(entry != partitions.end(), "Could not find data file '", file_path,
+             "' in manifest entries");
+  return entry->second;
 }
 
 std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(

@@ -1,0 +1,80 @@
+statement ok
+CREATE TABLE predicate_rows AS
+SELECT i, CASE WHEN i % 7 <> 0 THEN i % 3 = 0 END AS a,
+       CASE WHEN i % 11 <> 0 THEN i % 5 < 2 END AS b, i % 17 <= 4 AS c
+FROM range(4101) t(i);
+
+query
+SELECT i // 2048 AS batch, count(*) AS n, count(*) FILTER (WHERE a) AS first_match,
+       count(*) FILTER (WHERE a IS NOT TRUE AND b) AS second_match,
+       count(*) FILTER (WHERE (a OR b) AND c) AS accepted,
+       sum(CASE WHEN a THEN i WHEN b THEN 10 * i WHEN c THEN 100 * i ELSE 0 END) AS total
+FROM predicate_rows
+GROUP BY batch ORDER BY batch;
+----
+batch	n	first_match	second_match	accepted	total
+0	2048	585	532	330	34019256
+1	2048	585	531	327	102007979
+2	5	1	2	2	905658
+
+query
+SELECT i // 2048 AS batch, count(*) AS n,
+       sum(CASE WHEN a THEN i WHEN b THEN 10 * i WHEN c THEN 100 * i ELSE 0 END) AS total
+FROM predicate_rows WHERE i % 13 <> 1
+GROUP BY batch ORDER BY batch;
+----
+batch	n	total
+0	1890	30955412
+1	1891	94321428
+2	4	864698
+
+query
+SELECT i FROM predicate_rows
+WHERE (i < 16 OR i BETWEEN 2044 AND 2053 OR i > 4092)
+  AND ((a AND b) OR (a IS NOT TRUE AND c))
+ORDER BY i;
+----
+i
+0
+1
+2
+4
+6
+15
+2044
+4097
+4099
+4100
+
+query
+SELECT i, list_sum(list_transform([0, 2, 3], lambda x:
+         CASE WHEN x = 0 THEN 1 WHEN a THEN x * 100 WHEN b THEN x * 10
+              WHEN c THEN x ELSE 0 END)) AS score
+FROM predicate_rows WHERE i IN (0, 2, 3, 11, 30, 35, 77)
+ORDER BY i;
+----
+i	score
+0	6
+2	6
+3	501
+11	1
+30	501
+35	51
+77	1
+
+query
+SELECT i, invoke(lambda x, accepted: CASE WHEN x % 2 = 0 THEN 1 WHEN accepted THEN 2 ELSE 3 END, i, a) AS outcome
+FROM predicate_rows WHERE i BETWEEN 2045 AND 2054
+ORDER BY i;
+----
+i	outcome
+2045	3
+2046	1
+2047	3
+2048	1
+2049	2
+2050	1
+2051	3
+2052	1
+2053	3
+2054	1

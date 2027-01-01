@@ -1,0 +1,47 @@
+statement ok
+CREATE TABLE queue(hero VARCHAR, lane VARCHAR, slot INT);
+
+statement count 4
+INSERT INTO queue VALUES ('Pudge', 'mid', 1), ('Pudge', 'bot', 2), ('Riki', 'mid', 3), ('Riki', 'top', 4);
+
+statement ok
+CREATE TABLE ganks(uid INT, damage INT);
+
+statement count 4
+INSERT INTO ganks VALUES (1, 25), (1, 5), (2, NULL), (4, 9);
+
+query
+SELECT hero, lane, hits, calls, scored FROM (
+    PIVOT (queue q LEFT JOIN ganks g ON q.slot = g.uid)
+    ON lane USING count(g.*) AS hits, count(*) AS calls, count(damage) AS scored
+    GROUP BY hero
+) board UNPIVOT (
+    (hits, calls, scored) FOR lane IN (
+        (bot_hits, bot_calls, bot_scored) AS bot,
+        (mid_hits, mid_calls, mid_scored) AS mid,
+        (top_hits, top_calls, top_scored) AS top
+    )
+) ORDER BY hero, lane;
+----
+hero	lane	hits	calls	scored
+Pudge	bot	1	1	0
+Pudge	mid	2	2	2
+Pudge	top	0	0	0
+Riki	bot	0	0	0
+Riki	mid	0	1	0
+Riki	top	1	1	1
+
+query
+SELECT slot, stat, val FROM queue q
+UNPIVOT (val FOR stat IN (q.hero AS pick, q.lane AS lane))
+ORDER BY slot, stat;
+----
+slot	stat	val
+1	lane	mid
+1	pick	Pudge
+2	lane	bot
+2	pick	Pudge
+3	lane	mid
+3	pick	Riki
+4	lane	top
+4	pick	Riki

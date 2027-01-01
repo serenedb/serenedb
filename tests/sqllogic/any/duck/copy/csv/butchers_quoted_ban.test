@@ -1,0 +1,27 @@
+control substitution on
+
+statement count 2
+COPY (SELECT hero, lane FROM (VALUES ('Pudge, the Butcher', 'mid'), ('Riki', 'safe')) t(hero, lane))
+TO '${__TEST_DIR__}/bans.csv' (FORMAT csv, HEADER true, QUOTE '''', ESCAPE '''');
+
+query
+SELECT delimiter AS separator, quote AS marker, hasheader AS has_header,
+       columns[1].name AS first_field, columns[2].name AS second_field,
+       contains(prompt, 'quote=' || repeat('''', 4)) AS quote_escaped
+FROM sniff_csv('${__TEST_DIR__}/bans.csv', force_match = false);
+----
+separator	marker	has_header	first_field	second_field	quote_escaped
+,	'	t	hero	lane	t
+
+query
+SELECT hero, lane FROM read_csv('${__TEST_DIR__}/bans.csv', header = true, quote = '''', escape = '''')
+ORDER BY hero;
+----
+hero	lane
+Pudge, the Butcher	mid
+Riki	safe
+
+statement error
+SELECT * FROM sniff_csv('${__TEST_DIR__}/bans.csv', force_match = NULL);
+----
+<REGEX>:^(?:db error: ERROR|Binder Error): "force_match" expects a non-null boolean value \(e\.g\. TRUE or 1\).*

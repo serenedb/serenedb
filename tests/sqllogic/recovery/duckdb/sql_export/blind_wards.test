@@ -1,0 +1,77 @@
+statement ok
+CREATE TABLE plays(hero TEXT, lane INTEGER, ward INTEGER);
+
+statement count 4
+INSERT INTO plays VALUES ('Chinchopa', 1, 21), ('Pudge', 2, NULL), ('Rubick', 1, 42), ('Riki', 3, 322);
+
+statement ok
+CREATE TABLE shops(lane INTEGER, cost INTEGER);
+
+statement count 3
+INSERT INTO shops VALUES (1, 21), (1, NULL), (2, 42);
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT p.hero, v.slot, v.paid
+FROM plays p CROSS JOIN LATERAL (VALUES (p.lane, p.ward IS NOT NULL)) v(slot, paid)
+ORDER BY p.hero;
+----
+hero	slot	paid
+Chinchopa	1	t
+Pudge	2	f
+Riki	3	t
+Rubick	1	t
+
+query
+SELECT p.hero, v.tier, v.tip
+FROM plays p CROSS JOIN LATERAL (
+    VALUES ('gold', p.ward), ('blind', NULL::INT), ('support', p.lane)
+) v(tier, tip)
+SEMI JOIN shops s ON p.lane = s.lane AND v.tip IS NOT DISTINCT FROM s.cost
+ORDER BY p.hero, v.tier;
+----
+hero	tier	tip
+Chinchopa	blind	NULL
+Chinchopa	gold	21
+Rubick	blind	NULL
+
+query
+SELECT p.hero, r.price
+FROM plays p LEFT JOIN LATERAL (
+    SELECT s.cost AS price FROM shops s
+    ANTI JOIN (VALUES (p.lane, p.ward)) v(lane, ward) ON s.lane = v.lane AND s.cost = v.ward
+    WHERE s.lane = p.lane AND s.cost IS NOT NULL
+) r ON true ORDER BY p.hero;
+----
+hero	price
+Chinchopa	NULL
+Pudge	42
+Riki	NULL
+Rubick	21
+
+query
+SELECT p.hero, p.ward > ANY (SELECT cost FROM shops s WHERE s.lane = p.lane) AS overspent,
+       p.ward <> ALL (SELECT cost FROM shops s WHERE s.lane IS DISTINCT FROM p.lane) AS unusual
+FROM plays p ORDER BY p.hero;
+----
+hero	overspent	unusual
+Chinchopa	NULL	t
+Pudge	NULL	NULL
+Riki	f	NULL
+Rubick	t	f
+
+statement error
+SELECT p.hero, v.effect
+FROM plays p CROSS JOIN LATERAL (VALUES (union_value(stolen := p.ward))) v(effect)
+ORDER BY p.hero;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+statement ok
+RESET sdb_faults;

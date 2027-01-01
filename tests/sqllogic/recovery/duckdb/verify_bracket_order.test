@@ -1,0 +1,69 @@
+statement ok
+CREATE TABLE bracket(seed INT, hero VARCHAR, damage INT);
+
+statement count 4
+INSERT INTO bracket VALUES
+    (1, 'Pudge', 30), (2, 'Rubick', 5), (3, 'Chinchopa', 50), (4, 'Riki', NULL);
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET sdb_faults = 'verify_order_create_sort_key';
+
+query
+SELECT hero, damage FROM bracket
+ORDER BY 2 DESC NULLS LAST, 1 LIMIT (NULLIF(2, 2))% OFFSET 1;
+----
+hero	damage
+Pudge	30
+Rubick	5
+Riki	NULL
+
+query
+SELECT hero, damage FROM bracket WHERE seed <= 2
+UNION ALL
+SELECT hero, damage FROM bracket WHERE seed > 2
+ORDER BY damage DESC NULLS FIRST, hero LIMIT 2;
+----
+hero	damage
+Riki	NULL
+Chinchopa	50
+
+query
+SELECT hero, damage FROM (
+    SELECT hero, damage FROM bracket WHERE seed <= 2
+    UNION ALL
+    SELECT hero, damage FROM bracket WHERE seed > 2
+) t ORDER BY damage DESC NULLS LAST, hero LIMIT (SELECT max(seed) / 2 FROM bracket);
+----
+hero	damage
+Chinchopa	50
+Pudge	30
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET debug_verification;
+
+statement error
+SELECT hero FROM bracket WHERE seed <= 2
+UNION ALL SELECT hero FROM bracket WHERE seed > 2
+ORDER BY hero LIMIT (SELECT max(seed) / 2 FROM bracket);
+----
+db error: ERROR: Subquery in LIMIT/OFFSET not supported in set operation
+
+
+statement error
+SELECT hero FROM bracket
+EXCEPT SELECT hero FROM bracket WHERE damage IS NULL
+ORDER BY hero OFFSET (SELECT min(seed) FROM bracket);
+----
+db error: ERROR: Subquery in LIMIT/OFFSET not supported in set operation
+
+
+statement error
+SELECT create_sort_key(hero, 'ASC NULLS LAST', damage) FROM bracket;
+----
+db error: ERROR: Arguments to create_sort_key must be [key1, sort_specifier1, key2, sort_specifier2, ...]

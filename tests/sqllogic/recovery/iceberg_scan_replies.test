@@ -82,6 +82,25 @@ id	hero
 3	Pudge
 
 statement ok
+COPY (SELECT 1::BIGINT AS id WHERE false)
+TO '${__TEST_DIR__}/nothing_deleted.parquet' (FIELD_IDS {id: 1});
+
+statement ok
+COPY (SELECT json_object(getvariable('endpoint') || '/plan', json_merge_patch(getvariable('first_page'), json_object(
+    'status', 'completed', 'delete-files', json_array(json_merge_patch(getvariable('first_page') -> 'delete-files' -> 0,
+        json_object('file-path', filename, 'file-size-in-bytes', size, 'record-count', 0)))
+)))::VARCHAR::BLOB FROM read_blob('${__TEST_DIR__}/nothing_deleted.parquet'))
+TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+query
+SELECT id, kind AS hero FROM plans.db.events ORDER BY id;
+----
+id	hero
+1	Pudge
+2	Pudge
+3	Pudge
+
+statement ok
 COPY (SELECT json_object(
     getvariable('endpoint') || '/plan', json_merge_patch(getvariable('first_page'),
         '{"status":"completed","plan-id":"broken","plan-tasks":["more"]}'),

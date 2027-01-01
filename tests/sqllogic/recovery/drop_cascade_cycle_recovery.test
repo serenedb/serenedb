@@ -29,7 +29,7 @@ CREATE OR REPLACE FUNCTION babsky_fn(x INT) RETURNS INT LANGUAGE SQL RETURN (SEL
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

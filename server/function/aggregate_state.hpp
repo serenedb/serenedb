@@ -19,7 +19,6 @@
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
-#include "server/execution/aggregate/clustered.hpp"
 #include "server/function/function.hpp"
 #include "server/planner/node_statistics.hpp"
 
@@ -84,7 +83,6 @@ struct AggregateInputData {
   ArenaAllocator& allocator;
   AggregateCombineType combine_type;
   bool borrow_strings = false;
-  optional_ptr<const ClusteredAggr> clustered;
   optional_ptr<const Vector> combine_multiplicities;
 };
 

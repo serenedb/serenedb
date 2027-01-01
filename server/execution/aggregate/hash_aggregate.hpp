@@ -115,7 +115,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
     std::vector<GroupingSet> grouping_sets,
     std::vector<std::vector<ProjectionIndex>> grouping_functions,
     idx_t estimated_cardinality, TupleDataValidityType group_validity,
-    TupleDataValidityType distinct_validity);
+    TupleDataValidityType distinct_validity, GroupLimit group_limit = {});
 
   //! The grouping sets
   GroupedAggregateData grouped_aggregate_data;

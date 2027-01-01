@@ -823,13 +823,13 @@ void NestedToVarcharCast::WriteLists(const Vector& vector,
   const NestedLists lists(vector);
   if (child.is_string) {
     WriteStringLists(lists, child.quote_bytes, result, count);
-    return;
+  } else {
+    value_text::State state;
+    VisitNestedWriter(lists.Elements().GetType(), child, state,
+                      [&]<typename WRITER> {
+                        WriteValueLists<WRITER>(lists, state, result, count);
+                      });
   }
-  value_text::State state;
-  VisitNestedWriter(lists.Elements().GetType(), child, state,
-                    [&]<typename WRITER> {
-                      WriteValueLists<WRITER>(lists, state, result, count);
-                    });
 }
 
 void NestedToVarcharCast::WriteMaps(const Vector& vector,
@@ -840,14 +840,14 @@ void NestedToVarcharCast::WriteMaps(const Vector& vector,
   const NestedLists maps(vector);
   if (value.is_string) {
     WriteStringMaps(maps, key.quote_bytes, value.quote_bytes, result, count);
-    return;
+  } else {
+    SDB_ASSERT(key.quote_bytes == &QUOTE_BYTES);
+    value_text::State state;
+    VisitNestedWriter(MapVector::GetValues(vector).GetType(), value, state,
+                      [&]<typename WRITER> {
+                        WriteValueMaps<WRITER>(maps, state, result, count);
+                      });
   }
-  SDB_ASSERT(key.quote_bytes == &QUOTE_BYTES);
-  value_text::State state;
-  VisitNestedWriter(MapVector::GetValues(vector).GetType(), value, state,
-                    [&]<typename WRITER> {
-                      WriteValueMaps<WRITER>(maps, state, result, count);
-                    });
 }
 
 void NestedToVarcharCast::WriteStructs(const Vector& vector,

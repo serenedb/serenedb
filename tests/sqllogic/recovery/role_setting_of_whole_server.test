@@ -75,7 +75,7 @@ t	f	{"hba=host all all 0.0.0.0/0 trust"}
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

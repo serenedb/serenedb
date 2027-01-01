@@ -15,6 +15,10 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/lookup.hpp"
@@ -362,8 +366,11 @@ Value DayTransform::ApplyTransform(const Value& constant,
 
 Value HourTransform::ApplyTransform(const Value& constant,
                                     const IcebergTransform&) {
-  return Value::INTEGER(static_cast<int32_t>(DateTrunc::FloorDiv(
-    EpochMicros(constant, "hour"), Interval::MICROS_PER_HOUR)));
+  const auto hours = DateTrunc::FloorDiv(EpochMicros(constant, "hour"),
+                                         Interval::MICROS_PER_HOUR);
+  return Value::INTEGER(static_cast<int32_t>(
+    std::clamp<int64_t>(hours, std::numeric_limits<int32_t>::min(),
+                        std::numeric_limits<int32_t>::max())));
 }
 
 }  // namespace duckdb

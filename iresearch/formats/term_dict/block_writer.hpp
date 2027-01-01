@@ -87,7 +87,8 @@ inline bytes_view KeyAt(const BlockBuilder& block, size_t i) noexcept {
 }
 
 void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
-                    duckdb::WriteStream& out);
+                    uint64_t size, duckdb::WriteStream& out,
+                    std::vector<RecordBase>* bases = nullptr);
 
 class BlockEncoder {
  public:

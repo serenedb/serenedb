@@ -174,9 +174,7 @@ static std::unique_ptr<FunctionData> StructContainsBind(
   auto& arguments = input.GetArguments();
   D_ASSERT(bound_function.GetArguments().size() == 2);
   auto& child_type = arguments[0]->GetReturnType();
-  if (child_type.id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(child_type);
 
   if (child_type.id() == LogicalTypeId::SQLNULL) {
     bound_function.GetArguments()[0] = LogicalTypeId::UNKNOWN;

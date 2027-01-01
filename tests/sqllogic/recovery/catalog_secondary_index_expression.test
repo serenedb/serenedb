@@ -17,7 +17,7 @@ statement ok
 CREATE UNIQUE INDEX vedernikoff_uniq ON pudge ((j * 1000 + k));
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

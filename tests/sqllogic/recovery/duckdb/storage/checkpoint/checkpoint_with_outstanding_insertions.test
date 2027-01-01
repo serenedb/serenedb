@@ -45,7 +45,7 @@ select min(id), max(id) from z;
 0	399999
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -22,6 +22,7 @@ foreach(lang C CXX ASM)
         ${SDB_CCACHE_PROGRAM}
         base_dir=${CMAKE_SOURCE_DIR}
         compiler_check=content
+        depend_mode=true
         sloppiness=locale,pch_defines,time_macros
     )
     file(REAL_PATH "${CMAKE_${lang}_COMPILER}" ccache_compiler)

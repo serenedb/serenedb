@@ -35,7 +35,6 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
@@ -59,25 +58,7 @@ enum class VarFormat : int16_t {
   CopyCsvQuoted = 4,
 };
 
-// TODO: consider optimizing with type-switch + UnifiedVectorFormat per column
-// instead of RecursiveUnifiedVectorFormat (avoids recursive child traversal
-// for scalar types, and can lazily create child format for arrays).
-using SerializationFunction = bool (*)(
-  struct SerializationContext& context,
-  const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t row);
-
-struct RecordSerializers {
-  duckdb::LogicalType type;
-  std::vector<SerializationFunction> functions;
-  std::vector<uint64_t> oids;
-};
-
-using TypesSerializationCache =
-  irs::containers::NodeHashMap<const duckdb::LogicalTypeInfo*,
-                               RecordSerializers>;
-
 struct SerializationCaches {
-  TypesSerializationCache types;
   std::optional<sdb::pg::RegTexts> reg_texts;
 };
 
@@ -106,8 +87,6 @@ struct SerializationContext : SerializationSettings {
   duckdb::message::Writer* writer = nullptr;
   std::unique_ptr<SerializationCaches> caches;
   std::vector<duckdb::RecursiveUnifiedVectorFormat> decoded;
-  duckdb::idx_t decoded_begin = 0;
-  const RemoteType* remote = nullptr;
 };
 
 inline constexpr size_t kMaxMessageSize = std::numeric_limits<int32_t>::max();
@@ -160,9 +139,6 @@ void FillContext(duckdb::ClientContext& client, SerializationContext& context,
                  const OutputSettings& settings);
 void FillContext(duckdb::ClientContext& client, SerializationContext& context);
 
-SerializationFunction GetSerialization(const duckdb::LogicalType& type,
-                                       SerializationContext& context);
-
 class TextNode;
 
 struct RowShape {
@@ -173,22 +149,6 @@ struct RowShape {
   std::string_view first;
   std::string_view before;
   std::string_view after;
-};
-
-struct ColumnSerializer {
-  using Write = void (*)(SerializationContext& context,
-                         const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                         duckdb::idx_t begin, duckdb::idx_t end,
-                         uint8_t** cursors);
-  using Size = void (*)(const SerializationContext& context,
-                        const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                        duckdb::idx_t begin, duckdb::idx_t end,
-                        uint32_t* sizes);
-
-  Write write = nullptr;
-  Size size = nullptr;
-  size_t fixed = 0;
-  SerializationFunction field = nullptr;
 };
 
 class ChunkSerializer {
@@ -204,41 +164,11 @@ class ChunkSerializer {
              duckdb::idx_t end, const RowShape& shape);
 
  private:
-  struct ScratchField {
-    duckdb::message::Chunk* chunk;
-    size_t offset;
-    size_t size;
-  };
-
-  struct Binding {
-    ChunkSerializer* self = nullptr;
-    SerializationContext* context = nullptr;
-    size_t column = 0;
-  };
-
-  static void ExactSize(const duckdb::TextColumn& column, duckdb::idx_t begin,
-                        duckdb::idx_t count, uint32_t* sizes);
-  static void ExactWrite(const duckdb::TextColumn& column, duckdb::idx_t begin,
-                         duckdb::idx_t count, char** cursors) {
-    BoundedRender(column.state, begin, count, cursors);
-  }
-  static void BoundedRender(const void* state, duckdb::idx_t begin,
-                            duckdb::idx_t count, char** cursors);
-  static void FieldSize(const duckdb::TextColumn& column, duckdb::idx_t begin,
-                        duckdb::idx_t count, uint32_t* sizes);
-  static void FieldWrite(const duckdb::TextColumn& column, duckdb::idx_t begin,
-                         duckdb::idx_t count, char** cursors);
-
-  std::vector<ColumnSerializer> _columns;
   std::vector<std::unique_ptr<TextNode>> _nodes;
   std::vector<bool> _framed;
-  std::vector<Binding> _bindings;
-  std::vector<duckdb::TextRenderedColumn> _rendered;
   std::vector<duckdb::TextColumn> _text;
-  std::vector<std::vector<ScratchField>> _fields;
-  std::vector<RemoteType> _remote;
+  std::vector<duckdb::Vector> _selected;
   duckdb::TextRows _rows;
-  duckdb::message::Buffer _scratch{1 << 10, 1 << 20};
 };
 
 void RenderText(SerializationContext& context, const duckdb::DataChunk& input,

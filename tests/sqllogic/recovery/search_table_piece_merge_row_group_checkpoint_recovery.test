@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -10,7 +10,7 @@ CREATE TABLE pmg (id BIGINT PRIMARY KEY, n BIGINT, body TEXT)
 
 
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged';
 
 
 statement ok
@@ -62,11 +62,11 @@ FROM generate_series(2101, 2400) s(i);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_pieces_merged:parked';
+SET GLOBAL sdb_faults = '-pause_search_pieces_merged:parked';
 
 
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged:release';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged:release';
 
 
 statement ok
@@ -102,7 +102,7 @@ rows	total	bodies	bad_n	bad_body
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

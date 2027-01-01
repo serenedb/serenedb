@@ -9,8 +9,20 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/container/fixed_array.h>
+
+#include <algorithm>
+
 #include "iresearch/types/operator/add.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/size.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
@@ -31,32 +43,61 @@ static void ListResizeFunction(DataChunk& args, ExpressionState& state,
 
   const auto& lists = args.data[0];
   const auto& new_sizes = args.data[1];
-  auto row_count = args.size();
+  const auto row_count = args.size();
   D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
   D_ASSERT(new_sizes.GetType().id() == LogicalTypeId::UBIGINT);
 
   auto list_entries = lists.Values<list_entry_t>();
   auto new_size_entries = new_sizes.Values<uint64_t>();
-  auto& child_vector = ListVector::GetChild(lists);
+  const auto& child_vector = ListVector::GetChild(lists);
 
-  // Sum up the total child capacity
-  idx_t total_child_size = 0;
+  const bool has_default =
+    args.ColumnCount() == 3 &&
+    args.data[2].GetType().id() != LogicalTypeId::SQLNULL;
+  const Vector* defaults = has_default ? &args.data[2] : nullptr;
+  const auto& all_rows = *FlatVector::IncrementalSelectionVector();
+  const auto* default_rows = &all_rows;
+  if (defaults && defaults->GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+    default_rows = &DictionaryVector::SelVector(*defaults);
+    defaults = &DictionaryVector::Child(*defaults);
+  }
+  FlatVector::SetSize(result, row_count);
+  auto result_entries = FlatVector::ScatterWriter<list_entry_t>(result);
+  auto& target = ListVector::GetChildMutable(result);
+  const bool nested = target.GetType().IsNested();
+  const bool select_default =
+    defaults && defaults->GetVectorType() != VectorType::CONSTANT_VECTOR;
+  const bool scalar_default =
+    defaults && !nested &&
+    (!select_default || defaults->GetVectorType() == VectorType::FLAT_VECTOR);
+  const idx_t batch_size =
+    scalar_default ? STANDARD_VECTOR_SIZE : LIST_RESIZE_BATCH;
+  idx_t total_child_size = target.size();
+  idx_t max_padding =
+    scalar_default && select_default ? STANDARD_VECTOR_SIZE : 0;
   for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
     auto list_entry = list_entries[row_idx];
+    if (!list_entry.IsValid()) {
+      result_entries.SetInvalid(row_idx);
+      result_entries[row_idx] = {total_child_size, 0};
+      continue;
+    }
     auto new_size_entry = new_size_entries[row_idx];
-    if (list_entry.IsValid() && new_size_entry.IsValid()) {
-      total_child_size =
-        AddOperatorOverflowCheck::Operation<idx_t, idx_t, idx_t>(
-          total_child_size, new_size_entry.GetValue());
+    const auto size = new_size_entry.IsValid() ? new_size_entry.GetValue() : 0;
+    result_entries[row_idx] = {total_child_size, size};
+    total_child_size = AddOperatorOverflowCheck::Operation<idx_t, idx_t, idx_t>(
+      total_child_size, size);
+    if (select_default && !scalar_default) {
+      const auto copied = std::min(size, list_entry.GetValue().length);
+      max_padding = std::max(max_padding, size - copied);
     }
   }
 
-  bool has_default_vector =
-    args.ColumnCount() == 3 &&
-    args.data[2].GetType().id() != LogicalTypeId::SQLNULL;
-
-  ListVector::Reserve(result, total_child_size);
-  auto result_entries = FlatVector::Writer<list_entry_t>(result, row_count);
+  ListVector::SetListSize(result, total_child_size);
+  absl::FixedArray<sel_t, STANDARD_VECTOR_SIZE> rows(
+    std::min(max_padding, LIST_RESIZE_BATCH));
+  const SelectionVector sel{select_default ? rows.data() : nullptr,
+                            rows.size()};
 
   idx_t unchecked = 0;
   auto check_interrupt = [&](idx_t appended) {
@@ -68,55 +109,42 @@ static void ListResizeFunction(DataChunk& args, ExpressionState& state,
   };
 
   for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-    auto list_entry = list_entries[row_idx];
-    // Set to NULL, if the list is NULL.
-    if (!list_entry.IsValid()) {
-      result_entries.WriteNull();
+    auto [offset, remaining] = result_entries[row_idx];
+    if (!remaining) {
       continue;
     }
 
-    auto new_size_entry = new_size_entries[row_idx];
-    const idx_t new_size =
-      new_size_entry.IsValid() ? new_size_entry.GetValue() : 0;
-
-    // If new_size >= length, then we copy [0, length) values.
-    // If new_size < length, then we copy [0, new_size) values.
-    const auto& source_list = list_entry.GetValue();
-    const auto copy_count = std::min<idx_t>(source_list.length, new_size);
-
-    auto list = result_entries.WriteDynamicList();
-    list.Append(child_vector, *FlatVector::IncrementalSelectionVector(),
-                source_list.offset, copy_count);
+    const auto& source_list = list_entries[row_idx].GetValue();
+    const auto copy_count = std::min(source_list.length, remaining);
+    target.Copy(child_vector, all_rows, source_list.offset, offset, copy_count);
     check_interrupt(copy_count);
 
-    if (copy_count >= new_size) {
+    remaining -= copy_count;
+    if (!remaining) {
       continue;
     }
-    idx_t remaining = new_size - copy_count;
-
-    // if a default value is provided fill the list with the default value
-    if (has_default_vector) {
-      const auto batch_size = std::min(remaining, LIST_RESIZE_BATCH);
-      SelectionVector sel(batch_size);
-      for (idx_t j = 0; j < batch_size; j++) {
-        sel.set_index(j, row_idx);
-      }
-      const auto& default_vector = args.data[2];
+    offset += copy_count;
+    auto pad = [&](auto append) {
       while (remaining > 0) {
-        const auto batch = std::min(remaining, LIST_RESIZE_BATCH);
-        list.Append(default_vector, sel, 0, batch);
+        const auto batch = std::min(remaining, batch_size);
+        append(offset, batch);
+        offset += batch;
         remaining -= batch;
         check_interrupt(batch);
       }
-      continue;
-    }
-
-    // Fill the remaining space with NULL.
-    while (remaining > 0) {
-      const auto batch = std::min(remaining, LIST_RESIZE_BATCH);
-      list.AppendNulls(batch);
-      remaining -= batch;
-      check_interrupt(batch);
+    };
+    if (defaults) {
+      if (select_default) {
+        std::fill_n(rows.data(), std::min(remaining, batch_size),
+                    UnsafeNumericCast<sel_t>(default_rows->get_index(row_idx)));
+      }
+      pad([&](idx_t start, idx_t count) {
+        target.Copy(*defaults, sel, 0, start, count);
+      });
+    } else {
+      pad([&](idx_t start, idx_t count) {
+        FlatVector::SetNulls(target, start, start + count);
+      });
     }
   }
 }

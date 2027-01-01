@@ -1,0 +1,35 @@
+query
+SELECT try_strptime(s, ['%d.%m.%Y', NULL, '%Y']) AS t FROM (VALUES ('05.01.2024'), ('2024'), ('NULL')) v(s);
+----
+t
+2024-01-05 00:00:00
+2024-01-01 00:00:00
+NULL
+
+
+query
+SELECT strptime('2024', NULL) AS no_format, try_strptime('2024', NULL::TEXT[]) AS no_formats;
+----
+no_format	no_formats
+NULL	NULL
+
+
+statement error
+SELECT strptime('NULL', ['%Y', NULL]);
+----
+db error: ERROR: Could not parse string "NULL" according to format specifier "%Y"
+NULL
+^
+Error: Expected a number
+
+
+statement error
+SELECT strptime('2024', [NULL::TEXT]);
+----
+db error: ERROR: strptime format list must not be empty
+
+
+statement error
+SELECT try_strptime('2024', []::TEXT[]);
+----
+db error: ERROR: strptime format list must not be empty

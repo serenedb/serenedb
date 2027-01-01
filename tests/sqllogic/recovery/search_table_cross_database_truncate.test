@@ -12,7 +12,7 @@ CREATE TABLE xt_other.public.xt_remote (id BIGINT, body TEXT)
   WITH (compaction_interval = 0);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 INSERT INTO xt_local VALUES (1, 'a'), (2, 'b');
@@ -27,7 +27,7 @@ statement ok
 VACUUM (FLUSH_TABLE) xt_other.public.xt_remote;
 
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs';
 
 connection truncator
 statement async error connection closed
@@ -35,7 +35,7 @@ TRUNCATE xt_local, xt_other.public.xt_remote;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection checkpointer
 statement ok
@@ -43,7 +43,7 @@ CHECKPOINT;
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection default
 statement error connection closed
@@ -92,7 +92,7 @@ INSERT INTO xt_local VALUES (4, 'd');
 
 connection after_autocommit
 statement ok
-SET sdb_faults = 'pause_search_commit_before_build_truncate';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_build_truncate';
 
 connection mixed
 statement async error connection closed
@@ -100,11 +100,11 @@ COMMIT;
 
 connection after_autocommit
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_build_truncate:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_build_truncate:parked';
 
 connection after_autocommit
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_autocommit
 statement error connection closed

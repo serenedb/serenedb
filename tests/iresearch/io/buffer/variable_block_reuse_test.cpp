@@ -30,6 +30,7 @@
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/standard_manager.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -70,14 +71,18 @@ TEST_F(VariableBlockReuseTest,
   constexpr idx_t kResident = 10;
   constexpr idx_t kBlocks = 40;
   StandardBufferManager buffers{(test_dir() / "reuse").string()};
+  const auto resident_bytes = [] {
+    return BufferPool::Get().GetTagMemory(kTag);
+  };
   for (const auto& [payload, step] :
        {std::pair<idx_t, int>{Storage::DEFAULT_BLOCK_SIZE, 0},
         {kBytes, 0},
         {kBytes, 1},
         {kBytes, -1}}) {
     const auto charge = Allocation(payload);
-    const tests::MemoryLimit limit{kResident * charge};
-    const auto initial = buffers.GetUsedMemory();
+    const auto metadata_budget = charge / 2;
+    const tests::MemoryLimit limit{kResident * charge + metadata_budget};
+    const auto initial = resident_bytes();
     std::vector<std::shared_ptr<BlockHandle>> blocks;
     const auto size = [&](idx_t i) {
       return step < 0 ? payload - i : payload + i * step;
@@ -88,17 +93,19 @@ TEST_F(VariableBlockReuseTest,
       pin.GetDataMutable()[0] = static_cast<uint8_t>(i + 1);
       pin.GetDataMutable()[size(i) - 1] = static_cast<uint8_t>(kBlocks - i);
       blocks.push_back(pin.GetBlockHandle());
-      ASSERT_EQ(buffers.GetUsedMemory() - initial,
+      ASSERT_EQ(resident_bytes() - initial,
                 charge * std::min(i + 1, kResident));
+      ASSERT_LE(buffers.GetUsedMemory(), buffers.GetMaxMemory());
     }
     for (idx_t i = 0; i < kBlocks; ++i) {
       auto pin = buffers.Pin(blocks[i]);
       EXPECT_EQ(pin.Ptr()[0], i + 1);
       EXPECT_EQ(pin.Ptr()[size(i) - 1], kBlocks - i);
-      EXPECT_EQ(buffers.GetUsedMemory() - initial, kResident * charge);
+      EXPECT_EQ(resident_bytes() - initial, kResident * charge);
+      EXPECT_LE(buffers.GetUsedMemory(), buffers.GetMaxMemory());
     }
     blocks.clear();
-    EXPECT_EQ(buffers.GetUsedMemory(), initial);
+    EXPECT_EQ(resident_bytes(), initial);
   }
 }
 

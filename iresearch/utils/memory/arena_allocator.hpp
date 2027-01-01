@@ -139,10 +139,7 @@ class ArenaAllocator final : public AllocatorBase {
     if (len <= string_t::INLINE_LENGTH) {
       return string_t{UnsafeNumericCast<uint32_t>(len)};
     }
-    if (len > string_t::MAX_STRING_SIZE) {
-      string_t::ThrowTooLarge(len);
-    }
-    string_t result{UnsafeNumericCast<uint32_t>(len)};
+    string_t result{string_t::CheckedSize(len)};
     result.SetPointer(char_ptr_cast(Allocate(len)));
     return result;
   }

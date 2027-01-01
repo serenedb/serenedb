@@ -1,0 +1,33 @@
+statement ok
+PREPARE score_vectors AS
+SELECT typeof(maxsim($1, $2)) AS score_type, maxsim($1, $2) AS score;
+
+query
+EXECUTE score_vectors([[1, 0], [0, 2]]::FLOAT[2][], [[1, 1], [3, 0]]::FLOAT[2][]);
+----
+score_type	score
+FLOAT	5
+
+query
+EXECUTE score_vectors([[-1, -2, -3]]::FLOAT[3][], [[1, 0, 0], [0, 0, 0.5]]::DOUBLE[3][]);
+----
+score_type	score
+DOUBLE	-2.5
+
+statement error
+EXECUTE score_vectors([1, 2], [[1, 0]]::FLOAT[2][]);
+----
+db error: ERROR: maxsim: Arguments must be lists of arrays of FLOAT or DOUBLE
+
+
+statement error
+EXECUTE score_vectors([['a', 'b']]::VARCHAR[2][], [[1, 0]]::DOUBLE[2][]);
+----
+db error: ERROR: maxsim: Cannot infer common element type (left = 'VARCHAR', right = 'DOUBLE')
+
+
+query
+EXECUTE score_vectors([[1, 0]]::FLOAT[2][], []);
+----
+score_type	score
+FLOAT	NULL

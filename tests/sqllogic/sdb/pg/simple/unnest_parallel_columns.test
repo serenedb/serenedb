@@ -1,0 +1,55 @@
+query
+SELECT unnest([7, 9]::INTEGER[2], NULL, [true], ['a', 'b', 'c'], max_depth := 1)
+ORDER BY 4;
+----
+unnest1	unnest2	unnest3	unnest4
+7	NULL	t	a
+9	NULL	NULL	b
+NULL	NULL	NULL	c
+
+query
+SELECT batch, unnest(NULL, prices, labels, recursive := false)
+FROM (VALUES
+    (1, [5, 6], ['a']),
+    (2, [], ['b']),
+    (3, NULL, ['c']),
+    (4, [], NULL),
+    (5, [7], ['d', 'e'])
+) t(batch, prices, labels)
+ORDER BY batch, 3 NULLS LAST, 4 NULLS LAST;
+----
+batch	unnest1	unnest2	unnest3
+1	NULL	5	a
+1	NULL	6	NULL
+2	NULL	NULL	b
+3	NULL	NULL	c
+5	NULL	7	d
+5	NULL	NULL	e
+
+query
+SELECT unnest(NULL, [], NULL::INTEGER[]);
+----
+unnest1	unnest2	unnest3
+
+statement ok
+PREPARE columns_at_once AS SELECT unnest($1, $2);
+
+query rowsort
+EXECUTE columns_at_once([1, 2], ['first']);
+----
+unnest1	unnest2
+1	first
+2	NULL
+
+query rowsort
+EXECUTE columns_at_once([false], [10, 20]::INTEGER[2]);
+----
+unnest1	unnest2
+NULL	20
+f	10
+
+query rowsort
+EXECUTE columns_at_once([], [41]);
+----
+unnest1	unnest2
+NULL	41

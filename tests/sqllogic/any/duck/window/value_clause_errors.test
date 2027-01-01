@@ -1,0 +1,28 @@
+onlyif duckdb
+statement error
+SELECT ntile(DISTINCT i) OVER (ORDER BY i DESC) FROM range(1, 4) t(i);
+----
+<REGEX>:(?s)Binder Error: DISTINCT is not implemented for the window function "ntile".*
+
+
+skipif duckdb
+statement error
+SELECT ntile(DISTINCT i) OVER (ORDER BY i DESC) FROM range(1, 4) t(i);
+----
+db error: ERROR: DISTINCT is not implemented for the window function "ntile"
+
+
+onlyif duckdb
+statement error
+SELECT first_value(i) OVER (ORDER BY [i] RANGE BETWEEN [1] FOLLOWING AND UNBOUNDED FOLLOWING)
+FROM range(3) t(i);
+----
+<REGEX>:(?s)Binder Error: Invalid type for Window RANGE expression.*
+
+
+skipif duckdb
+statement error
+SELECT first_value(i) OVER (ORDER BY [i] RANGE BETWEEN [1] FOLLOWING AND UNBOUNDED FOLLOWING)
+FROM range(3) t(i);
+----
+db error: ERROR: Invalid type for Window RANGE expression

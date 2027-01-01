@@ -32,8 +32,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/statement/describe.hpp"
@@ -50,6 +50,7 @@
 #include "server/planner/planner.hpp"
 #include "server/planner/routine.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/planned_ahead.hpp"
 #include "server/session/prepared_statement.hpp"
 #include "server/session/prepared_statement_data.hpp"
 
@@ -61,7 +62,7 @@ using Arguments = identifier_map_t<BoundParameterData>;
 struct RefusedArgument {
   Identifier name;
   LogicalType wanted;
-  ErrorData error;
+  std::exception_ptr error;
   bool has_cast;
 };
 
@@ -111,7 +112,8 @@ BoundParameterData Evaluate(Binder& binder,
                             std::unique_ptr<ParsedExpression>& argument) {
   const bool is_literal =
     argument->GetExpressionType() == ExpressionType::VALUE_CONSTANT;
-  ConstantBinder constant{binder, binder.context, "EXECUTE statement"};
+  ConstantBinder constant{binder, binder.context, "EXECUTE statement",
+                          ERRCODE_UNDEFINED_COLUMN};
   const auto bound = constant.Bind(argument);
   if (!is_literal) {
     auto value =
@@ -148,19 +150,18 @@ bool IsAssigned(const LogicalType& from, const LogicalType& to) {
 
 size_t CountFailingCasts(LogicalOperator& plan) {
   size_t count = 0;
-  for (const auto& child : plan.children) {
-    count += CountFailingCasts(*child);
-  }
-  LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](std::unique_ptr<Expression>* root) {
-      ExpressionIterator::EnumerateExpression(
-        *root, [&](std::unique_ptr<Expression>& expression) {
-          count += BoundCastExpression::IsCast(*expression) &&
-                   BoundCastExpression::GetBoundCast(
-                     downCast<BoundFunctionExpression>(*expression))
-                     .IsNullCast();
-        });
-    });
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    LogicalOperatorVisitor::EnumerateExpressions(
+      op, [&](std::unique_ptr<Expression>* root) {
+        ExpressionIterator::EnumerateExpression(
+          *root, [&](std::unique_ptr<Expression>& expression) {
+            count += BoundCastExpression::IsCast(*expression) &&
+                     BoundCastExpression::GetBoundCast(
+                       downCast<BoundFunctionExpression>(*expression))
+                       .IsNullCast();
+          });
+      });
+  });
   return count;
 }
 
@@ -188,7 +189,7 @@ void Convert(Binder& binder, const Identifier& name, LogicalType type,
               " cannot be coerced to the expected type ",
               sdb::catalog::TypeName(names, type)),
       ERR_HINT("You will need to rewrite or cast the expression."),
-      CURSOR_POS(location.CursorPosition()));
+      CURSOR_POS(location));
   }
   const auto cast = BoundCastExpression::AddCastToType(
     binder, std::make_unique<BoundConstantExpression>(value), type);
@@ -251,8 +252,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     }
     try {
       Convert(*this, name, WithoutModifiers(type), false, location, argument);
-    } catch (const std::exception& ex) {
-      refused.emplace_back(name, type, ErrorData{ex},
+    } catch (const irs::SqlError&) {
+      refused.emplace_back(name, type, std::current_exception(),
                            CastFunctionSet::Get().HasCast(
                              context, argument.GetValue().type(), type));
     }
@@ -288,23 +289,28 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
 
   auto prepared = stored;
   std::unique_ptr<LogicalOperator> plan;
-  const auto reads = stored->TakeReads(context);
+  if (const auto ahead = sdb::ConnectionContext::Get(context).TakePlannedAhead(
+        stored->unbound_statement->query)) {
+    if (ahead->plan && ahead->statement == stored) {
+      TakeOver(*ahead->binder);
+      plan = std::move(ahead->plan);
+    } else {
+      TakeReads(*ahead->binder, std::move(ahead->plan));
+    }
+  }
   const auto plan_again = [&](const Arguments* given, bool keep) {
     Planner planner{context};
-    if (reads) {
-      reads->next = 0;
-      planner.binder->UseReads(reads);
-    }
+    planner.binder->TakeReads(*this, std::move(plan));
     static const Arguments kNoArguments;
     planner.parameter_type_hints = stored->parameter_type_hints;
     auto planned = planner.PrepareSQLStatement(
       stored->unbound_statement->Copy(), keep, given ? *given : kNoArguments);
-    if (!given && !planned->properties.bound_all_parameters) {
+    TakeOver(*planner.binder);
+    plan = std::move(planner.plan);
+    if (!planned->properties.bound_all_parameters) {
       return false;
     }
     prepared = std::move(planned);
-    plan = std::move(planner.plan);
-    TakeTables(*planner.binder);
     return true;
   };
   const auto has_other_columns = [&] {
@@ -315,9 +321,9 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   const auto changes_result = [&] {
     return has_other_columns() && FixesResultTypes(*stored, arguments);
   };
-  bool is_custom = stored->RequireRebind(context, arguments);
+  bool is_custom = !plan && stored->RequireRebind(context, arguments);
   bool replaces_plan = false;
-  if ((!is_custom || HasNewFields(*stored, arguments)) &&
+  if (!plan && (!is_custom || HasNewFields(*stored, arguments)) &&
       !stored->IsCurrent(context)) {
     replaces_plan =
       plan_again(nullptr, true) && !prepared->RequireRebind(context, arguments);
@@ -328,20 +334,26 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       refused,
       [](const RefusedArgument& argument) { return !argument.has_cast; });
     auto failing_casts = std::numeric_limits<size_t>::max();
+    bool is_planned = false;
     try {
       if (lacks_cast != refused.end() && plan_again(nullptr, false)) {
         failing_casts = CountFailingCasts(*plan);
       }
-      plan_again(&arguments, false);
-    } catch (const std::exception&) {
-      if (!refused.empty()) {
-        refused.front().error.Throw();
+      is_planned = plan_again(&arguments, false);
+    } catch (const irs::SqlError&) {
+      if (refused.empty()) {
+        throw;
       }
-      throw;
+    }
+    if (!is_planned) {
+      if (refused.empty()) {
+        throw irs::ParameterNotResolved();
+      }
+      std::rethrow_exception(refused.front().error);
     }
     if (lacks_cast != refused.end() &&
         CountFailingCasts(*plan) > failing_casts) {
-      lacks_cast->error.Throw();
+      std::rethrow_exception(lacks_cast->error);
     }
     for (const auto& argument : refused) {
       const auto parameter = prepared->value_map.find(argument.name);
@@ -350,7 +362,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
         parameter->second->return_type == argument.wanted;
       if (is_wanted_still ||
           (stored->properties.bound_all_parameters && has_other_columns())) {
-        argument.error.Throw();
+        std::rethrow_exception(argument.error);
       }
     }
     if (changes_result()) {

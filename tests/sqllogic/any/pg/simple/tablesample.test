@@ -37,5 +37,9 @@ partial
 t
 
 
+statement error tablesample method foobar does not exist
+SELECT count(*) FROM tablesample_t TABLESAMPLE foobar (1)
+
+
 statement ok
 DROP TABLE tablesample_t

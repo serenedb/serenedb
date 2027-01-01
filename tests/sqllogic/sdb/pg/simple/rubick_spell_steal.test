@@ -1,0 +1,52 @@
+statement ok
+PREPARE spell_steal AS SELECT get_type($1)::VARCHAR AS stolen;
+
+query
+EXECUTE spell_steal(322::INTEGER);
+----
+stolen
+INTEGER
+
+query
+EXECUTE spell_steal(['Hook', 'Rot']);
+----
+stolen
+VARCHAR[]
+
+statement ok
+DEALLOCATE spell_steal;
+
+statement ok
+PREPARE morphling AS SELECT make_type($1)::VARCHAR AS morph;
+
+query
+EXECUTE morphling('BIGINT');
+----
+morph
+BIGINT
+
+statement error
+EXECUTE morphling(NULL::VARCHAR);
+----
+db error: ERROR: make_type function first argument must be the type name as VARCHAR
+
+
+query
+EXECUTE morphling('DATE');
+----
+morph
+DATE
+
+statement ok
+DEALLOCATE morphling;
+
+statement error
+SELECT make_type(hero) FROM (VALUES ('Pudge'), ('Chinchopa')) t(hero);
+----
+db error: ERROR: make_type function arguments must be constant expressions
+
+
+statement error
+SELECT parse_sdb_log_message('Pudge', 'pord weather');
+----
+db error: ERROR: structured_log_schema: 'Pudge' not found

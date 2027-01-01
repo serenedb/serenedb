@@ -30,10 +30,8 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "server/catalog/transaction.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/parser/sql_statement.hpp"
-#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement.hpp"
 
 namespace duckdb {
@@ -134,21 +132,6 @@ bool PreparedStatementData::RequireRebind(
 bool PreparedStatementData::IsCurrent(ClientContext& context) const {
   D_ASSERT(uses);
   return uses->Holds(context);
-}
-
-std::shared_ptr<PlanningReads> PreparedStatementData::TakeReads(
-  ClientContext& context) {
-  auto taken = std::move(reads);
-  if (!taken) {
-    return nullptr;
-  }
-  const auto& transaction = sdb::ConnectionContext::Get(context).Transaction();
-  const bool follows = taken->transaction == transaction.Id() &&
-                       taken->statement + 1 == transaction.Statements();
-  if (!follows || !IsCurrent(context)) {
-    return nullptr;
-  }
-  return taken;
 }
 
 void PreparedStatementData::Bind(

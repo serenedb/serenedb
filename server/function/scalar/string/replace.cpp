@@ -12,7 +12,6 @@
 #include <ctype.h>
 #include <string.h>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/string/functions.hpp"
@@ -61,13 +60,8 @@ static string_t WriteReplaced(const string_t& haystack, const string_t& needle,
   auto thread_size = thread.GetSize();
   auto result_size = haystack_size - positions.size() * needle_size +
                      positions.size() * thread_size;
-  if (result_size > string_t::MAX_STRING_SIZE) {
-    throw ObjectSizeException(
-      "Cannot create a string of size: '%d' in REPLACE, the maximum supported "
-      "string size is: '%d'",
-      result_size, string_t::MAX_STRING_SIZE);
-  }
-  auto target = StringVector::EmptyString(result, result_size);
+  auto target = StringVector::EmptyString(
+    result, string_t::CheckedSize(result_size, "REPLACE"));
   auto out = target.GetDataWriteable();
   idx_t copied = 0;
   for (auto position : positions) {

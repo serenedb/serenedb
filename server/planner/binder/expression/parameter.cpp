@@ -15,6 +15,8 @@
 #include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -62,9 +64,10 @@ BindResult ExpressionBinder::BindExpression(ParameterExpression& expr,
     }
   }
   if (!parameters) {
-    throw BinderException(
-      "Unexpected prepared parameter. This type of statement can't be "
-      "prepared!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
+                    ERR_MSG("Unexpected prepared parameter. This type of "
+                            "statement can't be prepared!"),
+                    CURSOR_POS(expr));
   }
 
   auto bound_parameter = parameters->BindParameterExpression(expr);

@@ -43,7 +43,7 @@ class LazyBitset {
   LazyBitset(BitsetStorage&& set, GenericDocsMask&& mask,
              TableFilter* table = nullptr) noexcept
     : _set{std::move(set)},
-      _mask{std::move(mask)},
+      _mask{mask},
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))},
       _filled{_set.End()} {
     Drop(0, _set.WordCount());
@@ -63,7 +63,7 @@ class LazyBitset {
              TableFilter* table = nullptr)
     : _set{docs_count, memory::kAllocateOnly},
       _node{std::move(node)},
-      _mask{std::move(mask)},
+      _mask{mask},
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))},
       _table{table} {
     SDB_ASSERT(_node);
@@ -72,7 +72,7 @@ class LazyBitset {
 
   LazyBitset(doc_id_t docs_count, GenericDocsMask&& mask, TableFilter* table)
     : _set{docs_count, memory::kAllocateOnly},
-      _mask{std::move(mask)},
+      _mask{mask},
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))},
       _table{table} {
     SDB_ASSERT(!_table || _table->Foldable());
@@ -86,16 +86,12 @@ class LazyBitset {
 
   void SkipTo(doc_id_t begin) {
     const auto skip = std::min(BitsetStorage::WindowMin(begin), _set.End());
-    if (skip > _filled) {
-      _filled = skip;
-    }
+    _filled = std::max(_filled, skip);
   }
 
   void Reach(doc_id_t upto) {
     const auto end = _set.End();
-    if (upto > end) {
-      upto = end;
-    }
+    upto = std::min(upto, end);
     if (upto <= _filled) {
       return;
     }

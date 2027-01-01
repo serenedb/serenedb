@@ -19,7 +19,6 @@
 #include "server/parser/tableref/base_table.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/filter/expression_filter.hpp"
-#include "server/planner/operator/extension_operator.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/secure_view.hpp"
@@ -31,16 +30,6 @@
 
 namespace duckdb {
 
-static LogicalPlanVerificationIssue ExtensionIssue(
-  LogicalPlanVerificationIssueCode code,
-  const LogicalPlanVerificationPath& path, const std::string& identifier,
-  std::string message) {
-  return SQLExportHelpers::MakeIssue(
-    code, LogicalPlanVerificationPhase::PLAN_EXPORT, path,
-    LogicalPlanVerificationConstructIdentity::Extension(identifier),
-    std::move(message));
-}
-
 LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(
   LogicalPlanSQLExportContext& export_context,
   const LogicalPlanVerificationPath& path,
@@ -51,37 +40,6 @@ LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(
   auto fields = LogicalPlanSQLExportHelpers::CreateFields(get, path);
   if (fields.HasError()) {
     return LogicalPlanSQLExportResult::Failure(fields);
-  }
-  if ((!get.extra_info.file_filters.empty() ||
-       get.extra_info.total_files.IsValid()) &&
-      !get.extra_info.file_filter_expressions) {
-    return LogicalPlanSQLExportResult::Failure(
-      {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
-        path, "file_filter_residual",
-        "The source does not retain the SQL predicate used for file pruning")});
-  }
-  if (get.row_group_order_options &&
-      (get.row_group_order_options->row_group_offset ||
-       get.row_group_order_options->leading_null_group_offset)) {
-    bool has_unpruned_offset = false;
-    for (idx_t i = export_context.Ancestors().size(); i > 0; i--) {
-      auto& ancestor = export_context.Ancestors()[i - 1].get();
-      if (ancestor.type == LogicalOperatorType::LOGICAL_LIMIT) {
-        has_unpruned_offset =
-          downCast<LogicalLimit>(ancestor).unpruned_offset.IsValid();
-        break;
-      } else if (ancestor.type == LogicalOperatorType::LOGICAL_TOP_N) {
-        has_unpruned_offset =
-          downCast<LogicalTopN>(ancestor).unpruned_offset.IsValid();
-        break;
-      }
-    }
-    if (!has_unpruned_offset) {
-      return LogicalPlanSQLExportResult::Failure(
-        {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
-          path, "pruned_offset",
-          "The row group pruning does not retain its original SQL offset")});
-    }
   }
 
   std::vector<LogicalPlanSQLExportField> scan_fields;
@@ -228,10 +186,8 @@ LogicalPlanSQLExportResult LogicalSecureView::ToSQL(
   auto source_alias = export_context.NextRelationAlias();
   auto table = std::make_unique<BaseTableRef>(view.source_name);
   table->alias = source_alias;
-  for (idx_t i = 0; i < view.source_types.size(); i++) {
-    table->column_name_alias.push_back(
-      LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
+  table->column_name_alias =
+    LogicalPlanSQLExportHelpers::FieldIdentifiers(view.source_types.size());
   if (view.has_at_clause) {
     table->at_clause = std::make_unique<AtClause>(
       view.at_unit, ConstantExpression::FromValue(view.at_value));
@@ -299,15 +255,6 @@ LogicalPlanVerificationResult<LogicalPlanSQLExportRelation> LogicalGet::ToSQL(
   LogicalPlanSQLExportContext& context,
   const LogicalPlanVerificationPath& path) {
   return ExportSQLSource(context, path);
-}
-
-LogicalPlanVerificationResult<LogicalPlanSQLExportRelation>
-LogicalExtensionOperator::ToSQL(LogicalPlanSQLExportContext& context,
-                                const LogicalPlanVerificationPath& path) {
-  return LogicalPlanSQLExportResult::Failure({ExtensionIssue(
-    LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION, path,
-    GetExtensionName(),
-    "The extension operator does not implement SQL reconstruction")});
 }
 
 }  // namespace duckdb

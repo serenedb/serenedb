@@ -150,7 +150,7 @@ SELECT t::TIMETZ FROM temporal_casts_times;
 db error: ERROR: Time zone offset 18:00:00 is out of range, expected a value between -15:59:59 and +15:59:59 when casting from source column t
 
 
-statement error (22P02)
+statement error (22009)
 SELECT TIME '10:00'::TIMETZ;
 
 

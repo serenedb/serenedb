@@ -1,0 +1,76 @@
+# The query in the argument of a macro is planned once, whatever stands in it.
+
+statement ok
+CREATE MACRO maq_dbl(x) AS x + x
+
+statement ok
+CREATE FUNCTION maq_fun(x BIGINT) RETURNS BIGINT LANGUAGE SQL AS 'SELECT x + x'
+
+statement ok
+CREATE MACRO maq_same(x) AS x = x
+
+statement ok
+CREATE TABLE maq_t(a INTEGER)
+
+statement ok
+INSERT INTO maq_t VALUES (1), (2)
+
+query
+SELECT maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl((SELECT count(*) FROM (SELECT * FROM maq_t) q))))))))))))))))) AS star
+----
+star
+131072
+
+query
+SELECT maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl((SELECT max(i) FROM (VALUES (1), (3)) s(i)))))))))))))))))) AS rows
+----
+rows
+196608
+
+query
+SELECT maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl((SELECT sum(g) FROM generate_series(1, 3) g))))))))))))))))) AS series
+----
+series
+393216
+
+query
+SELECT maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl((SELECT sum(COLUMNS(*)) FROM maq_t))))))))))))))))) AS columns
+----
+columns
+196608
+
+query
+SELECT maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl((SELECT count(q) FROM maq_t q))))))))))))))))) AS row_of_a_table
+----
+row_of_a_table
+131072
+
+query
+SELECT maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun((SELECT count(*) FROM (SELECT * FROM maq_t) q))))))))))))))))) AS star, maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun((SELECT max(i) FROM (VALUES (1), (3)) s(i)))))))))))))))))) AS rows, maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun(maq_fun((SELECT sum(g)::BIGINT FROM generate_series(1, 3) g))))))))))))))))) AS series
+----
+star	rows	series
+131072	196608	393216
+
+statement ok
+CREATE VIEW maq_view AS SELECT maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl(maq_dbl((SELECT max(i) FROM range(3) s(i)))))))))))))))))) AS r
+
+query
+SELECT r FROM maq_view
+----
+r
+131072
+
+# The query runs once.
+
+query
+SELECT maq_same((SELECT random() FROM (SELECT * FROM maq_t) q LIMIT 1)) AS star, maq_same((SELECT random() FROM generate_series(1, 1))) AS series
+----
+star	series
+t	t
+
+query
+SELECT a, maq_dbl(maq_dbl((SELECT count(*) + t.a FROM (SELECT * FROM maq_t u WHERE u.a <= t.a) q))) AS r FROM maq_t t ORDER BY a
+----
+a	r
+1	8
+2	16

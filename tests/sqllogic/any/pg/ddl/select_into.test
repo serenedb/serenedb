@@ -31,6 +31,53 @@ statement count 1
 WITH c AS (INSERT INTO si_rows VALUES (3) RETURNING x) SELECT x INTO si_made_written FROM c;
 
 
+statement count 2
+SELECT x INTO TABLE si_made_table FROM si_rows WHERE x < 3;
+
+
+statement count 3
+SELECT x INTO TEMP TABLE si_made_temp_table FROM si_rows;
+
+
+statement count 3
+SELECT x INTO TEMP si_made_temp FROM si_rows;
+
+
+statement count 1
+WITH c AS (SELECT 5 AS x) SELECT x INTO TEMPORARY si_made_temporary FROM c;
+
+
+statement count 2
+SELECT x INTO LOCAL TEMPORARY TABLE si_made_local FROM si_rows EXCEPT SELECT 1;
+
+
+query
+SELECT 'local' AS made, array_agg(x ORDER BY x) AS rows FROM si_made_local
+UNION ALL SELECT 'table', array_agg(x ORDER BY x) FROM si_made_table
+UNION ALL SELECT 'temp', array_agg(x ORDER BY x) FROM si_made_temp
+UNION ALL SELECT 'temporary', array_agg(x ORDER BY x) FROM si_made_temporary
+UNION ALL SELECT 'with table', array_agg(x ORDER BY x) FROM si_made_temp_table
+ORDER BY made;
+----
+made	rows
+local	{2,3}
+table	{1,2}
+temp	{1,2,3}
+temporary	{5}
+with table	{1,2,3}
+
+
+query
+SELECT relname, relpersistence FROM pg_class WHERE relname IN ('si_made_table', 'si_made_temp_table', 'si_made_temp', 'si_made_temporary', 'si_made_local') ORDER BY relname;
+----
+relname	relpersistence
+si_made_local	t
+si_made_table	p
+si_made_temp	t
+si_made_temp_table	t
+si_made_temporary	t
+
+
 query
 SELECT 'plain' AS made, array_agg(x ORDER BY x) AS rows FROM si_made_plain
 UNION ALL SELECT 'with', array_agg(y ORDER BY y) FROM si_made_with
@@ -153,9 +200,14 @@ SELECT relname FROM pg_class WHERE relname LIKE 'si\_%' ORDER BY relname;
 ----
 relname
 si_made_analyzed
+si_made_local
 si_made_parens
 si_made_parens_union
 si_made_plain
+si_made_table
+si_made_temp
+si_made_temp_table
+si_made_temporary
 si_made_union
 si_made_with
 si_made_written
@@ -163,4 +215,4 @@ si_rows
 
 
 statement ok
-DROP TABLE si_rows, si_made_analyzed, si_made_parens, si_made_parens_union, si_made_plain, si_made_union, si_made_with, si_made_written;
+DROP TABLE si_rows, si_made_analyzed, si_made_local, si_made_parens, si_made_parens_union, si_made_plain, si_made_table, si_made_temp, si_made_temp_table, si_made_temporary, si_made_union, si_made_with, si_made_written;

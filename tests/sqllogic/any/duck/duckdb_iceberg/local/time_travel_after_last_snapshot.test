@@ -35,6 +35,6 @@ SELECT count(*) FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persist
 
 # Only a timestamp beyond the current time is rejected.
 statement error
-SELECT count(*) FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg', ALLOW_MOVED_PATHS=TRUE, snapshot_from_timestamp => TIMESTAMP '2027-01-01 00:00:00');
+SELECT count(*) FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg', ALLOW_MOVED_PATHS=TRUE, snapshot_from_timestamp => TIMESTAMP '2999-01-01 00:00:00');
 ----
-<REGEX>:.*Can not time travel to '2027-01-01 00:00:00', it lies in the future.*
+<REGEX>:.*Can not time travel to '2999-01-01 00:00:00', it lies in the future.*

@@ -71,9 +71,8 @@ DistinctAggregateState::DistinctAggregateState(
     if (!aggregate.IsDistinct()) {
       continue;
     }
-    D_ASSERT(data.info.table_map.count(i));
-    idx_t table_idx = data.info.table_map.at(i);
-    if (data.radix_tables[table_idx] == nullptr) {
+    idx_t table_idx = data.info.table_map[i].GetIndex();
+    if (!data.radix_tables[table_idx]) {
       //! This table is unused because the aggregate shares its data with
       //! another
       continue;
@@ -84,23 +83,13 @@ DistinctAggregateState::DistinctAggregateState(
     radix_states[table_idx] = radix_table.GetGlobalSinkState(client, input);
 
     // Fill the chunk_types (group_by + children)
-    std::vector<LogicalType> chunk_types;
-    for (auto& group_type :
-         data.grouped_aggregate_data[table_idx]->group_types) {
-      chunk_types.push_back(group_type);
-    }
+    auto chunk_types = data.grouped_aggregate_data[table_idx]->group_types;
 
     // This is used in Finalize to get the data from the radix table
     distinct_output_chunks[table_idx] = std::make_unique<DataChunk>();
     distinct_output_chunks[table_idx]->Initialize(client, chunk_types);
   }
 }
-
-//! Persistent + shared (read-only) data for the distinct aggregates
-DistinctAggregateData::DistinctAggregateData(
-  const DistinctAggregateCollectionInfo& info,
-  TupleDataValidityType distinct_validity)
-  : DistinctAggregateData(info, {}, nullptr, distinct_validity) {}
 
 DistinctAggregateData::DistinctAggregateData(
   const DistinctAggregateCollectionInfo& info, const GroupingSet& groups,
@@ -114,9 +103,8 @@ DistinctAggregateData::DistinctAggregateData(
   for (auto& i : info.indices) {
     auto& aggregate = downCast<BoundAggregateExpression>(*info.aggregates[i]);
 
-    D_ASSERT(info.table_map.count(i));
-    idx_t table_idx = info.table_map.at(i);
-    if (radix_tables[table_idx] != nullptr) {
+    idx_t table_idx = info.table_map[i].GetIndex();
+    if (radix_tables[table_idx]) {
       //! This aggregate shares a table with another aggregate, and the table is
       //! already initialized
       continue;
@@ -183,6 +171,7 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
   std::vector<aggr_ref_t> table_inputs;
 
   D_ASSERT(table_map.empty());
+  table_map.resize(aggregates.size());
   for (auto& agg_idx : indices) {
     D_ASSERT(agg_idx < aggregates.size());
     auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[agg_idx]);
@@ -200,16 +189,10 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
     table_map[agg_idx] = table_inputs.size();
     table_inputs.push_back(std::ref(aggregate));
   }
-  //! Every distinct aggregate needs to be assigned an index
-  D_ASSERT(table_map.size() == indices.size());
   //! There can not be more tables than there are distinct aggregates
   D_ASSERT(table_inputs.size() <= indices.size());
 
   return table_inputs.size();
-}
-
-const std::vector<idx_t>& DistinctAggregateCollectionInfo::Indices() const {
-  return this->indices;
 }
 
 static std::vector<idx_t> GetDistinctIndices(
@@ -237,7 +220,7 @@ DistinctAggregateCollectionInfo::Create(
 }
 
 bool DistinctAggregateData::IsDistinct(idx_t index) const {
-  bool is_distinct = !radix_tables.empty() && info.table_map.count(index);
+  bool is_distinct = !radix_tables.empty() && info.table_map[index].IsValid();
 #ifdef DEBUG
   //! Make sure that if it is distinct, it's also in the indices
   //! And if it's not distinct, that it's also not in the indices

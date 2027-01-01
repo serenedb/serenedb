@@ -10,12 +10,16 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 
 #include "iresearch/runtime/client_config.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -35,6 +39,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -43,14 +48,23 @@
 #include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/expression/unnest.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/planner/expression_binder/lateral.hpp"
 #include "server/planner/expression_nullability.hpp"
+#include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/dependent_join.hpp"
 #include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/join.hpp"
 #include "server/planner/operator/join_side.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/type.hpp"
+#include "server/planner/operator/unnest.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/operator/window.hpp"
 #include "server/planner/subquery/flatten_dependent_join.hpp"
@@ -67,11 +81,11 @@ static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
       expr.GetChildTargets().size() != 1) {
     return false;
   }
-  auto cmp_type = expr.ComparisonType();
-  return cmp_type == ExpressionType::COMPARE_GREATERTHAN ||
-         cmp_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||
-         cmp_type == ExpressionType::COMPARE_LESSTHAN ||
-         cmp_type == ExpressionType::COMPARE_LESSTHANOREQUALTO;
+  if (!expr.IsCorrelated() &&
+      expr.GetChildTargets()[0].id() == LogicalTypeId::UNION) {
+    return false;
+  }
+  return IsOrderingComparison(expr.ComparisonType());
 }
 
 static std::unique_ptr<Expression> PlanExtremumRewrite(
@@ -182,10 +196,7 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(
   // 2. WHEN X IS NULL THEN NULL
   std::unique_ptr<Expression> x_is_null =
     std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
-                                              LogicalType::BOOLEAN);
-  downCast<BoundOperatorExpression>(*x_is_null)
-    .GetChildrenMutable()
-    .push_back(x_expr.Copy());
+                                              x_expr.Copy());
   current_else = std::make_unique<BoundCaseExpression>(
     std::move(x_is_null), null_val->Copy(), std::move(current_else));
 
@@ -201,10 +212,7 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(
   // 0. WHEN count_star IS NULL THEN FALSE (for correlated empty groups)
   std::unique_ptr<Expression> count_star_is_null =
     std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
-                                              LogicalType::BOOLEAN);
-  downCast<BoundOperatorExpression>(*count_star_is_null)
-    .GetChildrenMutable()
-    .push_back(count_star_ref->Copy());
+                                              count_star_ref->Copy());
   current_else = std::make_unique<BoundCaseExpression>(
     std::move(count_star_is_null), false_val->Copy(), std::move(current_else));
 
@@ -246,8 +254,8 @@ static std::unique_ptr<Expression> CheckSingleRow(
           "return a single row.")));
   auto error =
     BindBuiltinScalarFunction(context, ErrorFun::Name, std::move(message));
-  ErrorFun::SetSubtype(downCast<BoundFunctionExpression>(*error),
-                       "CARDINALITY_VIOLATION");
+  ErrorFun::SetErrcode(downCast<BoundFunctionExpression>(*error),
+                       ERRCODE_CARDINALITY_VIOLATION);
   error->SetReturnType(value->GetReturnType());
   return std::make_unique<BoundCaseExpression>(
     std::move(several_rows), std::move(error), std::move(value));
@@ -263,6 +271,40 @@ static void ForgetVolatileValues(LogicalOperator& plan) {
         std::make_unique<BoundConstantExpression>(Value(expr->GetReturnType()));
     }
   }
+}
+
+static bool HasRowsIfItsChildHas(const LogicalOperator& op) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_PROJECTION:
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+      return true;
+    case LogicalOperatorType::LOGICAL_LIMIT: {
+      const auto& limit = downCast<LogicalLimit>(op);
+      return limit.offset_val.Type() == LimitNodeType::UNSET &&
+             limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
+             limit.limit_val.GetConstantValue() > 0;
+    }
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+      const auto& aggregate = downCast<LogicalAggregate>(op);
+      return !aggregate.groups.empty() && aggregate.grouping_sets.size() <= 1 &&
+             (aggregate.expressions.empty() || aggregate.removes_duplicates);
+    }
+    default:
+      return false;
+  }
+}
+
+static void KeepOnlyRows(std::unique_ptr<LogicalOperator>& plan) {
+  auto* rows = &plan;
+  while (HasRowsIfItsChildHas(**rows)) {
+    const auto type = (*rows)->type;
+    rows = &(*rows)->children[0];
+    if (type != LogicalOperatorType::LOGICAL_PROJECTION) {
+      plan = std::move(*rows);
+      rows = &plan;
+    }
+  }
+  ForgetVolatileValues(*plan);
 }
 
 static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
@@ -511,20 +553,6 @@ static std::unique_ptr<LogicalDependentJoin> CreateDependentJoin(
   return dependent_join;
 }
 
-static bool CanDeduplicate(const LogicalType& type) {
-  if (type.InternalType() == PhysicalType::LIST) {
-    return false;
-  }
-  if (type.InternalType() == PhysicalType::STRUCT) {
-    for (auto& entry : StructType::GetChildTypes(type)) {
-      if (!CanDeduplicate(entry.second)) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
 static bool DeduplicateCorrelatedColumns(Binder& binder,
                                          CorrelatedColumns& correlated_columns,
                                          bool dependent_plan_is_volatile) {
@@ -532,7 +560,7 @@ static bool DeduplicateCorrelatedColumns(Binder& binder,
       (!Settings::Get<EnableOptimizerSetting>(binder.context) ||
        absl::c_all_of(correlated_columns,
                       [](const CorrelatedColumnInfo& column) {
-                        return CanDeduplicate(column.type);
+                        return !TypeVisitor::HoldsLists(column.type);
                       }))) {
     return true;
   }
@@ -657,11 +685,10 @@ PulledUpValue PullUpValue(ClientContext& context,
         colref.DepthMutable()--;
         return;
       }
-      auto entry = projected_columns.find(colref.Binding());
-      if (entry == projected_columns.end()) {
-        entry =
-          projected_columns.emplace(colref.Binding(), project(colref.Copy()))
-            .first;
+      const auto [entry, is_new] =
+        projected_columns.try_emplace(colref.Binding());
+      if (is_new) {
+        entry->second = project(colref.Copy());
       }
       colref.BindingMutable() = entry->second;
     });
@@ -799,8 +826,11 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
         // PhysicalHashJoin::InitializeHashTable this contains code that is
         // hard-coded for a single comparison this needs to be generalized to
         // get this to work
-        throw NotImplementedException(
-          "Correlated IN/ANY/ALL with multiple columns not yet supported");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG(
+            "Correlated IN/ANY/ALL with multiple columns not yet supported"),
+          CURSOR_POS(expr));
       }
 
       auto plan_columns = plan->GetColumnBindings();
@@ -839,21 +869,17 @@ static JoinSide GetCurrentJoinSide(LogicalJoin& join, const Expression& expr) {
   return JoinSide::GetCurrentJoinSide(expr, left_bindings, right_bindings);
 }
 
-static std::unique_ptr<LogicalOperator>& GetJoinSideRoot(
-  LogicalJoin& join, JoinSide side, JoinSide uncorrelated_side) {
-  if (side == JoinSide::NONE) {
-    side = uncorrelated_side;
-  }
+static std::unique_ptr<LogicalOperator>& GetJoinSideRoot(LogicalJoin& join,
+                                                         JoinSide side) {
   if (side == JoinSide::LEFT) {
     return join.children[0];
   }
   if (side == JoinSide::RIGHT) {
     return join.children[1];
   }
-  throw NotImplementedException(
-    "Correlated subquery in a non-inner join condition cannot reference both "
-    "sides of "
-    "the join");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Correlated subquery in a non-inner join condition "
+                          "cannot reference both sides of the join"));
 }
 
 namespace {
@@ -861,7 +887,7 @@ namespace {
 class OutputValidation {
  public:
   explicit OutputValidation([[maybe_unused]] LogicalOperator& op) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     old_output = op.GetColumnBindings();
 #endif
   }
@@ -869,7 +895,7 @@ class OutputValidation {
   void Validate(
     [[maybe_unused]] LogicalOperator& op,
     [[maybe_unused]] const BindingReplacementGraph& replacements) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     ColumnBindingRewrite::ValidateOutput(old_output, op.GetColumnBindings(),
                                          replacements);
 #endif
@@ -898,16 +924,14 @@ bool PlanSubqueryConjunctsSeparately(LogicalFilter& filter,
       continue;
     }
     plan_expression(expr, child);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     const auto planned_bindings = child->GetColumnBindings();
     D_ASSERT(planned_bindings.size() >= input_bindings.size());
     D_ASSERT(std::ranges::starts_with(planned_bindings, input_bindings));
 #endif
     auto conjunct_filter = std::make_unique<LogicalFilter>();
-    conjunct_filter->projection_map.reserve(input_bindings.size());
-    for (idx_t i = 0; i < input_bindings.size(); i++) {
-      conjunct_filter->projection_map.emplace_back(i);
-    }
+    conjunct_filter->projection_map =
+      irs::Indexes<ProjectionIndex>(input_bindings.size());
     conjunct_filter->expressions.push_back(std::move(expr));
     conjunct_filter->children.push_back(std::move(child));
     child = std::move(conjunct_filter);
@@ -943,18 +967,21 @@ void RecursiveDependentJoinPlanner::PlanJoinSubqueries(
   if (!expr) {
     return;
   }
+  const bool is_subquery =
+    expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY;
+  auto side =
+    is_subquery ? GetCurrentJoinSide(join, *expr) : JoinSide{JoinSide::NONE};
+  if (side == JoinSide::NONE) {
+    side = uncorrelated_side;
+  }
   ExpressionIterator::EnumerateChildren(
     *expr, [&](std::unique_ptr<Expression>& child) {
-      PlanJoinSubqueries(join, child, uncorrelated_side);
+      PlanJoinSubqueries(join, child, side);
     });
-  if (expr->GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY) {
-    return;
+  if (is_subquery) {
+    auto& subquery = downCast<BoundSubqueryExpression>(*expr);
+    expr = binder.PlanSubquery(subquery, GetJoinSideRoot(join, side));
   }
-
-  auto side = GetCurrentJoinSide(join, *expr);
-  auto& root = GetJoinSideRoot(join, side, uncorrelated_side);
-  auto& subquery = downCast<BoundSubqueryExpression>(*expr);
-  expr = binder.PlanSubquery(subquery, root);
 }
 
 void RecursiveDependentJoinPlanner::PlanJoinExpressions(LogicalOperator& op) {
@@ -986,47 +1013,29 @@ void RecursiveDependentJoinPlanner::PlanJoinExpressions(LogicalOperator& op) {
   }
 }
 
-static bool OperandIsCorrelated(const Expression& expr) {
-  bool correlated = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expr, [&](const BoundColumnRefExpression& colref) {
-      correlated |= colref.Depth() > 0;
-    });
-  return correlated;
-}
-
 static bool HasCorrelatedOperand(const LogicalOperator& op) {
   if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
       op.type != LogicalOperatorType::LOGICAL_ASOF_JOIN) {
     return false;
   }
-  return absl::c_any_of(downCast<LogicalComparisonJoin>(op).conditions,
-                        [](const JoinCondition& condition) {
-                          return condition.IsComparison() &&
-                                 (OperandIsCorrelated(condition.GetLHS()) ||
-                                  OperandIsCorrelated(condition.GetRHS()));
-                        });
+  return absl::c_any_of(
+    downCast<LogicalComparisonJoin>(op).conditions,
+    [](const JoinCondition& condition) {
+      return condition.IsComparison() &&
+             (ExpressionIterator::IsCorrelated(condition.GetLHS()) ||
+              ExpressionIterator::IsCorrelated(condition.GetRHS()));
+    });
 }
 
-static bool JoinSideContributesOutput(JoinType join_type, idx_t side) {
-  if (side == 0) {
-    return join_type != JoinType::RIGHT_SEMI &&
-           join_type != JoinType::RIGHT_ANTI;
-  }
-  return join_type != JoinType::SEMI && join_type != JoinType::ANTI &&
-         join_type != JoinType::MARK;
-}
-
-static void CollectDummyScanBindings(LogicalOperator& op,
+static void CollectDummyScanBindings(LogicalOperator& plan,
                                      column_binding_set_t& bindings) {
-  if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
-    for (auto& binding : op.GetColumnBindings()) {
-      bindings.insert(binding);
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
+      for (auto& binding : op.GetColumnBindings()) {
+        bindings.insert(binding);
+      }
     }
-  }
-  for (auto& child : op.children) {
-    CollectDummyScanBindings(*child, bindings);
-  }
+  });
 }
 
 BindingReplacementGraph
@@ -1052,8 +1061,8 @@ RecursiveDependentJoinPlanner::NormalizeJoinConditionOperands(
         continue;
       }
       auto& operand = side == 0 ? cond.LeftReference() : cond.RightReference();
-      if (OperandIsCorrelated(*operand)) {
-        operands.push_back(&operand);
+      if (ExpressionIterator::IsCorrelated(*operand)) {
+        operands.emplace_back(&operand);
       }
     }
     if (operands.empty()) {
@@ -1098,10 +1107,8 @@ RecursiveDependentJoinPlanner::NormalizeJoinConditionOperands(
         };
       hoist(*operand_ptr);
     }
-    auto projection = std::make_unique<LogicalProjection>(
-      projection_index, std::move(expressions));
-    projection->children.push_back(std::move(child));
-    child = std::move(projection);
+    child = std::make_unique<LogicalProjection>(
+      projection_index, std::move(expressions), std::move(child));
 
     // rewrite the join's remaining references to the child's columns
     CorrelatedColumnBindingReplacer replacer;
@@ -1115,14 +1122,11 @@ RecursiveDependentJoinPlanner::NormalizeJoinConditionOperands(
 
     // the hoisted columns are internal to the condition and must not join the
     // output
-    if (JoinSideContributesOutput(join.join_type, side)) {
+    if (OutputsSide(join.join_type, side)) {
       auto& projection_map =
         side == 0 ? join.left_projection_map : join.right_projection_map;
       if (projection_map.empty()) {
-        projection_map.reserve(child_bindings.size());
-        for (idx_t i = 0; i < child_bindings.size(); i++) {
-          projection_map.emplace_back(i);
-        }
+        projection_map = irs::Indexes<ProjectionIndex>(child_bindings.size());
       }
     }
   }
@@ -1171,11 +1175,9 @@ static bool ReadsOnlyLateralInput(
     default:
       break;
   }
-  bool result = true;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    result = result && ReadsOnlyLateralInput(child, left_columns);
+  return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
+    return ReadsOnlyLateralInput(child, left_columns);
   });
-  return result;
 }
 
 //! Replaces the references of the given depth to the columns of the left side
@@ -1430,7 +1432,8 @@ void RecursiveDependentJoinPlanner::PlanChildren(
       [&](std::unique_ptr<LogicalOperator>& child,
           BindingReplacementGraph& child_replacements) {
         child_replacements = PlanOperator(child);
-        replacements.Merge(child_replacements);
+        replacements.Merge(
+          child_replacements.ScopedToBoundary(child->GetColumnBindings()));
       });
   }
   throwing_conditions = std::move(conditions_above);
@@ -1486,12 +1489,8 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
 }
 
 static bool OwnExpressionsHaveSubqueries(LogicalOperator& op) {
-  bool result = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](std::unique_ptr<Expression>* expr) {
-      result = result || (*expr)->HasSubquery();
-    });
-  return result;
+  return LogicalOperatorVisitor::AnyExpression(
+    op, [](const Expression& expr) { return expr.HasSubquery(); });
 }
 
 static bool OperatorNeedsPlanning(LogicalOperator& op) {
@@ -1500,7 +1499,7 @@ static bool OperatorNeedsPlanning(LogicalOperator& op) {
          HasCorrelatedOperand(op);
 }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 static bool SubtreeNeedsPlanning(LogicalOperator& op) {
   StackDepth::Check();
   return OperatorNeedsPlanning(op) ||
@@ -1513,28 +1512,27 @@ static bool SubtreeNeedsPlanning(LogicalOperator& op) {
 
 bool RecursiveDependentJoinPlanner::NeedsPlanning(LogicalOperator& op) {
   StackDepth::Check();
-  auto entry = needs_planning.find(op);
-  if (entry != needs_planning.end()) {
-    D_ASSERT_V(entry->second || !SubtreeNeedsPlanning(op));
-    return entry->second;
+  const auto [entry, is_new] = needs_planning.try_emplace(op);
+  auto& result = entry->second;
+  if (!is_new) {
+    D_ASSERT_V(result || !SubtreeNeedsPlanning(op));
+    return result;
   }
-  bool result = OperatorNeedsPlanning(op);
-  for (auto& child : op.children) {
-    result = result || NeedsPlanning(*child);
-  }
-  needs_planning.emplace(op, result);
+  result = OperatorNeedsPlanning(op) ||
+           absl::c_any_of(op.children,
+                          [&](const std::unique_ptr<LogicalOperator>& child) {
+                            return NeedsPlanning(*child);
+                          });
   return result;
 }
 
-void RecursiveDependentJoinPlanner::RegisterCTEs(LogicalOperator& op) {
-  StackDepth::Check();
-  if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE ||
-      op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    binder.recursive_ctes[downCast<LogicalCTE>(op).table_index] = &op;
-  }
-  for (auto& child : op.children) {
-    RegisterCTEs(*child);
-  }
+void RecursiveDependentJoinPlanner::RegisterCTEs(LogicalOperator& plan) {
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE ||
+        op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+      binder.recursive_ctes[downCast<LogicalCTE>(op).table_index] = &op;
+    }
+  });
 }
 
 BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(
@@ -1547,8 +1545,9 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(
   if (TryRewritePairDependentJoinCondition(binder, op_ptr, pair_replacements)) {
     needs_planning.clear();
     operator_replacements.Merge(pair_replacements);
-    auto recursive_replacements = PlanOperator(op_ptr);
-    operator_replacements.Merge(recursive_replacements);
+    const auto recursive_replacements = PlanOperator(op_ptr);
+    operator_replacements.Merge(
+      recursive_replacements.ScopedToBoundary(op_ptr->GetColumnBindings()));
     output_validation.Validate(*op_ptr, operator_replacements);
     return operator_replacements;
   }
@@ -1567,24 +1566,9 @@ void RecursiveDependentJoinPlanner::Plan(Binder& binder,
   planner.PlanOperator(op);
 }
 
-std::unique_ptr<Expression> RecursiveDependentJoinPlanner::VisitReplace(
-  BoundSubqueryExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
-  return binder.PlanSubquery(expr, root);
-}
-
 static bool ModifiesData(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_INSERT:
-    case LogicalOperatorType::LOGICAL_UPDATE:
-    case LogicalOperatorType::LOGICAL_DELETE:
-    case LogicalOperatorType::LOGICAL_MERGE_INTO:
-      return true;
-    default:
-      return absl::c_any_of(op.children,
-                            [](const std::unique_ptr<LogicalOperator>& child) {
-                              return ModifiesData(*child);
-                            });
-  }
+  return LogicalOperatorVisitor::AnyOperator(
+    op, [](const LogicalOperator& op) { return op.IsDML(); });
 }
 
 std::unique_ptr<Expression> Binder::PlanSubquery(
@@ -1597,13 +1581,13 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
   // now we actually flatten the subquery
   auto plan = std::move(subquery_root);
   if (expr.GetSubqueryType() == SubqueryType::EXISTS) {
-    ForgetVolatileValues(*plan);
+    KeepOnlyRows(plan);
   }
   const bool is_once = !expr.IsCorrelated() && root->ReturnsOneRow();
   if (ModifiesData(*plan) && !is_once) {
-    throw BinderException(
-      "A function whose body modifies data cannot be called for each row of a "
-      "query");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("A function whose body modifies data cannot be "
+                            "called for each row of a query"));
   }
 
   std::unique_ptr<Expression> result_expression;
@@ -1618,23 +1602,141 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
   return result_expression;
 }
 
-void Binder::PlanSubqueries(std::unique_ptr<Expression>& expr_ptr,
-                            std::unique_ptr<LogicalOperator>& root) {
-  if (!expr_ptr) {
-    return;
-  }
-  auto& expr = *expr_ptr;
-  // first visit the children of the node, if any
-  ExpressionIterator::EnumerateChildren(
-    expr,
-    [&](std::unique_ptr<Expression>& expr) { PlanSubqueries(expr, root); });
+namespace {
 
-  // check if this is a subquery node
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-    auto& subquery = downCast<BoundSubqueryExpression>(expr);
-    // subquery node! plan it
-    expr_ptr = PlanSubquery(subquery, root);
+struct EarlierAnswer {
+  const Expression* expression;
+  ExpressionType comparison;
+  std::optional<bool> value;
+
+  std::unique_ptr<Expression> Test() const {
+    return BoundComparisonExpression::Create(
+      comparison, expression->Copy(),
+      std::make_unique<BoundConstantExpression>(
+        value ? Value::BOOLEAN(*value) : Value{expression->GetReturnType()}));
   }
+};
+
+}  // namespace
+
+class SubqueryPlanner final {
+ public:
+  SubqueryPlanner(Binder& binder, std::unique_ptr<LogicalOperator>& root)
+    : _binder{binder}, _root{root} {}
+
+  void Plan(std::unique_ptr<Expression>& expr) {
+    using enum ExpressionType;
+    switch (expr->GetExpressionType()) {
+      case CONJUNCTION_AND:
+        PlanInTurn(
+          downCast<BoundConjunctionExpression>(*expr).GetChildrenMutable(),
+          COMPARE_DISTINCT_FROM, false);
+        return;
+      case CONJUNCTION_OR:
+        PlanInTurn(
+          downCast<BoundConjunctionExpression>(*expr).GetChildrenMutable(),
+          COMPARE_DISTINCT_FROM, true);
+        return;
+      case OPERATOR_COALESCE:
+        PlanInTurn(
+          downCast<BoundOperatorExpression>(*expr).GetChildrenMutable(),
+          COMPARE_NOT_DISTINCT_FROM, std::nullopt);
+        return;
+      case CASE_EXPR:
+        PlanCase(downCast<BoundCaseExpression>(*expr));
+        return;
+      default:
+        ExpressionIterator::EnumerateChildren(
+          *expr, [&](std::unique_ptr<Expression>& child) { Plan(child); });
+    }
+    if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
+      auto& subquery = downCast<BoundSubqueryExpression>(*expr);
+      GuardOperands(subquery);
+      expr = _binder.PlanSubquery(subquery, _root);
+    }
+  }
+
+ private:
+  void PlanInTurn(std::vector<std::unique_ptr<Expression>>& children,
+                  ExpressionType comparison, std::optional<bool> value) {
+    const auto outer = _answers.size();
+    for (auto& child : children) {
+      Plan(child);
+      _answers.push_back({child.get(), comparison, value});
+    }
+    _answers.resize(outer);
+  }
+
+  void PlanCase(BoundCaseExpression& expr) {
+    const auto outer = _answers.size();
+    for (auto& check : expr.CaseChecksMutable()) {
+      Plan(check.when_expr);
+      _answers.push_back({check.when_expr.get(),
+                          ExpressionType::COMPARE_NOT_DISTINCT_FROM, true});
+      Plan(check.then_expr);
+      _answers.back().comparison = ExpressionType::COMPARE_DISTINCT_FROM;
+    }
+    Plan(expr.ElseMutable());
+    _answers.resize(outer);
+  }
+
+  void GuardOperands(BoundSubqueryExpression& subquery) const {
+    if (_answers.empty()) {
+      return;
+    }
+    for (auto& operand : subquery.GetChildrenMutable()) {
+      if (!operand->IsObservable()) {
+        continue;
+      }
+      auto needed = std::make_unique<BoundConjunctionExpression>(
+        ExpressionType::CONJUNCTION_AND);
+      for (const auto& answer : _answers) {
+        if (!answer.expression->IsVolatile()) {
+          needed->GetChildrenMutable().push_back(answer.Test());
+        }
+      }
+      if (needed->GetChildren().empty()) {
+        return;
+      }
+      auto unknown = std::make_unique<BoundConstantExpression>(
+        Value{operand->GetReturnType()});
+      operand = std::make_unique<BoundCaseExpression>(
+        std::move(needed), std::move(operand), std::move(unknown));
+    }
+  }
+
+  Binder& _binder;
+  std::unique_ptr<LogicalOperator>& _root;
+  absl::InlinedVector<EarlierAnswer, 8> _answers;
+};
+
+void Binder::PlanSubqueries(std::unique_ptr<Expression>& expr,
+                            std::unique_ptr<LogicalOperator>& root) {
+  if (expr) {
+    SubqueryPlanner{*this, root}.Plan(expr);
+  }
+}
+
+static std::unique_ptr<Expression> PushSubqueryConjuncts(
+  LogicalOperator& left, std::unique_ptr<LogicalOperator>& right,
+  CorrelatedColumns& correlated, std::unique_ptr<Expression> condition) {
+  auto filter = std::make_unique<LogicalFilter>(std::move(condition));
+  auto& conjuncts = filter->expressions;
+  const auto rest = absl::c_stable_partition(
+    conjuncts, [](const auto& conjunct) { return conjunct->HasSubquery(); });
+  std::vector<std::unique_ptr<Expression>> remaining{
+    std::make_move_iterator(rest), std::make_move_iterator(conjuncts.end())};
+  conjuncts.erase(rest, conjuncts.end());
+  filter->AddChild(std::move(right));
+
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  LogicalJoin::GetTableReferences(left, left_bindings);
+  LateralBinder::ExtendLateralScope(*filter, left_bindings, correlated);
+  right = std::move(filter);
+  return remaining.empty()
+           ? nullptr
+           : BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                                std::move(remaining));
 }
 
 std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(
@@ -1643,16 +1745,14 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(
   std::unique_ptr<Expression> condition) {
   // scan the right operator for correlated columns
   // correlated LATERAL JOIN
-  if (condition) {
-    if (condition->HasSubquery()) {
-      throw BinderException(
-        *condition, "Subqueries are not supported in LATERAL join conditions");
-    }
+  if (condition && condition->HasSubquery()) {
+    condition =
+      PushSubqueryConjuncts(*left, right, correlated, std::move(condition));
   }
   if (ModifiesData(*right)) {
-    throw BinderException(
-      "A function whose body modifies data cannot be called for each row of a "
-      "query");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("A function whose body modifies data cannot be "
+                            "called for each row of a query"));
   }
 
   auto deduplicate =

@@ -26,13 +26,14 @@
 
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/utils/sort/ordered_bytes.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
-#include "server/execution/collection/key_type_axis.hpp"
 
 namespace duckdb {
 
@@ -43,14 +44,9 @@ enum class PrunedAmount : uint8_t {
   MINIMUM,
 };
 
-using ExtremeTypes =
-  KeyTypeAxis<PhysicalType::BOOL, PhysicalType::INT8, PhysicalType::INT16,
-              PhysicalType::INT32, PhysicalType::INT64, PhysicalType::UINT8,
-              PhysicalType::UINT16, PhysicalType::UINT32, PhysicalType::UINT64,
-              PhysicalType::FLOAT, PhysicalType::DOUBLE>;
+using ExtremeTypes = IntegerTypes::With<bool, float, double>;
 using SignedTypes =
-  KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32,
-              PhysicalType::INT64, PhysicalType::INT128>;
+  PhysicalTypeAxis<int8_t, int16_t, int32_t, int64_t, hugeint_t>;
 
 template<typename T>
 IRS_FORCE_INLINE int64_t PrunedKey(const T value) {
@@ -316,13 +312,13 @@ class RowBins {
   uint64_t Threshold() const;
   Loads MergedLoads(uint32_t maximum) const;
   template<typename BINS, bool POSITIONAL, typename AMOUNT>
-  void AddRows(typename BINS::Word words[], uint32_t bins_of_rows[],
+  void AddRows(BINS::Word words[], uint32_t bins_of_rows[],
                const data_ptr_t rows[], idx_t count, AMOUNT&& amount_of);
   template<typename BINS>
-  void AddRows(typename BINS::Word words[], optional_idx position,
+  void AddRows(BINS::Word words[], optional_idx position,
                const data_ptr_t rows[], idx_t count);
   template<typename BINS>
-  idx_t KeepRows(const typename BINS::Word words[], optional_idx position,
+  idx_t KeepRows(const BINS::Word words[], optional_idx position,
                  const data_ptr_t rows[], idx_t count, validity_t kept[],
                  validity_t dropped[]) const;
 

@@ -42,7 +42,6 @@ namespace duckdb {
 
 class Binder;
 class BoundAggregateFunction;
-class BufferManager;
 class ColumnDataCollection;
 class Deserializer;
 class FunctionExpression;
@@ -400,6 +399,8 @@ struct AggregateFunctionProperties : FunctionProperties {
   bool single_value_identity = false;
   bool is_holistic = false;
   bool sorts_to_finalize = false;
+  bool keeps_null_rows = false;
+  bool gathers_rows = true;
   AggregateConcatenation concatenation = AggregateConcatenation::NONE;
 };
 
@@ -436,6 +437,12 @@ class BaseAggregateFunction
   void SetSortsToFinalize(bool value) noexcept {
     properties.sorts_to_finalize = value;
   }
+  bool KeepsNullRows() const noexcept { return properties.keeps_null_rows; }
+  void SetKeepsNullRows(bool value) noexcept {
+    properties.keeps_null_rows = value;
+  }
+  bool GathersRows() const noexcept { return properties.gathers_rows; }
+  void SetGathersRows(bool value) noexcept { properties.gathers_rows = value; }
   AggregateConcatenation GetConcatenation() const noexcept {
     return properties.concatenation;
   }
@@ -618,21 +625,21 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
   template<
     typename State, typename Input, typename Result, typename Op,
     AggregateDestructorType Destructor = AggregateDestructorType::STANDARD>
-  static AggregateFunction UnaryAggregate(
-    const LogicalType& input_type, const LogicalType& return_type,
-    FunctionNullHandling null_handling =
-      FunctionNullHandling::DEFAULT_NULL_HANDLING) {
+  static AggregateFunction UnaryAggregate(const LogicalType& input_type,
+                                          const LogicalType& return_type,
+                                          const char* name = nullptr) {
     AggregateFunction result{{input_type},
                              return_type,
                              StateSize<State>,
                              StateInitialize<State, Op, Destructor>,
                              UnaryScatterUpdate<State, Input, Op>,
                              StateCombine<State, Op>,
-                             StateFinalize<State, Result, Op>,
-                             null_handling};
-    if constexpr (AggregateExecutor::HasClusteredLocalState<Op, State>::value ||
-                  AggregateExecutor::HasClusteredOperation<Op, Input,
-                                                           State>::value) {
+                             StateFinalize<State, Result, Op>};
+    if (name) {
+      result.GetSignature().GetParameter(0).SetName(name);
+    }
+    if constexpr (AggregateExecutor::HasClusteredLocalState<Op, State> ||
+                  AggregateExecutor::HasClusteredOperation<Op, Input, State>) {
       result.cluster_update = UnaryClusterUpdate<State, Input, Op>;
     }
     if constexpr (requires(State& state, AggregateInputData& data) {
@@ -682,11 +689,11 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
 
   template<typename State>
   AggregateFunction& SetPlainStateValue() {
-    static_assert(HasScalarStateLayoutValue<State>::value,
+    static_assert(HasScalarStateLayoutValue<State>,
                   "The layout of the state must hold a single plain value");
     static const auto kRead = AggregateStateValueRead::FromField(
       [] {
-        if constexpr (HasStructStateType<State>::value) {
+        if constexpr (HasStructStateType<State>) {
           return BuildStateField<typename State::STATE_TYPE>();
         } else {
           return BuildStateField<State>();
@@ -796,7 +803,10 @@ class BoundAggregateFunction : public BaseAggregateFunction,
  public:
   explicit BoundAggregateFunction(const AggregateFunction& function);
   explicit BoundAggregateFunction(
-    std::shared_ptr<const AggregateFunction> function);
+    std::shared_ptr<const AggregateFunction> function)
+    : BaseAggregateFunction{*function},
+      BoundSimpleFunction{*function},
+      _definition{std::move(function)} {}
 
   bool operator==(const BoundAggregateFunction& other) const;
 
@@ -826,8 +836,8 @@ class BoundAggregateFunction : public BaseAggregateFunction,
 
 template<typename State>
 void AggregateFunction::WireStructStateType(AggregateFunction& result) {
-  if constexpr (HasStructStateType<State>::value) {
-    using Source = typename State::STATE_TYPE;
+  if constexpr (HasStructStateType<State>) {
+    using Source = State::STATE_TYPE;
     result.SetStructStateExport([](AggregateLayoutInput& input) {
       const auto& bound = input.function;
       AggregateStateLayout layout;
@@ -839,7 +849,7 @@ void AggregateFunction::WireStructStateType(AggregateFunction& result) {
       AggregateStateField::PopulateListFunctions(layout.type, layout.field);
       return layout;
     });
-  } else if constexpr (HasPrimitiveLogicalType<State>::value) {
+  } else if constexpr (HasPrimitiveLogicalType<State>) {
     result.SetStructStateExport([](AggregateLayoutInput&) {
       return AggregateStateLayout(PrimitiveToLogicalType<State>(),
                                   AlignValue<idx_t>(sizeof(State)));
@@ -852,16 +862,16 @@ LogicalType AggregateFunction::BuildStateLogical(
   const BoundAggregateFunction& bound_function) {
   StateLayoutTypeInfo info{bound_function.GetReturnType(),
                            bound_function.GetArguments()};
-  if constexpr (IsStateListType<Source>::value) {
-    using Element = typename Source::SOURCE_TYPE;
-    if constexpr (IsStateTypeSource<Element>::value) {
+  if constexpr (IsStateListType<Source>) {
+    using Element = Source::SOURCE_TYPE;
+    if constexpr (IsStateTypeSource<Element>) {
       return ResolveStateSourceType<Element>(info);
     } else {
       return LogicalType::LIST(FieldToLogicalType<Element>(info));
     }
-  } else if constexpr (IsOptionalStateType<Source>::value) {
-    using Inner = typename Source::value_type;
-    if constexpr (IsStructStateType<Inner>::value) {
+  } else if constexpr (IsOptionalStateType<Source>) {
+    using Inner = Source::value_type;
+    if constexpr (IsStructStateType<Inner>) {
       return Inner::GetLogicalType(State::STATE_NAMES, info);
     } else {
       return FieldToLogicalType<Inner>(info);

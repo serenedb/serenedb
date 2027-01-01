@@ -121,7 +121,7 @@ JsonRangeEntry JsonRangeTransfer(const char* data, idx_t size,
   uint64_t in_string = StartInString(origin);
   if (origin != JsonRangeOrigin::ESCAPED) {
     if (file_start) {
-      StringUtil::SkipBOM(data, size, position);
+      position = StringUtil::ByteOrderMarkSize({data, size});
     }
     position = JsonSkipSpace(data, size, position);
     if (position == size) {

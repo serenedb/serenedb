@@ -22,76 +22,32 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <string>
+#include <utility>
 
-#include "iresearch/utils/error/data.hpp"
 #include "server/catalog/names.hpp"
 
 namespace duckdb {
-namespace {
-
-void AddBody(std::string& context, const BodyName& body) {
-  absl::StrAppend(&context, context.empty() ? "" : "\n", body.noun, " \"",
-                  body.name, "\"");
-}
-
-bool IsComplete(const ErrorData& error) {
-  switch (error.Type()) {
-    case ExceptionType::PARAMETER_NOT_RESOLVED:
-    case ExceptionType::PARAMETER_NOT_ALLOWED:
-    case ExceptionType::INTERRUPT:
-    case ExceptionType::OUT_OF_MEMORY:
-    case ExceptionType::INTERNAL:
-    case ExceptionType::FATAL:
-      return true;
-    default:
-      return error.ExtraInfo().contains("position");
-  }
-}
-
-}  // namespace
 
 BodyName::BodyName(const sdb::catalog::Object& body) noexcept
   : noun{sdb::catalog::NounOf(body)}, name{body.header.name} {}
 
-void ThrowInBody(irs::SqlException& error, BodyName body) {
-  if (error.error().cursorpos <= 0) {
-    AddBody(error.context(), body);
-  }
-  throw;
-}
-
-void ThrowInBody(ExceptionWithContext& error, BodyName body) {
-  AddBody(error.Context(), body);
-  throw;
-}
-
-void ThrowInBody(const Exception& error, BodyName body) {
-  if (IsComplete(ErrorData{error})) {
+void ThrowInBody(const irs::SqlError& error, BodyName body) {
+  if (error.Error().cursorpos > 0) {
     throw;
   }
-  ExceptionWithContext outer{error};
-  AddBody(outer.Context(), body);
-  throw outer;
+  auto data = error.Error();
+  absl::StrAppend(&data.context, data.context.empty() ? "" : "\n", body.noun,
+                  " \"", body.name, "\"");
+  irs::ThrowSqlError(std::move(data));
 }
 
-void ThrowAt(const irs::SqlException& error, QueryLocation location) {
-  if (error.error().cursorpos > 0) {
+void ThrowAt(const irs::SqlError& error, QueryLocation location) {
+  if (error.Error().cursorpos > 0) {
     throw;
   }
-  auto data = error.error();
-  data.cursorpos = location.CursorPosition();
-  throw irs::SqlException{std::move(data), error.location()};
-}
-
-void ThrowAt(const Exception& error, QueryLocation location) {
-  const ErrorData data{error};
-  if (IsComplete(data)) {
-    throw;
-  }
-  auto info = data.ExtraInfo();
-  Exception::SetQueryLocation(location, info);
-  throw Exception{info, data.Type(), data.RawMessage()};
+  auto data = error.Error();
+  SetLocation(data, location);
+  irs::ThrowSqlError(std::move(data));
 }
 
 }  // namespace duckdb

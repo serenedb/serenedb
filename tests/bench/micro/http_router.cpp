@@ -28,7 +28,7 @@
 
 namespace {
 
-using sdb::network::HttpMethod;
+using irs::http::Method;
 using sdb::network::HttpRequest;
 using sdb::network::HttpRouter;
 using Apis = irs::Registry<sdb::network::http::Api>;
@@ -44,8 +44,7 @@ HttpRouter& Router() {
   return router;
 }
 
-void Match(benchmark::State& state, HttpMethod method,
-           std::string_view target) {
+void Match(benchmark::State& state, Method method, std::string_view target) {
   auto& router = Router();
   HttpRequest request;
   request.method = method;
@@ -56,11 +55,11 @@ void Match(benchmark::State& state, HttpMethod method,
   }
 }
 
-BENCHMARK_CAPTURE(Match, literal_bulk, HttpMethod::Post, "/_bulk");
-BENCHMARK_CAPTURE(Match, literal_otel_logs, HttpMethod::Post, "/v1/logs");
-BENCHMARK_CAPTURE(Match, index_search, HttpMethod::Post, "/logs-2026/_search");
-BENCHMARK_CAPTURE(Match, index_doc_with_query, HttpMethod::Put,
+BENCHMARK_CAPTURE(Match, literal_bulk, Method::Post, "/_bulk");
+BENCHMARK_CAPTURE(Match, literal_otel_logs, Method::Post, "/v1/logs");
+BENCHMARK_CAPTURE(Match, index_search, Method::Post, "/logs-2026/_search");
+BENCHMARK_CAPTURE(Match, index_doc_with_query, Method::Put,
                   "/logs-2026/_doc/abc?refresh=true");
-BENCHMARK_CAPTURE(Match, miss, HttpMethod::Get, "/no/such/route/here");
+BENCHMARK_CAPTURE(Match, miss, Method::Get, "/no/such/route/here");
 
 }  // namespace

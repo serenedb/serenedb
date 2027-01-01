@@ -42,6 +42,24 @@ db error: ERROR: Values were not provided for the following parameters: a
 statement ok
 DEALLOCATE in_text;
 
+statement error
+SELECT * FROM query('SELECT ? AS g');
+----
+db error: ERROR: Not all parameters were bound
+
+
+statement ok
+PREPARE untyped_in_text AS SELECT * FROM query('SELECT ? AS g');
+
+statement error
+EXECUTE untyped_in_text;
+----
+db error: ERROR: Not all parameters were bound
+
+
+statement ok
+DEALLOCATE untyped_in_text;
+
 statement ok
 PREPARE literal_text AS SELECT r + $x::INT AS result FROM query('SELECT $a::INT AS r');
 
@@ -75,8 +93,11 @@ DEALLOCATE literal_text;
 statement ok
 PREPARE no_outer AS SELECT * FROM query('SELECT $a::INT AS r');
 
-statement error Values were not provided
+statement error
 EXECUTE no_outer;
+----
+db error: ERROR: Values were not provided for the following parameters: a
+
 
 statement ok
 DEALLOCATE no_outer;
@@ -90,8 +111,11 @@ SET VARIABLE "1" = 7;
 statement ok
 PREPARE numbered_text AS SELECT r + $x::INT AS result FROM query('SELECT $1::INT AS r');
 
-statement error Values were not provided
+statement error
 EXECUTE numbered_text(x := 1);
+----
+db error: ERROR: Values were not provided for the following parameters: 1
+
 
 statement ok
 DEALLOCATE numbered_text;

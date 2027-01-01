@@ -179,15 +179,6 @@ DocumentMaskBuilder& DocRemovalBuilder::Group(uint32_t index) {
   return it->second;
 }
 
-void DocRemovalBuilder::Add(uint32_t index, doc_id_t doc) {
-  Group(index).Add(doc);
-}
-
-void DocRemovalBuilder::AddRange(uint32_t index, doc_id_t first,
-                                 doc_id_t last) {
-  Group(index).AddRange(first, last);
-}
-
 DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
                                            Parallel parallel) {
   absl::btree_map<uint32_t, std::vector<DocumentMaskBuilder>> indexed;

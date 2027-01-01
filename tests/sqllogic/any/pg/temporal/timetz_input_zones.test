@@ -55,6 +55,16 @@ dated_utc	utc	winter	summer
 10:30:00+00	10:30:00+00	10:30:00+01	10:30:00+02
 
 
+query
+SELECT '2024-03-31 01:00'::timetz AS before_change,
+       '2024-03-31 12:00'::timetz AS after_change,
+       '2024-03-31 12:00 Europe/Berlin'::timetz AS named,
+       pg_input_is_valid('12:00 Europe/Berlin', 'timetz') AS undated;
+----
+before_change	after_change	named	undated
+01:00:00+01	12:00:00+02	12:00:00+02	f
+
+
 statement ok
 CREATE TABLE timetz_zones_text(a TEXT, b TEXT, c TEXT)
 

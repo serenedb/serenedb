@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE replays(hero TEXT, started TIMESTAMPTZ, hooked TIMESTAMPTZ_NS, paused TIMETZ, replay UUID);
+
+statement count 8
+COPY (
+    SELECT hero, started, hooked, paused, replay
+    FROM (VALUES
+        ('Pudge', '2024-07-04 03:22 America/New_York', '2024-07-04 03:22:00.123456789 America/New_York',
+         '2024-07-04 03:22 America/New_York', '00000000-0000-0000-0000-000000000322'),
+        ('Riki', '2024-01-04 03:22 America/New_York', '2024-01-04 03:22:00.987654321 America/New_York',
+         '2024-01-04 03:22 America/New_York', NULL),
+        ('Rubick', '2024-01-04 03:22 Dire/Pit', NULL, NULL, NULL),
+        ('Invoker', NULL, 'oops', NULL, NULL),
+        ('Meepo', NULL, '2400-01-01 03:22:00+00', NULL, NULL),
+        ('Tinker', NULL, NULL, '03:22 Dire/Pit', NULL),
+        ('Dazzle', NULL, NULL, NULL, 'not-a-replay'),
+        ('Chinchopa', '2024-02-29 03:22+00', '1969-12-31 23:59:59.999999999+00', '03:22+00', NULL)
+    ) AS lobby(hero, started, hooked, paused, replay)
+    ORDER BY hero
+) TO '${__TEST_DIR__}/draft.txt' (FORMAT TEXT);
+
+statement ok
+COPY replays FROM '${__TEST_DIR__}/draft.txt' (FORMAT TEXT, ON_ERROR ignore);
+
+query
+SELECT hero, started, hooked::TEXT AS hooked, paused, replay
+FROM replays ORDER BY hero;
+----
+hero	started	hooked	paused	replay
+Chinchopa	2024-02-29 03:22:00+00	1969-12-31 23:59:59.999999999+00	03:22:00+00	NULL
+Pudge	2024-07-04 07:22:00+00	2024-07-04 07:22:00.123456789+00	03:22:00-04	00000000-0000-0000-0000-000000000322
+Riki	2024-01-04 08:22:00+00	2024-01-04 08:22:00.987654321+00	03:22:00-05	NULL
+
+statement ok
+RESET TimeZone;

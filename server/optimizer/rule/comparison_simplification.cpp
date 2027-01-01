@@ -16,10 +16,11 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/operator.hpp"
 
 namespace duckdb {
@@ -95,16 +96,6 @@ bool CompareDateWithTimestamp(ClientContext& context,
   return true;
 }
 
-std::unique_ptr<Expression> CreateNullCheckExpression(
-  ExpressionType expression_type, std::unique_ptr<Expression> child) {
-  D_ASSERT(expression_type == ExpressionType::OPERATOR_IS_NULL ||
-           expression_type == ExpressionType::OPERATOR_IS_NOT_NULL);
-  auto result = std::make_unique<BoundOperatorExpression>(expression_type,
-                                                          LogicalType::BOOLEAN);
-  result->GetChildrenMutable().push_back(std::move(child));
-  return std::move(result);
-}
-
 }  // namespace
 
 std::unique_ptr<Expression> RowComparisonSimplificationRule::Apply(
@@ -166,12 +157,12 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
   if (constant_value.IsNull() && column_ref_expr.GetExpressionClass() ==
                                    ExpressionClass::BOUND_COLUMN_REF) {
     if (expr.GetExpressionType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
-      return CreateNullCheckExpression(
+      return std::make_unique<BoundOperatorExpression>(
         ExpressionType::OPERATOR_IS_NULL,
         column_ref_left ? std::move(left) : std::move(right));
     }
     if (expr.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM) {
-      return CreateNullCheckExpression(
+      return std::make_unique<BoundOperatorExpression>(
         ExpressionType::OPERATOR_IS_NOT_NULL,
         column_ref_left ? std::move(left) : std::move(right));
     }

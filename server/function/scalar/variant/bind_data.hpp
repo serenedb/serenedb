@@ -24,13 +24,15 @@ namespace duckdb {
 
 struct VariantPathBindData : public FunctionData {
  public:
-  explicit VariantPathBindData();
+  explicit VariantPathBindData() : FunctionData() {}
   explicit VariantPathBindData(const std::string& input_path);
   explicit VariantPathBindData(std::span<const std::string> input_paths);
   VariantPathBindData(const VariantPathBindData& other) = default;
 
  public:
-  std::unique_ptr<FunctionData> Copy() const override;
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<VariantPathBindData>(*this);
+  }
   bool Equals(const FunctionData& other) const override;
 
  public:
@@ -39,12 +41,15 @@ struct VariantPathBindData : public FunctionData {
 
 struct VariantExtractBindData : public FunctionData {
  public:
-  explicit VariantExtractBindData(const std::string& str);
+  explicit VariantExtractBindData(const std::string& str)
+    : FunctionData(), component(str) {}
   explicit VariantExtractBindData(uint32_t index);
   VariantExtractBindData(const VariantExtractBindData& other) = default;
 
  public:
-  std::unique_ptr<FunctionData> Copy() const override;
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<VariantExtractBindData>(*this);
+  }
   bool Equals(const FunctionData& other) const override;
 
  public:

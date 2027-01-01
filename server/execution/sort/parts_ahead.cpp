@@ -31,17 +31,6 @@
 
 namespace irs {
 
-PartsAhead::PartsAhead(duckdb::ClientContext& context,
-                       duckdb::StateWithBlockableTasks& reader, RowMerge& merge,
-                       const RowFormat& format, size_t window)
-  : _context{context},
-    _reader{reader},
-    _merge{merge},
-    _format{format},
-    _merger{format},
-    _slots(window),
-    _executor{context} {}
-
 duckdb::SourceResultType PartsAhead::Next(
   duckdb::DataChunk& to, const duckdb::InterruptState& interrupt) {
   while (_part != _merge.Parts()) {
@@ -59,8 +48,8 @@ duckdb::SourceResultType PartsAhead::Next(
     std::optional<size_t> part;
     {
       const absl::MutexLock lock{&_reader.lock};
-      if (_error.HasError()) {
-        _error.Throw();
+      if (_error) {
+        std::rethrow_exception(_error);
       }
       if (!slot.is_filled) {
         _ahead = std::min(2 * _ahead, _slots.size());
@@ -87,7 +76,7 @@ duckdb::SourceResultType PartsAhead::Next(
 }
 
 std::optional<size_t> PartsAhead::TakePart() {
-  if (_next == EndAhead() || _error.HasError()) {
+  if (_next == EndAhead() || _error) {
     return std::nullopt;
   }
   if (!_free.empty()) {
@@ -131,9 +120,9 @@ void PartsAhead::Help() {
       SDB_PARK_ONCE_ON_FAILURE("pause_part_ahead");
       Fill(*part, *merger);
     }
-  } catch (const std::exception& error) {
+  } catch (...) {
     const absl::MutexLock lock{&_reader.lock};
-    _error = duckdb::ErrorData{error};
+    _error = std::current_exception();
     _reader.UnblockTasks();
   }
 }

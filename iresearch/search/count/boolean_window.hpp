@@ -109,17 +109,18 @@ class BooleanWindow : public Root,
     auto* const out = _found.data();
     if constexpr (detail::Narrowing<Table>::kTable) {
       return _table.Run(out, nullptr, KeepBatch(in, n, out));
-    }
-    if constexpr (kOthers) {
-      n = _others.Keep(in, n, out);
-      in = out;
-    }
-    if constexpr (!kExcludes) {
-      return n;
-    } else if constexpr (requires { _excludes.Drop(in, n, out); }) {
-      return _excludes.Drop(in, n, out);
     } else {
-      return n - detail::CountExcluded(_excludes, in, n);
+      if constexpr (kOthers) {
+        n = _others.Keep(in, n, out);
+        in = out;
+      }
+      if constexpr (!kExcludes) {
+        return n;
+      } else if constexpr (requires { _excludes.Drop(in, n, out); }) {
+        return _excludes.Drop(in, n, out);
+      } else {
+        return n - detail::CountExcluded(_excludes, in, n);
+      }
     }
   }
 

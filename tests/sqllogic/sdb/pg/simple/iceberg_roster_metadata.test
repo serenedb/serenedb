@@ -1,0 +1,98 @@
+control substitution on
+
+statement ok
+COPY (SELECT 1 AS id, 'Pudge' AS hero) TO '${__TEST_DIR__}/draft' (FORMAT iceberg);
+
+statement ok
+SET VARIABLE draft = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json'));
+
+statement ok
+CREATE TABLE fouls (n INTEGER, change JSON);
+
+statement count 33
+INSERT INTO fouls VALUES
+  (1, '{"properties":{"pord weather":false,"captain":"Pudge"}}'),
+  (2, '{"schema":{"type":"struct","fields":false}}'),
+  (3, '{"schemas":[{"type":"struct","fields":[],"schema-id":false},{}]}'),
+  (4, '{"schemas":[{"type":"struct","fields":[],"identifier-field-ids":false}]}'),
+  (5, '{"schemas":[{"type":"struct","fields":[{"id":false}]}]}'),
+  (6, '{"schemas":[{"type":"struct","fields":[{"id":1,"name":false}]}]}'),
+  (7, '{"schemas":[{"type":"struct","fields":[{"id":1,"name":"Pudge","type":"int","required":true,"doc":false}]}]}'),
+  (8, '{"partition-specs":[{"fields":false},{}]}'),
+  (9, '{"partition-specs":[{"fields":[],"spec-id":false}]}'),
+  (10, '{"partition-spec":false}'),
+  (11, '{"partition-spec":[{"source-id":false},{}]}'),
+  (12, '{"partition-specs":[{"fields":[{"source-id":1,"transform":false},{}]}]}'),
+  (13, '{"partition-spec":[{"source-id":1,"transform":"identity","name":false}]}'),
+  (14, '{"partition-spec":[{"source-id":1,"transform":"identity","name":"mid","field-id":false}]}'),
+  (15, '{"sort-orders":[{"order-id":false},{}]}'),
+  (16, '{"sort-orders":[{"order-id":1,"fields":false}]}'),
+  (17, '{"sort-orders":[{"order-id":1,"fields":[{"source-id":false},{}]}]}'),
+  (18, '{"snapshots":[{"snapshot-id":1,"timestamp-ms":1,"summary":{"operation":false}},{}]}'),
+  (19, '{"snapshots":[{"snapshot-id":1,"timestamp-ms":1,"summary":{"operation":"append","carry":false,"mid":"Chinchopa"}}]}'),
+  (20, '{"snapshots":[{"snapshot-id":1,"timestamp-ms":1,"summary":{"operation":"append"},"manifest-list":false}]}'),
+  (21, '{"snapshots":[{"snapshot-id":1,"timestamp-ms":1,"summary":{"operation":"append"},"manifests":false}]}'),
+  (22, '{"snapshots":[{"snapshot-id":1,"timestamp-ms":1,"summary":{"operation":"append"},"manifests":[false,"hooks.avro"]}]}'),
+  (23, '{"snapshot-log":[{"snapshot-id":false},{}]}'),
+  (24, '{"snapshot-log":[{"snapshot-id":1,"timestamp-ms":false}]}'),
+  (25, '{"metadata-log":[{"metadata-file":false},{}]}'),
+  (26, '{"metadata-log":[{"metadata-file":"pudge.json","timestamp-ms":false}]}'),
+  (27, '{"refs":{"mid":{"type":"branch","snapshot-id":1,"max-ref-age-ms":5000},"bot":{"type":false},
+         "top":{"type":"tag","snapshot-id":1}}}'),
+  (28, '{"encryption-keys":[{"key-id":"radiant","encrypted-key-metadata":"AQI=","properties":{"wards":false,"mid":"Pudge"}},{}]}'),
+  (29, '{"statistics":[{"snapshot-id":1,"statistics-path":false},{}]}'),
+  (30, '{"statistics":[{"snapshot-id":1,"statistics-path":"pudge.puffin","file-size-in-bytes":42,"file-footer-size-in-bytes":7,
+         "blob-metadata":[{"type":false},{}]}]}'),
+  (31, '{"statistics":[{"snapshot-id":1,"statistics-path":"pudge.puffin","file-size-in-bytes":42,"file-footer-size-in-bytes":7,
+         "blob-metadata":[{"type":"hooks","snapshot-id":1,"sequence-number":1,"fields":false}]}]}'),
+  (32, '{"statistics":[{"snapshot-id":1,"statistics-path":"pudge.puffin","file-size-in-bytes":42,"file-footer-size-in-bytes":7,
+         "blob-metadata":[{"type":"hooks","snapshot-id":1,"sequence-number":1,"fields":[1],"properties":{"hit":false,"miss":"42"}}]}]}'),
+  (33, '{"partition-statistics":[{"snapshot-id":1,"statistics-path":false},{}]}');
+
+loop i 1 34
+
+statement ok
+COPY (SELECT encode(json_merge_patch(getvariable('draft'), change)::VARCHAR) FROM fouls WHERE n = ${i})
+TO '${__TEST_DIR__}/foul_${i}.metadata.json' (FORMAT blob);
+
+endloop
+
+query
+SELECT n, json_serialize_plan(format('SELECT * FROM iceberg_snapshots(''${__TEST_DIR__}/foul_%s.metadata.json'')', n))
+          ->> 'error_message' AS reason
+FROM fouls ORDER BY n;
+----
+n	reason
+1	TableMetadata property 'tmp' is not of type 'string', found JSON type 2 instead
+2	StructType property 'fields' is not of type 'array', found JSON type 2 instead
+3	Object1 property 'schema_id_tmp' is not of type 'integer', found JSON type 2 instead
+4	Object1 property 'identifier_field_ids_tmp' is not of type 'array', found JSON type 2 instead
+5	StructField property 'id' is not of type 'integer', found JSON type 2 instead
+6	StructField property 'name' is not of type 'string', found JSON type 2 instead
+7	StructField property '_doc_tmp' is not of type 'string', found JSON type 2 instead
+8	PartitionSpec property 'fields' is not of type 'array', found JSON type 2 instead
+9	PartitionSpec property 'spec_id_tmp' is not of type 'integer', found JSON type 2 instead
+10	TableMetadata property 'partition_spec_tmp' is not of type 'array', found JSON type 2 instead
+11	PartitionField property 'source_id' is not of type 'integer', found JSON type 2 instead
+12	Transform property 'value' is not of type 'string', found JSON type 2 instead
+13	PartitionField property 'name' is not of type 'string', found JSON type 2 instead
+14	PartitionField property 'field_id_tmp' is not of type 'integer', found JSON type 2 instead
+15	SortOrder property 'order_id' is not of type 'integer', found JSON type 2 instead
+16	SortOrder property 'fields' is not of type 'array', found JSON type 2 instead
+17	SortField property 'source_id' is not of type 'integer', found JSON type 2 instead
+18	Object2 property 'operation' is not of type 'string', found JSON type 2 instead
+19	Object2 property 'tmp' is not of type 'string', found JSON type 2 instead
+20	Snapshot property 'manifest_list_tmp' is not of type 'string', found JSON type 2 instead
+21	Snapshot property 'manifests_tmp' is not of type 'array', found JSON type 2 instead
+22	Snapshot property 'manifests_tmp_item' is not of type 'string', found JSON type 2 instead
+23	Object3 property 'snapshot_id' is not of type 'integer', found JSON type 2 instead
+24	Object3 property 'timestamp_ms' is not of type 'integer', found JSON type 2 instead
+25	Object4 property 'metadata_file' is not of type 'string', found JSON type 2 instead
+26	Object4 property 'timestamp_ms' is not of type 'integer', found JSON type 2 instead
+27	SnapshotReference property 'type' is not of type 'string', found JSON type 2 instead
+28	EncryptedKey property 'tmp' is not of type 'string', found JSON type 2 instead
+29	StatisticsFile property 'statistics_path' is not of type 'string', found JSON type 2 instead
+30	BlobMetadata property 'type' is not of type 'string', found JSON type 2 instead
+31	BlobMetadata property 'fields' is not of type 'array', found JSON type 2 instead
+32	BlobMetadata property 'tmp' is not of type 'string', found JSON type 2 instead
+33	PartitionStatisticsFile property 'statistics_path' is not of type 'string', found JSON type 2 instead

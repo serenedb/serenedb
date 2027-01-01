@@ -20,12 +20,13 @@
 
 #pragma once
 
+#include <absl/strings/str_format.h>
+
 #include <string>
 #include <string_view>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/log/logging.hpp"
-#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 
@@ -36,9 +37,9 @@ struct IcebergLogType {
   static LogicalType GetLogType() { return LogicalType::VARCHAR; }
 
   template<typename... Args>
-  static std::string ConstructLogMessage(std::string_view format,
-                                         const Args&... args) {
-    return StringUtil::Format(format, args...);
+  static std::string ConstructLogMessage(
+    const absl::FormatSpec<Args...>& format, const Args&... args) {
+    return absl::StrFormat(format, args...);
   }
 };
 

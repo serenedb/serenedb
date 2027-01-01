@@ -44,4 +44,12 @@ TEST(StatementTest, TextOfAStatementBeginsWithTheCommentsBeforeIt) {
             std::vector<std::string>{"/* one */ SELECT 1"});
 }
 
+TEST(StatementTest, TextOfAPragmaEndsWithItsNamedParameters) {
+  auto parser = duckdb::Parser::GetBuiltinParser();
+  parser.ParseQuery("PRAGMA f(1, 2, 3, b = 5, a = 4)");
+  ASSERT_EQ(parser.statements.size(), 1);
+  EXPECT_EQ(parser.statements[0]->ToString(),
+            "PRAGMA f(1, 2, 3, a = 4, b = 5);");
+}
+
 }  // namespace

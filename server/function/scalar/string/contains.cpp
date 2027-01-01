@@ -11,7 +11,7 @@
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "re2/literal_finder.h"
@@ -56,9 +56,9 @@ struct ContainsGeneric {
 };
 
 template<typename UNSIGNED, typename OP>
-static idx_t Contains(const unsigned char* haystack, idx_t haystack_size,
-                      const unsigned char* needle, idx_t needle_size,
-                      idx_t base_offset) {
+idx_t Contains(const unsigned char* haystack, idx_t haystack_size,
+               const unsigned char* needle, idx_t needle_size,
+               idx_t base_offset) {
   if (needle_size > haystack_size) {
     // needle is bigger than haystack: haystack cannot contain needle
     return DConstants::INVALID_INDEX;
@@ -87,7 +87,7 @@ static idx_t Contains(const unsigned char* haystack, idx_t haystack_size,
 
 struct ContainsOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(const TA& left, const TB& right) {
+  static TR Operation(const TA& left, const TB& right) {
     return FindStrInStr(left, right) != DConstants::INVALID_INDEX;
   }
 };
@@ -194,59 +194,30 @@ idx_t FindStrInStr(const string_t& haystack_s, const string_t& needle_s) {
 
 static FilterPropagateResult ContainsFilterPrune(
   const FunctionStatisticsPruneInput& input) {
-  auto& children = input.function.GetChildren();
-  if (children.size() != 2 ||
-      children[1]->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-
-  auto haystack_stats = input.ChildStats(0);
-  if (!haystack_stats ||
-      haystack_stats->GetStatsType() != StatisticsType::STRING_STATS) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (!haystack_stats->CanHaveNoNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-
-  auto& needle_value =
-    downCast<BoundConstantExpression>(*children[1]).GetValue();
-  if (needle_value.IsNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  auto& needle = StringValue::Get(needle_value);
-
-  // if the max string length is less than the needle size, we can prune the
-  // filter.
-  if (StringStats::HasMaxStringLength(*haystack_stats) &&
-      StringStats::MaxStringLength(*haystack_stats) < needle.size()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-
-  if (!StringStats::HasMinMax(*haystack_stats)) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-
-  const auto min = StringStats::Min(*haystack_stats);
-  const auto max = StringStats::Max(*haystack_stats);
-  if (min != max) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  // All strings share the stored prefix, so a needle within it always matches.
-  if (FindStrInStr(string_t(min), string_t(needle)) ==
-      DConstants::INVALID_INDEX) {
-    // A missing needle could still occur beyond the truncated prefix.
-    if (StringStats::GetMinType(*haystack_stats) !=
-          StringStatsType::EXACT_STATS ||
-        StringStats::GetMaxType(*haystack_stats) !=
-          StringStatsType::EXACT_STATS) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  return haystack_stats->CanHaveNull()
-           ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-           : FilterPropagateResult::FILTER_ALWAYS_TRUE;
+  return PruneByPattern(
+    input, [](const BaseStatistics& stats, const std::string& needle) {
+      if (LongerThanEveryText(stats, needle.size())) {
+        return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+      }
+      if (!StringStats::HasMinMax(stats)) {
+        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      }
+      const auto min = StringStats::Min(stats);
+      if (min != StringStats::Max(stats)) {
+        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      }
+      // All strings share the stored prefix, so a needle within it always
+      // matches.
+      if (FindStrInStr(string_t(min), string_t(needle)) !=
+          DConstants::INVALID_INDEX) {
+        return TrueUnlessNull(stats.CanHaveNull());
+      }
+      // A missing needle could still occur beyond the truncated prefix.
+      return StringStats::GetMinType(stats) == StringStatsType::EXACT_STATS &&
+                 StringStats::GetMaxType(stats) == StringStatsType::EXACT_STATS
+               ? FilterPropagateResult::FILTER_ALWAYS_FALSE
+               : FilterPropagateResult::NO_PRUNING_POSSIBLE;
+    });
 }
 
 ScalarFunction GetStringContains() {

@@ -68,10 +68,10 @@ class LiteralSetIterator : public SeekTermIterator {
 
   SeekResult seek_ge(bytes_view target) final {
     _next = static_cast<size_t>(
-      std::lower_bound(_literals.begin(), _literals.end(), target,
-                       [](const bstring& literal, bytes_view key) {
-                         return bytes_view{literal} < key;
-                       }) -
+      absl::c_lower_bound(_literals, target,
+                          [](const bstring& literal, bytes_view key) {
+                            return bytes_view{literal} < key;
+                          }) -
       _literals.begin());
     if (!next()) {
       return SeekResult::End;
@@ -107,10 +107,10 @@ class LiteralSetSource final : public TermAcceptorSource {
   TermPredicate::ptr Predicate() const final {
     return MakeTermPredicate([acceptor = _acceptor](bytes_view term) {
       const auto literals = acceptor->Literals();
-      return std::binary_search(literals.begin(), literals.end(), term,
-                                [](const auto& lhs, const auto& rhs) {
-                                  return bytes_view{lhs} < bytes_view{rhs};
-                                });
+      return absl::c_binary_search(literals, term,
+                                   [](const auto& lhs, const auto& rhs) {
+                                     return bytes_view{lhs} < bytes_view{rhs};
+                                   });
     });
   }
 
@@ -181,7 +181,7 @@ class FuzzySource final : public TermAcceptorSource {
 
   SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
     const auto& dfa =
-      _dfa.Get([this]() -> std::unique_ptr<const FuzzyConjunction> {
+      _dfa.Get([this] -> std::unique_ptr<const FuzzyConjunction> {
         if (!_acceptor->LowerBound().empty()) {
           return nullptr;
         }

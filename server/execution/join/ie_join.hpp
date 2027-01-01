@@ -32,7 +32,9 @@ class PhysicalIEJoin : public PhysicalRangeJoin {
   PhysicalIEJoin(PhysicalPlan& physical_plan, LogicalComparisonJoin& op,
                  PhysicalOperator& left, PhysicalOperator& right,
                  std::vector<JoinCondition> cond, JoinType join_type,
-                 idx_t estimated_cardinality);
+                 idx_t estimated_cardinality)
+    : PhysicalIEJoin(physical_plan, op, left, right, std::move(cond), join_type,
+                     estimated_cardinality, nullptr) {}
 
   std::vector<LogicalType> join_key_types;
   std::vector<BoundOrderByNode> lhs_orders;
@@ -43,7 +45,9 @@ class PhysicalIEJoin : public PhysicalRangeJoin {
   OperatorResultType ExecuteInternal(ExecutionContext& context,
                                      DataChunk& input, DataChunk& chunk,
                                      GlobalOperatorState& gstate,
-                                     OperatorState& state) const override;
+                                     OperatorState& state) const override {
+    return OperatorResultType::FINISHED;
+  }
 
  public:
   // Source interface
@@ -79,7 +83,9 @@ class PhysicalIEJoin : public PhysicalRangeJoin {
   bool ParallelSink() const override { return true; }
 
  public:
-  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
+  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override {
+    BuildSinkBothPipelines(current, meta_pipeline, "IEJoins");
+  }
 };
 
 }  // namespace duckdb

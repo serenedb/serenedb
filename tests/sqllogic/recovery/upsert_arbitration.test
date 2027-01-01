@@ -93,15 +93,15 @@ EXPLAIN (FORMAT compact) INSERT INTO ua_rep VALUES (1, 1, 'e') ON CONFLICT (k) D
 ----
 QUERY PLAN
 MERGE_INTO
-  PROJECTION (est=1) Projections: k, a, b, a, rowid
+  PROJECTION (est=1) Projections: k, a, b, rowid
     HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
       IRESEARCH_SCAN (est=4) Table: ua_rep; Projections: k, rowid
       COLUMN_DATA_SCAN (est=1)
   UPDATE Table: ua_rep; Row Ids: ASSUME_UNIQUE; Patched Columns: a
-    PROJECTION (est=1) Projections: #3, #4
+    PROJECTION (est=1) Projections: a, #3
       MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
   INSERT
-    PROJECTION (est=1) Projections: #0, #1, #2
+    PROJECTION (est=1) Projections: k, a, b
       MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
@@ -341,18 +341,18 @@ EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k, a) VALUES (3, 31) RE
 QUERY PLAN
 PROJECTION (est=1) Projections: b
   MERGE_INTO
-    PROJECTION (est=1) Projections: k, a, b, a, k, b, rowid
+    PROJECTION (est=1) Projections: k, a, b, k, b, rowid
       HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
         IRESEARCH_SCAN (est=5) Table: ua_part; Projections: k, b, rowid
         PROJECTION (est=1) Projections: k, a, 'd'
           COLUMN_DATA_SCAN (est=1)
     PROJECTION (est=1) Projections: #0, #1, #2, 'UPDATE'
       UPDATE Table: ua_part; Row Ids: ASSUME_UNIQUE; Patched Columns: a
-        PROJECTION (est=1) Projections: #3, #4, #5, #6
+        PROJECTION (est=1) Projections: a, k, b, #5
           MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
     PROJECTION (est=1) Projections: #0, #1, #2, 'INSERT'
       INSERT
-        PROJECTION (est=1) Projections: #0, #1, #2
+        PROJECTION (est=1) Projections: k, a, b
           MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
@@ -373,16 +373,16 @@ EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k, a) VALUES (1, 11);
 ----
 QUERY PLAN
 MERGE_INTO
-  PROJECTION (est=1) Projections: k, a, b, a, k, b, rowid
+  PROJECTION (est=1) Projections: k, a, b, k, b, rowid
     HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
       IRESEARCH_SCAN (est=6) Table: ua_part; Projections: k, b, rowid
       PROJECTION (est=1) Projections: k, a, 'd'
         COLUMN_DATA_SCAN (est=1)
   UPDATE Table: ua_part; Row Ids: ASSUME_UNIQUE
-    PROJECTION (est=1) Projections: #3, #4, #5, #6
+    PROJECTION (est=1) Projections: a, k, b, #5
       MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
   INSERT
-    PROJECTION (est=1) Projections: #0, #1, #2
+    PROJECTION (est=1) Projections: k, a, b
       MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
@@ -443,16 +443,16 @@ EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_check (k, a) VALUES (1, 2);
 ----
 QUERY PLAN
 MERGE_INTO
-  PROJECTION (est=1) Projections: k, a, b, a, k, b, rowid
+  PROJECTION (est=1) Projections: k, a, b, k, b, rowid
     HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
       IRESEARCH_SCAN (est=1) Table: ua_check; Projections: k, b, rowid
       PROJECTION (est=1) Projections: k, a, NULL::VARCHAR
         COLUMN_DATA_SCAN (est=1)
   UPDATE Table: ua_check; Row Ids: ASSUME_UNIQUE
-    PROJECTION (est=1) Projections: #3, #4, #5, #6
+    PROJECTION (est=1) Projections: a, k, b, #5
       MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
   INSERT
-    PROJECTION (est=1) Projections: #0, #1, #2
+    PROJECTION (est=1) Projections: k, a, b
       MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
@@ -489,17 +489,17 @@ EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('A', 3) RETURN
 QUERY PLAN
 PROJECTION (est=1) Projections: k
   MERGE_INTO
-    PROJECTION (est=1) Projections: k, a, a, k, rowid
+    PROJECTION (est=1) Projections: k, a, k, rowid
       HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
         IRESEARCH_SCAN (est=2) Table: ua_nocase; Projections: k, rowid
         COLUMN_DATA_SCAN (est=1)
     PROJECTION (est=1) Projections: #0, #1, 'UPDATE'
       UPDATE Table: ua_nocase; Row Ids: ASSUME_UNIQUE; Patched Columns: a
-        PROJECTION (est=1) Projections: #2, #3, #4
+        PROJECTION (est=1) Projections: a, k, #3
           MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
     PROJECTION (est=1) Projections: #0, #1, 'INSERT'
       INSERT
-        PROJECTION (est=1) Projections: #0, #1
+        PROJECTION (est=1) Projections: k, a
           MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 
@@ -520,15 +520,15 @@ EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('B', 5);
 ----
 QUERY PLAN
 MERGE_INTO
-  PROJECTION (est=1) Projections: k, a, a, k, rowid
+  PROJECTION (est=1) Projections: k, a, k, rowid
     HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
       IRESEARCH_SCAN (est=3) Table: ua_nocase; Projections: k, rowid
       COLUMN_DATA_SCAN (est=1)
   UPDATE Table: ua_nocase; Row Ids: ASSUME_UNIQUE
-    PROJECTION (est=1) Projections: #2, #3, #4
+    PROJECTION (est=1) Projections: a, k, #3
       MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
   INSERT
-    PROJECTION (est=1) Projections: #0, #1
+    PROJECTION (est=1) Projections: k, a
       MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
 
 

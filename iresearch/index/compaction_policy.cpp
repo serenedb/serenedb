@@ -470,7 +470,7 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
     }
 
     /// Stage 5: pick the best candidate
-    absl::c_copy(best, std::back_inserter(candidates));
+    candidates.append_range(best);
   };
 }
 

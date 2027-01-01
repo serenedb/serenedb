@@ -75,8 +75,8 @@ void FillValidity(const ColumnSegment& segment, duckdb::Vector& result,
                   idx_t start, idx_t count) {
   SDB_ASSERT(segment.stats.CanHaveNull());
   SDB_ASSERT(count != 0);
-  SetInvalidRange(duckdb::FlatVector::ValidityMutable(result), start,
-                  start + count);
+  duckdb::FlatVector::ValidityMutable(result).SetInvalidRange(start,
+                                                              start + count);
 }
 
 void ScanValidity(const ColumnSegment& segment, ColumnScanState&,
@@ -148,7 +148,7 @@ template<typename T, typename F>
 void WithValue(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
                duckdb::Vector& result, F&& f) {
   if constexpr (kStored<T>) {
-    Resolve(segment.column.Output(), [&]<ColumnOutput O>() {
+    Resolve(segment.column.Output(), [&]<ColumnOutput O> {
       f(Owned(OutputOf<O>(StoredValue(segment, bytes), segment.column.Args()),
               result));
     });
@@ -337,7 +337,7 @@ bool CompressRows(const Codec& codec, ColumnDataCheckpointData& data) {
   const bool constant =
     physical == duckdb::PhysicalType::VARCHAR
       ? EveryValueIsEqual<duckdb::string_t>(data, stats, bytes)
-      : Resolve<NumericAxis>(physical, [&]<typename T>() {
+      : Resolve<NumericAxis>(physical, [&]<typename T> {
           return EveryValueIsEqual<T>(data, stats, bytes);
         });
   if (!constant) {
@@ -354,7 +354,7 @@ constexpr Codec kCodec{
   .type = duckdb::CompressionType::COMPRESSION_CONSTANT,
   .compression = {&kFunction, 1},
   .decompression = kDecompression<T>,
-  .outputs = TablesOf([]<ColumnOutput>() { return &kDecompression<T>; }),
+  .outputs = TablesOf([]<ColumnOutput> { return &kDecompression<T>; }),
 };
 
 }  // namespace
@@ -367,7 +367,7 @@ const Codec* ConstantCodec(duckdb::PhysicalType physical) {
       return &kCodec<duckdb::string_t>;
     default:
       return Resolve<NumericAxis>(
-        physical, [&]<typename T>() -> const Codec* { return &kCodec<T>; });
+        physical, [&]<typename T> -> const Codec* { return &kCodec<T>; });
   }
 }
 

@@ -1,0 +1,40 @@
+statement ok
+SET prefer_range_joins = true;
+
+statement ok
+SET nested_loop_join_threshold = 0;
+
+statement ok
+SET merge_join_threshold = 0;
+
+query
+SELECT r.id AS request_id, o.id AS offer_id
+FROM (VALUES (1, 'blue', NULL, 4, 'kiwi'),
+             (2, 'blue', 7, 5, 'pear'),
+             (3, NULL, 7, 3, 'mango')) r(id, zone, tier, price, tag)
+FULL JOIN (VALUES (10, 'blue', NULL, 4, 'melon'),
+                  (11, 'blue', NULL, 2, 'kiwi'),
+                  (12, 'blue', 7, 3, 'plum'),
+                  (13, 'blue', 7, 5, 'plum'),
+                  (14, NULL, 7, 2, 'plum')) o(id, zone, tier, price, tag)
+  ON r.zone = o.zone AND r.tier IS NOT DISTINCT FROM o.tier
+ AND r.tag < o.tag AND r.price >= o.price
+ AND (r.id + o.id) % 3 <> 0
+ORDER BY r.id NULLS LAST, o.id;
+----
+request_id	offer_id
+1	10
+2	12
+3	NULL
+NULL	11
+NULL	13
+NULL	14
+
+statement ok
+RESET merge_join_threshold;
+
+statement ok
+RESET nested_loop_join_threshold;
+
+statement ok
+RESET prefer_range_joins;

@@ -13,16 +13,12 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
 
 namespace duckdb {
-
-OperatorExpression::OperatorExpression()
-  : ParsedExpression(ExpressionType::INVALID, ExpressionClass::OPERATOR) {}
 
 OperatorExpression::OperatorExpression(ExpressionType type,
                                        std::unique_ptr<ParsedExpression> left,
@@ -35,11 +31,6 @@ OperatorExpression::OperatorExpression(ExpressionType type,
     children.push_back(std::move(right));
   }
 }
-
-OperatorExpression::OperatorExpression(
-  ExpressionType type, std::vector<std::unique_ptr<ParsedExpression>> children)
-  : ParsedExpression(type, ExpressionClass::OPERATOR),
-    children(std::move(children)) {}
 
 std::string OperatorExpression::ToString() const {
   if (GetExpressionType() != ExpressionType::STRUCT_EXTRACT) {

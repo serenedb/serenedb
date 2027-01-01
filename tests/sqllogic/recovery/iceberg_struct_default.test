@@ -1,0 +1,26 @@
+statement ok
+SET VARIABLE initial_value = current_setting('__iceberg_unsafe_struct_null_default_interp');
+
+statement ok
+SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+
+statement error
+SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{"hero":"Pudge"}';
+----
+db error: ERROR: '__iceberg_unsafe_struct_null_default_interp' must be NULL or '{}', got '{"hero":"Pudge"}'
+
+
+query
+SELECT current_setting('__iceberg_unsafe_struct_null_default_interp') AS unchanged;
+----
+unchanged
+{}
+
+statement ok
+RESET GLOBAL __iceberg_unsafe_struct_null_default_interp;
+
+query
+SELECT current_setting('__iceberg_unsafe_struct_null_default_interp') IS NOT DISTINCT FROM getvariable('initial_value') AS restored;
+----
+restored
+t

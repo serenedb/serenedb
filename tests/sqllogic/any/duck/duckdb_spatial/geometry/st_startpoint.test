@@ -24,10 +24,18 @@ SELECT st_astext(st_startpoint(ST_GeomFromText('LINESTRING EMPTY')::${TYPE}));
 ----
 NULL
 
+# serened returns the first point of any geometry, as PostGIS does
+onlyif duckdb
 query
 SELECT st_astext(st_startpoint(ST_GeomFromText('POINT(0 0)')));
 ----
 NULL
+
+skipif duckdb
+query
+SELECT st_astext(st_startpoint(ST_GeomFromText('POINT(0 0)')));
+----
+POINT (0 0)
 
 query
 SELECT st_astext(st_startpoint(NULL));

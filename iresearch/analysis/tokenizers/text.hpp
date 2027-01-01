@@ -24,7 +24,6 @@
 
 #include "iresearch/analysis/segment/options.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/compiler.hpp"
 
 namespace irs::analysis {
 

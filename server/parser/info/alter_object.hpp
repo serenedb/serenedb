@@ -52,10 +52,8 @@ struct AlterSequenceInfo final
   : AlterInfoOf<AlterSequenceInfo, AlterType::Sequence> {
   std::string ToString() const final;
 
-  bool restart = false;
   AlterTarget target;
-  std::optional<int64_t> restart_with;
-  std::optional<QualifiedColumnName> owned_by;
+  SequenceChange change;
 };
 
 struct AlterFunctionInfo final

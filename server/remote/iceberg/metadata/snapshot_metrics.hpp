@@ -114,7 +114,9 @@ struct IcebergSnapshotMetrics {
   void AddManifestListEntry(
     const IcebergManifestListEntry& manifest_list_entry);
   void RemoveManifestEntry(const IcebergManifestEntry& manifest_entry);
-  bool HasTotalFilesSize() const;
+  bool HasTotalFilesSize() const {
+    return metrics.count(IcebergSnapshotMetricType::TOTAL_FILES_SIZE) != 0;
+  }
   void SetTotalFilesSize(int64_t total_files_size);
   irs::containers::FlatHashMap<std::string, std::string> ToString() const;
 

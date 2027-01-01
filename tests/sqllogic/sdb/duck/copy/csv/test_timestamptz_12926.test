@@ -22,7 +22,8 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = ['T
 statement ok
 CREATE TABLE test (column0 timestamptz);
 
-statement error Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
+# DUCKDB_ERROR: Could not convert string '1/1/2020' to TIMESTAMP WITH TIME ZONE
+statement ok
 INSERT INTO test SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv';
 
 statement ok
@@ -31,6 +32,10 @@ INSERT INTO test SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/times
 query
 FROM test
 ----
+2020-01-01 00:00:00+00
+2020-01-01 00:00:00+00
+2020-01-01 00:00:00+00
+1995-07-05 00:00:00+00
 2020-01-01 00:00:00+00
 2020-01-01 00:00:00+00
 2020-01-01 00:00:00+00

@@ -82,8 +82,8 @@ std::string StoredPassword(Change& change, std::string_view role,
       sdb::network::IsMd5Verifier(password)) {
     return password;
   }
-  if (Settings::Get<"password_encryption", sdb::PasswordEncryption>(
-        change.Context()) == sdb::PasswordEncryption::Md5) {
+  if (Settings::Get<PasswordEncryptionSetting>(change.Context()) ==
+      sdb::PasswordEncryption::Md5) {
     return irs::pg::BuildMd5Verifier(role, password);
   }
   auto verifier = sdb::network::BuildScramVerifierString(password);

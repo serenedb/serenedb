@@ -112,7 +112,7 @@ IndexedExpression::Prepared::Prepared(
   duckdb::ClientContext& context,
   std::unique_ptr<duckdb::Expression> over_chunk)
   : expression{std::move(over_chunk)}, executor{context, *expression} {
-  result.Initialize(context, std::vector{expression->GetReturnType()});
+  result.Initialize(context, {&expression->GetReturnType(), 1});
 }
 
 IndexedExpression::IndexedExpression(

@@ -19,7 +19,7 @@ SELECT SUM(a), COUNT(a), COUNT(*) FROM test
 333332666667	666666	1000000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -36,7 +36,7 @@ SELECT SUM(a), COUNT(a), COUNT(*) FROM test
 833332166667	1666666	2000000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -46,7 +46,7 @@
 #include "server/parser/expression/type.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/planner/binder.hpp"
-#include "server/planner/expression/cast.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
 
@@ -281,9 +281,7 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(
                                                 LogicalTypeId::UNKNOWN);
   }
   if (target_type.id() != LogicalTypeId::INVALID) {
-    // the binder has a specific target type: add a cast to that type
-    result = BoundCastExpression::AddCastToType(binder, std::move(result),
-                                                target_type);
+    CastToResolvedType(binder, result, target_type);
   } else if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
              !binder.TryAssumeResultType()) {
     throw irs::ParameterNotResolved{};

@@ -18,7 +18,6 @@
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -37,16 +36,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Column Binding Helpers
 //===--------------------------------------------------------------------===//
-
-void OuterJoinSimplification::AddColumnReferences(
-  const Expression& expr, column_binding_set_t& bindings) {
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expr, [&](const BoundColumnRefExpression& colref) {
-      if (colref.Depth() == 0) {
-        bindings.insert(colref.Binding());
-      }
-    });
-}
 
 void OuterJoinSimplification::AddRequiredColumns(
   const JoinCondition& condition) {
@@ -404,10 +393,10 @@ void OuterJoinSimplification::VisitAggregate(LogicalAggregate& aggregate,
                                              LogicalOperator& op) {
   column_binding_set_t child_required_columns;
   for (const auto& expr : aggregate.groups) {
-    AddColumnReferences(*expr, child_required_columns);
+    CollectColumns(*expr, child_required_columns);
   }
   for (const auto& expr : aggregate.expressions) {
-    AddColumnReferences(*expr, child_required_columns);
+    CollectColumns(*expr, child_required_columns);
   }
   OuterJoinSimplification child_simplification(
     std::move(child_required_columns));

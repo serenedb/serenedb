@@ -1,5 +1,4 @@
 import glob
-import hashlib
 import os
 import re
 import subprocess
@@ -7,14 +6,11 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 
 def from_root(*parts):
     return os.path.join(ROOT, *parts)
-
-
-def path_from_root(path):
-    return os.path.relpath(os.path.abspath(path), ROOT).replace(os.sep, "/")
 
 
 ZSTD = from_root("third_party", "zstd")
@@ -53,36 +49,3 @@ def compress(data, *options):
         zstd("-q", "-f", *options, path, "-o", path + ".zst")
         with open(path + ".zst", "rb") as handle:
             return handle.read()
-
-
-class Stamp:
-    def __init__(self, generator, sources, outputs, versions=()):
-        self.generator = path_from_root(generator)
-        name = os.path.splitext(os.path.basename(generator))[0]
-        self.path = os.path.join(ICU_CMAKE, "stamps", name + ".sha256")
-        self.files = [self.generator, *(path_from_root(path) for path in (*sources, *outputs))]
-        self.versions = ["%s=%s" % version for version in versions]
-
-    def lines(self):
-        lines = list(self.versions)
-        for path in self.files:
-            with open(from_root(path), "rb") as handle:
-                lines.append("%s  %s" % (hashlib.sha256(handle.read()).hexdigest(), path))
-        return lines
-
-    def write(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        with open(self.path, "w", encoding="utf-8") as handle:
-            handle.write("\n".join(self.lines()) + "\n")
-
-    def check(self):
-        recorded = []
-        if os.path.exists(self.path):
-            with open(self.path, encoding="utf-8") as handle:
-                recorded = handle.read().splitlines()
-        current = self.lines()
-        for line in current:
-            if line not in recorded:
-                sys.stderr.write("%s: %s is not what %s records\n" % (self.generator, line.split()[-1],
-                                                                     path_from_root(self.path)))
-        return 0 if current == recorded else 1

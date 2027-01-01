@@ -14,7 +14,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=INTEGER';
+SET GLOBAL sdb_faults = 'force_variant_shredding=INTEGER';
 
 statement ok
 create table shredded_integer (col VARIANT)
@@ -88,7 +88,7 @@ select s.partially_shredded.stats.min from (select stats(col) s from partial_pri
 # ------------------------------ Fully shredded OBJECT ------------------------------
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
+SET GLOBAL sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
 
 statement ok
 create table fully_shredded_object(col VARIANT);
@@ -145,7 +145,7 @@ statement ok
 checkpoint;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -163,7 +163,7 @@ SET variant_minimum_shredding_size = 0;
 
 # as above
 statement ok
-SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
+SET GLOBAL sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
 
 statement ok
 insert into partially_shredded_object select {
@@ -179,7 +179,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -204,7 +204,7 @@ SET variant_minimum_shredding_size = 0;
 
 # as above
 statement ok
-SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
+SET GLOBAL sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
 
 statement ok
 insert into partially_shredded_object select {
@@ -220,7 +220,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -246,7 +246,7 @@ statement ok
 SET variant_minimum_shredding_size = 0;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=VARCHAR[]';
+SET GLOBAL sdb_faults = 'force_variant_shredding=VARCHAR[]';
 
 statement ok
 create table fully_shredded_array(col VARIANT);

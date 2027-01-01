@@ -97,12 +97,8 @@ void VectorStringBuffer::CopyInternal(const Vector& source,
   }
 }
 
-void VectorStringBuffer::SetValue(const LogicalType& type, idx_t index,
-                                  const Value& val) {
-  if (!val.IsNull() && val.type() != type) {
-    SetValue(type, index, val.DefaultCastAs(type));
-    return;
-  }
+void VectorStringBuffer::SetValueInternal(const LogicalType& type, idx_t index,
+                                          const Value& val) {
   validity.Set(index, !val.IsNull());
   if (!val.IsNull()) {
     reinterpret_cast<string_t*>(data_ptr)[index] =
@@ -151,24 +147,15 @@ void VectorStringBuffer::VerifyInternal(const LogicalType& type,
 
 std::shared_ptr<VectorBuffer> VectorStringBuffer::SliceInternal(
   const LogicalType& type, idx_t offset, idx_t end) {
-  auto type_size = GetTypeIdSize(type.InternalType());
-  auto offset_ptr = data_ptr + type_size * offset;
-  auto count = count_t(end - offset);
-  auto result = std::make_shared<VectorStringBuffer>(offset_ptr, count);
-  result->GetValidityMask().Slice(validity, offset, count);
-  result->AddAuxiliaryData(
-    std::make_unique<VectorBufferHolder>(shared_from_this()));
-  return result;
+  return FinishSlice(std::make_shared<VectorStringBuffer>(
+                       data_ptr + type_size * offset, count_t(end - offset)),
+                     offset);
 }
 
 std::shared_ptr<VectorBuffer> VectorStringBuffer::ConstantSliceInternal(
   const LogicalType& type, count_t count) {
-  auto result = std::make_shared<VectorStringBuffer>(data_ptr, count);
-  result->GetValidityMask().Set(0, validity.RowIsValid(0));
-  result->SetVectorType(VectorType::CONSTANT_VECTOR);
-  result->AddAuxiliaryData(
-    std::make_unique<VectorBufferHolder>(shared_from_this()));
-  return result;
+  return FinishConstantSlice(
+    std::make_shared<VectorStringBuffer>(data_ptr, count));
 }
 
 std::shared_ptr<VectorBuffer> VectorStringBuffer::CreateBuffer(

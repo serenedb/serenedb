@@ -146,8 +146,7 @@ std::span<const SourceOption> OptionsOfDirectory() {
 std::unique_ptr<duckdb::KeyValueSecret> CreateSourceSecret(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   const auto& kind = *FindSourceKind(input.type);
-  auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    input.scope, input.type, input.provider, input.name);
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(input);
   for (const auto& [name, value] : input.options) {
     const auto& option = *FindSourceOption(kind, name);
     const duckdb::Identifier known{option.name};

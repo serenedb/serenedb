@@ -253,11 +253,13 @@ class RemoteFileSystem : public duckdb::FileSystem {
   virtual http::Stats* StatsOf(QueryState& query,
                                duckdb::optional_ptr<duckdb::FileOpener> opener);
 
-  void Initialize(RemoteHandle& handle,
-                  duckdb::optional_ptr<duckdb::FileOpener> opener);
+  std::unique_ptr<RemoteHandle> OpenMetadata(
+    std::string path, duckdb::optional_ptr<duckdb::FileOpener> opener);
   std::shared_ptr<MetadataCache> GlobalCache();
 
  private:
+  void Initialize(RemoteHandle& handle,
+                  duckdb::optional_ptr<duckdb::FileOpener> opener);
   void Configure(RemoteHandle& handle,
                  duckdb::optional_ptr<duckdb::FileOpener> opener);
   void LoadMeta(RemoteHandle& handle);

@@ -1,0 +1,23 @@
+# A class of more than eight ranges of bytes splits a text as the regular expression engine does
+
+query
+SELECT split_by_pattern('see https://ex.am/ple?a=1&b=2#top, (mail <x.y+z@host.org>) or "call"; {rate: 5%}', '[^A-Za-z0-9_.@/:#+&%=?~$!*-]+') AS tokens;
+----
+tokens
+{see,https://ex.am/ple?a=1&b=2#top,mail,x.y+z@host.org,or,call,rate:,5%}
+
+
+statement ok
+CREATE TABLE pomr_texts AS
+SELECT i, substr(repeat(' a=1,(b?c) <d@e>;"f" {g:h}|[i]^`j''k äб€😀 l' || i || chr(9), 5), 1 + i % 13, i % 140) AS s
+FROM range(1000) t(i);
+
+
+query
+SELECT count(*) AS texts,
+       count(*) FILTER (WHERE split_by_pattern(s, '[^A-Za-z0-9_.@/:#+&%=?~$!*-]') = split_by_pattern(s, '(?:[^A-Za-z0-9_.@/:#+&%=?~$!*-]){1}')) AS same_kept_out,
+       count(*) FILTER (WHERE split_by_pattern(s, '[!-#%-&(*,.:<>@^`b-df-gi-jl]') = split_by_pattern(s, '(?:[!-#%-&(*,.:<>@^`b-df-gi-jl]){1}')) AS same_listed
+FROM pomr_texts;
+----
+texts	same_kept_out	same_listed
+1000	1000	1000

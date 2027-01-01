@@ -11,8 +11,8 @@
 
 #pragma once
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
+#include "server/planner/operator/join.hpp"
 
 namespace duckdb {
 
@@ -27,12 +27,11 @@ struct PairDependentJoinPlan {
 //! predicates.
 class PairDependentFullOuterJoinPlanner {
  public:
-  static PairDependentJoinPlan Plan(
-    Binder& binder, std::unique_ptr<Expression> condition,
-    std::unique_ptr<LogicalOperator> left,
-    std::unique_ptr<LogicalOperator> right,
-    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-    const irs::containers::FlatHashSet<TableIndex>& right_bindings);
+  static PairDependentJoinPlan Plan(Binder& binder,
+                                    std::unique_ptr<Expression> condition,
+                                    std::unique_ptr<LogicalOperator> left,
+                                    std::unique_ptr<LogicalOperator> right,
+                                    const JoinTables& tables);
 };
 
 }  // namespace duckdb

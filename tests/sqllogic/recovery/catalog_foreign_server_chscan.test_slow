@@ -29,7 +29,7 @@ count
 
 # Crash serened mid-connection; the runner restarts it on the same datadir.
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

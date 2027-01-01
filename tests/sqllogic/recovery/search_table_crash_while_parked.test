@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE cpb (id BIGINT, body TEXT)
@@ -62,7 +62,7 @@ SET threads = 1;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs';
 
 connection writer
 statement async error connection closed
@@ -70,11 +70,11 @@ INSERT INTO cpb SELECT 100 + i, 'v' || i || repeat('x', 200) FROM range(5000) t(
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection default
 statement error connection closed
@@ -106,7 +106,7 @@ n	d
 
 connection after_bulk
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs';
 
 connection deleter
 statement async error connection closed
@@ -114,11 +114,11 @@ DELETE FROM cpd WHERE id = 2;
 
 connection after_bulk
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection after_bulk
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_bulk
 statement error connection closed
@@ -135,7 +135,7 @@ id	body
 
 connection after_delete
 statement ok
-SET sdb_faults = 'pause_search_commit_before_build_truncate';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_build_truncate';
 
 connection truncator
 statement async error connection closed
@@ -143,7 +143,7 @@ TRUNCATE cpt;
 
 connection after_delete
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_build_truncate:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_build_truncate:parked';
 
 connection after_delete
 query
@@ -154,7 +154,7 @@ n
 
 connection after_delete
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_delete
 statement error connection closed
@@ -202,7 +202,7 @@ INSERT INTO cpx VALUES (9, 'z');
 
 connection after_clear
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs';
 
 connection mixed
 statement async error connection closed
@@ -210,11 +210,11 @@ COMMIT;
 
 connection after_clear
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection after_clear
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_clear
 statement error connection closed

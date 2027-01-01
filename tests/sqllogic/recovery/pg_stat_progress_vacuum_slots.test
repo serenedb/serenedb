@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE psv (id INTEGER, body TEXT);
@@ -13,7 +13,7 @@ statement ok
 CREATE INDEX psv_body ON psv USING inverted (body);
 
 statement ok
-SET sdb_faults = 'pause_vacuum_mid_walk';
+SET GLOBAL sdb_faults = 'pause_vacuum_mid_walk';
 
 connection vacuumer
 statement async ok
@@ -37,7 +37,7 @@ vacuuming indexes	1	1	t
 
 connection default
 statement ok
-SET sdb_faults = '-pause_vacuum_mid_walk';
+SET GLOBAL sdb_faults = '-pause_vacuum_mid_walk';
 
 wait
 

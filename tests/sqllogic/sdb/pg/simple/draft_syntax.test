@@ -12,11 +12,8 @@ NOTIFY pudge_mid, 'Chinchopa has left the game';
 db error: ERROR: NOTIFY is not supported by SereneDB yet
 
 
-statement error
+statement ok
 UNLISTEN *;
-----
-db error: ERROR: UNLISTEN is not supported by SereneDB yet
-
 
 statement error
 SHOW TABLES FROM radiant.mid.pudge;

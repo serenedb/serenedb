@@ -25,14 +25,14 @@ EXPLAIN SELECT region, product, SUM(amount) FROM sales GROUP BY ROLLUP(region, p
 ----
 physical_plan	<REGEX>:.*CTE.*
 
-# .. but not when it is disabled
+# .. but not when it is disabled: then every set is computed from the input
 statement ok
 SET disabled_optimizers='grouping_sets';
 
 query
 EXPLAIN SELECT region, product, SUM(amount) FROM sales GROUP BY ROLLUP(region, product);
 ----
-physical_plan	<!REGEX>:.*CTE.*
+physical_plan	<!REGEX>:.*combine_aggr.*
 
 statement ok
 SET disabled_optimizers='';

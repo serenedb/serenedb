@@ -1,0 +1,162 @@
+control substitution on
+
+# description: grouping sets without aggregates, GROUPING() in a plain GROUP BY, and thousands of sets give the same answers whether the optimizer shares their work or not
+
+statement ok
+CREATE TABLE gsw AS SELECT CASE WHEN i % 4 < 3 THEN i % 4 END AS a, i % 3 AS b, 'text ' || (i % 5) AS s, i AS v FROM generate_series(0, 599) r(i);
+
+statement ok
+CREATE TABLE gsw_empty (a INT, b INT, v INT);
+
+statement ok
+CREATE TABLE gsw_wide AS SELECT i % 2 AS a, i % 3 AS b, i % 4 AS c, i % 5 AS d, i AS v FROM generate_series(1, 12) r(i);
+
+foreach optimizer,disabled true,none true,grouping_sets false,none
+
+skipif postgres
+statement ok
+SET SESSION enable_optimizer = ${optimizer};
+
+skipif postgres
+onlyif disabled=grouping_sets
+statement ok
+SET disabled_optimizers = 'grouping_sets';
+
+skipif postgres
+onlyif disabled=none
+statement ok
+RESET disabled_optimizers;
+
+
+query
+SELECT a, b, GROUPING(a) AS no_a, GROUPING(a, b) AS left_out FROM gsw WHERE b < 2 GROUP BY ROLLUP (a, b) ORDER BY left_out, a, b;
+----
+a	b	no_a	left_out
+0	0	0	0
+0	1	0	0
+1	0	0	0
+1	1	0	0
+2	0	0	0
+2	1	0	0
+NULL	0	0	0
+NULL	1	0	0
+0	NULL	0	1
+1	NULL	0	1
+2	NULL	0	1
+NULL	NULL	0	1
+NULL	NULL	1	3
+
+
+query
+SELECT a, s FROM gsw WHERE s < 'text 2' GROUP BY GROUPING SETS ((a), (s), (a), ()) ORDER BY a, s;
+----
+a	s
+0	NULL
+0	NULL
+1	NULL
+1	NULL
+2	NULL
+2	NULL
+NULL	text 0
+NULL	text 1
+NULL	NULL
+NULL	NULL
+NULL	NULL
+
+
+query
+SELECT count(*) AS rows, count(a) AS a, count(b) AS b, count(s) AS s FROM (SELECT a, b, s FROM gsw GROUP BY CUBE (a, b, s)) q;
+----
+rows	a	b	s
+120	72	90	100
+
+
+query
+SELECT a, b FROM gsw_empty GROUP BY ROLLUP (a, b);
+----
+a	b
+NULL	NULL
+
+
+query
+SELECT a, b FROM gsw_empty GROUP BY GROUPING SETS ((a), (a, b));
+----
+a	b
+
+
+query
+SELECT a, count(*) AS n, sum(v) AS total, GROUPING(a) AS left_out FROM gsw_empty GROUP BY GROUPING SETS ((a), (), ());
+----
+a	n	total	left_out
+NULL	0	NULL	1
+NULL	0	NULL	1
+
+
+query
+SELECT a, GROUPING(a) AS g, count(*) AS n FROM gsw GROUP BY a HAVING GROUPING(a) = 0 AND count(*) > 10 ORDER BY a;
+----
+a	g	n
+0	0	150
+1	0	150
+2	0	150
+NULL	0	150
+
+
+query
+SELECT a, b, GROUPING(b, a) AS g, max(v) AS top FROM gsw GROUP BY a, b ORDER BY a, b LIMIT 4;
+----
+a	b	g	top
+0	0	0	588
+0	1	0	592
+0	2	0	596
+1	0	0	597
+
+
+query
+SELECT GROUPING(a) AS g, array_agg(v ORDER BY v DESC) AS latest FROM gsw WHERE v < 9 GROUP BY a ORDER BY latest;
+----
+g	latest
+0	{5,1}
+0	{6,2}
+0	{7,3}
+0	{8,4,0}
+
+
+endloop
+
+skipif postgres
+statement ok
+RESET SESSION enable_optimizer;
+
+
+query
+SELECT count(*) AS rows, sum(total) AS total, sum(n) AS n, min(g) AS least, max(g) AS most
+FROM (SELECT sum(v) AS total, count(*) AS n, GROUPING(a, b, c, d) AS g FROM gsw_wide
+      GROUP BY CUBE (a, b, c, d, a + 1, b + 1, c + 1, d + 1, a + 2, b + 2, c + 2), ROLLUP (d + 2)) q;
+----
+rows	total	n	least	most
+48119	319488	49152	0	15
+
+
+query
+SELECT count(*) AS rows, sum(total) AS total FROM (SELECT sum(v) AS total FROM gsw_wide
+      GROUP BY GROUPING SETS (CUBE (a, b, c, d, a + 1, b + 1, c + 1, d + 1, a + 2, b + 2, c + 2), (d + 2))) q;
+----
+rows	total
+23632	159822
+
+
+query
+SELECT count(*) AS rows, count(a) AS a, count(d) AS d FROM (SELECT a, d FROM gsw_wide
+      GROUP BY GROUPING SETS (CUBE (a, b, c, d, a + 1, b + 1, c + 1, d + 1, a + 2, b + 2, c + 2), (d + 2))) q;
+----
+rows	a	d
+23632	11832	12246
+
+
+query
+SELECT count(*) AS rows, sum(latest) AS latest FROM (SELECT (array_agg(v ORDER BY v DESC))[1] AS latest FROM gsw_wide
+      GROUP BY GROUPING SETS (CUBE (a, b, c, d, a + 1, b + 1, c + 1, d + 1, a + 2, b + 2, c + 2), (d + 2))) q;
+----
+rows	latest
+23632	155836

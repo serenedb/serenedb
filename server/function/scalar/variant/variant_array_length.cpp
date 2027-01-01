@@ -16,18 +16,18 @@
 
 namespace duckdb {
 
-static void WriteArrayLengthsResult(const std::optional<VariantNode>& node,
+static void WriteArrayLengthsResult(const VariantNode& node,
                                     VectorWriter<uint64_t>& length_writer) {
-  if (!node) {
+  if (node.IsMissing()) {
     length_writer.WriteNull();
     return;
   }
-  if (node->GetTypeId() != VariantLogicalType::ARRAY) {
+  if (node.GetTypeId() != VariantLogicalType::ARRAY) {
     length_writer.WriteValue(0);
     return;
   }
 
-  length_writer.WriteValue(node->GetArrayChildren().size());
+  length_writer.WriteValue(node.GetArrayChildren().size());
 }
 
 static void VariantArrayLengthFunction(DataChunk& input, ExpressionState& state,

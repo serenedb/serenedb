@@ -67,6 +67,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _len = 0;
   _group = 0;
   _window = 0;
+  _in_row_group = 0;
   _batch = 0;
   _compact = false;
   _compact_dense = false;
@@ -229,13 +230,16 @@ duckdb::idx_t HitBatcher::OpenWindow(uint64_t row) {
   }
   if (_len != _window &&
       (row >= _group_rg_end || _len == STANDARD_VECTOR_SIZE)) {
-    CloseWindow(/*may_wait=*/row < _rg_cache_end);
+    CloseWindow(/*may_wait=*/true);
     if (Ready()) {
       return 0;
     }
   }
-  if (_len != _group && row >= _rg_cache_end) {
-    ScatterUpTo(_len);
+  if (row >= _rg_cache_end) {
+    if (_len != _group && !GathersOn()) {
+      ScatterUpTo(_len);
+    }
+    _in_row_group = _len;
   }
   if (_len == _window) {
     _group_rg_end = RgEndFor(row);
@@ -292,6 +296,7 @@ void HitBatcher::Compact() {
   _len = tail;
   _group = 0;
   _window = 0;
+  _in_row_group = 0;
   _batch = 0;
   _compact = false;
   if (_compact_dense) {
@@ -318,6 +323,15 @@ void HitBatcher::CloseWindow(bool may_wait) {
   }
   CloseGroup();
   _window = _len;
+}
+
+bool HitBatcher::GathersOn() {
+  constexpr uint64_t kMostAsked = uint64_t{64} << 20;
+  const auto first = std::max(_group, _in_row_group);
+  if (_prefetch && first < _len) {
+    PrefetchColumns(Row(first), Row(_len - 1) - Row(first) + 1);
+  }
+  return _asked_bytes < kMostAsked;
 }
 
 void HitBatcher::CloseGroup() {
@@ -372,6 +386,9 @@ void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
     end = std::min(
       end, c.reader->CollectBlocks(anchor, anchor + span - 1, _extents));
   }
+  for (const auto& extent : _extents) {
+    _asked_bytes += extent.size;
+  }
   file->Prefetch(_extents);
   _prefetched_begin = anchor;
   _prefetched_end = end;
@@ -381,7 +398,10 @@ void HitBatcher::ScatterUpTo(duckdb::idx_t end) {
   const auto hits = end - _group;
   const uint64_t anchor = Row(_group);
   const auto span = static_cast<duckdb::idx_t>(Row(end - 1) - anchor + 1);
-  PrefetchColumns(anchor, span);
+  if (const auto first = std::max(_group, _in_row_group); first < end) {
+    PrefetchColumns(Row(first), Row(end - 1) - Row(first) + 1);
+  }
+  _asked_bytes = 0;
   _sel.Initialize(_sel_data);
   for (duckdb::idx_t i = 0; i < hits; ++i) {
     _sel.set_index(i, Row(_group + i) - anchor);

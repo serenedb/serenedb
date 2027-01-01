@@ -136,6 +136,7 @@ class HitBatcher {
 
   void CloseWindow(bool may_wait);
   void CloseGroup();
+  bool GathersOn();
   void PrefetchColumns(uint64_t anchor, duckdb::idx_t span);
   void ScatterUpTo(duckdb::idx_t end);
   std::pair<uint64_t, duckdb::idx_t> BuildSel(duckdb::idx_t first,
@@ -188,6 +189,8 @@ class HitBatcher {
   duckdb::idx_t _len = 0;
   duckdb::idx_t _group = 0;
   duckdb::idx_t _window = 0;
+  duckdb::idx_t _in_row_group = 0;
+  uint64_t _asked_bytes = 0;
   duckdb::idx_t _batch = 0;
   uint64_t _group_rg_end = 0;
   uint64_t _rg_cache_begin = 1;

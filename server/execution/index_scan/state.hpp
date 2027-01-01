@@ -752,7 +752,9 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint64_t unit_begin = 0;
   ScanUnits::Unread* unread = nullptr;
   int64_t began = 0;
+  int64_t opened = 0;
   int64_t opening = 0;
+  uint64_t openings = 0;
   uint64_t rows_read = 0;
   uint64_t batch = 0;
   uint64_t rg_units = 0;

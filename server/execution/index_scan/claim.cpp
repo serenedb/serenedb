@@ -985,8 +985,8 @@ uint64_t LeastSteps(const ScanGlobalState& g, const ScanLocalState& l) {
     return 1;
   }
   const auto spent = static_cast<double>(duckdb::TimePoint::Now() - l.began);
-  const auto rows =
-    static_cast<double>(l.opening) / spent * static_cast<double>(l.rows_read);
+  const auto rows = static_cast<double>(l.opening) / spent *
+                    static_cast<double>(l.rows_read / l.openings);
   return static_cast<uint64_t>(rows) / ScanUnits::kStep + 1;
 }
 
@@ -1211,8 +1211,9 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
     l.Classify(g, l.unit.seg);
     if (!l.seg_cls.segment_dead && UnitLive(g, l)) {
       if (l.unread) {
+        l.opened = duckdb::TimePoint::Now();
         if (l.began == 0) {
-          l.began = duckdb::TimePoint::Now();
+          l.began = l.opened;
         }
         l.rows_read += l.rows_end - l.unit.rows.begin;
       }
@@ -1231,8 +1232,9 @@ bool MoreRows(const ScanGlobalState& g, ScanLocalState& l) {
   if (!l.unread) {
     return false;
   }
-  if (l.opening == 0) {
-    l.opening = duckdb::TimePoint::Now() - l.began;
+  if (l.opened != 0) {
+    l.opening += duckdb::TimePoint::Now() - std::exchange(l.opened, 0);
+    ++l.openings;
   }
   auto rest = l.unread->load(std::memory_order_relaxed);
   uint16_t end = 0;

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -130,10 +131,10 @@ class TextRenderedColumn {
   TextColumn BindAppend(Append append, const void* state);
 
  private:
+  template<bool Appended>
   static void SizeRendered(const TextColumn& column, idx_t begin, idx_t count,
                            uint32_t* sizes);
-  static void SizeAppended(const TextColumn& column, idx_t begin, idx_t count,
-                           uint32_t* sizes);
+  template<bool Appended>
   static void WriteRendered(const TextColumn& column, idx_t begin, idx_t count,
                             char** cursors);
 
@@ -143,9 +144,9 @@ class TextRenderedColumn {
   const void* state = nullptr;
   idx_t first = 0;
   std::string scratch;
-  std::vector<idx_t> offsets;
-  std::vector<char*> slots;
-  std::vector<uint32_t> sizes;
+  irs::ScratchVector<idx_t> offsets;
+  irs::ScratchVector<char*> slots;
+  const uint32_t* sizes = nullptr;
 };
 
 struct TextListSyntax {

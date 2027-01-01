@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -21,31 +20,17 @@
 
 namespace duckdb {
 
-static optional_ptr<const Expression> SemanticInput(
-  optional_ptr<const Expression> expression) {
-  while (auto wrapped = CMUtils::GetWrappedInput(*expression)) {
-    expression = wrapped;
-  }
-  return expression;
-}
-
 bool LogicalPlanSQLExportHelpers::HasSimpleGroups(
   const LogicalAggregate& aggregate) {
-  if (!aggregate.grouping_functions.empty() ||
-      aggregate.grouping_sets.size() > 1) {
-    return false;
-  }
-  if (!aggregate.grouping_sets.empty() &&
-      aggregate.grouping_sets[0].size() != aggregate.groups.size()) {
+  if (!aggregate.HasOneGrouping() || !aggregate.GroupsByAll()) {
     return false;
   }
   column_binding_set_t bindings;
   for (auto& group : aggregate.groups) {
-    auto& semantic = *SemanticInput(group.get());
-    if (semantic.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    if (group->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
       return false;
     }
-    auto& column = downCast<BoundColumnRefExpression>(semantic);
+    auto& column = downCast<BoundColumnRefExpression>(*group);
     if (column.Depth() || !bindings.insert(column.Binding()).second) {
       return false;
     }
@@ -104,22 +89,19 @@ static CompositionProperties OutputProperties(LogicalOperator& op,
 
 static bool SafeExpression(const Expression& expression,
                            LogicalOperator& input) {
-  auto& semantic = *SemanticInput(expression);
-  if (semantic.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& column = downCast<BoundColumnRefExpression>(semantic);
+  if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+    auto& column = downCast<BoundColumnRefExpression>(expression);
     return !column.Depth() && OutputProperties(input, column.Binding()).safe;
   }
-  if (semantic.IsVolatile() || semantic.CanThrow() ||
-      semantic.GetExpressionClass() == ExpressionClass::BOUND_LAMBDA ||
-      semantic.GetExpressionClass() == ExpressionClass::BOUND_WINDOW ||
-      semantic.GetExpressionClass() == ExpressionClass::BOUND_UNNEST) {
+  if (expression.IsVolatile() || expression.CanThrow() ||
+      expression.GetExpressionClass() == ExpressionClass::BOUND_LAMBDA ||
+      expression.GetExpressionClass() == ExpressionClass::BOUND_WINDOW ||
+      expression.GetExpressionClass() == ExpressionClass::BOUND_UNNEST) {
     return false;
   }
-  bool safe = true;
-  ExpressionIterator::EnumerateChildren(semantic, [&](const Expression& child) {
-    safe = safe && SafeExpression(child, input);
+  return ExpressionIterator::AllChild(expression, [&](const Expression& child) {
+    return SafeExpression(child, input);
   });
-  return safe;
 }
 
 static CompositionProperties OutputProperties(LogicalOperator& op,
@@ -130,7 +112,7 @@ static CompositionProperties OutputProperties(LogicalOperator& op,
       continue;
     }
     if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      auto& expression = *SemanticInput(*op.expressions[i]);
+      auto& expression = *op.expressions[i];
       if (expression.GetExpressionClass() ==
           ExpressionClass::BOUND_COLUMN_REF) {
         return OutputProperties(
@@ -176,12 +158,7 @@ static bool HasCompositionBarrier(const Expression& expression) {
       expression.GetExpressionClass() == ExpressionClass::BOUND_UNNEST) {
     return true;
   }
-  bool barrier = false;
-  ExpressionIterator::EnumerateChildren(
-    expression, [&](const Expression& child) {
-      barrier = barrier || HasCompositionBarrier(child);
-    });
-  return barrier;
+  return ExpressionIterator::AnyChild(expression, HasCompositionBarrier);
 }
 
 static bool HasStageBarrier(LogicalOperator& op) {
@@ -292,12 +269,12 @@ bool LogicalPlanSQLExportHelpers::ComposeProjection(
     if (HasCompositionBarrier(*expression)) {
       return false;
     }
-    auto& semantic = *SemanticInput(*expression);
-    if (semantic.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-      forwarded.insert(downCast<BoundColumnRefExpression>(semantic).Binding());
+    if (expression->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+      forwarded.insert(
+        downCast<BoundColumnRefExpression>(*expression).Binding());
     }
     ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-      semantic,
+      *expression,
       [&](const BoundColumnRefExpression& ref) { uses[ref.Binding()]++; });
   }
   idx_t old_size = 0;
@@ -382,7 +359,7 @@ bool LogicalPlanSQLExportHelpers::ComposeOrder(
   auto& modifier = downCast<OrderModifier>(*select.modifiers[0]);
   std::vector<std::unique_ptr<ParsedExpression>> orders;
   for (idx_t i = 0; i < expressions.size(); i++) {
-    auto& expression = *SemanticInput(expressions[i].get());
+    auto& expression = expressions[i].get();
     if (expression.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
       return false;
     }

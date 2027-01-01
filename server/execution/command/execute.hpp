@@ -34,7 +34,7 @@ class PhysicalExecute : public PhysicalOperator {
   bool custom_plan;
 
  public:
-  void CountExecution() const;
+  void CountExecution() const { statement.CountExecution(custom_plan); }
   std::vector<std::reference_wrapper<const PhysicalOperator>> GetChildren()
     const override;
 

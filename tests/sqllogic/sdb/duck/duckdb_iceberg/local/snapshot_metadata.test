@@ -1,0 +1,610 @@
+control substitution on
+
+statement ok
+SET VARIABLE metadata = json('{
+  "format-version": 3, "table-uuid": "8e086f51-b33b-4667-9573-7357855bcafe",
+  "location": "warehouse/dota/hooks", "last-updated-ms": 2000, "last-sequence-number": 2,
+  "last-column-id": 5, "current-schema-id": 0,
+  "schemas": [{
+    "type": "struct", "schema-id": 0, "identifier-field-ids": [1],
+    "fields": [
+      {"id": 1, "name": "id", "type": "long", "required": true, "doc": "record id"},
+      {"id": 2, "name": "hooks", "required": false, "type": {
+        "type": "list", "element-id": 3, "element-required": true,
+        "element": {"type": "map", "key-id": 4, "key": "string", "value-id": 5, "value": "long", "value-required": false}
+      }}
+    ]
+  }],
+  "default-spec-id": 0, "last-partition-id": 1000,
+  "partition-specs": [{"spec-id": 0, "fields": [
+    {"source-id": 1, "field-id": 1000, "name": "bucket", "transform": "bucket[4]"}
+  ]}],
+  "default-sort-order-id": 1,
+  "sort-orders": [{"order-id": 1, "fields": [
+    {"source-id": 1, "transform": "identity", "direction": "asc", "null-order": "nulls-last"}
+  ]}],
+  "properties": {"owner": "Chinchopa"}, "current-snapshot-id": 42, "next-row-id": 7,
+  "snapshots": [{
+    "snapshot-id": 42, "sequence-number": 2, "timestamp-ms": 2000, "schema-id": 0,
+    "summary": {"operation": "append", "added-records": "7"},
+    "manifest-list": "m.avro", "first-row-id": 0, "added-rows": 7
+  }],
+  "refs": {"main": {"type": "branch", "snapshot-id": 42, "min-snapshots-to-keep": 2, "max-snapshot-age-ms": 60000}},
+  "snapshot-log": [{"snapshot-id": 42, "timestamp-ms": 2000}],
+  "metadata-log": [{"metadata-file": "v1.metadata.json", "timestamp-ms": 1000}],
+  "encryption-keys": [{
+    "key-id": "data", "encrypted-key-metadata": "AQI=", "encrypted-by-id": "master", "properties": {"version": "2"}
+  }],
+  "statistics": [{
+    "snapshot-id": 42, "statistics-path": "s.puffin", "file-size-in-bytes": 512, "file-footer-size-in-bytes": 128,
+    "blob-metadata": [{"type": "apache-datasketches-theta-v1", "snapshot-id": 42, "sequence-number": 2,
+                       "fields": [1], "properties": {"ndv": "5"}}]
+  }],
+  "partition-statistics": [{"snapshot-id": 42, "statistics-path": "p.parquet", "file-size-in-bytes": 256}]
+}')::VARCHAR;
+
+statement ok
+COPY (SELECT getvariable('metadata')::BLOB) TO '${__TEST_DIR__}/v3.metadata.json' (FORMAT blob);
+
+query
+SELECT snapshot_id, sequence_number, manifest_list FROM iceberg_snapshots('${__TEST_DIR__}/v3.metadata.json');
+----
+snapshot_id	sequence_number	manifest_list
+42	2	m.avro
+
+query
+SELECT column_name, column_type FROM (DESCRIBE FROM iceberg_scan('${__TEST_DIR__}/v3.metadata.json')) ORDER BY column_name;
+----
+column_name	column_type
+hooks	MAP(VARCHAR, BIGINT)[]
+id	BIGINT
+
+statement ok
+COPY (SELECT json_object(
+  'format-version', 1, 'table-uuid', '8e086f51-b33b-4667-9573-7357855bcafe',
+  'location', 'warehouse/dota/hooks', 'last-updated-ms', 1000, 'last-column-id', 5,
+  'schema', json_merge_patch(json_extract(getvariable('metadata'), '$.schemas[0]'),
+                             '{"schema-id":null,"identifier-field-ids":null}'),
+  'partition-spec', json_extract(getvariable('metadata'), '$.partition-specs[0].fields')::JSON,
+  'current-snapshot-id', 1, 'snapshots', json('[{
+    "snapshot-id":1,"timestamp-ms":1000,"summary":{"operation":"append"},"manifests":["hooks.avro"]
+  }]')
+)::VARCHAR::BLOB) TO '${__TEST_DIR__}/v1.metadata.json' (FORMAT blob);
+
+query
+SELECT snapshot_id, sequence_number FROM iceberg_snapshots('${__TEST_DIR__}/v1.metadata.json');
+----
+snapshot_id	sequence_number
+1	0
+
+query
+SELECT column_name, column_type FROM (DESCRIBE FROM iceberg_scan('${__TEST_DIR__}/v1.metadata.json')) ORDER BY column_name;
+----
+column_name	column_type
+hooks	MAP(VARCHAR, BIGINT)[]
+id	BIGINT
+
+statement ok
+CREATE MACRO patch_metadata(path, changes) AS replace(
+  getvariable('metadata'), json_extract(getvariable('metadata'), path)::VARCHAR,
+  json_merge_patch(json_extract(getvariable('metadata'), path), changes)::VARCHAR
+)::BLOB;
+
+statement ok
+PREPARE mutate AS COPY (SELECT patch_metadata($1, $2)) TO '${__TEST_DIR__}/bad.metadata.json' (FORMAT blob);
+
+foreach field format-version table-uuid
+
+statement ok
+EXECUTE mutate('$', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: TableMetadata required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field format-version last-updated-ms last-sequence-number last-column-id current-schema-id default-spec-id last-partition-id default-sort-order-id current-snapshot-id next-row-id
+
+statement ok
+EXECUTE mutate('$', '{"${field}":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: TableMetadata property '<slt:ignore>' is not of type 'integer', found JSON type 8 instead
+
+
+endloop
+
+foreach field schemas partition-specs sort-orders snapshots statistics partition-statistics encryption-keys
+
+statement ok
+EXECUTE mutate('$', '{"${field}":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: TableMetadata property '<slt:ignore>' is not of type 'array', found JSON type 8 instead
+
+
+endloop
+
+foreach field table-uuid location
+
+statement ok
+EXECUTE mutate('$', '{"${field}":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: TableMetadata property '<slt:ignore>' is not of type 'string', found JSON type 8 instead
+
+
+endloop
+
+statement ok
+EXECUTE mutate('$', '{"properties":[]}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: TableMetadata property 'properties_tmp' is not of type 'object'
+
+
+statement ok
+EXECUTE mutate('$', '{"properties":{"owner":false}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: TableMetadata property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+foreach field type fields
+
+statement ok
+EXECUTE mutate('$.schemas[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: StructType required property '<slt:ignore>' is missing
+
+
+endloop
+
+statement ok
+EXECUTE mutate('$.schemas[0]', '{"type":"list"}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: StructType property 'type' does not match its required const value
+
+
+statement ok
+EXECUTE mutate('$.schemas[0]', '{"identifier-field-ids":["id",1]}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Object1 property 'identifier_field_ids_tmp_item' is not of type 'integer', found JSON type 6 instead
+
+
+foreach field id name type required
+
+statement ok
+EXECUTE mutate('$.schemas[0].fields[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: StructField required property '<slt:ignore>' is missing
+
+
+endloop
+
+statement ok
+EXECUTE mutate('$.schemas[0].fields[0]', '{"required":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: StructField property 'required' is not of type 'boolean', found JSON type 8 instead
+
+
+foreach value null []
+
+foreach field type element-id element element-required
+
+statement ok
+EXECUTE mutate('$.schemas[0].fields[1].type', '{"${field}":${value}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Type failed to parse, none of the oneOf candidates matched
+
+
+endloop
+
+endloop
+
+foreach value null []
+
+foreach field type key-id key value-id value value-required
+
+statement ok
+EXECUTE mutate('$.schemas[0].fields[1].type.element', '{"${field}":${value}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Type failed to parse, none of the oneOf candidates matched
+
+
+endloop
+
+endloop
+
+statement ok
+EXECUTE mutate('$.partition-specs[0]', '{"fields":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: PartitionSpec required property 'fields' is missing
+
+
+foreach field source-id name transform
+
+statement ok
+EXECUTE mutate('$.partition-specs[0].fields[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: PartitionField required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field order-id fields
+
+statement ok
+EXECUTE mutate('$.sort-orders[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: SortOrder required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field source-id transform direction null-order
+
+statement ok
+EXECUTE mutate('$.sort-orders[0].fields[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: SortField required property '<slt:ignore>' is missing
+
+
+endloop
+
+statement ok
+EXECUTE mutate('$.sort-orders[0].fields[0]', '{"transform":false}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Transform property 'value' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE mutate('$.sort-orders[0].fields[0]', '{"direction":false}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: SortDirection property 'value' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE mutate('$.sort-orders[0].fields[0]', '{"null-order":false}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: NullOrder property 'value' is not of type 'string', found JSON type 2 instead
+
+
+foreach field snapshot-id timestamp-ms summary
+
+statement ok
+EXECUTE mutate('$.snapshots[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Snapshot required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field snapshot-id timestamp-ms sequence-number schema-id first-row-id added-rows parent-snapshot-id
+
+statement ok
+EXECUTE mutate('$.snapshots[0]', '{"${field}":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Snapshot property '<slt:ignore>' is not of type 'integer', found JSON type 8 instead
+
+
+endloop
+
+statement ok
+EXECUTE mutate('$.snapshots[0]', '{"manifest-list":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Snapshot must contain either 'manifest-list' or 'manifests'
+
+
+statement ok
+EXECUTE mutate('$.snapshots[0].summary', '{"operation":"update"}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Unknown snapshot operation type: 'update'
+
+
+statement ok
+EXECUTE mutate('$.snapshots[0].summary', '{"operation":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Object2 required property 'operation' is missing
+
+
+foreach field snapshot-id type
+
+statement ok
+EXECUTE mutate('$.refs.main', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: SnapshotReference required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field snapshot-id min-snapshots-to-keep max-snapshot-age-ms max-ref-age-ms
+
+statement ok
+EXECUTE mutate('$.refs.main', '{"${field}":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: SnapshotReference property '<slt:ignore>' is not of type 'integer', found JSON type 8 instead
+
+
+endloop
+
+statement ok
+EXECUTE mutate('$', '{"snapshot-log":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: SnapshotLog property 'value' is not of type 'array', found JSON type 8 instead
+
+
+foreach field snapshot-id timestamp-ms
+
+statement ok
+EXECUTE mutate('$.snapshot-log[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Object3 required property '<slt:ignore>' is missing
+
+
+endloop
+
+statement ok
+EXECUTE mutate('$', '{"metadata-log":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: MetadataLog property 'value' is not of type 'array', found JSON type 8 instead
+
+
+foreach field metadata-file timestamp-ms
+
+statement ok
+EXECUTE mutate('$.metadata-log[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: Object4 required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field key-id encrypted-key-metadata
+
+statement ok
+EXECUTE mutate('$.encryption-keys[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: EncryptedKey required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field key-id encrypted-key-metadata encrypted-by-id
+
+statement ok
+EXECUTE mutate('$.encryption-keys[0]', '{"${field}":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: EncryptedKey property '<slt:ignore>' is not of type 'string', found JSON type 8 instead
+
+
+endloop
+
+statement ok
+EXECUTE mutate('$.encryption-keys[0]', '{"properties":[]}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: EncryptedKey property 'properties_tmp' is not of type 'object'
+
+
+statement ok
+EXECUTE mutate('$.encryption-keys[0]', '{"properties":{"a":false}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: EncryptedKey property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+foreach field snapshot-id statistics-path file-size-in-bytes file-footer-size-in-bytes blob-metadata
+
+statement ok
+EXECUTE mutate('$.statistics[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: StatisticsFile required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field snapshot-id file-size-in-bytes file-footer-size-in-bytes
+
+statement ok
+EXECUTE mutate('$.statistics[0]', '{"${field}":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: StatisticsFile property '<slt:ignore>' is not of type 'integer', found JSON type 8 instead
+
+
+endloop
+
+statement ok
+EXECUTE mutate('$.statistics[0]', '{"blob-metadata":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: StatisticsFile property 'blob_metadata' is not of type 'array', found JSON type 8 instead
+
+
+foreach field type snapshot-id sequence-number fields
+
+statement ok
+EXECUTE mutate('$.statistics[0].blob-metadata[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: BlobMetadata required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field snapshot-id sequence-number
+
+statement ok
+EXECUTE mutate('$.statistics[0].blob-metadata[0]', '{"${field}":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: BlobMetadata property '<slt:ignore>' is not of type 'integer', found JSON type 8 instead
+
+
+endloop
+
+statement ok
+EXECUTE mutate('$.statistics[0].blob-metadata[0]', '{"properties":[]}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: BlobMetadata property 'properties_tmp' is not of type 'object'
+
+
+statement ok
+EXECUTE mutate('$.statistics[0].blob-metadata[0]', '{"properties":{"a":false}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: BlobMetadata property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE mutate('$.statistics[0].blob-metadata[0]', '{"fields":["id",1]}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: BlobMetadata property 'fields_item' is not of type 'integer', found JSON type 6 instead
+
+
+foreach field snapshot-id statistics-path file-size-in-bytes
+
+statement ok
+EXECUTE mutate('$.partition-statistics[0]', '{"${field}":null}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: PartitionStatisticsFile required property '<slt:ignore>' is missing
+
+
+endloop
+
+foreach field snapshot-id file-size-in-bytes
+
+statement ok
+EXECUTE mutate('$.partition-statistics[0]', '{"${field}":{}}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/bad.metadata.json');
+----
+db error: ERROR: PartitionStatisticsFile property '<slt:ignore>' is not of type 'integer', found JSON type 8 instead
+
+
+endloop
+
+statement ok
+DEALLOCATE mutate;

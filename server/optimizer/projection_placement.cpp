@@ -15,6 +15,8 @@
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
@@ -93,31 +95,29 @@ struct LiftDependency {
   LogicalType type;
 };
 
-static std::unique_ptr<LogicalOperator>& GetPathTarget(
+std::unique_ptr<LogicalOperator>& GetPathTarget(
   const std::vector<PathStep>& path) {
   D_ASSERT(!path.empty());
   auto& last_step = path.back();
   return last_step.op.get().children[last_step.child_index];
 }
 
-static void CopyStatistics(
+void CopyStatistics(
   column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   const ColumnBinding& source, const ColumnBinding& target) {
   auto entry = statistics_map.find(source);
   if (entry == statistics_map.end()) {
     return;
   }
-  std::unique_ptr<BaseStatistics> statistics;
-  if (entry->second) {
-    statistics = entry->second->Copy().ToUnique();
+  if (!entry->second) {
+    statistics_map.erase(target);
+    return;
   }
-  statistics_map.erase(target);
-  if (statistics) {
-    statistics_map.emplace(target, std::move(statistics));
-  }
+  auto statistics = entry->second->Copy().ToUnique();
+  statistics_map.insert_or_assign(target, std::move(statistics));
 }
 
-static bool GetBindingWidth(
+bool GetBindingWidth(
   const ColumnBinding& binding, const LogicalType& type,
   const column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   idx_t& width) {
@@ -142,7 +142,7 @@ static bool GetBindingWidth(
   return true;
 }
 
-static bool GetExpressionWidth(
+bool GetExpressionWidth(
   const Expression& expression,
   const column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   idx_t& input_width, std::vector<ExpressionBindingWidth>& binding_widths) {
@@ -175,7 +175,7 @@ static bool GetExpressionWidth(
   return true;
 }
 
-static column_binding_map_t<idx_t> CountReferencingExpressions(
+column_binding_map_t<idx_t> CountReferencingExpressions(
   const LogicalProjection& projection) {
   column_binding_map_t<idx_t> result;
   column_binding_set_t expression_bindings;
@@ -192,7 +192,7 @@ static column_binding_map_t<idx_t> CountReferencingExpressions(
   return result;
 }
 
-static idx_t GetExclusiveInputWidth(
+idx_t GetExclusiveInputWidth(
   const column_binding_map_t<idx_t>& reference_counts,
   const std::vector<ExpressionBindingWidth>& binding_widths) {
   idx_t result = 0;
@@ -206,53 +206,21 @@ static idx_t GetExclusiveInputWidth(
   return result;
 }
 
-static bool BindingsBelongToChild(const Expression& expression,
-                                  LogicalOperator& child) {
+bool BindingsBelongToChild(const Expression& expression,
+                           LogicalOperator& child) {
   auto child_bindings = child.GetColumnBindings();
   bool found = false;
-  bool valid = true;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expression, [&](const BoundColumnRefExpression& colref) {
-      found = true;
-      if (colref.Depth() != 0 ||
-          !absl::c_linear_search(child_bindings, colref.Binding())) {
-        valid = false;
-      }
-    });
-  return found && valid;
+  return ExpressionIterator::AllExpression<BoundColumnRefExpression>(
+           expression,
+           [&](const BoundColumnRefExpression& colref) {
+             found = true;
+             return colref.Depth() == 0 &&
+                    absl::c_linear_search(child_bindings, colref.Binding());
+           }) &&
+         found;
 }
 
-static bool RewriteThroughProjection(std::unique_ptr<Expression>& expression,
-                                     LogicalProjection& projection) {
-  bool valid = true;
-  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-    expression,
-    [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
-      if (!valid || colref.Depth() != 0 ||
-          colref.Binding().table_index != projection.table_index ||
-          colref.Binding().column_index.GetIndex() >=
-            projection.expressions.size()) {
-        valid = false;
-        return;
-      }
-      auto& source =
-        *projection.expressions[colref.Binding().column_index.GetIndex()];
-      if (source.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
-          source.GetReturnType() != colref.GetReturnType()) {
-        valid = false;
-        return;
-      }
-      auto& source_colref = downCast<BoundColumnRefExpression>(source);
-      if (source_colref.Depth() != 0) {
-        valid = false;
-        return;
-      }
-      colref.BindingMutable() = source_colref.Binding();
-    });
-  return valid;
-}
-
-static bool IsEligibleJoin(LogicalOperator& op) {
+bool IsEligibleJoin(LogicalOperator& op) {
   if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
       op.type != LogicalOperatorType::LOGICAL_ANY_JOIN) {
     return false;
@@ -260,34 +228,24 @@ static bool IsEligibleJoin(LogicalOperator& op) {
   return downCast<LogicalJoin>(op).join_type == JoinType::INNER;
 }
 
-static bool ReferencesAnyBinding(const Expression& expression,
-                                 const column_binding_set_t& bindings) {
-  bool result = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+bool ReferencesAnyBinding(const Expression& expression,
+                          const column_binding_set_t& bindings) {
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
     expression, [&](const BoundColumnRefExpression& colref) {
-      if (colref.Depth() == 0 &&
-          bindings.find(colref.Binding()) != bindings.end()) {
-        result = true;
-      }
+      return colref.Depth() == 0 && bindings.contains(colref.Binding());
     });
-  return result;
 }
 
-static bool OperatorReferencesAnyBinding(LogicalOperator& op,
-                                         const column_binding_set_t& bindings) {
-  bool result = false;
-  const auto& constant_op = op;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    constant_op, [&](const auto& expression) {
-      if (!result && ReferencesAnyBinding(**expression, bindings)) {
-        result = true;
-      }
+bool OperatorReferencesAnyBinding(LogicalOperator& op,
+                                  const column_binding_set_t& bindings) {
+  return LogicalOperatorVisitor::AnyExpression(
+    op, [&](const Expression& expression) {
+      return ReferencesAnyBinding(expression, bindings);
     });
-  return result;
 }
 
-static column_binding_set_t RetainedBindings(
-  LogicalOperator& op, const column_binding_set_t& bindings) {
+column_binding_set_t RetainedBindings(LogicalOperator& op,
+                                      const column_binding_set_t& bindings) {
   column_binding_set_t result;
   for (auto& binding : op.GetColumnBindings()) {
     if (bindings.find(binding) != bindings.end()) {
@@ -297,9 +255,9 @@ static column_binding_set_t RetainedBindings(
   return result;
 }
 
-static bool TraceProjectionResult(LogicalProjection& projection,
-                                  const column_binding_set_t& input_bindings,
-                                  column_binding_set_t& output_bindings) {
+bool TraceProjectionResult(LogicalProjection& projection,
+                           const column_binding_set_t& input_bindings,
+                           column_binding_set_t& output_bindings) {
   for (idx_t expression_idx = 0; expression_idx < projection.expressions.size();
        expression_idx++) {
     auto& expression = *projection.expressions[expression_idx];
@@ -320,7 +278,7 @@ static bool TraceProjectionResult(LogicalProjection& projection,
   return !output_bindings.empty();
 }
 
-static bool FindLiftPlacement(
+bool FindLiftPlacement(
   LogicalProjection& projection, idx_t expression_index,
   const std::vector<PathStep>& ancestors,
   const column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
@@ -380,7 +338,7 @@ static bool FindLiftPlacement(
       break;
     }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
       const auto resolved_types = op.types;
       op.ResolveOperatorTypes();
@@ -470,7 +428,7 @@ struct ProjectionRewrite {
   std::vector<ColumnBinding> new_bindings;
 };
 
-static optional_ptr<std::unique_ptr<LogicalOperator>> FindOperator(
+optional_ptr<std::unique_ptr<LogicalOperator>> FindOperator(
   std::unique_ptr<LogicalOperator>& op, const LogicalOperator& target) {
   if (op.get() == &target) {
     return op;
@@ -484,21 +442,7 @@ static optional_ptr<std::unique_ptr<LogicalOperator>> FindOperator(
   return nullptr;
 }
 
-static optional_ptr<LogicalOperator> FindParent(LogicalOperator& op,
-                                                const LogicalOperator& target) {
-  for (auto& child : op.children) {
-    if (child.get() == &target) {
-      return op;
-    }
-    auto result = FindParent(*child, target);
-    if (result) {
-      return result;
-    }
-  }
-  return nullptr;
-}
-
-static ColumnBinding ResolveBinding(
+ColumnBinding ResolveBinding(
   const ColumnBinding& binding,
   const std::vector<std::pair<ColumnBinding, ColumnBinding>>& replacements) {
   auto result = binding;
@@ -516,11 +460,12 @@ static ColumnBinding ResolveBinding(
       return result;
     }
   }
-  throw InternalException(
-    "Projection placement encountered a cyclic binding replacement");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Projection placement encountered a cyclic binding replacement"));
 }
 
-static void ReplaceRebuiltBindings(
+void ReplaceRebuiltBindings(
   LogicalOperator& root,
   const std::vector<std::pair<ColumnBinding, ColumnBinding>>& replacements,
   optional_ptr<LogicalOperator> lowest_rebuilt) {
@@ -533,10 +478,10 @@ static void ReplaceRebuiltBindings(
   replacer.VisitOperator(root);
 }
 
-static void RemapParentProjectionMap(
-  optional_ptr<LogicalOperator> parent, idx_t child_index,
-  const std::vector<ColumnBinding>& old_bindings,
-  const std::vector<ColumnBinding>& new_bindings) {
+void RemapParentProjectionMap(optional_ptr<LogicalOperator> parent,
+                              idx_t child_index,
+                              const std::vector<ColumnBinding>& old_bindings,
+                              const std::vector<ColumnBinding>& new_bindings) {
   if (!parent) {
     return;
   }
@@ -547,28 +492,17 @@ static void RemapParentProjectionMap(
   }
 }
 
-static void ExposeBinding(LogicalOperator& op, idx_t child_index,
-                          const ColumnBinding& binding) {
-  auto& child = *op.children[child_index];
-  auto child_bindings = child.GetColumnBindings();
-  auto entry = absl::c_find(child_bindings, binding);
-  if (entry == child_bindings.end()) {
-    throw InternalException("Projection placement lost binding %s",
-                            binding.ToString());
-  }
+void ExposeBinding(LogicalOperator& op, idx_t child_index,
+                   const ColumnBinding& binding) {
   auto projection_map =
     LogicalOperatorVisitor::GetProjectionMap(op, child_index);
-  if (!projection_map || projection_map->empty()) {
-    return;
-  }
-  auto projection_index =
-    ProjectionIndex(NumericCast<idx_t>(entry - child_bindings.begin()));
-  if (!absl::c_linear_search(*projection_map, projection_index)) {
-    projection_map->push_back(projection_index);
+  if (projection_map && !projection_map->empty()) {
+    LogicalOperator::KeepBindings(*projection_map, *op.children[child_index],
+                                  {&binding, 1});
   }
 }
 
-static ProjectionRewrite RebuildProjection(
+ProjectionRewrite RebuildProjection(
   Optimizer& optimizer,
   column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   std::unique_ptr<LogicalOperator>& root, LogicalProjection& projection,
@@ -578,8 +512,10 @@ static ProjectionRewrite RebuildProjection(
   optional_ptr<LogicalOperator>& lowest_rebuilt) {
   auto projection_ptr = FindOperator(root, projection);
   if (!projection_ptr) {
-    throw InternalException(
-      "Projection placement lost a projection while lifting an expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Projection placement lost a projection while lifting an expression"));
   }
 
   auto old_bindings = projection.GetColumnBindings();
@@ -630,9 +566,7 @@ static ProjectionRewrite RebuildProjection(
   auto table_index = optimizer.binder.GenerateTableIndex();
   auto replacement =
     std::make_unique<LogicalProjection>(table_index, std::move(expressions));
-  if (projection.has_estimated_cardinality) {
-    replacement->SetEstimatedCardinality(projection.estimated_cardinality);
-  }
+  replacement->CopyEstimateFrom(projection);
   replacement->children.push_back(std::move(projection.children[0]));
   optional_ptr<LogicalOperator> replacement_ptr = *replacement;
   *projection_ptr = std::move(replacement);
@@ -664,9 +598,8 @@ static ProjectionRewrite RebuildProjection(
   return {std::move(old_bindings), replacement_ptr->GetColumnBindings()};
 }
 
-static void RewriteLiftedExpression(
-  std::unique_ptr<Expression>& expression,
-  const std::vector<LiftDependency>& dependencies) {
+void RewriteLiftedExpression(std::unique_ptr<Expression>& expression,
+                             const std::vector<LiftDependency>& dependencies) {
   ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
     expression,
     [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
@@ -682,7 +615,7 @@ static void RewriteLiftedExpression(
     });
 }
 
-static void ApplyLiftPlacement(
+void ApplyLiftPlacement(
   Optimizer& optimizer,
   column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   std::unique_ptr<LogicalOperator>& root, LiftPlacement& placement) {
@@ -733,13 +666,14 @@ static void ApplyLiftPlacement(
   auto& target_step = placement.path.back();
   auto target_ptr = FindOperator(root, target_step.op.get());
   if (!target_ptr) {
-    throw InternalException("Projection placement lost its target join");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Projection placement lost its target join"));
   }
   auto& target = **target_ptr;
   target.ResolveOperatorTypes();
   if (LogicalProjection::TryInline(
-        FindParent(*root, target), std::span(&expression, 1),
-        [&](const BoundColumnRefExpression& ref) {
+        LogicalOperatorVisitor::FindParent(*root, target),
+        std::span(&expression, 1), [&](const BoundColumnRefExpression& ref) {
           return placement.result_bindings.contains(ref.Binding())
                    ? optional_idx(0)
                    : optional_idx();
@@ -762,22 +696,16 @@ static void ApplyLiftPlacement(
       continue;
     }
     auto current_binding = ResolveBinding(old_binding, binding_replacements);
-    auto current_entry = absl::c_find(current_target_bindings, current_binding);
-    if (current_entry == current_target_bindings.end()) {
-      throw InternalException("Projection placement lost target binding %s",
-                              current_binding.ToString());
-    }
-    auto compute_entry = absl::c_find(compute_inputs, current_binding);
-    idx_t compute_idx;
-    if (compute_entry == compute_inputs.end()) {
-      compute_idx = compute_inputs.size();
+    const auto target_column =
+      ColumnBinding::IndexOf(current_target_bindings, current_binding)
+        .GetIndex();
+    const auto known = ColumnBinding::IndexOf(compute_inputs, current_binding);
+    const auto compute_idx =
+      known.IsValid() ? known.GetIndex() : compute_inputs.size();
+    if (!known.IsValid()) {
       compute_inputs.push_back(current_binding);
-      auto type_idx =
-        NumericCast<idx_t>(current_entry - current_target_bindings.begin());
       compute_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-        target.types[type_idx], current_binding));
-    } else {
-      compute_idx = NumericCast<idx_t>(compute_entry - compute_inputs.begin());
+        target.types[target_column], current_binding));
     }
     restore_indexes.push_back(compute_idx);
   }
@@ -787,9 +715,7 @@ static void ApplyLiftPlacement(
   auto compute_table_index = optimizer.binder.GenerateTableIndex();
   auto compute_projection = std::make_unique<LogicalProjection>(
     compute_table_index, std::move(compute_expressions));
-  if (target.has_estimated_cardinality) {
-    compute_projection->SetEstimatedCardinality(target.estimated_cardinality);
-  }
+  compute_projection->CopyEstimateFrom(target);
   compute_projection->children.push_back(std::move(*target_ptr));
 
   std::vector<std::unique_ptr<Expression>> restore_expressions;
@@ -807,9 +733,7 @@ static void ApplyLiftPlacement(
   auto restore_table_index = optimizer.binder.GenerateTableIndex();
   auto restore_projection = std::make_unique<LogicalProjection>(
     restore_table_index, std::move(restore_expressions));
-  if (target.has_estimated_cardinality) {
-    restore_projection->SetEstimatedCardinality(target.estimated_cardinality);
-  }
+  restore_projection->CopyEstimateFrom(target);
   restore_projection->children.push_back(std::move(compute_projection));
   optional_ptr<LogicalOperator> restore_ptr = *restore_projection;
   *target_ptr = std::move(restore_projection);
@@ -858,7 +782,7 @@ static void ApplyLiftPlacement(
   replacer.VisitOperator(*root);
 }
 
-static bool HasLiftTarget(const std::vector<PathStep>& ancestors) {
+bool HasLiftTarget(const std::vector<PathStep>& ancestors) {
   for (idx_t ancestor_idx = ancestors.size(); ancestor_idx > 0;
        ancestor_idx--) {
     auto& op = ancestors[ancestor_idx - 1].op.get();
@@ -875,7 +799,7 @@ static bool HasLiftTarget(const std::vector<PathStep>& ancestors) {
   return false;
 }
 
-static bool LiftFirstProfitableExpression(
+bool LiftFirstProfitableExpression(
   Optimizer& optimizer,
   column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   std::unique_ptr<LogicalOperator>& root, std::unique_ptr<LogicalOperator>& op,
@@ -908,8 +832,8 @@ static bool LiftFirstProfitableExpression(
   return false;
 }
 
-static optional_idx GetExpressionChild(const Expression& expression,
-                                       LogicalOperator& op) {
+optional_idx GetExpressionChild(const Expression& expression,
+                                LogicalOperator& op) {
   const bool references_left =
     BindingsBelongToChild(expression, *op.children[0]);
   const bool references_right =
@@ -920,7 +844,7 @@ static optional_idx GetExpressionChild(const Expression& expression,
   return optional_idx(references_right ? 1 : 0);
 }
 
-static bool FindPlacement(
+bool FindPlacement(
   LogicalProjection& projection, idx_t expression_index,
   const column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   const column_binding_map_t<idx_t>& reference_counts,
@@ -983,7 +907,7 @@ static bool FindPlacement(
     }
     if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
       auto& lower_projection = downCast<LogicalProjection>(op);
-      if (!RewriteThroughProjection(current_expression, lower_projection)) {
+      if (!lower_projection.RebindToInput(*current_expression)) {
         break;
       }
       path.push_back({op, 0});
@@ -1059,11 +983,11 @@ static bool FindPlacement(
   return found;
 }
 
-static void ExposeBinding(PathStep& step, const ColumnBinding& binding) {
+void ExposeBinding(PathStep& step, const ColumnBinding& binding) {
   ExposeBinding(step.op.get(), step.child_index, binding);
 }
 
-static void ApplyPlacementGroup(
+void ApplyPlacementGroup(
   Optimizer& optimizer,
   column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   LogicalProjection& upper_projection, PlacementGroup& group) {
@@ -1084,10 +1008,7 @@ static void ApplyPlacementGroup(
   for (auto& placement : group.placements) {
     lower_projection->expressions.push_back(std::move(placement.expression));
   }
-  if (lower_projection->children[0]->has_estimated_cardinality) {
-    lower_projection->SetEstimatedCardinality(
-      lower_projection->children[0]->estimated_cardinality);
-  }
+  lower_projection->CopyEstimateFrom(*lower_projection->children[0]);
   target = std::move(lower_projection);
 
   BindingReplacementGraph replacements;
@@ -1114,7 +1035,8 @@ static void ApplyPlacementGroup(
     auto& step = group.path[path_idx - 1];
     auto step_ptr = FindOperator(upper_projection.children[0], step.op.get());
     if (!step_ptr) {
-      throw InternalException("Projection placement lost a path operator");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Projection placement lost a path operator"));
     }
     ColumnBindingRewrite::ApplyToChild(
       *step_ptr, step.child_index,
@@ -1156,7 +1078,7 @@ static void ApplyPlacementGroup(
   }
 }
 
-static bool PlaceExpressions(
+bool PlaceExpressions(
   Optimizer& optimizer,
   column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   LogicalProjection& projection) {
@@ -1187,7 +1109,7 @@ static bool PlaceExpressions(
   }
 }
 
-static void PlaceDistinctKeys(
+void PlaceDistinctKeys(
   Optimizer& optimizer,
   column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   LogicalAggregate& aggregate) {
@@ -1211,10 +1133,7 @@ static void PlaceDistinctKeys(
   }
   auto projection =
     std::make_unique<LogicalProjection>(table_index, std::move(keys));
-  if (child->has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(child->estimated_cardinality);
-  }
-  projection->children.push_back(std::move(child));
+  projection->PutOnTopOf(std::move(child));
   if (!PlaceExpressions(optimizer, statistics_map, *projection)) {
     child = std::move(projection->children[0]);
     return;
@@ -1228,7 +1147,7 @@ static void PlaceDistinctKeys(
   child = std::move(projection);
 }
 
-static void OptimizeOperator(
+void OptimizeOperator(
   Optimizer& optimizer,
   column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map,
   std::unique_ptr<LogicalOperator>& op) {
@@ -1245,11 +1164,6 @@ static void OptimizeOperator(
 }
 
 }  // namespace
-
-ProjectionPlacementOptimizer::ProjectionPlacementOptimizer(
-  Optimizer& optimizer_p,
-  column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map_p)
-  : optimizer(optimizer_p), statistics_map(statistics_map_p) {}
 
 void ProjectionPlacementOptimizer::Optimize(
   std::unique_ptr<LogicalOperator>& plan) {

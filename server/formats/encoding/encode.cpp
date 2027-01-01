@@ -20,11 +20,11 @@
 
 #include "server/formats/encoding/encode.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include <bit>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/csv/fields.hpp"
 #include "simdutf.h"
@@ -33,27 +33,17 @@ namespace duckdb {
 namespace {
 
 [[noreturn]] void ThrowInvalidUtf8(std::string_view utf8) {
-  ThrowCopyError("22021", CopyInvalidUtf8(utf8));
+  ThrowCopyError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE, CopyInvalidUtf8(utf8));
 }
 
-[[noreturn]] void ThrowNotInLatin1(std::string_view utf8) {
+[[noreturn]] void ThrowNotLatin1(std::string_view utf8) {
   const idx_t valid =
     irs::utf8_utils::ValidPrefixLength(utf8.data(), utf8.size());
   for (idx_t at = 0; at < valid;) {
     const auto lead = static_cast<uint8_t>(utf8[at]);
     const idx_t length = irs::utf8_utils::ClassifyLead(lead).claimed;
     if (length > 2 || (length == 2 && lead > 0xC3)) {
-      std::string bytes;
-      for (idx_t i = at; i < at + length; i++) {
-        absl::StrAppend(
-          &bytes, i == at ? "0x" : " 0x",
-          absl::Hex(static_cast<uint8_t>(utf8[i]), absl::kZeroPad2));
-      }
-      ThrowCopyError(
-        "22P05",
-        absl::StrCat(
-          "character with byte sequence ", bytes,
-          " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\""));
+      ThrowNotInLatin1(utf8.substr(at));
     }
     at += length;
   }
@@ -62,29 +52,24 @@ namespace {
 
 }  // namespace
 
-std::optional<TextEncoding> CopyOutputEncoding(const std::string& name) {
-  if (name == "utf-8") {
-    return std::nullopt;
-  }
-  if (name == "latin-1") {
-    return TextEncoding::LATIN1;
-  }
-  if (name == "utf-16le") {
-    return TextEncoding::UTF16_LE;
-  }
-  if (name == "utf-16be") {
-    return TextEncoding::UTF16_BE;
-  }
-  if (name == "utf-32le") {
-    return TextEncoding::UTF32_LE;
-  }
-  if (name == "utf-32be") {
-    return TextEncoding::UTF32_BE;
-  }
-  throw InternalException("COPY has no encoder for \"%s\"", name);
+void ThrowNotInLatin1(std::string_view utf8) {
+  const auto length =
+    irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(utf8.front())).claimed;
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
+    ERR_MSG("character with byte sequence ",
+            irs::utf8_utils::ByteSequence(utf8.substr(0, length)),
+            " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\""));
 }
 
-CopyEncoder::CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {}
+std::optional<TextEncoding> CopyOutputEncoding(std::string_view name) {
+  const auto* const found = FindNamedEncoding(name);
+  if (!found) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("COPY has no encoder for \"", name, "\""));
+  }
+  return found->encoding;
+}
 
 void CopyEncoder::Encode(std::string_view input, std::string& out) {
   if (!carry.empty()) {
@@ -119,7 +104,7 @@ void CopyEncoder::EncodeComplete(std::string_view data,
         return old + written;
       });
       if (written == 0) {
-        ThrowNotInLatin1(data);
+        ThrowNotLatin1(data);
       }
       return;
     }
@@ -152,8 +137,7 @@ void CopyEncoder::EncodeComplete(std::string_view data,
           const auto units = reinterpret_cast<char32_t*>(buffer + old);
           written =
             simdutf::convert_utf8_to_utf32(data.data(), data.size(), units);
-          if ((encoding == TextEncoding::UTF32_BE) !=
-              (std::endian::native == std::endian::big)) {
+          if (encoding == TextEncoding::UTF32_BE) {
             for (idx_t i = 0; i < written; i++) {
               units[i] = std::byteswap(units[i]);
             }

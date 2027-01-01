@@ -23,6 +23,7 @@
 #include <algorithm>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 
 namespace irs {

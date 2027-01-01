@@ -30,13 +30,9 @@ struct CopyFromRules {
   CopyFormatOptions options;
   std::string table;
   std::vector<std::string> names;
-  std::vector<bool> force_not_null;
-  std::vector<bool> force_null;
   std::vector<std::unique_ptr<Expression>> defaults;
-  bool protocol = true;
+  identifier_tree_t<std::string> arguments;
   bool end_marker_stripped = false;
-
-  bool Text() const { return options.format == CopyFormat::TEXT; }
 };
 
 std::unique_ptr<FunctionData> PostgresCopyFromBind(

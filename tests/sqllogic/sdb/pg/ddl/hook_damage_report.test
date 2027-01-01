@@ -1,0 +1,21 @@
+statement ok
+CREATE TABLE teamfight(hero TEXT, damage INT);
+
+statement ok
+CREATE VIEW pudge_report AS
+SELECT (ROW('Pudge', 400)::teamfight).damage AS pure_damage;
+
+statement ok
+ALTER TABLE teamfight RENAME COLUMN damage TO hook_damage;
+
+query
+SELECT pure_damage FROM pudge_report;
+----
+pure_damage
+400
+
+query
+SELECT pg_get_viewdef('pudge_report') AS replay;
+----
+replay
+ SELECT (CAST(ROW('Pudge', 400) AS teamfight)).hook_damage AS pure_damage;

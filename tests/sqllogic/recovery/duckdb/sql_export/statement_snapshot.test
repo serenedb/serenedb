@@ -1,0 +1,72 @@
+statement ok
+CREATE TABLE versioned_keys(key INTEGER PRIMARY KEY);
+
+statement ok
+INSERT INTO versioned_keys VALUES (12);
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+query
+SELECT key FROM versioned_keys WHERE key >= 12 ORDER BY key;
+----
+key
+12
+
+connection writer
+statement ok
+INSERT INTO versioned_keys VALUES (11), (13);
+
+query
+SELECT key FROM versioned_keys WHERE key >= 12 ORDER BY key;
+----
+key
+12
+
+statement ok
+COMMIT;
+
+query
+SELECT key FROM versioned_keys WHERE key >= 12 ORDER BY key;
+----
+key
+12
+13
+
+statement ok
+CREATE TABLE indexed_labels(id INTEGER PRIMARY KEY, label VARCHAR, included BOOLEAN);
+
+statement ok
+INSERT INTO indexed_labels VALUES (11, 'below', true), (12, 'first', true), (13, 'excluded', false), (14, 'last', true);
+
+query
+SELECT label FROM indexed_labels WHERE id >= 12 AND included ORDER BY label;
+----
+label
+first
+last
+
+statement ok
+BEGIN;
+
+statement ok
+ROLLBACK;
+
+statement error
+SELECT key FROM missing_keys;
+----
+db error: ERROR: relation "missing_keys" does not exist
+HINT: Did you mean "versioned_keys"?
+
+
+statement ok
+BEGIN;
+
+statement ok
+ROLLBACK;
+
+statement ok
+RESET sdb_faults;

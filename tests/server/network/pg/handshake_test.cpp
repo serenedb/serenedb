@@ -873,7 +873,7 @@ class TlsSettingsTest : public ::testing::Test {
     try {
       (void)MakeTlsSettings(ParseConnInfo(conninfo, false));
     } catch (const SqlException& ex) {
-      return ex.message();
+      return ex.Message();
     }
     return {};
   }

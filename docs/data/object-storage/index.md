@@ -254,13 +254,15 @@ A query fails with `Could not connect to server` when SereneDB cannot reach the 
 
 ## Who can read and write
 
-Reading an `s3://` path takes a superuser or a member of `pg_read_server_files`. Writing one takes a superuser or a member of `pg_write_server_files`. Other roles get an error:
+Reading an `s3://` path takes a superuser, a member of `pg_read_server_files` or a role with `USAGE` on a persistent secret for the path. Writing one takes a superuser, a member of `pg_write_server_files` or the same `USAGE`. Other roles get an error:
 
 <SqlLogicTest id="data/object-storage/index/permission" />
 
-Only a superuser's queries use secrets. A role that is not a superuser reads without them, also as a member of `pg_read_server_files`.
+A superuser's queries use every secret. Another role's use only the secrets it has `USAGE` on, also as a member of `pg_read_server_files`.
 
-To share private files with other roles, a superuser creates a view over the files and grants `SELECT` on it. The view reads the files with the rights of its owner and the persistent secrets of the server:
+To let a role read and write a bucket, a superuser grants it `USAGE` on the bucket's secret, as in [Let a role use a secret](./credentials.md#grant-usage).
+
+To share some of the files, a superuser creates a view over them and grants `SELECT` on it. The view reads the files with the rights of its owner and the persistent secrets of the server:
 
 <SqlLogicTest id="data/object-storage/index_s3/view_grant" />
 

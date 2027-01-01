@@ -38,6 +38,7 @@
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/count_zeros.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"

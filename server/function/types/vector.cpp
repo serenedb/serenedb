@@ -40,6 +40,7 @@
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/function/types/cast.hpp"
 
 namespace irs::pg {
@@ -49,25 +50,18 @@ std::optional<irs::pg::SqlErrorData> TryParseInt2At(std::string_view text,
                                                     size_t& pos,
                                                     int16_t& value) {
   const auto rest = text.substr(pos);
-  const auto syntax_error = [&] {
-    return SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("invalid input syntax for type smallint: \"", rest, "\""));
-  };
   int16_t number = 0;
   const auto parsed =
     duckdb::TextParse::IntegerPrefix(rest.data(), rest.size(), number);
   if (parsed.failure == duckdb::TextFailure::SYNTAX) {
-    return syntax_error();
+    return InvalidSyntax("smallint", rest);
   }
   if (!parsed.Ok()) {
-    return SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("value \"", rest, "\" is out of range for type smallint"));
+    return OutOfRange("smallint", rest);
   }
   const auto end = pos + parsed.position;
   if (end != text.size() && text[end] != ' ') {
-    return syntax_error();
+    return InvalidSyntax("smallint", rest);
   }
   value = number;
   pos = end;
@@ -85,9 +79,7 @@ std::optional<irs::pg::SqlErrorData> TryParseOidAt(std::string_view text,
   const auto token = text.substr(pos, end - pos);
   if (!duckdb::TryCast::Operation<duckdb::string_t, int64_t>(
         duckdb::string_t::Unsafe(token), value)) {
-    return SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("invalid input syntax for type oid: \"", token, "\""));
+    return InvalidSyntax("oid", token);
   }
   pos = end;
   return std::nullopt;

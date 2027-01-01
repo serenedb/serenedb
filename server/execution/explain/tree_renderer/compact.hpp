@@ -17,10 +17,6 @@
 
 namespace duckdb {
 
-class LogicalOperator;
-class PhysicalOperator;
-class Pipeline;
-
 //! Renders a plan as indented text with one operator per line: the name, the
 //! cardinality/timing in parentheses and the operator's properties separated by
 //! semicolons, with its trees and sections indented below it. Meant for machine
@@ -41,19 +37,14 @@ class CompactTreeRenderer : public TreeRenderer {
 
   void Render(const ProfilingNode& op, BaseTreeRenderer& ss) override;
 
-  void ToStreamInternal(RenderTree& root, BaseTreeRenderer& ss) override;
+  void ToStreamInternal(RenderTree& root, BaseTreeRenderer& ss) override {
+    RenderRecursive(root, ss, 0, 0, 0);
+  }
   bool UsesRawKeyNames() override { return true; }
-
-  //! "deterministic": every timing prints as zero and the bytes read/written
-  //! are left out, as in the text renderer
-  void Configure(
-    const irs::containers::FlatHashMap<std::string, Value>& settings) override;
 
  private:
   void RenderRecursive(RenderTree& node, BaseTreeRenderer& ss, idx_t depth,
                        idx_t x, idx_t y);
-
-  bool deterministic = false;
 };
 
 }  // namespace duckdb

@@ -73,7 +73,9 @@ class PhysicalTableScan : public PhysicalOperator {
   virtual_column_map_t virtual_columns;
 
  public:
-  std::string GetName() const override;
+  std::string GetName() const override {
+    return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
+  }
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
   InsertionOrderPreservingMap<ExplainValue> ParamsToValue() const override;
 
@@ -105,8 +107,9 @@ class PhysicalTableScan : public PhysicalOperator {
     const OperatorPartitionInfo& partition_info) const override;
 
   bool IsSource() const override { return true; }
-  bool ParallelSource() const override;
-  TableFunctionParallelism SourceParallelism() const override;
+  bool ParallelSource() const override {
+    return function.function || function.get_partition_data;
+  }
 
   bool SupportsPartitioning(
     const OperatorPartitionInfo& partition_info) const override;

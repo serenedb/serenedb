@@ -26,6 +26,7 @@
 #include <cstdint>
 
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/masks.hpp"
 
 namespace irs::analysis::words {

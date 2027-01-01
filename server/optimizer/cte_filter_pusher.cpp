@@ -35,20 +35,10 @@
 
 namespace duckdb {
 
-CTEFilterPusher::CTEFilterPusher(Optimizer& optimizer_p)
-  : optimizer(optimizer_p) {}
-
-static bool HasMaterializedCTE(const LogicalOperator& op) {
-  return op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
-         absl::c_any_of(op.children,
-                        [](const std::unique_ptr<LogicalOperator>& child) {
-                          return HasMaterializedCTE(*child);
-                        });
-}
-
 std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(
   std::unique_ptr<LogicalOperator> op) {
-  if (!HasMaterializedCTE(*op)) {
+  if (!LogicalOperatorVisitor::Contains(
+        *op, LogicalOperatorType::LOGICAL_MATERIALIZED_CTE)) {
     return op;
   }
   // Scalar producer pushdown must preserve markers referenced by CTE consumers.
@@ -64,12 +54,11 @@ std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(
 }
 
 void CTEFilterPusher::ClearDependencies(LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    downCast<LogicalMaterializedCTE>(op).filter_dependency.reset();
-  }
-  for (auto& child : op.children) {
-    ClearDependencies(*child);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(op, [](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+      downCast<LogicalMaterializedCTE>(op).filter_dependency.reset();
+    }
+  });
 }
 
 static bool CallsWritingFunction(const Expression& expr) {
@@ -81,16 +70,10 @@ static bool CallsWritingFunction(const Expression& expr) {
 }
 
 static bool Writes(const LogicalOperator& op) {
-  bool writes = op.HasOwnSideEffects();
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expr) {
-      writes = writes || CallsWritingFunction(**expr);
-    });
-  return writes ||
-         absl::c_any_of(op.children,
-                        [](const std::unique_ptr<LogicalOperator>& child) {
-                          return Writes(*child);
-                        });
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return op.HasOwnSideEffects() ||
+           LogicalOperatorVisitor::AnyExpression(op, CallsWritingFunction);
+  });
 }
 
 void CTEFilterPusher::Visit(
@@ -140,16 +123,6 @@ static ColumnBindingReplacer ReplaceByPosition(
   return replacer;
 }
 
-static std::unique_ptr<Expression> Combine(
-  ExpressionType type, std::vector<std::unique_ptr<Expression>> expressions) {
-  if (expressions.size() == 1) {
-    return std::move(expressions[0]);
-  }
-  auto result = std::make_unique<BoundConjunctionExpression>(type);
-  result->GetChildrenMutable() = std::move(expressions);
-  return result;
-}
-
 static bool IsRepeatable(const std::unique_ptr<Expression>& expr) {
   return !expr->IsVolatile() && !ExpressionBarrier::Contains(*expr);
 }
@@ -157,10 +130,10 @@ static bool IsRepeatable(const std::unique_ptr<Expression>& expr) {
 static std::unique_ptr<Expression> KeepFailingRows(
   std::unique_ptr<Expression> filter) {
   auto attempt = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_TRY, LogicalType::BOOLEAN);
-  attempt->GetChildrenMutable().push_back(BoundComparisonExpression::Create(
-    ExpressionType::COMPARE_NOT_DISTINCT_FROM, std::move(filter),
-    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true))));
+    ExpressionType::OPERATOR_TRY,
+    BoundComparisonExpression::Create(
+      ExpressionType::COMPARE_NOT_DISTINCT_FROM, std::move(filter),
+      std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true))));
   return BoundComparisonExpression::Create(
     ExpressionType::COMPARE_DISTINCT_FROM, std::move(attempt),
     std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false)));
@@ -183,7 +156,8 @@ static std::unique_ptr<Expression> CopyConjuncts(
   }
   return conjuncts.empty()
            ? nullptr
-           : Combine(ExpressionType::CONJUNCTION_AND, std::move(conjuncts));
+           : BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                                std::move(conjuncts));
 }
 
 void CTEFilterPusher::Restrict(LogicalMaterializedCTE& cte,
@@ -230,8 +204,9 @@ void CTEFilterPusher::Restrict(LogicalMaterializedCTE& cte,
     }
     alternatives.push_back(std::move(conjuncts));
   }
-  auto cte_filter = std::make_unique<LogicalFilter>(
-    Combine(ExpressionType::CONJUNCTION_OR, std::move(alternatives)));
+  auto cte_filter =
+    std::make_unique<LogicalFilter>(BoundConjunctionExpression::Create(
+      ExpressionType::CONJUNCTION_OR, std::move(alternatives)));
   optimizer.rewriter.VisitOperator(*cte_filter);
   LogicalFilter::SplitPredicates(cte_filter->expressions);
   RemoveEnforcedConjuncts(*cte_filter, cte_bindings, consumers);

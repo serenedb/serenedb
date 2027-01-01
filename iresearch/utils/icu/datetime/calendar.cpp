@@ -13,6 +13,7 @@
 
 #include <absl/strings/match.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -25,114 +26,76 @@
 #include "iresearch/utils/icu/datetime/japanese.hpp"
 #include "iresearch/utils/icu/datetime/persian.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //===--------------------------------------------------------------------===//
 // Field resolution
 //===--------------------------------------------------------------------===//
 // The order in which the fields that describe a date are tried. The first row
 // whose fields have all been set, and that was set most recently, wins.
-static const int32_t DATE_1[] = {CAL_DATE, FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_2[] = {CAL_WEEK_OF_YEAR, CAL_DAY_OF_WEEK,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_3[] = {CAL_WEEK_OF_MONTH, CAL_DAY_OF_WEEK,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_4[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_5[] = {CAL_WEEK_OF_YEAR, CAL_DOW_LOCAL,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_6[] = {CAL_WEEK_OF_MONTH, CAL_DOW_LOCAL,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_7[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_8[] = {CAL_DAY_OF_YEAR, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_1[] = {CAL_DATE, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_2[] = {CAL_WEEK_OF_YEAR, CAL_DAY_OF_WEEK,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_3[] = {CAL_WEEK_OF_MONTH, CAL_DAY_OF_WEEK,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_4[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_5[] = {CAL_WEEK_OF_YEAR, CAL_DOW_LOCAL,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_6[] = {CAL_WEEK_OF_MONTH, CAL_DOW_LOCAL,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_7[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_8[] = {CAL_DAY_OF_YEAR, FieldCalendar::RESOLVE_STOP};
 //! if YEAR is set over YEAR_WOY, resolve to DATE
-static const int32_t DATE_9[] = {FieldCalendar::RESOLVE_REMAP | CAL_DATE,
-                                 CAL_YEAR, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_9[] = {FieldCalendar::RESOLVE_REMAP | CAL_DATE, CAL_YEAR,
+                              FieldCalendar::RESOLVE_STOP};
 //! if YEAR_WOY is set, resolve based on WEEK_OF_YEAR
-static const int32_t DATE_10[] = {
-  FieldCalendar::RESOLVE_REMAP | CAL_WEEK_OF_YEAR, CAL_YEAR_WOY,
-  FieldCalendar::RESOLVE_STOP};
-static const int32_t* const DATE_GROUP_1[] = {DATE_1, DATE_2,  DATE_3, DATE_4,
-                                              DATE_5, DATE_6,  DATE_7, DATE_8,
-                                              DATE_9, DATE_10, nullptr};
+constexpr int32_t DATE_10[] = {FieldCalendar::RESOLVE_REMAP | CAL_WEEK_OF_YEAR,
+                               CAL_YEAR_WOY, FieldCalendar::RESOLVE_STOP};
+constexpr const int32_t* DATE_GROUP_1[] = {DATE_1, DATE_2,  DATE_3, DATE_4,
+                                           DATE_5, DATE_6,  DATE_7, DATE_8,
+                                           DATE_9, DATE_10, nullptr};
 
-static const int32_t DATE_11[] = {CAL_WEEK_OF_YEAR,
-                                  FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_12[] = {CAL_WEEK_OF_MONTH,
-                                  FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_13[] = {CAL_DAY_OF_WEEK_IN_MONTH,
-                                  FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_14[] = {
+constexpr int32_t DATE_11[] = {CAL_WEEK_OF_YEAR, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_12[] = {CAL_WEEK_OF_MONTH, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_13[] = {CAL_DAY_OF_WEEK_IN_MONTH,
+                               FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_14[] = {
   FieldCalendar::RESOLVE_REMAP | CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK,
   FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_15[] = {
+constexpr int32_t DATE_15[] = {
   FieldCalendar::RESOLVE_REMAP | CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL,
   FieldCalendar::RESOLVE_STOP};
-static const int32_t* const DATE_GROUP_2[] = {DATE_11, DATE_12, DATE_13,
-                                              DATE_14, DATE_15, nullptr};
+constexpr const int32_t* DATE_GROUP_2[] = {DATE_11, DATE_12, DATE_13,
+                                           DATE_14, DATE_15, nullptr};
 
 const FieldCalendar::ResolutionGroup FieldCalendar::DATE_PRECEDENCE[] = {
   DATE_GROUP_1, DATE_GROUP_2, nullptr};
 
-static const int32_t YEAR_1[] = {CAL_YEAR, FieldCalendar::RESOLVE_STOP};
-static const int32_t YEAR_2[] = {CAL_EXTENDED_YEAR,
-                                 FieldCalendar::RESOLVE_STOP};
+constexpr int32_t YEAR_1[] = {CAL_YEAR, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t YEAR_2[] = {CAL_EXTENDED_YEAR, FieldCalendar::RESOLVE_STOP};
 //! YEAR_WOY is useless without WEEK_OF_YEAR
-static const int32_t YEAR_3[] = {CAL_YEAR_WOY, CAL_WEEK_OF_YEAR,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t* const YEAR_GROUP[] = {YEAR_1, YEAR_2, YEAR_3, nullptr};
+constexpr int32_t YEAR_3[] = {CAL_YEAR_WOY, CAL_WEEK_OF_YEAR,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr const int32_t* YEAR_GROUP[] = {YEAR_1, YEAR_2, YEAR_3, nullptr};
 
 const FieldCalendar::ResolutionGroup FieldCalendar::YEAR_PRECEDENCE[] = {
   YEAR_GROUP, nullptr};
 
-static const int32_t DOW_1[] = {CAL_DAY_OF_WEEK, FieldCalendar::RESOLVE_STOP};
-static const int32_t DOW_2[] = {CAL_DOW_LOCAL, FieldCalendar::RESOLVE_STOP};
-static const int32_t* const DOW_GROUP[] = {DOW_1, DOW_2, nullptr};
+constexpr int32_t DOW_1[] = {CAL_DAY_OF_WEEK, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DOW_2[] = {CAL_DOW_LOCAL, FieldCalendar::RESOLVE_STOP};
+constexpr const int32_t* DOW_GROUP[] = {DOW_1, DOW_2, nullptr};
 
 const FieldCalendar::ResolutionGroup FieldCalendar::DOW_PRECEDENCE[] = {
   DOW_GROUP, nullptr};
 
-static const int32_t MONTH_1[] = {CAL_MONTH, FieldCalendar::RESOLVE_STOP};
-static const int32_t MONTH_2[] = {CAL_ORDINAL_MONTH,
-                                  FieldCalendar::RESOLVE_STOP};
-static const int32_t* const MONTH_GROUP[] = {MONTH_1, MONTH_2, nullptr};
+constexpr int32_t MONTH_1[] = {CAL_MONTH, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t MONTH_2[] = {CAL_ORDINAL_MONTH, FieldCalendar::RESOLVE_STOP};
+constexpr const int32_t* MONTH_GROUP[] = {MONTH_1, MONTH_2, nullptr};
 
 const FieldCalendar::ResolutionGroup FieldCalendar::MONTH_PRECEDENCE[] = {
   MONTH_GROUP, nullptr};
-
-//! The limits of the fields that every calendar system shares
-static const int32_t SHARED_LIMITS[CAL_FIELD_COUNT][4] = {
-  //  minimum, greatest minimum, least maximum, maximum
-  {-1, -1, -1, -1},  // ERA
-  {-1, -1, -1, -1},  // YEAR
-  {-1, -1, -1, -1},  // MONTH
-  {-1, -1, -1, -1},  // WEEK_OF_YEAR
-  {-1, -1, -1, -1},  // WEEK_OF_MONTH
-  {-1, -1, -1, -1},  // DATE
-  {-1, -1, -1, -1},  // DAY_OF_YEAR
-  {1, 1, 7, 7},      // DAY_OF_WEEK
-  {-1, -1, -1, -1},  // DAY_OF_WEEK_IN_MONTH
-  {0, 0, 1, 1},      // AM_PM
-  {0, 0, 11, 11},    // HOUR
-  {0, 0, 23, 23},    // HOUR_OF_DAY
-  {0, 0, 59, 59},    // MINUTE
-  {0, 0, 59, 59},    // SECOND
-  {0, 0, 999, 999},  // MILLISECOND
-  {-24 * 60 * 60 * 1000, -16 * 60 * 60 * 1000, 12 * 60 * 60 * 1000,
-   30 * 60 * 60 * 1000},  // ZONE_OFFSET
-  {-1 * 60 * 60 * 1000, -1 * 60 * 60 * 1000, 2 * 60 * 60 * 1000,
-   2 * 60 * 60 * 1000},                              // DST_OFFSET
-  {-1, -1, -1, -1},                                  // YEAR_WOY
-  {1, 1, 7, 7},                                      // DOW_LOCAL
-  {-1, -1, -1, -1},                                  // EXTENDED_YEAR
-  {MIN_JULIAN, MIN_JULIAN, MAX_JULIAN, MAX_JULIAN},  // JULIAN_DAY
-  {0, 0, 24 * 60 * 60 * 1000 - 1,
-   24 * 60 * 60 * 1000 - 1},  // MILLISECONDS_IN_DAY
-  {0, 0, 1, 1},               // IS_LEAP_MONTH
-  {0, 0, 11, 11},             // ORDINAL_MONTH
-};
 
 //! The largest and smallest instants that can be represented
 static constexpr int64_t MAX_MILLIS =
@@ -144,22 +107,7 @@ static constexpr int64_t MIN_MILLIS =
 // Construction
 //===--------------------------------------------------------------------===//
 FieldCalendar::FieldCalendar(std::unique_ptr<TimeZone> zone_p)
-  : gregorian_year(0),
-    gregorian_month(0),
-    gregorian_dom(0),
-    gregorian_doy(0),
-    zone(std::move(zone_p)),
-    time(0),
-    fields(),
-    stamp(),
-    next_stamp(STAMP_MINIMUM_USER),
-    time_set(false),
-    fields_set(false),
-    all_fields_set(false),
-    fields_virtually_set(false),
-    failed(false),
-    first_day_of_week(CAL_SUNDAY),
-    minimal_days_in_first_week(1) {
+  : zone(std::move(zone_p)) {
   SetTime(GetNow());
 }
 
@@ -359,9 +307,7 @@ int32_t FieldCalendar::NewestStamp(CalendarField first, CalendarField last,
                                    int32_t best_so_far) const {
   auto best = best_so_far;
   for (auto i = int32_t(first); i <= int32_t(last); i++) {
-    if (stamp[i] > best) {
-      best = stamp[i];
-    }
+    best = std::max(best, stamp[i]);
   }
   return best;
 }
@@ -370,56 +316,26 @@ int32_t FieldCalendar::NewestStamp(CalendarField first, CalendarField last,
 // Limits
 //===--------------------------------------------------------------------===//
 int32_t FieldCalendar::GetLimit(CalendarField field, LimitType type) const {
-  switch (field) {
-    case CAL_DAY_OF_WEEK:
-    case CAL_AM_PM:
-    case CAL_HOUR:
-    case CAL_HOUR_OF_DAY:
-    case CAL_MINUTE:
-    case CAL_SECOND:
-    case CAL_MILLISECOND:
-    case CAL_ZONE_OFFSET:
-    case CAL_DST_OFFSET:
-    case CAL_DOW_LOCAL:
-    case CAL_JULIAN_DAY:
-    case CAL_MILLISECONDS_IN_DAY:
-    case CAL_IS_LEAP_MONTH:
-      return SHARED_LIMITS[field][int32_t(type)];
-    case CAL_WEEK_OF_MONTH: {
-      if (type == LimitType::MINIMUM) {
-        return minimal_days_in_first_week == 1 ? 1 : 0;
-      }
-      if (type == LimitType::GREATEST_MINIMUM) {
-        return 1;
-      }
-      const auto days_in_month = HandleGetLimit(CAL_DATE, type);
-      if (type == LimitType::LEAST_MAXIMUM) {
-        return (days_in_month + (7 - minimal_days_in_first_week)) / 7;
-      }
-      return (days_in_month + 6 + (7 - minimal_days_in_first_week)) / 7;
-    }
-    default:
-      return HandleGetLimit(field, type);
+  const auto& limits = GetLimits();
+  if (field != CAL_WEEK_OF_MONTH) {
+    return limits[field][idx_t(type)];
   }
+  if (type == LimitType::MINIMUM) {
+    return minimal_days_in_first_week == 1 ? 1 : 0;
+  }
+  if (type == LimitType::GREATEST_MINIMUM) {
+    return 1;
+  }
+  const auto days_in_month = limits[CAL_DATE][idx_t(type)];
+  if (type == LimitType::LEAST_MAXIMUM) {
+    return (days_in_month + (7 - minimal_days_in_first_week)) / 7;
+  }
+  return (days_in_month + 6 + (7 - minimal_days_in_first_week)) / 7;
 }
 
 //===--------------------------------------------------------------------===//
 // Computing the time from the fields
 //===--------------------------------------------------------------------===//
-bool FieldCalendar::TryAdd(int32_t left, int32_t right, int32_t& result) {
-  const auto sum = int64_t(left) + int64_t(right);
-  result = int32_t(sum);
-  return sum >= std::numeric_limits<int32_t>::min() &&
-         sum <= std::numeric_limits<int32_t>::max();
-}
-
-bool FieldCalendar::TryMultiply(int32_t left, int32_t right, int32_t& result) {
-  const auto product = int64_t(left) * int64_t(right);
-  result = int32_t(product);
-  return product >= std::numeric_limits<int32_t>::min() &&
-         product <= std::numeric_limits<int32_t>::max();
-}
-
 CalendarField FieldCalendar::ResolveFields(ResolutionTable table) const {
   auto best_field = int32_t(CAL_FIELD_COUNT);
   for (idx_t g = 0; table[g] && best_field == int32_t(CAL_FIELD_COUNT); g++) {
@@ -746,10 +662,6 @@ int32_t FieldCalendar::GetLocalDOW() const {
   return dow_local;
 }
 
-FieldCalendar::ResolutionTable FieldCalendar::GetDatePrecedence() const {
-  return DATE_PRECEDENCE;
-}
-
 int32_t FieldCalendar::HandleGetExtendedYearFromWeekFields(int32_t year_woy,
                                                            int32_t woy) {
   const auto best_field = ResolveFields(GetDatePrecedence());
@@ -820,10 +732,10 @@ void FieldCalendar::ComputeFields() {
     stamp[i] = (DERIVED & (1u << i)) ? STAMP_UNSET : STAMP_INTERNALLY_SET;
   }
 
-  int32_t millis_in_day;
   const auto days =
-    FloorDiv::Divide(local_millis, int32_t(MILLIS_PER_DAY), millis_in_day) +
-    JULIAN_1970_CE;
+    DateTrunc::FloorDiv(local_millis, MILLIS_PER_DAY) + JULIAN_1970_CE;
+  auto millis_in_day =
+    static_cast<int32_t>(DateTrunc::FloorMod(local_millis, MILLIS_PER_DAY));
   if (days > int64_t(std::numeric_limits<int32_t>::max()) ||
       days < int64_t(std::numeric_limits<int32_t>::min())) {
     failed = true;
@@ -932,9 +844,6 @@ void FieldCalendar::ComputeWeekFields() {
 //===--------------------------------------------------------------------===//
 // Arithmetic
 //===--------------------------------------------------------------------===//
-void FieldCalendar::Add(CalendarField field, int32_t amount) {
-  AddChecked(field, amount);
-}
 
 void FieldCalendar::AddChecked(CalendarField field, int32_t amount) {
   if (failed) {
@@ -1546,5 +1455,4 @@ const std::vector<std::string>& Calendar::GetAvailableTypes() {
   return TYPES;
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

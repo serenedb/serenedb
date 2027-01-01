@@ -159,3 +159,40 @@ statement error
 SELECT '{"M": "y", "m": "z", "N": "x"}'::JSON::STRUCT(m INTEGER, n INTEGER);
 ----
 db error: ERROR: Could not convert string '"z"' to INTEGER
+
+
+# The elements of a list or a map under the other spelling are not converted.
+statement ok
+COPY (SELECT line FROM (VALUES
+  (1, '{"id": 1, "L": ["x", null], "l": ["2024-01-02"], "M": {"a": "y"}, "m": {"b": "2024-01-03"}, "D": [["z"], ["w"]], "d": [["2024-01-04"], null]}'),
+  (2, '{"id": 2, "l": ["2024-02-02", null], "L": ["x"], "m": {"b": null}, "d": [[null, "2024-02-04"]]}'),
+  (3, '{"id": 3, "S": {"l": ["x"], "D": [["y"]]}, "s": {"L": ["z"], "l": ["2024-03-02"], "d": [["2024-03-04"]]}}'),
+  (4, '{"id": 4, "L": ["2024-04-02"], "D": [["2024-04-04"]]}')
+) t(id, line) ORDER BY id) TO '${__TEST_DIR__}/spellings_of_lists.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+query
+SELECT id, l, m, d[1] AS d, d[2] AS e, s FROM read_json('${__TEST_DIR__}/spellings_of_lists.json', columns = {'id': 'INTEGER', 'l': 'DATE[]', 'm': 'MAP(VARCHAR, DATE)', 'd': 'DATE[][]', 's': 'STRUCT(l DATE[], d DATE[][])'}) ORDER BY id;
+----
+id	l	m	d	e	s
+1	{2024-01-02}	{"(b,2024-01-03)"}	{2024-01-04}	NULL	NULL
+2	{2024-02-02,NULL}	{"(b,)"}	{NULL,2024-02-04}	NULL	NULL
+3	NULL	NULL	NULL	NULL	({2024-03-02},{{2024-03-04}})
+4	{2024-04-02}	NULL	{2024-04-04}	NULL	NULL
+
+
+query
+SELECT '{"L": ["x"], "l": ["2024-01-02"], "K": {"a": ["y"]}, "k": {"a": ["2024-01-03"]}}'::JSON::STRUCT(l DATE[], k STRUCT(a DATE[])) AS s;
+----
+s
+({2024-01-02},"({2024-01-03})")
+
+
+query
+SELECT id, cardinality(m) AS keys, map_values(m) AS values FROM read_json('${__TEST_DIR__}/spellings_of_lists.json', columns = {'id': 'INTEGER', 'm': 'MAP(BLOB, VARCHAR)'}) ORDER BY id;
+----
+id	keys	values
+1	1	{2024-01-03}
+2	1	{NULL}
+3	NULL	NULL
+4	NULL	NULL

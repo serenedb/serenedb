@@ -21,19 +21,19 @@
 #include "server/planner/index/equality_deletes.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 
 #include <functional>
 #include <ranges>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/value_map.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/row_appender.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/comparison.hpp"
 #include "server/parser/expression/conjunction.hpp"
@@ -58,6 +58,15 @@ using duckdb::IcebergEqualityDeleteFile;
 using duckdb::ParsedExpression;
 
 struct DeletedValue {
+  friend bool operator==(const DeletedValue& left, const DeletedValue& right) {
+    return left.column == right.column &&
+           duckdb::ValueEquality{}(left.value, right.value);
+  }
+  template<typename H>
+  friend H AbslHashValue(H state, const DeletedValue& deleted) {
+    return H::combine(std::move(state), deleted.column, deleted.value);
+  }
+
   size_t column = 0;
   duckdb::Value value;
 };
@@ -131,20 +140,11 @@ std::optional<size_t> ColumnShowingStored(int32_t field,
   return std::nullopt;
 }
 
-std::string TextOf(const DeletedRow& row) {
-  std::string text;
-  for (const auto& [column, value] : row) {
-    absl::StrAppend(&text, column, value.IsNull() ? "!" : "=", value.ToString(),
-                    ";");
-  }
-  return text;
-}
-
 std::optional<std::vector<DeletedRow>> RowsOf(
   const DeleteFiles& deletes, const IcebergObserve& observe,
   std::span<const duckdb::idx_t> shown, std::span<const ViewColumn> of_view) {
   std::vector<DeletedRow> rows;
-  irs::containers::FlatHashSet<std::string> seen;
+  irs::containers::FlatHashSet<DeletedRow> seen;
   for (const IcebergEqualityDeleteFile& file : deletes) {
     std::vector<size_t> columns;
     columns.reserve(file.equality_ids.size());
@@ -168,7 +168,7 @@ std::optional<std::vector<DeletedRow>> RowsOf(
                    });
       const bool has_null = absl::c_any_of(
         row, [](const DeletedValue& each) { return each.value.IsNull(); });
-      if (!has_null || seen.insert(TextOf(row)).second) {
+      if (!has_null || seen.insert(row).second) {
         rows.push_back(std::move(row));
       }
     }
@@ -209,26 +209,15 @@ std::unique_ptr<ParsedExpression> SameValues(
 std::unique_ptr<duckdb::ColumnDataCollection> TableOf(
   std::span<const DeletedRow* const> rows,
   const std::vector<duckdb::LogicalType>& types) {
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  auto table = std::make_unique<duckdb::ColumnDataCollection>(allocator, types);
-  duckdb::DataChunk chunk;
-  chunk.Initialize(allocator, types);
+  auto table = std::make_unique<duckdb::ColumnDataCollection>(
+    duckdb::Allocator::DefaultAllocator(), types);
+  duckdb::RowAppender appender{*table};
   for (const auto* row : rows) {
-    const auto at = chunk.size();
     for (size_t i = 0; i != types.size(); ++i) {
-      const auto& value = (*row)[i].value;
-      chunk.data[i].SetValue(
-        at, value.type() == types[i] ? value : value.DefaultCastAs(types[i]));
-    }
-    chunk.SetCardinalityUnsafe(at + 1);
-    if (chunk.size() == STANDARD_VECTOR_SIZE) {
-      table->Append(chunk);
-      chunk.Reset();
+      appender.Append((*row)[i].value);
     }
   }
-  if (chunk.size() != 0) {
-    table->Append(chunk);
-  }
+  appender.Finish();
   return table;
 }
 

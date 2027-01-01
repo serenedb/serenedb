@@ -48,7 +48,7 @@ struct KeyPart {
 template<typename Values>
 class KeyPlan {
  public:
-  using Source = typename Values::Source;
+  using Source = Values::Source;
 
   KeyPlan(Values values, std::span<const KeyPart<Source>> parts)
     : _values{std::move(values)} {

@@ -14,9 +14,14 @@
 #include <math.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/window.hpp"
 
 namespace duckdb {
 
@@ -79,6 +84,63 @@ static Identifier ColumnStatsName(const Expression& expression,
                                   const ColumnBinding& binding) {
   return expression.HasAlias() ? expression.GetAlias()
                                : Identifier(binding.ToString());
+}
+
+std::optional<RelationStats> RelationStatisticsHelper::OutputStats(
+  Identifier table_name, idx_t cardinality,
+  const std::vector<ColumnBinding>& bindings,
+  std::span<const std::reference_wrapper<const RelationStats>> children,
+  const AddedColumn& added) {
+  RelationStats result;
+  result.cardinality = cardinality;
+  result.table_name = std::move(table_name);
+  result.stats_initialized = true;
+  std::vector<RelationColumnLookup> lookups;
+  lookups.reserve(children.size());
+  for (const RelationStats& child : children) {
+    lookups.emplace_back(child);
+  }
+  result.columns.reserve(bindings.size());
+  for (const auto& binding : bindings) {
+    optional_ptr<const RelationColumnStats> source;
+    for (const auto& lookup : lookups) {
+      source = lookup.GetColumnStats(binding);
+      if (source) {
+        break;
+      }
+    }
+    if (source) {
+      result.columns.emplace_back(binding, source->distinct_count,
+                                  source->name);
+    } else if (binding.table_index == added.table_index) {
+      result.columns.emplace_back(
+        binding,
+        DistinctCount(added.distinct_count, DistinctCountSource::CARDINALITY),
+        Identifier(added.name));
+    } else {
+      return {};
+    }
+  }
+  result.Verify(bindings);
+  return result;
+}
+
+RelationStats RelationStatisticsHelper::SourceStats(
+  Identifier table_name, idx_t cardinality, LogicalOperator& op,
+  std::string_view column_name) {
+  RelationStats result;
+  result.cardinality = cardinality;
+  result.table_name = std::move(table_name);
+  result.stats_initialized = true;
+  const auto bindings = op.GetColumnBindings();
+  result.columns.reserve(bindings.size());
+  for (const auto& binding : bindings) {
+    result.columns.emplace_back(
+      binding, DistinctCount(cardinality, DistinctCountSource::CARDINALITY),
+      Identifier(column_name));
+  }
+  result.Verify(bindings);
+  return result;
 }
 
 std::optional<RelationStats> RelationStatisticsHelper::ExtractProjectionStats(
@@ -237,42 +299,15 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(
 
 std::optional<RelationStats> RelationStatisticsHelper::ExtractWindowStats(
   LogicalWindow& window, const RelationStats& child_stats) {
-  RelationStats result;
-  result.cardinality = child_stats.cardinality;
-  result.table_name = Identifier(window.GetName());
-  result.stats_initialized = true;
-  RelationColumnLookup child_columns(child_stats);
-  for (auto& binding : window.GetColumnBindings()) {
-    auto child_column = child_columns.GetColumnStats(binding);
-    if (child_column) {
-      result.columns.emplace_back(binding, child_column->distinct_count,
-                                  child_column->name);
-    } else if (binding.table_index == window.window_index) {
-      result.columns.emplace_back(
-        binding,
-        DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-        Identifier("window"));
-    } else {
-      return {};
-    }
-  }
-  result.Verify(window.GetColumnBindings());
-  return result;
+  return OutputStats(Identifier(window.GetName()), child_stats.cardinality,
+                     window.GetColumnBindings(), {{child_stats}},
+                     {window.window_index, child_stats.cardinality, "window"});
 }
 
 RelationStats RelationStatisticsHelper::ExtractEmptyResultStats(
   LogicalEmptyResult& empty) {
-  RelationStats result;
-  result.cardinality = 0;
-  result.table_name = Identifier(empty.GetName());
-  result.stats_initialized = true;
-  for (auto& binding : empty.GetColumnBindings()) {
-    result.columns.emplace_back(
-      binding, DistinctCount(0, DistinctCountSource::CARDINALITY),
-      Identifier("empty_result_column"));
-  }
-  result.Verify(empty.GetColumnBindings());
-  return result;
+  return SourceStats(Identifier(empty.GetName()), 0, empty,
+                     "empty_result_column");
 }
 
 std::optional<RelationStats> RelationStatisticsHelper::ProjectOutputStats(
@@ -280,20 +315,11 @@ std::optional<RelationStats> RelationStatisticsHelper::ProjectOutputStats(
   if (!stats.stats_initialized) {
     return {};
   }
-  RelationStats result;
-  result.cardinality = stats.cardinality;
-  result.filter_strength = stats.filter_strength;
-  result.stats_initialized = true;
-  result.table_name = stats.table_name;
-  RelationColumnLookup columns(stats);
-  for (auto& binding : op.GetColumnBindings()) {
-    auto column = columns.GetColumnStats(binding);
-    if (!column) {
-      return {};
-    }
-    result.columns.push_back(*column);
+  auto result = OutputStats(stats.table_name, stats.cardinality,
+                            op.GetColumnBindings(), {{stats}});
+  if (result) {
+    result->filter_strength = stats.filter_strength;
   }
-  result.Verify(op.GetColumnBindings());
   return result;
 }
 

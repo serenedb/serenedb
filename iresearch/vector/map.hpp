@@ -11,8 +11,10 @@
 
 #pragma once
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/string_map_set.hpp"
+#include <optional>
+
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/containers/row_keys.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -28,8 +30,12 @@ enum class MapInvalidReason : uint8_t {
 };
 
 struct MapVector {
-  static const Vector& GetKeys(const Vector& vector);
-  static const Vector& GetValues(const Vector& vector);
+  static const Vector& GetKeys(const Vector& vector) {
+    return GetKeys((Vector&)vector);
+  }
+  static const Vector& GetValues(const Vector& vector) {
+    return GetValues((Vector&)vector);
+  }
   static Vector& GetKeys(Vector& vector);
   static Vector& GetValues(Vector& vector);
   static MapInvalidReason CheckMapValidity(
@@ -46,12 +52,14 @@ class MapValidityChecker {
   MapInvalidReason CheckRow(idx_t row);
 
  private:
+  const VectorIterator<string_t>& KeyTexts();
+
   VectorIterator<list_entry_t> entries;
   const Vector& keys;
   VectorValidityIterator key_validity;
-  std::unique_ptr<Vector> sort_key_data;
-  std::unique_ptr<VectorIterator<string_t>> sort_keys;
-  irs::containers::FlatHashSet<string_t, StringHash> seen;
+  std::optional<Vector> sort_keys;
+  std::optional<VectorIterator<string_t>> key_texts;
+  irs::containers::RowKeys<string_t> row_keys;
 };
 
 }  // namespace duckdb

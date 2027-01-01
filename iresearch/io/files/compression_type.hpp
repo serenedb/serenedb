@@ -23,8 +23,11 @@ namespace duckdb {
 //! addition to the built-in ones
 class FileCompressionType {
  public:
-  //! Creates an UNCOMPRESSED compression type
-  FileCompressionType();
+  //! note: the constructors and predicates below use string literals instead of
+  //! the constants above, as they can run during static initialization of
+  //! globals in other translation units (e.g. FileFlags), before the constants
+  //! are initialized Creates an UNCOMPRESSED compression type
+  FileCompressionType() : compression("uncompressed") {}
   //! Creates a compression type from a string, normalizing known aliases (e.g.
   //! "infer" -> auto detection)
   FileCompressionType(
@@ -42,11 +45,11 @@ class FileCompressionType {
   bool operator==(const FileCompressionType& other) const = default;
   //! Whether this refers to an actual compression scheme (i.e. not uncompressed
   //! and not auto-detection)
-  bool IsCompressed() const;
-  bool IsUncompressed() const;
-  bool IsAutoDetect() const;
+  bool IsCompressed() const { return !IsUncompressed() && !IsAutoDetect(); }
+  bool IsUncompressed() const { return compression == "uncompressed"; }
+  bool IsAutoDetect() const { return compression == "auto_detect"; }
   //! The canonical (lower-case) name of the compression scheme, e.g. "gzip"
-  const std::string& ToString() const;
+  const std::string& ToString() const { return compression; }
 
  private:
   std::string compression;
@@ -58,5 +61,7 @@ bool IsFileCompressed(std::string_view path, const FileCompressionType& type);
 
 void AppendCompressionExtension(std::string& extension,
                                 const FileCompressionType& type);
+
+std::string FormatOfPath(std::string_view path);
 
 }  // namespace duckdb

@@ -16,16 +16,12 @@
 
 namespace duckdb {
 
-TupleDataChunkPart::TupleDataChunkPart(absl::Mutex& lock_p) : lock(lock_p) {}
-
 void TupleDataChunkPart::SetHeapEmpty() {
   heap_block_index = INVALID_INDEX;
   heap_block_offset = INVALID_INDEX;
   total_heap_size = 0;
   base_heap_ptr = nullptr;
 }
-
-TupleDataChunk::TupleDataChunk(absl::Mutex& lock_p) : count(0), lock(lock_p) {}
 
 static inline void SwapTupleDataChunk(TupleDataChunk& a,
                                       TupleDataChunk& b) noexcept {
@@ -62,7 +58,7 @@ TupleDataChunkPart& TupleDataChunk::AddPart(
 }
 
 void TupleDataChunk::Verify(const TupleDataSegment& segment) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_count = 0;
   for (auto part_id = part_ids.Start(); part_id < part_ids.End(); part_id++) {
@@ -77,8 +73,6 @@ TupleDataSegment::TupleDataSegment(
   std::shared_ptr<TupleDataAllocator> allocator_p)
   : allocator(std::move(allocator_p)),
     layout(allocator->GetLayout()),
-    count(0),
-    data_size(0),
     pinned_row_handles(allocator->GetStlAllocator()),
     pinned_heap_handles(allocator->GetStlAllocator()) {}
 
@@ -118,10 +112,6 @@ void TupleDataSegment::Reset() {
   chunk_parts.clear();
 }
 
-idx_t TupleDataSegment::ChunkCount() const { return chunks.size(); }
-
-idx_t TupleDataSegment::SizeInBytes() const { return data_size; }
-
 void TupleDataSegment::Unpin() {
   absl::MutexLock guard(pinned_handles_lock);
   for (auto& handle : pinned_row_handles) {
@@ -133,7 +123,7 @@ void TupleDataSegment::Unpin() {
 }
 
 void TupleDataSegment::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   const auto& allocator_layout = allocator->GetLayout();
 
@@ -158,7 +148,7 @@ void TupleDataSegment::Verify() const {
 }
 
 void TupleDataSegment::VerifyEverythingPinned() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   D_ASSERT(pinned_row_handles.size() == allocator->RowBlockCount());
   D_ASSERT(pinned_heap_handles.size() == allocator->HeapBlockCount());
 #endif

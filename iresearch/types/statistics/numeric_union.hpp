@@ -11,104 +11,22 @@
 
 #pragma once
 
-#include <vector>
+#include <cstddef>
+#include <type_traits>
 
-#include "iresearch/types/interval.hpp"
-#include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/helper.hpp"
+#include "iresearch/types/hugeint_t.hpp"
 
 namespace duckdb {
 
 struct NumericValueUnion {
-  union Val {
-    bool boolean;
-    int8_t tinyint;
-    int16_t smallint;
-    int32_t integer;
-    int64_t bigint;
-    uint8_t utinyint;
-    uint16_t usmallint;
-    uint32_t uinteger;
-    uint64_t ubigint;
-    hugeint_t hugeint;
-    uhugeint_t uhugeint;
-    float float_;    // NOLINT
-    double double_;  // NOLINT
-    interval_t interval;
-  } value_;  // NOLINT
+  alignas(hugeint_t) std::byte bytes[sizeof(hugeint_t)];
 
-  template<typename T>
-  T& GetReferenceUnsafe();
+  template<typename T, typename Self>
+  auto& GetReferenceUnsafe(this Self& self) {
+    static_assert(sizeof(T) <= sizeof(bytes));
+    return reinterpret_cast<
+      std::conditional_t<std::is_const_v<Self>, const T, T>&>(self.bytes);
+  }
 };
-
-template<>
-inline bool& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.boolean;
-}
-
-template<>
-inline int8_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.tinyint;
-}
-
-template<>
-inline int16_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.smallint;
-}
-
-template<>
-inline int32_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.integer;
-}
-
-template<>
-inline int64_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.bigint;
-}
-
-template<>
-inline hugeint_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.hugeint;
-}
-
-template<>
-inline uhugeint_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.uhugeint;
-}
-
-template<>
-inline uint8_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.utinyint;
-}
-
-template<>
-inline uint16_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.usmallint;
-}
-
-template<>
-inline uint32_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.uinteger;
-}
-
-template<>
-inline uint64_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.ubigint;
-}
-
-template<>
-inline float& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.float_;
-}
-
-template<>
-inline double& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.double_;
-}
-
-template<>
-inline interval_t& NumericValueUnion::GetReferenceUnsafe() {
-  return value_.interval;
-}
 
 }  // namespace duckdb

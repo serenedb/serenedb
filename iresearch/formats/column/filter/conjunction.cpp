@@ -17,6 +17,7 @@
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "iresearch/formats/column/filter/filters.hpp"
 #include "iresearch/formats/column/filter/masks.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
@@ -61,7 +62,8 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
            child++) {
         children[permutation[child]]->FilterMask(vector, approved_tuple_count,
                                                  mask);
-        rows = CountRows(mask, approved_tuple_count);
+        rows =
+          irs::CountBits(mask, ValidityMask::EntryCount(approved_tuple_count));
       }
       if (rows != approved_tuple_count) {
         if (!result_sel.IsSet()) {

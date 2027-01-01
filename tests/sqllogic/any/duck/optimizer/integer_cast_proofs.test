@@ -1,0 +1,38 @@
+statement ok
+CREATE TEMP TABLE safe_values AS SELECT i::BIGINT AS i FROM range(128) t(i);
+
+statement ok
+CREATE TEMP TABLE unsafe_values AS SELECT i::BIGINT AS i FROM range(256) t(i);
+
+query
+SELECT min(i::TINYINT) AS smallest, max(i::TINYINT) AS largest FROM safe_values;
+----
+smallest	largest
+0	127
+
+query
+SELECT count(*) FILTER (WHERE TRY_CAST(i AS TINYINT) IS NULL) AS outside_range FROM unsafe_values;
+----
+outside_range
+128
+
+statement error
+SELECT sum(i::TINYINT) FROM unsafe_values;
+----
+<REGEX>:.*Type INT64 with value 128 can't be cast because the value is out of range for the destination type INT8.*
+
+
+query
+SELECT sum(i) AS total FROM (SELECT i FROM safe_values ORDER BY i) sorted;
+----
+total
+8128
+
+statement ok
+CREATE TEMP TABLE custom_values AS SELECT i::BIGINT AS i FROM range(101) t(i);
+
+query
+SELECT sum(i) AS total FROM (SELECT i FROM custom_values ORDER BY i) sorted;
+----
+total
+5050

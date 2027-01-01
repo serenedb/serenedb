@@ -145,3 +145,32 @@ query
 SELECT regexp_extract(NULL, '(a)', ['letter']);
 ----
 NULL
+
+
+# The option k gives the string itself when nothing matches, as it does for a single group.
+skipif duckdb
+query
+SELECT regexp_extract('abcd', '(zzz)', ['g'], 'k'), regexp_extract('abcd', '(a)', ['g'], 'k'), regexp_extract('abcd', '(zzz)(yyy)', ['g1', 'g2'], 'k'), regexp_extract('abcd', '(ab)(cd)', ['g1', 'g2'], 'k'), regexp_extract('FOO', '(zzz)', ['g'], 'ik');
+----
+(abcd)	(a)	(abcd,abcd)	(ab,cd)	(FOO)
+
+skipif duckdb
+query
+SELECT (regexp_extract('abcd', '(zzz)', ['g'], 'k')).g = regexp_extract('abcd', '(zzz)', 1, 'k'), regexp_extract(NULL, '(zzz)', ['g'], 'k') IS NULL;
+----
+t	t
+
+# A group that took no part in a match stays empty.
+query
+SELECT (regexp_extract('abcd', '(zzz)', ['g'])).g = '', (regexp_extract('abc', '(a)(x)?', ['g1', 'g2'], 'k')).g2 = '', (regexp_extract('', '(zzz)', ['g'], 'k')).g = '';
+----
+t	t	t
+
+skipif duckdb
+query
+SELECT s, (regexp_extract(s, '(zzz)', ['g'], 'k')).g FROM (VALUES ('abcd'), ('abczzz'), (NULL), ('a longer string without a match')) t(s);
+----
+abcd	abcd
+abczzz	zzz
+NULL	NULL
+a longer string without a match	a longer string without a match

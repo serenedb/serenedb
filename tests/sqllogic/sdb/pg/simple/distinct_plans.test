@@ -352,10 +352,8 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM (SELECT DISTINCT dur, dept FROM ev_shift) q WHERE dur > INTERVAL '1 hour';
 ----
 QUERY PLAN
-PROJECTION (est=600) Projections: dur, dept
-  HASH_GROUP_BY (est=600) Groups: #0, #1; Aggregates: first(#2)
-    PROJECTION (est=600) Projections: dur, dept, #0
-      IRESEARCH_SCAN (est=600) Table: ev_shift; Projections: dur, dept; Column Filter: (normalized_interval(dur) > '01:00:00'::INTERVAL)
+HASH_GROUP_BY (est=600) Groups: #0, #1
+  IRESEARCH_SCAN (est=600) Table: ev_shift; Projections: dur, dept; Column Filter: (normalized_interval(dur) > '01:00:00'::INTERVAL)
 
 
 query

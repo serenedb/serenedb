@@ -38,10 +38,10 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 #include "server/network/http/client_settings.hpp"
-#include "server/remote/cloud/aws/sigv4.hpp"
 #include "server/remote/query_log.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
@@ -292,7 +292,7 @@ ClickHouseSettings::ClickHouseSettings(const catalog::Options& options) {
                      "&output_format_arrow_string_as_string=1"
                      "&output_format_arrow_low_cardinality_as_dictionary=1"
                      "&input_format_null_as_default=0&database=");
-  irs::aws::AppendUriEncoded(url, database, true);
+  irs::url::AppendEncoded(url, database);
 }
 
 ClickHouseExchange::ClickHouseExchange(const ClickHouseChannel& channel,
@@ -418,7 +418,7 @@ void ClickHouseExchange::ThrowRemote(std::string_view message) const {
       column && _object && *column < _object->columns.size()) {
     ThrowChanged(*column);
   }
-  THROW_SQL_ERROR(ERR_CODE(SqlStateOf(message)),
+  THROW_SQL_ERROR(ERR_REMOTE(), ERR_CODE(SqlStateOf(message)),
                   ERR_MSG("ClickHouse error ", _op, ": ", message),
                   ERR_CONTEXT("remote SQL command: ", _sql));
 }
@@ -462,8 +462,7 @@ ClickHouseResult::ClickHouseResult(
   std::span<const ClickHouseType* const> sources)
   : _context{channel.context},
     _exchange{channel, request},
-    _sources{sources.begin(), sources.end()},
-    _state{std::make_unique<duckdb::ArrowArrayWrapper>(), channel.context} {
+    _sources{sources.begin(), sources.end()} {
   if (ReadMessage() != ArrowIpcMessageType::SCHEMA) {
     _exchange.ThrowBroken("the answer has no Arrow schema");
   }
@@ -479,8 +478,7 @@ ClickHouseResult::ClickHouseResult(
   for (idx_t i = 0; i != types.size(); ++i) {
     Align(*_schema->children[i], types[i]);
   }
-  duckdb::ArrowTableFunction::PopulateArrowTableSchema(_context, _arrow,
-                                                       *_schema.get());
+  duckdb::ArrowTableFunction::PopulateArrowTableSchema(_arrow, *_schema.get());
   const auto& wire = _arrow.GetTypes();
   if (types.empty()) {
     _types = wire;
@@ -508,23 +506,21 @@ void ClickHouseResult::ReadExactly(std::span<char> into) {
 }
 
 ArrowIpcMessageType ClickHouseResult::ReadMessage() {
-  std::array<char, 2 * sizeof(uint32_t)> prefix;
-  const auto read = _exchange.ReadUpTo(prefix);
+  duckdb::ArrowIpcMessagePrefix prefix;
+  const std::span bytes{reinterpret_cast<char*>(&prefix), sizeof(prefix)};
+  const auto read = _exchange.ReadUpTo(bytes);
   if (read == 0) {
     return ArrowIpcMessageType::NONE;
   }
-  uint32_t token = 0;
-  int32_t size = 0;
-  std::memcpy(&token, prefix.data(), sizeof(token));
-  std::memcpy(&size, prefix.data() + sizeof(token), sizeof(size));
-  if (read != prefix.size() || token != duckdb::ARROW_IPC_CONTINUATION ||
-      size < 0) {
-    _exchange.ThrowFrom({prefix.data(), read});
+  if (read != sizeof(prefix) ||
+      prefix.continuation_token != duckdb::ARROW_IPC_CONTINUATION ||
+      prefix.metadata_size < 0) {
+    _exchange.ThrowFrom({bytes.data(), read});
   }
-  if (size == 0) {
+  if (prefix.metadata_size == 0) {
     return ArrowIpcMessageType::NONE;
   }
-  _metadata.resize_and_overwrite(static_cast<size_t>(size),
+  _metadata.resize_and_overwrite(static_cast<size_t>(prefix.metadata_size),
                                  [](char*, size_t length) { return length; });
   ReadExactly(_metadata);
   _message = duckdb::ArrowIpcMessage::Parse(
@@ -611,7 +607,7 @@ void ClickHouseArrowWriter::Append(duckdb::DataChunk& chunk) {
   if (!_appender) {
     _appender = _serializer.NewAppender(kBatchRows);
   }
-  _appender->Append(chunk, 0, chunk.size(), chunk.size());
+  _appender->Append(chunk, 0, chunk.size());
   if (_appender->RowCount() >= kBatchRows) {
     Seal();
   }

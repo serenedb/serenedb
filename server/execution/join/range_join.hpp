@@ -61,9 +61,9 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
     //! The sort data
     DataChunk sort_chunk;
     //! The number of NULL values
-    idx_t has_null;
+    idx_t has_null{0};
     //! The total number of rows
-    idx_t count;
+    idx_t count{0};
   };
 
   class GlobalSortedTable {
@@ -73,19 +73,19 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
                       const std::vector<LogicalType>& payload_types,
                       const PhysicalComparisonJoin& op, idx_t expected_rows);
 
-    inline idx_t Count() const { return count; }
+    idx_t Count() const { return count; }
 
-    inline idx_t BlockCount() const {
+    idx_t BlockCount() const {
       return irs::math::DivCeil64(count, STANDARD_VECTOR_SIZE);
     }
 
-    inline idx_t BlockStart(idx_t i) const {
+    idx_t BlockStart(idx_t i) const {
       return std::min<idx_t>(i * STANDARD_VECTOR_SIZE, count);
     }
 
-    inline idx_t BlockEnd(idx_t i) const { return BlockStart(i + 1) - 1; }
+    idx_t BlockEnd(idx_t i) const { return BlockStart(i + 1) - 1; }
 
-    inline idx_t BlockSize(idx_t i) const {
+    idx_t BlockSize(idx_t i) const {
       return i < BlockCount()
                ? std::min<idx_t>(STANDARD_VECTOR_SIZE, count - BlockStart(i))
                : 0;
@@ -96,8 +96,13 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
     //! Combine local states
     void Combine(ExecutionContext& context, LocalSortedTable& ltable);
     void ResetForReuse(ClientContext& client);
-    void Finalize(ClientContext& client);
-    void Finalize(ClientContext& client, std::span<const irs::KeyRange> ranges);
+    void Finalize(ClientContext& client) {
+      Finalize(client, sort->GetKeyRanges(*global_sink));
+    }
+    void Finalize(ClientContext& client,
+                  std::span<const irs::KeyRange> ranges) {
+      sorted = sort->GetSortedRows(client, *global_sink, ranges);
+    }
     //! Schedules the materialisation process.
     void Materialize(Pipeline& pipeline, Event& event);
     //! The hosting operator
@@ -151,12 +156,6 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
  public:
   // Compare conditions for priority
   static bool LessThan(const JoinCondition& a, const JoinCondition& b);
-
-  // Apply a tail condition to the current selection
-  static idx_t SelectJoinTail(const ExpressionType& condition,
-                              const Vector& left, const Vector& right,
-                              const SelectionVector* sel, idx_t count,
-                              SelectionVector* true_sel);
 
   //! Utility to project full width internal chunks to projected results
   void ProjectResult(DataChunk& chunk, DataChunk& result) const;

@@ -6,6 +6,7 @@ import http.server
 import json
 import threading
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 from shell_harness import ShellTest
 
@@ -20,6 +21,7 @@ class Catalog:
         self.metadata = metadata or self.without_manifests()
         self.replies: dict[tuple[str, str], list[tuple[int, dict]]] = {}
         self.requests: list[tuple[str, str, dict]] = []
+        self.on_commit = lambda: None
         catalog = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -30,7 +32,11 @@ class Catalog:
 
             def serve(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
-                body = json.loads(self.rfile.read(length)) if length else {}
+                data = self.rfile.read(length)
+                if self.headers.get_content_type() == "application/x-www-form-urlencoded":
+                    body = dict(parse_qsl(data.decode()))
+                else:
+                    body = json.loads(data) if data else {}
                 status, reply = catalog.answer(self.command, self.path.partition("?")[0], body)
                 data = json.dumps(reply).encode()
                 self.send_response(status)
@@ -75,6 +81,7 @@ class Catalog:
         if method == "POST" and path == TABLE:
             for update in body["updates"]:
                 self.commit(update)
+            self.on_commit()
         if path == TABLE:
             return 200, self.table()
         return 404, {"error": {"message": f"no {method} {path}", "type": "NotFoundException", "code": 404}}

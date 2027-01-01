@@ -15,6 +15,8 @@
 
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/collection/tuple_data_segment.hpp"
@@ -24,34 +26,11 @@ namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
-TupleDataBlock::TupleDataBlock(std::shared_ptr<BlockHandle> handle_p,
-                               idx_t capacity_p)
-  : handle(std::move(handle_p)), capacity(capacity_p), size(0) {}
-
-TupleDataBlock::TupleDataBlock(TupleDataBlock&& other) noexcept
-  : capacity(0), size(0) {
+TupleDataBlock::TupleDataBlock(TupleDataBlock&& other) noexcept : size(0) {
   std::swap(handle, other.handle);
   std::swap(capacity, other.capacity);
   std::swap(size, other.size);
 }
-
-TupleDataAllocator::TupleDataAllocator(
-  BufferManager& buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr_p,
-  MemoryTag tag_p, std::shared_ptr<ArenaAllocator> stl_allocator_p,
-  QueryContext context_p)
-  : stl_allocator(std::move(stl_allocator_p)),
-    buffer_manager(buffer_manager),
-    context(context_p),
-    layout_ptr(std::move(layout_ptr_p)),
-    layout(*layout_ptr),
-    tag(tag_p),
-    row_blocks(*stl_allocator),
-    heap_blocks(*stl_allocator) {}
-
-TupleDataAllocator::TupleDataAllocator(TupleDataAllocator& allocator)
-  : TupleDataAllocator(allocator.buffer_manager, allocator.layout_ptr,
-                       allocator.tag, allocator.stl_allocator,
-                       allocator.context) {}
 
 void TupleDataAllocator::SetDestroyBufferUponUnpin() {
   DestroyRowBlocks(0, row_blocks.size());
@@ -100,19 +79,9 @@ void TupleDataAllocator::DestroyHeapBlocks(const idx_t heap_block_begin,
 
 TupleDataAllocator::~TupleDataAllocator() { SetDestroyBufferUponUnpin(); }
 
-BufferManager& TupleDataAllocator::GetBufferManager() { return buffer_manager; }
-
 Allocator& TupleDataAllocator::GetAllocator() {
   return buffer_manager.GetBufferAllocator();
 }
-
-ArenaAllocator& TupleDataAllocator::GetStlAllocator() { return *stl_allocator; }
-
-const TupleDataLayout& TupleDataAllocator::GetLayout() const { return layout; }
-
-idx_t TupleDataAllocator::RowBlockCount() const { return row_blocks.size(); }
-
-idx_t TupleDataAllocator::HeapBlockCount() const { return heap_blocks.size(); }
 
 idx_t TupleDataAllocator::GetBlockAllocationSize() const {
   idx_t result = 0;
@@ -129,10 +98,6 @@ void TupleDataAllocator::SetPartitionIndex(const idx_t index) {
   D_ASSERT(!partition_index.IsValid());
   D_ASSERT(row_blocks.empty() && heap_blocks.empty());
   partition_index = index;
-}
-
-idx_t TupleDataAllocator::GetPartitionIndex() const {
-  return partition_index.GetIndex();
 }
 
 idx_t TupleDataAllocator::CommitCursor(TupleDataSegment& segment,
@@ -219,7 +184,8 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
     const auto row_width = layout.GetRowWidth();
     if (row_blocks.empty() ||
         row_blocks.back().RemainingCapacity() < row_width) {
-      CreateRowBlock(segment, pin_state);
+      CreateBlock(row_blocks, segment.pinned_row_handles, pin_state.row_handles,
+                  buffer_manager.GetBlockSize());
     }
     const auto& row_block = row_blocks.back();
     const auto& chunks = segment.chunks;
@@ -227,7 +193,8 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
       STANDARD_VECTOR_SIZE -
       (chunks.empty() ? 0 : chunks.back()->count % STANDARD_VECTOR_SIZE);
     const auto block =
-      PinRowBlock(pin_state, NumericCast<uint32_t>(row_blocks.size() - 1))
+      PinBlock(pin_state.properties, row_blocks, pin_state.row_handles,
+               NumericCast<uint32_t>(row_blocks.size() - 1))
         .GetDataMutable();
     cursor.rows.Assign(
       block + row_block.size,
@@ -236,12 +203,14 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
   if (heap_size > cursor.heap.Free()) {
     if (heap_blocks.empty() ||
         heap_blocks.back().RemainingCapacity() < heap_size) {
-      CreateHeapBlock(segment, pin_state,
-                      std::max(buffer_manager.GetBlockSize(), heap_size));
+      CreateBlock(heap_blocks, segment.pinned_heap_handles,
+                  pin_state.heap_handles,
+                  std::max(buffer_manager.GetBlockSize(), heap_size));
     }
     const auto& heap_block = heap_blocks.back();
     const auto block =
-      PinHeapBlock(pin_state, NumericCast<uint32_t>(heap_blocks.size() - 1))
+      PinBlock(pin_state.properties, heap_blocks, pin_state.heap_handles,
+               NumericCast<uint32_t>(heap_blocks.size() - 1))
         .GetDataMutable();
     cursor.heap.Assign(block + heap_block.size, heap_block.RemainingCapacity());
   }
@@ -310,7 +279,7 @@ static inline void InitializeHeapSizes(const data_ptr_t row_locations[],
   }
 
   // Verify total size
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   idx_t total_heap_size = 0;
   for (idx_t i = 0; i < next; i++) {
     auto idx = offset + i;
@@ -339,8 +308,8 @@ void TupleDataAllocator::InitializeChunkStateInternal(
     // Set up row locations for the scan
     const auto row_width = layout.GetRowWidth();
     const auto base_row_ptr = GetRowPointer(pin_state, part);
-    for (idx_t i = 0; i < next; i++) {
-      row_locations[offset + i] = base_row_ptr + i * row_width;
+    for (idx_t i = 0, row = 0; i < next; i++, row += row_width) {
+      row_locations[offset + i] = base_row_ptr + row;
     }
 
     if (layout.AllConstant()) {  // Can't have a heap
@@ -402,7 +371,7 @@ void TupleDataAllocator::VerifyStrings(const TupleDataLayout& layout,
                                        const data_ptr_t row_locations[],
                                        const idx_t offset, const idx_t count,
                                        const idx_t base_col_offset) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (const auto& col_idx : layout.GetVariableColumns()) {
     const auto& type = layout.GetTypes()[col_idx];
     const auto col_offset = layout.GetOffsets()[col_idx];
@@ -678,8 +647,9 @@ void TupleDataAllocator::ReleaseOrStoreHandlesInternal(
           break;
         default:
           D_ASSERT(properties == TupleDataPinProperties::INVALID);
-          throw InternalException(
-            "Encountered TupleDataPinProperties::INVALID");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Encountered TupleDataPinProperties::INVALID"));
       }
       handles.erase(it);
       found_handle = true;
@@ -688,61 +658,33 @@ void TupleDataAllocator::ReleaseOrStoreHandlesInternal(
   } while (found_handle);
 }
 
-void TupleDataAllocator::CreateRowBlock(TupleDataSegment& segment,
-                                        TupleDataPinState& pin_state) {
-  auto block_size = buffer_manager.GetBlockSize();
-  auto buffer_handle = buffer_manager.Allocate(context, tag, block_size, false);
-  auto block_handle = buffer_handle.GetBlockHandle();
-  if (partition_index.IsValid()) {
-    block_handle->GetMemory().SetEvictionQueueIndex(
-      RadixPartitioning::RadixBits(partition_index.GetIndex()));
-  }
-  auto block_index = NumericCast<uint32_t>(row_blocks.size());
-  row_blocks.emplace_back(std::move(block_handle), block_size);
-  segment.pinned_row_handles.resize(row_blocks.size());
-  pin_state.row_handles.emplace(block_index, std::move(buffer_handle));
-}
-
-void TupleDataAllocator::CreateHeapBlock(TupleDataSegment& segment,
-                                         TupleDataPinState& pin_state,
-                                         idx_t size) {
+void TupleDataAllocator::CreateBlock(arena_vector<TupleDataBlock>& blocks,
+                                     arena_vector<BufferHandle>& pinned_handles,
+                                     buffer_handle_map_t& handles, idx_t size) {
   auto buffer_handle = buffer_manager.Allocate(context, tag, size, false);
   auto block_handle = buffer_handle.GetBlockHandle();
   if (partition_index.IsValid()) {
     block_handle->GetMemory().SetEvictionQueueIndex(
       RadixPartitioning::RadixBits(partition_index.GetIndex()));
   }
-  auto block_index = NumericCast<uint32_t>(heap_blocks.size());
-  heap_blocks.emplace_back(std::move(block_handle), size);
-  segment.pinned_heap_handles.resize(heap_blocks.size());
-  pin_state.heap_handles.emplace(block_index, std::move(buffer_handle));
+  auto block_index = NumericCast<uint32_t>(blocks.size());
+  blocks.emplace_back(std::move(block_handle), size);
+  pinned_handles.resize(blocks.size());
+  handles.emplace(block_index, std::move(buffer_handle));
 }
 
-BufferHandle& TupleDataAllocator::PinRowBlock(TupleDataPinState& pin_state,
-                                              const uint32_t row_block_index) {
-  auto it = pin_state.row_handles.find(row_block_index);
-  if (it == pin_state.row_handles.end()) {
-    D_ASSERT(row_block_index < row_blocks.size());
-    auto& row_block = row_blocks[row_block_index];
-    D_ASSERT(row_block.handle);
-    it =
-      pin_state.row_handles
-        .emplace(row_block_index, buffer_manager.Pin(context, row_block.handle))
-        .first;
-  }
-  return it->second;
-}
-
-BufferHandle& TupleDataAllocator::PinHeapBlock(
-  TupleDataPinState& pin_state, const uint32_t heap_block_index) {
-  auto it = pin_state.heap_handles.find(heap_block_index);
-  if (it == pin_state.heap_handles.end()) {
-    D_ASSERT(heap_block_index < heap_blocks.size());
-    auto& heap_block = heap_blocks[heap_block_index];
-    D_ASSERT(heap_block.handle);
-    it = pin_state.heap_handles
-           .emplace(heap_block_index,
-                    buffer_manager.Pin(context, heap_block.handle))
+BufferHandle& TupleDataAllocator::PinBlock(
+  [[maybe_unused]] const TupleDataPinProperties properties,
+  std::span<TupleDataBlock> blocks, buffer_handle_map_t& handles,
+  const uint32_t block_index) {
+  auto it = handles.find(block_index);
+  if (it == handles.end()) {
+    D_ASSERT(block_index < blocks.size());
+    auto& block = blocks[block_index];
+    D_ASSERT(block.handle);
+    D_ASSERT(properties != TupleDataPinProperties::ALREADY_PINNED ||
+             block.handle->GetMemory().GetReaders() != 0);
+    it = handles.emplace(block_index, buffer_manager.Pin(context, block.handle))
            .first;
   }
   return it->second;
@@ -753,7 +695,9 @@ data_ptr_t TupleDataAllocator::GetRowPointer(TupleDataPinState& pin_state,
   D_ASSERT(part.row_block_index < row_blocks.size());
   D_ASSERT(part.row_block_offset + part.count * layout.GetRowWidth() <=
            row_blocks[part.row_block_index].size);
-  return PinRowBlock(pin_state, part.row_block_index).GetDataMutable() +
+  return PinBlock(pin_state.properties, row_blocks, pin_state.row_handles,
+                  part.row_block_index)
+           .GetDataMutable() +
          part.row_block_offset;
 }
 
@@ -762,7 +706,9 @@ data_ptr_t TupleDataAllocator::GetBaseHeapPointer(
   D_ASSERT(part.heap_block_index < heap_blocks.size());
   D_ASSERT(part.heap_block_offset + part.total_heap_size <=
            heap_blocks[part.heap_block_index].size);
-  return PinHeapBlock(pin_state, part.heap_block_index).GetDataMutable();
+  return PinBlock(pin_state.properties, heap_blocks, pin_state.heap_handles,
+                  part.heap_block_index)
+    .GetDataMutable();
 }
 
 }  // namespace duckdb

@@ -1,0 +1,73 @@
+# Rows written before a column was added read NULL in it. A condition that fails for NULL fails only if such a row reaches it.
+
+statement ok
+CREATE TABLE coa (id INT, a INT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO coa VALUES (1, 0), (2, 5);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) coa;
+
+
+statement ok
+ALTER TABLE coa ADD COLUMN c TEXT;
+
+
+statement ok
+INSERT INTO coa VALUES (3, 2, 'x'), (4, 5, 'y');
+
+
+query
+SELECT id FROM coa WHERE a = 2 AND 1 / (CASE WHEN c IS NULL THEN 0 ELSE 1 END) > 0;
+----
+id
+3
+
+
+query
+SELECT id FROM coa WHERE a = 0 AND a = 5 AND 1 / (CASE WHEN c IS NULL THEN 0 ELSE 1 END) > 0;
+----
+id
+
+
+statement error
+SELECT id FROM coa WHERE a = 0 AND 1 / (CASE WHEN c IS NULL THEN 0 ELSE 1 END) > 0;
+----
+<REGEX>:.*[Dd]ivision by zero.*
+
+
+query
+SELECT id FROM coa WHERE length(c) / 1 = 1 ORDER BY id;
+----
+id
+3
+4
+
+
+query
+SELECT id FROM coa WHERE coalesce(c, '7')::INT = 7 AND a < 5 AND id < 3 ORDER BY id;
+----
+id
+1
+
+
+statement ok
+CREATE SECURE VIEW coa_view AS SELECT id, c FROM coa WHERE a = 1;
+
+
+query
+SELECT count(*) AS n FROM coa_view WHERE 1 / (CASE WHEN c IS NULL THEN 0 ELSE 1 END) > 0;
+----
+n
+0
+
+
+statement ok
+DROP VIEW coa_view;
+
+
+statement ok
+DROP TABLE coa;

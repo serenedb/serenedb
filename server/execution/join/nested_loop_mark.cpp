@@ -9,9 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/comparison_axis.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -94,99 +98,14 @@ static void MarkJoinNested(const Vector& left, const Vector& right,
     ConstantVector::Reference(left_reference, count_t(rcount), left, i, lcount);
     ValidityMask null_mask(rcount);
     null_mask.SetAllValid(rcount);
-    const auto count = [&]() -> idx_t {
-      switch (comparison_type) {
-        case ExpressionType::COMPARE_EQUAL:
-          return VectorOperations::Equals(left_reference, right, nullptr,
-                                          rcount, nullptr, nullptr, &null_mask);
-        case ExpressionType::COMPARE_NOTEQUAL:
-          return VectorOperations::NotEquals(left_reference, right, nullptr,
-                                             rcount, nullptr, nullptr,
-                                             &null_mask);
-        case ExpressionType::COMPARE_LESSTHAN:
-          return VectorOperations::LessThan(left_reference, right, nullptr,
-                                            rcount, nullptr, nullptr,
-                                            &null_mask);
-        case ExpressionType::COMPARE_GREATERTHAN:
-          return VectorOperations::GreaterThan(left_reference, right, nullptr,
-                                               rcount, nullptr, nullptr,
-                                               &null_mask);
-        case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-          return VectorOperations::LessThanEquals(left_reference, right,
-                                                  nullptr, rcount, nullptr,
-                                                  nullptr, &null_mask);
-        case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-          return VectorOperations::GreaterThanEquals(left_reference, right,
-                                                     nullptr, rcount, nullptr,
-                                                     nullptr, &null_mask);
-        case ExpressionType::COMPARE_DISTINCT_FROM:
-          return VectorOperations::DistinctFrom(left_reference, right, nullptr,
-                                                rcount, nullptr, nullptr);
-        case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-          return VectorOperations::NotDistinctFrom(
-            left_reference, right, nullptr, rcount, nullptr, nullptr);
-        default:
-          throw InternalException(
-            "Unsupported comparison type for MarkJoinNested");
-      }
-    }();
+    const auto count =
+      VectorOperations::Select(comparison_type, left_reference, right, nullptr,
+                               rcount, nullptr, nullptr, &null_mask);
     if (count > 0) {
       found_match[i] = true;
     } else if (found_unknown && null_mask.CountValid(rcount) < rcount) {
       found_unknown.get()[i] = true;
     }
-  }
-}
-
-template<typename OP>
-static void MarkJoinSwitch(const Vector& left, const Vector& right,
-                           idx_t lcount, idx_t rcount, bool found_match[]) {
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return TemplatedMarkJoin<int8_t, OP>(left, right, lcount, rcount,
-                                           found_match);
-    case PhysicalType::INT16:
-      return TemplatedMarkJoin<int16_t, OP>(left, right, lcount, rcount,
-                                            found_match);
-    case PhysicalType::INT32:
-      return TemplatedMarkJoin<int32_t, OP>(left, right, lcount, rcount,
-                                            found_match);
-    case PhysicalType::INT64:
-      return TemplatedMarkJoin<int64_t, OP>(left, right, lcount, rcount,
-                                            found_match);
-    case PhysicalType::INT128:
-      return TemplatedMarkJoin<hugeint_t, OP>(left, right, lcount, rcount,
-                                              found_match);
-    case PhysicalType::UINT8:
-      return TemplatedMarkJoin<uint8_t, OP>(left, right, lcount, rcount,
-                                            found_match);
-    case PhysicalType::UINT16:
-      return TemplatedMarkJoin<uint16_t, OP>(left, right, lcount, rcount,
-                                             found_match);
-    case PhysicalType::UINT32:
-      return TemplatedMarkJoin<uint32_t, OP>(left, right, lcount, rcount,
-                                             found_match);
-    case PhysicalType::UINT64:
-      return TemplatedMarkJoin<uint64_t, OP>(left, right, lcount, rcount,
-                                             found_match);
-    case PhysicalType::UINT128:
-      return TemplatedMarkJoin<uhugeint_t, OP>(left, right, lcount, rcount,
-                                               found_match);
-    case PhysicalType::FLOAT:
-      return TemplatedMarkJoin<float, OP>(left, right, lcount, rcount,
-                                          found_match);
-    case PhysicalType::DOUBLE:
-      return TemplatedMarkJoin<double, OP>(left, right, lcount, rcount,
-                                           found_match);
-    case PhysicalType::INTERVAL:
-      return TemplatedMarkJoin<interval_t, OP>(left, right, lcount, rcount,
-                                               found_match);
-    case PhysicalType::VARCHAR:
-      return TemplatedMarkJoin<string_t, OP>(left, right, lcount, rcount,
-                                             found_match);
-    default:
-      throw NotImplementedException("Unimplemented type for mark join!");
   }
 }
 
@@ -205,29 +124,15 @@ static void MarkJoinComparisonSwitch(const Vector& left, const Vector& right,
       break;
   }
   D_ASSERT(left.GetType() == right.GetType());
-  switch (comparison_type) {
-    case ExpressionType::COMPARE_EQUAL:
-      return MarkJoinSwitch<Equals>(left, right, lcount, rcount, found_match);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return MarkJoinSwitch<NotEquals>(left, right, lcount, rcount,
-                                       found_match);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return MarkJoinSwitch<LessThan>(left, right, lcount, rcount, found_match);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return MarkJoinSwitch<GreaterThan>(left, right, lcount, rcount,
-                                         found_match);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return MarkJoinSwitch<LessThanEquals>(left, right, lcount, rcount,
-                                            found_match);
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return MarkJoinSwitch<GreaterThanEquals>(left, right, lcount, rcount,
-                                               found_match);
-    case ExpressionType::COMPARE_DISTINCT_FROM:
-      return MarkJoinSwitch<DistinctFrom>(left, right, lcount, rcount,
-                                          found_match);
-    default:
-      throw NotImplementedException("Unimplemented comparison type for join!");
-  }
+  irs::ResolveOr<Comparisons>(
+    comparison_type,
+    [&]<typename OP> IRS_FORCE_INLINE {
+      irs::Resolve<PrimitiveTypes::BoolAsByte>(
+        left.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+          TemplatedMarkJoin<T, OP>(left, right, lcount, rcount, found_match);
+        });
+    },
+    [&] { ThrowUnsupportedComparison(comparison_type); });
 }
 
 void NestedLoopJoinMark::Perform(DataChunk& left, ColumnDataCollection& right,

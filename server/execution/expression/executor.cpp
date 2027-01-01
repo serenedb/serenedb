@@ -18,6 +18,8 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/shredding.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -30,7 +32,14 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/context.hpp"
 #include "server/function/scalar/struct/utils.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/parameter.hpp"
+#include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
 
@@ -55,15 +64,11 @@ ExpressionExecutor::ExpressionExecutor(ClientContext& context,
 ExpressionExecutor::ExpressionExecutor(
   ClientContext& context, std::span<const std::unique_ptr<Expression>> exprs)
   : ExpressionExecutor(context) {
-  D_ASSERT(exprs.size() > 0);
+  D_ASSERT(!exprs.empty());
   for (auto& expr : exprs) {
     AddExpression(*expr);
   }
 }
-
-ExpressionExecutor::ExpressionExecutor(ExpressionState& parent_p)
-  : parent(parent_p.root.executor),
-    debug_vector_verification(parent->debug_vector_verification) {}
 
 ExpressionExecutor::ExpressionExecutor(ExpressionState& parent_p,
                                        const Expression& expression)
@@ -71,20 +76,14 @@ ExpressionExecutor::ExpressionExecutor(ExpressionState& parent_p,
   AddExpression(expression);
 }
 
-bool ExpressionExecutor::HasContext() { return GetContextPtr(); }
-
 ClientContext& ExpressionExecutor::GetContext() {
   auto result = GetContextPtr();
   if (!result) {
-    throw InternalException(
-      "Calling ExpressionExecutor::GetContext on an expression executor "
-      "without a context");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling ExpressionExecutor::GetContext on an "
+                            "expression executor without a context"));
   }
   return *result;
-}
-
-optional_ptr<ClientContext> ExpressionExecutor::GetContextPtr() {
-  return context || !parent ? context : parent->GetContextPtr();
 }
 
 Allocator& ExpressionExecutor::GetAllocator() {
@@ -145,11 +144,6 @@ void ExpressionExecutor::ExecuteExpression(DataChunk& input, Vector& result,
   auto& expression = expressions[0];
   D_ASSERT(result.GetType().id() == expression->GetReturnType().id());
   Execute(*expression, RootState(0), &sel, count, result);
-}
-
-idx_t ExpressionExecutor::SelectExpression(DataChunk& input,
-                                           SelectionVector& sel) {
-  return SelectExpression(input, sel, nullptr, input.size());
 }
 
 idx_t ExpressionExecutor::SelectExpression(
@@ -364,9 +358,7 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(
     }
     result = vector.GetValue(0).WithType(expr.GetReturnType());
     return FoldResult::FOLDED;
-  } catch (const InternalException&) {
-    throw;
-  } catch (const InterruptException&) {
+  } catch (const irs::QueryCanceled&) {
     throw;
   } catch (...) {
     return FoldResult::THROWS;
@@ -375,7 +367,7 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(
 
 void ExpressionExecutor::Verify(const Expression& expr, Vector& vector,
                                 idx_t count) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(expr.GetReturnType().id() == vector.GetType().id());
   vector.Verify();
@@ -474,8 +466,10 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
     case ExpressionClass::BOUND_PARAMETER:
       return InitializeState(downCast<BoundParameterExpression>(expr), state);
     default:
-      throw InternalException(
-        "Attempting to initialize state of expression of unknown type!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Attempting to initialize state of expression of unknown type!"));
   }
 }
 
@@ -499,10 +493,12 @@ void ExpressionExecutor::Execute(const Expression& expr, ExpressionState* state,
     return;
   }
   if (result.GetType().id() != expr.GetReturnType().id()) {
-    throw InternalException(
-      "ExpressionExecutor::Execute called with a result vector of type %s that "
-      "does not match expression type %s",
-      result.GetType(), expr.GetReturnType());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "ExpressionExecutor::Execute called with a result vector of type ",
+        result.GetType().ToString(), " that does not match expression type ",
+        expr.GetReturnType().ToString()));
   }
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF:
@@ -536,8 +532,9 @@ void ExpressionExecutor::Execute(const Expression& expr, ExpressionState* state,
               result);
       break;
     default:
-      throw InternalException(
-        "Attempting to execute expression of unknown type!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Attempting to execute expression of unknown type!"));
   }
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_REF &&
       result.size() != count_t(count)) {
@@ -586,16 +583,16 @@ static inline idx_t DefaultSelectLoop(const SelectionVector* bsel,
     const auto result_idx = UnsafeNumericCast<sel_t>(sel->get_index(i));
     const auto bidx = bsel->get_index(MAPPED ? result_idx : i);
     if ((NO_NULL || mask.RowIsValid(bidx)) && bdata[bidx] > 0) {
-      if (HAS_TRUE_SEL) {
+      if constexpr (HAS_TRUE_SEL) {
         accepted[true_count++] = result_idx;
       }
     } else {
-      if (HAS_FALSE_SEL) {
+      if constexpr (HAS_FALSE_SEL) {
         rejected[false_count++] = result_idx;
       }
     }
   }
-  if (HAS_TRUE_SEL) {
+  if constexpr (HAS_TRUE_SEL) {
     return true_count;
   } else {
     return count - false_count;
@@ -674,11 +671,6 @@ idx_t ExpressionExecutor::DefaultSelect(const Expression& expr,
   Execute(expr, state, sel, count, intermediate);
   return SelectBooleanRows<false>(intermediate, sel, count, true_sel,
                                   false_sel);
-}
-
-std::vector<std::unique_ptr<ExpressionExecutorState>>&
-ExpressionExecutor::GetStates() {
-  return states;
 }
 
 }  // namespace duckdb

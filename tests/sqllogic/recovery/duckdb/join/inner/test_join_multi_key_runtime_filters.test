@@ -23,12 +23,13 @@ SELECT i AS v,
        (i % 2)::INTEGER AS flag,
        ('s' || (i // 12))::VARCHAR AS str_ticket,
        CASE WHEN i % 13 = 0 THEN NULL ELSE (i % 3000)::INTEGER END AS null_item,
-       CASE WHEN i % 17 = 0 THEN NULL ELSE ((i // 12) * 1000003)::BIGINT END AS null_ticket
+       CASE WHEN i % 17 = 0 THEN NULL ELSE ((i // 12) * 1000003)::BIGINT END AS null_ticket,
+       CASE WHEN i % 5 = 0 THEN NULL ELSE 'ticket number ' || (i // 12) END AS null_text
 FROM range(200000) t(i);
 
 statement ok
 CREATE TABLE build AS
-SELECT item, ticket, sparse_ticket, flag, str_ticket, null_item, null_ticket
+SELECT item, ticket, sparse_ticket, flag, str_ticket, null_item, null_ticket, null_text
 FROM probe
 WHERE ticket % 50 = 0;
 
@@ -54,6 +55,9 @@ CREATE TABLE e_mixed AS SELECT p.v FROM probe p JOIN build b ON p.item = b.item 
 
 statement ok
 CREATE TABLE e_nulls AS SELECT p.v FROM probe p JOIN build b ON p.null_item = b.null_item AND p.null_ticket = b.null_ticket;
+
+statement ok
+CREATE TABLE e_null_texts AS SELECT p.v FROM probe p JOIN build b ON p.null_text = b.null_text AND p.null_item = b.null_item;
 
 statement ok
 CREATE TABLE e_ndf AS
@@ -483,6 +487,17 @@ SELECT count(*) FROM (
 );
 ----
 0
+
+query
+SELECT (SELECT count(*) > 0 FROM e_null_texts), count(*) FROM (
+    (SELECT p.v FROM probe p JOIN build b ON p.null_text = b.null_text AND p.null_item = b.null_item
+     EXCEPT ALL TABLE e_null_texts)
+    UNION ALL
+    (TABLE e_null_texts EXCEPT ALL
+     SELECT p.v FROM probe p JOIN build b ON p.null_text = b.null_text AND p.null_item = b.null_item)
+);
+----
+true	0
 
 statement ok
 SET sdb_faults = '-force_external';

@@ -113,6 +113,18 @@ made	seen
 3000000000	3000000000
 
 
+statement error
+WITH RECURSIVE t(k) AS (SELECT k FROM t) SELECT * FROM t;
+----
+db error: ERROR: recursive query "t" does not have the form non-recursive-term UNION [ALL] recursive-term
+
+
+statement error
+CREATE RECURSIVE VIEW reads_itself (k) AS SELECT k FROM reads_itself;
+----
+db error: ERROR: recursive query "reads_itself" does not have the form non-recursive-term UNION [ALL] recursive-term
+
+
 statement ok
 RESET search_path;
 

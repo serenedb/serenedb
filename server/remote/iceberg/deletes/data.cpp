@@ -11,12 +11,18 @@
 
 #include "server/remote/iceberg/deletes/data.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace duckdb {
 
 IcebergRowIterator IterateRows(const roaring::api::roaring64_bitmap_t& rows) {
   IcebergRowIterator iterator(roaring::api::roaring64_iterator_create(&rows));
   if (!iterator) {
-    throw OutOfMemoryException("Failed to allocate Iceberg delete iterator");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                    ERR_MSG("Failed to allocate Iceberg delete iterator",
+                            irs::pg::kOutOfMemoryAdvice));
   }
   return iterator;
 }

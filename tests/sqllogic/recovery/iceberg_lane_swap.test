@@ -1,0 +1,84 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode(json('{
+  "/v1/config":{"defaults":{},"overrides":{},"endpoints":[
+    "GET /v1/{prefix}/namespaces",
+    "GET /v1/{prefix}/namespaces/{namespace}",
+    "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}",
+    "GET /v1/{prefix}/namespaces/{namespace}/views/{view}",
+    "POST /v1/{prefix}/namespaces/{namespace}/views"
+  ]},
+  "/v1/namespaces":{"namespaces":[["db"],["mid"]]},
+  "/v1/namespaces/mid":{"namespace":["mid"],"properties":{}}
+}')::VARCHAR)) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS dire (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE dire.db.events SET SCHEMA mid;
+
+query
+SELECT column_name, column_type FROM (DESCRIBE dire.mid.events) WHERE column_name = 'id';
+----
+column_name	column_type
+id	BIGINT
+
+statement error
+DROP SCHEMA dire.mid;
+----
+db error: ERROR: cannot drop schema mid because other objects depend on it
+HINT: Drop its tables and views first.
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT column_name, column_type FROM (DESCRIBE dire.db.events) WHERE column_name = 'id';
+----
+column_name	column_type
+id	BIGINT
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE VIEW dire.mid.hooks AS SELECT 322 AS missed;
+
+query
+SELECT missed FROM dire.mid.hooks;
+----
+missed
+322
+
+statement error
+DROP SCHEMA dire.mid;
+----
+db error: ERROR: cannot drop schema mid because other objects depend on it
+HINT: Drop its tables and views first.
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+DETACH dire;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

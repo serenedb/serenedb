@@ -373,7 +373,7 @@ static void WritePrimitiveValueData(PlainVariantNode value,
         decimal, [&]<typename STORAGE, typename T> IRS_FORCE_INLINE {
           WritePrimitiveTypeHeader<STORAGE::kPrimitive>(value_data);
           *value_data++ = NumericCast<uint8_t>(decimal.scale);
-          Store(typename STORAGE::Type(Load<T>(decimal.value_ptr)), value_data);
+          Store(typename STORAGE::Type(decimal.GetValue<T>()), value_data);
           value_data += sizeof(typename STORAGE::Type);
         });
       break;

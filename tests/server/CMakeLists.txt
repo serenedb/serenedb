@@ -112,6 +112,7 @@ add_library(
     function/ai/ai_test.cpp
     function/named_overload_test.cpp
     function/qualified_overload_test.cpp
+    function/scalar/date/civil_days_test.cpp
     function/scalar/date/strftime_format_test.cpp
     function/scalar/string/utf8_boundary_test.cpp
     function/scalar/string/utf8_test.cpp

@@ -31,8 +31,10 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -42,6 +44,7 @@
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "iresearch/vector/writer.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -147,6 +150,183 @@ void CheckArrayCopy(const duckdb::LogicalType& element,
   check(repeated, kTargetOffset, kCount, [](duckdb::idx_t) { return 1; });
   constant.Flatten();
   check(constant, 0, kCount, [](duckdb::idx_t) { return 1; });
+}
+
+using Rows = duckdb::optional_ptr<const duckdb::SelectionVector>;
+using SelectedRows = duckdb::optional_ptr<duckdb::SelectionVector>;
+using KnownRows = duckdb::optional_ptr<duckdb::ValidityMask>;
+
+struct Comparison {
+  const char* name;
+  bool nulls_are_values;
+  bool (*holds)(int order);
+  void (*execute)(const duckdb::Vector&, const duckdb::Vector&,
+                  duckdb::Vector&);
+  duckdb::idx_t (*select)(const duckdb::Vector&, const duckdb::Vector&, Rows,
+                          duckdb::idx_t, SelectedRows, SelectedRows, KnownRows);
+};
+
+const Comparison kComparisons[] = {
+  {"=", false, [](int order) { return order == 0; },
+   &duckdb::VectorOperations::Equals, &duckdb::VectorOperations::Equals},
+  {"<>", false, [](int order) { return order != 0; },
+   &duckdb::VectorOperations::NotEquals, &duckdb::VectorOperations::NotEquals},
+  {">", false, [](int order) { return order > 0; },
+   &duckdb::VectorOperations::GreaterThan,
+   &duckdb::VectorOperations::GreaterThan},
+  {">=", false, [](int order) { return order >= 0; },
+   &duckdb::VectorOperations::GreaterThanEquals,
+   &duckdb::VectorOperations::GreaterThanEquals},
+  {"<", false, [](int order) { return order < 0; },
+   &duckdb::VectorOperations::LessThan, &duckdb::VectorOperations::LessThan},
+  {"<=", false, [](int order) { return order <= 0; },
+   &duckdb::VectorOperations::LessThanEquals,
+   &duckdb::VectorOperations::LessThanEquals},
+  {"IS DISTINCT FROM", true, [](int order) { return order != 0; },
+   &duckdb::VectorOperations::DistinctFrom,
+   [](const duckdb::Vector& left, const duckdb::Vector& right, Rows rows,
+      duckdb::idx_t count, SelectedRows matching, SelectedRows others,
+      KnownRows) {
+     return duckdb::VectorOperations::DistinctFrom(left, right, rows, count,
+                                                   matching, others);
+   }},
+  {"IS NOT DISTINCT FROM", true, [](int order) { return order == 0; },
+   &duckdb::VectorOperations::NotDistinctFrom,
+   [](const duckdb::Vector& left, const duckdb::Vector& right, Rows rows,
+      duckdb::idx_t count, SelectedRows matching, SelectedRows others,
+      KnownRows) {
+     return duckdb::VectorOperations::NotDistinctFrom(left, right, rows, count,
+                                                      matching, others);
+   }},
+};
+
+void CheckSelect(const Comparison& comparison, const duckdb::Vector& left,
+                 const duckdb::Vector& right,
+                 const std::vector<duckdb::sel_t>& matching,
+                 const std::vector<duckdb::sel_t>& others,
+                 const std::vector<duckdb::sel_t>& unknown) {
+  const duckdb::idx_t count = matching.size() + others.size();
+  const bool counts_without_output =
+    comparison.nulls_are_values || left.GetType().IsNested();
+  for (const bool takes_matching : {true, false}) {
+    for (const bool takes_others : {true, false}) {
+      if (!takes_matching && !takes_others && !counts_without_output) {
+        continue;
+      }
+      duckdb::SelectionVector true_sel{count};
+      duckdb::SelectionVector false_sel{count};
+      duckdb::ValidityMask known{count};
+      ASSERT_EQ(comparison.select(left, right, nullptr, count,
+                                  takes_matching ? &true_sel : nullptr,
+                                  takes_others ? &false_sel : nullptr, &known),
+                matching.size());
+      if (takes_matching) {
+        ASSERT_EQ(
+          std::vector(true_sel.data(), true_sel.data() + matching.size()),
+          matching);
+      }
+      if (takes_others) {
+        ASSERT_EQ(
+          std::vector(false_sel.data(), false_sel.data() + others.size()),
+          others);
+      }
+      for (duckdb::idx_t row = 0; row < count; ++row) {
+        ASSERT_EQ(known.RowIsValid(row), !absl::c_binary_search(unknown, row))
+          << row;
+      }
+    }
+  }
+
+  duckdb::SelectionVector rows{count};
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    rows.set_index(row, 2 * row + 1);
+  }
+  ASSERT_EQ(
+    comparison.select(left, right, &rows, count, &rows, nullptr, nullptr),
+    matching.size());
+  for (size_t i = 0; i < matching.size(); ++i) {
+    ASSERT_EQ(rows.get_index(i), 2 * matching[i] + 1);
+  }
+}
+
+bool ComparesToNull(const duckdb::Value& left, const duckdb::Value& right) {
+  if (left.IsNull() || right.IsNull()) {
+    return true;
+  }
+  using duckdb::UnionValue;
+  return left.type().id() == duckdb::LogicalTypeId::UNION &&
+         UnionValue::GetTag(left) == UnionValue::GetTag(right) &&
+         (UnionValue::GetValue(left).IsNull() ||
+          UnionValue::GetValue(right).IsNull());
+}
+
+void CheckComparisons(const std::vector<duckdb::Value>& ascending) {
+  const auto& type = ascending.front().type();
+  SCOPED_TRACE(type.ToString());
+  const duckdb::idx_t count = ascending.size();
+  const auto check = [&](const duckdb::Vector& left,
+                         const duckdb::Vector& right, auto left_at,
+                         auto right_at) {
+    for (const auto& comparison : kComparisons) {
+      SCOPED_TRACE(comparison.name);
+      duckdb::Vector result{duckdb::LogicalType::BOOLEAN};
+      comparison.execute(left, right, result);
+      ASSERT_EQ(result.size(), left.size());
+      const auto answers = result.Values<bool>();
+      std::vector<duckdb::sel_t> matching;
+      std::vector<duckdb::sel_t> others;
+      std::vector<duckdb::sel_t> unknown;
+      for (duckdb::sel_t row = 0; row < left.size(); ++row) {
+        const duckdb::idx_t i = left_at(row);
+        const duckdb::idx_t j = right_at(row);
+        const bool is_null = !comparison.nulls_are_values &&
+                             ComparesToNull(ascending[i], ascending[j]);
+        const bool holds = !is_null && comparison.holds((i > j) - (i < j));
+        ASSERT_EQ(answers[row].IsValid(), !is_null) << i << " " << j;
+        if (is_null) {
+          unknown.push_back(row);
+        } else {
+          ASSERT_EQ(answers[row].GetValue(), holds) << i << " " << j;
+        }
+        (holds ? matching : others).push_back(row);
+      }
+      ASSERT_NO_FATAL_FAILURE(
+        CheckSelect(comparison, left, right, matching, others, unknown));
+    }
+  };
+
+  duckdb::Vector values{type, count};
+  duckdb::FlatVector::SetSize(values, count);
+  for (duckdb::idx_t i = 0; i < count; ++i) {
+    values.SetValue(i, ascending[i]);
+  }
+  const auto pairs = count * count;
+  const auto quotient = [&](duckdb::idx_t row) { return row / count; };
+  const auto remainder = [&](duckdb::idx_t row) { return row % count; };
+  duckdb::SelectionVector lefts{pairs};
+  duckdb::SelectionVector rights{pairs};
+  for (duckdb::idx_t row = 0; row < pairs; ++row) {
+    lefts.set_index(row, quotient(row));
+    rights.set_index(row, remainder(row));
+  }
+  const duckdb::Vector left{values, lefts, pairs};
+  const duckdb::Vector right{values, rights, pairs};
+  check(left, right, quotient, remainder);
+  left.Flatten();
+  right.Flatten();
+  check(left, right, quotient, remainder);
+
+  const auto same = [](duckdb::idx_t row) { return row; };
+  for (duckdb::idx_t i = 0; i < count; ++i) {
+    const duckdb::Vector constant{ascending[i], duckdb::count_t{count}};
+    const auto first = [i](duckdb::idx_t) { return i; };
+    check(constant, values, first, same);
+    check(values, constant, same, first);
+    for (duckdb::idx_t j = 0; j < count; ++j) {
+      const duckdb::Vector other{ascending[j], duckdb::count_t{count}};
+      check(constant, other, first, [j](duckdb::idx_t) { return j; });
+    }
+  }
 }
 
 }  // namespace
@@ -352,6 +532,68 @@ TEST(vector_test, select_mask_respects_exact_row_capacity) {
   }
 }
 
+TEST(vector_test, comparisons_of_every_kind_of_vector) {
+  using duckdb::LogicalType;
+  using duckdb::Value;
+  constexpr auto kInfinity = std::numeric_limits<double>::infinity();
+  const Value null{LogicalType::INTEGER};
+  const auto number = [](int32_t value) { return Value::INTEGER(value); };
+
+  CheckComparisons({number(-3), number(0), number(7), null});
+  CheckComparisons({Value::DOUBLE(-kInfinity), Value::DOUBLE(0),
+                    Value::DOUBLE(kInfinity),
+                    Value::DOUBLE(std::numeric_limits<double>::quiet_NaN()),
+                    Value{LogicalType::DOUBLE}});
+  CheckComparisons({Value{""}, Value{"a"}, Value{"longer than twelve bytes"},
+                    Value{"longer than twelve characters"},
+                    Value{LogicalType::VARCHAR}});
+
+  const auto list = [](std::vector<Value> values) {
+    return Value::LIST(LogicalType::INTEGER, std::move(values));
+  };
+  CheckComparisons({list({}), list({number(1)}), list({number(1), number(1)}),
+                    list({number(1), number(2)}), list({number(1), null}),
+                    list({number(2)}), list({null}), list({null, number(1)}),
+                    Value{LogicalType::LIST(LogicalType::INTEGER)}});
+
+  const auto array = [](Value first, Value second) {
+    return Value::ARRAY(LogicalType::INTEGER,
+                        {std::move(first), std::move(second)});
+  };
+  CheckComparisons({array(number(1), number(1)), array(number(1), number(2)),
+                    array(number(1), null), array(number(2), number(1)),
+                    array(null, number(1)),
+                    Value{LogicalType::ARRAY(LogicalType::INTEGER, 2)}});
+
+  const auto pair = [](Value first, Value second) {
+    return Value::STRUCT({{"a", std::move(first)}, {"b", std::move(second)}});
+  };
+  CheckComparisons({pair(number(1), number(1)), pair(number(1), number(2)),
+                    pair(number(1), null), pair(number(2), number(1)),
+                    pair(null, number(1)), pair(null, null),
+                    Value{LogicalType::STRUCT({{"a", LogicalType::INTEGER},
+                                               {"b", LogicalType::INTEGER}})}});
+
+  const duckdb::child_list_t<LogicalType> members{
+    {"number", LogicalType::INTEGER}, {"text", LogicalType::VARCHAR}};
+  const auto either = [&](uint8_t tag, Value value) {
+    return Value::UNION(members, tag, std::move(value));
+  };
+  const Value no_text{LogicalType::VARCHAR};
+  CheckComparisons({either(0, number(1)), either(0, number(2)), either(0, null),
+                    either(1, Value{"a"}), either(1, Value{"b"}),
+                    either(1, no_text), Value{LogicalType::UNION(members)}});
+
+  const auto wrapped = [](Value value) {
+    return Value::STRUCT({{"either", std::move(value)}});
+  };
+  CheckComparisons(
+    {wrapped(either(0, number(1))), wrapped(either(0, null)),
+     wrapped(either(1, Value{"a"})), wrapped(either(1, no_text)),
+     wrapped(Value{LogicalType::UNION(members)}),
+     Value{LogicalType::STRUCT({{"either", LogicalType::UNION(members)}})}});
+}
+
 TEST(vector_test, borrowed_data_has_validity_for_every_row) {
   std::array<int64_t, STANDARD_VECTOR_SIZE * 2> rows;
   absl::c_iota(rows, int64_t{0});
@@ -364,4 +606,39 @@ TEST(vector_test, borrowed_data_has_validity_for_every_row) {
     ++row;
   }
   EXPECT_EQ(row, rows.size());
+}
+
+TEST(vector_test, null_checks_of_every_kind_of_vector) {
+  constexpr duckdb::idx_t kCapacity = 200;
+  const auto check = [](const duckdb::Vector& rows, duckdb::idx_t nulls) {
+    const auto count = rows.size();
+    EXPECT_EQ(duckdb::VectorOperations::HasNull(rows), nulls != 0);
+    EXPECT_EQ(duckdb::VectorOperations::HasNotNull(rows), nulls != count);
+    EXPECT_EQ(duckdb::VectorOperations::CountNotNull(rows), count - nulls);
+  };
+  for (const auto count : std::array<duckdb::idx_t, 5>{1, 63, 64, 65, 130}) {
+    SCOPED_TRACE(count);
+    duckdb::Vector flat{duckdb::LogicalType::INTEGER, kCapacity};
+    duckdb::FlatVector::SetSize(flat, count);
+    check(flat, 0);
+    auto& validity = duckdb::FlatVector::ValidityMutable(flat);
+    validity.SetInvalidRange(count, kCapacity);
+    check(flat, 0);
+    duckdb::SelectionVector reversed{count};
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      reversed.set_index(i, count - 1 - i);
+    }
+    check(duckdb::Vector{flat, reversed, count}, 0);
+    validity.SetInvalid(count - 1);
+    check(flat, 1);
+    check(duckdb::Vector{flat, reversed, count}, 1);
+    validity.SetInvalidRange(0, count);
+    check(flat, count);
+    check(duckdb::Vector{flat, reversed, count}, count);
+
+    const duckdb::count_t rows{count};
+    check(duckdb::Vector{duckdb::Value::INTEGER(1), rows}, 0);
+    check(duckdb::Vector{duckdb::Value{duckdb::LogicalType::INTEGER}, rows},
+          count);
+  }
 }

@@ -48,27 +48,8 @@ std::string BoundOrderByNode::GetOrderModifier() const {
 }
 
 std::string BoundOrderByNode::ToString() const {
-  const auto order = [&] -> std::string_view {
-    switch (type) {
-      case OrderType::ASCENDING:
-        return " ASC";
-      case OrderType::DESCENDING:
-        return " DESC";
-      default:
-        return {};
-    }
-  }();
-  const auto nulls = [&] -> std::string_view {
-    switch (null_order) {
-      case OrderByNullType::NULLS_FIRST:
-        return " NULLS FIRST";
-      case OrderByNullType::NULLS_LAST:
-        return " NULLS LAST";
-      default:
-        return {};
-    }
-  }();
-  return absl::StrCat(expression->ToString(), order, nulls);
+  return absl::StrCat(expression->ToString(), OrderSuffix(type),
+                      OrderSuffix(null_order));
 }
 
 std::unique_ptr<BoundOrderModifier> BoundOrderModifier::Copy() const {

@@ -85,8 +85,8 @@ class Date {
   static const DateSpecial NINF;   // NOLINT
   static const DateSpecial EPOCH;  // NOLINT
 
-  static const string_t MONTH_NAMES[12];
-  static const string_t MONTH_NAMES_ABBREVIATED[12];
+  static const string_t MONTH_NAMES[13];
+  static const string_t MONTH_NAMES_ABBREVIATED[13];
   static const string_t DAY_NAMES[7];
   static const string_t DAY_NAMES_ABBREVIATED[7];
 
@@ -240,11 +240,11 @@ class Date {
   //! and any date before the first Monday/Sunday returns week 0
   //! This is a bit more consistent because week numbers in a year are always
   //! incrementing
-  static constexpr int32_t ExtractWeekNumberRegular(date_t date,
-                                                    bool monday_first = true) {
-    const auto weekday = ExtractISODayOfTheWeek(date);
-    const auto since_first = monday_first ? weekday - 1 : weekday % 7;
-    return (ExtractDayOfTheYear(date) + 6 - since_first) / 7;
+  static constexpr int32_t WeekNumberRegular(int32_t day_of_year,
+                                             int32_t iso_weekday,
+                                             bool monday_first) {
+    const auto since_first = monday_first ? iso_weekday - 1 : iso_weekday % 7;
+    return (day_of_year + 6 - since_first) / 7;
   }
   //! Returns the date of the monday of the current week.
   static date_t GetMondayOfCurrentWeek(date_t date);

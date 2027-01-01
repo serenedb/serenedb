@@ -11,10 +11,17 @@
 
 #include "server/optimizer/expression_heuristics.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/container/fixed_array.h>
+
+#include <algorithm>
 #include <ranges>
+#include <span>
+#include <utility>
 
 #include "iresearch/runtime/filter_reorder.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/lambda_functions.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
@@ -67,43 +74,46 @@ std::vector<ExpressionCosts> Reorder(
   return expression_costs;
 }
 
-std::vector<ExpressionCosts> ReorderFast(
-  std::span<std::unique_ptr<Expression>> expressions) {
-  std::vector<idx_t> costs(expressions.size());
-  std::vector<idx_t> non_failing;
-  std::vector<std::pair<idx_t, idx_t>> failing;
+void ReorderFast(std::span<std::unique_ptr<Expression>> expressions) {
+  while (expressions.back()->CanThrow()) {
+    expressions = expressions.first(expressions.size() - 1);
+    if (expressions.size() == 1) {
+      return;
+    }
+  }
+  absl::FixedArray<ExpressionCosts, 12,
+                   irs::DefaultInitAllocator<ExpressionCosts>>
+    costs(expressions.size());
+  auto non_failing = costs.begin();
+  auto failing = costs.end();
   idx_t max_cost = 0;
-  for (idx_t i = 0; i < expressions.size(); i++) {
-    costs[i] = ExpressionHeuristics::Cost(*expressions[i]);
-    if (expressions[i]->CanThrow()) {
-      failing.emplace_back(i, max_cost);
-      max_cost = 0;
+  for (auto& expr : expressions) {
+    const bool can_throw = &expr != &expressions.back() && expr->CanThrow();
+    auto& entry = can_throw ? *--failing : *non_failing++;
+    entry.expr.swap(expr);
+    if (can_throw) {
+      entry.cost = std::exchange(max_cost, 0);
     } else {
-      non_failing.push_back(i);
-      max_cost = std::max(max_cost, costs[i]);
+      entry.cost = ExpressionHeuristics::Cost(*entry.expr);
+      max_cost = std::max(max_cost, entry.cost);
     }
   }
-  sort(non_failing.begin(), non_failing.end(),
-       [&](idx_t l, idx_t r) { return costs[l] < costs[r]; });
+  absl::c_sort(std::span{costs.begin(), failing});
 
-  std::vector<ExpressionCosts> expression_costs;
-  expression_costs.reserve(expressions.size());
-  auto emit = [&](idx_t i) {
-    expression_costs.push_back({std::move(expressions[i]), costs[i]});
-  };
-  idx_t next = 0;
-  for (auto& [idx, required_cost] : failing) {
-    while (next < non_failing.size() &&
-           (costs[non_failing[next]] <= required_cost ||
-            costs[non_failing[next]] < costs[idx])) {
-      emit(non_failing[next++]);
+  auto out = expressions.begin();
+  auto next = costs.begin();
+  for (auto it = costs.end(); it != failing;) {
+    auto& [expr, required_cost] = *--it;
+    const auto cost = next == failing ? 0 : ExpressionHeuristics::Cost(*expr);
+    while (next != failing &&
+           (next->cost <= required_cost || next->cost < cost)) {
+      out++->swap(next++->expr);
     }
-    emit(idx);
+    out++->swap(expr);
   }
-  while (next < non_failing.size()) {
-    emit(non_failing[next++]);
+  while (next != failing) {
+    out++->swap(next++->expr);
   }
-  return expression_costs;
 }
 
 }  // namespace
@@ -145,6 +155,9 @@ std::unique_ptr<Expression> ExpressionHeuristics::VisitReplace(
 
 void ExpressionHeuristics::ReorderExpressions(
   std::span<std::unique_ptr<Expression>> expressions) {
+  if (expressions.size() < 2) {
+    return;
+  }
   for (auto& expr : expressions) {
     if (ExpressionBarrier::Contains(*expr)) {
       return;
@@ -158,8 +171,7 @@ void ExpressionHeuristics::ReorderExpressions(
       expression_costs = Reorder(expressions, true);
       break;
     case FilterReorder::FAST:
-      expression_costs = ReorderFast(expressions);
-      break;
+      return ReorderFast(expressions);
     case FilterReorder::ALWAYS:
       expression_costs = Reorder(expressions, false);
       break;

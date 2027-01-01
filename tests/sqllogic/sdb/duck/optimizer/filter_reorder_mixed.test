@@ -1,0 +1,69 @@
+statement ok
+SET filter_reorder = 'fast';
+
+
+query
+SELECT a
+FROM (VALUES (1, 2, '4'), (2, 2, 'bad'), (3, 5, '2'),
+             (4, 6, '9'), (5, 6, NULL)) AS t(a, b, s)
+WHERE s::INT > a AND a <> b AND s::SMALLINT > b ORDER BY a;
+----
+a
+1
+4
+
+
+query
+SELECT a
+FROM (VALUES (1, 9, '4'), (2, 2, 'bad'), (3, 8, '40000'),
+             (4, 6, NULL), (5, 7, '6')) AS t(a, b, s)
+WHERE a <> b AND s::INT < b AND s::SMALLINT > a ORDER BY a;
+----
+a
+1
+5
+
+
+query
+SELECT a
+FROM (VALUES (1, 2, 3, 4, 5, '1'), (2, 3, 4, 5, 6, '7'),
+             (3, 4, 5, 6, 3, '3'), (4, 5, 6, 7, 8, NULL),
+             (5, 6, 7, 8, 9, '5')) AS t(a, b, c, d, e, s)
+WHERE a <> b AND s::INT = a AND b <> c AND s::SMALLINT < b
+  AND c <> d AND a <> e AND b <> d AND s::BIGINT <= c
+  AND a <> c AND s::DOUBLE <> d AND b <> e AND c <> e
+  AND s::DECIMAL(8,2) <> e AND a <> d AND d <> e AND length(s) < e
+ORDER BY a;
+----
+a
+1
+5
+
+
+statement ok
+CREATE SEQUENCE reorder_mixed_calls;
+
+
+query
+SELECT a, (a < b OR nextval('reorder_mixed_calls') > 0 OR b < c) AS keep_row
+FROM (VALUES (1, 2, 3), (2, 1, 0), (3, 3, 2)) AS t(a, b, c) ORDER BY a;
+----
+a	keep_row
+1	t
+2	t
+3	t
+
+
+query
+SELECT currval('reorder_mixed_calls') AS calls;
+----
+calls
+2
+
+
+statement ok
+DROP SEQUENCE reorder_mixed_calls;
+
+
+statement ok
+RESET filter_reorder;

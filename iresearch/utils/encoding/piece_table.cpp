@@ -95,4 +95,23 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
   }
 }
 
+void PieceTable::CodesOf(std::span<const uint32_t> ids,
+                         std::vector<uint16_t>& codes) const {
+  for (size_t bin = 0; bin != _codes.Bins(); ++bin) {
+    auto at = _ids.begin() + _codes.FirstCode(bin);
+    const auto end = bin + 1 == _codes.Bins()
+                       ? _ids.end()
+                       : _ids.begin() + _codes.FirstCode(bin + 1);
+    for (const uint32_t id : ids) {
+      at = std::lower_bound(at, end, id);
+      if (at == end) {
+        break;
+      }
+      if (*at == id) {
+        codes.push_back(static_cast<uint16_t>(at - _ids.begin()));
+      }
+    }
+  }
+}
+
 }  // namespace irs::encoding

@@ -212,32 +212,36 @@ void NeedleMarks::Want(std::span<const uint32_t> touching) {
       wanted |= uint64_t{1} << cut;
     }
   }
-  size_t count = 0;
   for (const uint32_t id : touching) {
     auto& mark = _marks[id];
     const auto& kind = KindOf(mark);
     mark.wanted = ((kind.ends & _wanted.ends) | (kind.rests & _wanted.rests) |
                    (kind.finishes & _wanted.finishes)) != 0;
-    count += mark.wanted;
+    if (mark.wanted) {
+      _wanted_pieces.push_back(id);
+    }
   }
-  _everywhere = count > _marks.size() / 16;
+  _everywhere = _wanted_pieces.size() > _marks.size() / 16;
 }
 
 PieceSearch::PieceSearch(std::shared_ptr<const NeedleMarks> needle,
                          const PieceTable& table)
-  : _needle{std::move(needle)} {
-  const auto ids = table.Ids();
-  _marks.resize(ids.size());
-  ScratchVector<uint16_t> wanted(ids.size() + 1);
-  const auto* const marks = _needle->Marks();
-  for (size_t code = 0; code != ids.size(); ++code) {
-    const auto mark = marks[ids[code]];
-    _marks[code] = mark;
-    wanted[_wanted] = static_cast<uint16_t>(code);
-    _wanted += mark.wanted;
+  : _needle{std::move(needle)}, _ids{table.Ids()} {
+  constexpr size_t kPerLookup = 16;
+  const auto pieces = _needle->WantedPieces();
+  std::vector<uint16_t> wanted;
+  if (pieces.size() * table.Codes().Bins() * kPerLookup < _ids.size()) {
+    table.CodesOf(pieces, wanted);
+  } else {
+    for (size_t code = 0; code != _ids.size(); ++code) {
+      if (MarkOf(static_cast<uint16_t>(code)).wanted) {
+        wanted.push_back(static_cast<uint16_t>(code));
+      }
+    }
   }
+  _wanted = wanted.size();
   if (!Nowhere() && !Everywhere()) {
-    _set.Set({wanted.data(), _wanted});
+    _set.Set(wanted);
   }
 }
 

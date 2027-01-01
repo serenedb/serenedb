@@ -79,6 +79,10 @@ class NeedleMarks {
 
   uint64_t WantedEnds() const noexcept { return _wanted.ends; }
 
+  std::span<const uint32_t> WantedPieces() const noexcept {
+    return _wanted_pieces;
+  }
+
   bool Everywhere() const noexcept { return _everywhere; }
 
  private:
@@ -94,6 +98,7 @@ class NeedleMarks {
   std::vector<Kind> _kinds{Kind{}};
   std::vector<Mark> _marks;
   Kind _wanted{.finishes = kWithin};
+  std::vector<uint32_t> _wanted_pieces;
   bool _everywhere = false;
 };
 
@@ -110,17 +115,19 @@ class PieceSearch {
 
   bool Nowhere() const noexcept { return _wanted == 0; }
 
-  bool Everywhere() const noexcept { return _wanted > _marks.size() / 16; }
+  bool Everywhere() const noexcept { return _wanted > _ids.size() / 16; }
 
   const CodeSet& Codes() const noexcept { return _set; }
 
-  Mark MarkOf(uint16_t code) const noexcept { return _marks.data()[code]; }
+  Mark MarkOf(uint16_t code) const noexcept {
+    return _needle->Marks()[_ids.data()[code]];
+  }
 
   const NeedleMarks& Needle() const noexcept { return *_needle; }
 
  private:
   std::shared_ptr<const NeedleMarks> _needle;
-  ScratchVector<Mark> _marks;
+  std::span<const uint32_t> _ids;
   size_t _wanted = 0;
   CodeSet _set;
 };

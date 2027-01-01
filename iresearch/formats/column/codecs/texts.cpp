@@ -1323,15 +1323,30 @@ class TextScan final : public SegmentScanState {
       if (!std::exchange(_needles_known, true) &&
           executor.FindNeedles(_needles)) {
         std::erase_if(_needles.texts, [](auto text) { return text.empty(); });
-        absl::c_sort(_needles.texts,
-                     [](auto a, auto b) { return a.size() > b.size(); });
+        absl::c_sort(_needles.texts, [](auto a, auto b) {
+          return std::pair{b.size(), a} < std::pair{a.size(), b};
+        });
+        _needles.texts.erase(std::ranges::unique(_needles.texts).begin(),
+                             _needles.texts.end());
         for (const auto needle : _needles.texts) {
-          _plain.emplace_back(needle, _needles.prefix);
+          _plain.push_back({.search = {needle, _needles.prefix}});
         }
       }
     }
     return !_plain.empty();
   }
+
+  struct PlainNeedle {
+    static constexpr size_t kTried = 1024;
+
+    bool Useless() const noexcept {
+      return asked >= kTried && (asked - kept) * 8 < asked;
+    }
+
+    encoding::PlainSearch search;
+    size_t asked = 0;
+    size_t kept = 0;
+  };
 
   std::span<const encoding::PieceSearch> Searches() {
     if (!std::exchange(_searches_known, true)) {
@@ -1385,10 +1400,15 @@ class TextScan final : public SegmentScanState {
       }
       return std::span<const uint32_t>{ends}.first(texts.TextsIn(page) + 1);
     };
-    for (auto& search : _plain) {
-      if (!keep(search.Find(from, texts.BytesIn(page), ends_of))) {
+    for (auto& plain : _plain) {
+      if (!_needles.decides && plain.Useless()) {
+        continue;
+      }
+      plain.asked += CountBits(holding.data(), holding.size());
+      if (!keep(plain.search.Find(from, texts.BytesIn(page), ends_of))) {
         break;
       }
+      plain.kept += CountBits(holding.data(), holding.size());
     }
     return holding;
   }
@@ -1736,7 +1756,7 @@ class TextScan final : public SegmentScanState {
   bool _needles_known = false;
   bool _searches_known = false;
   duckdb::TextNeedles _needles;
-  std::vector<encoding::PlainSearch> _plain;
+  std::vector<PlainNeedle> _plain;
   std::vector<encoding::PieceSearch> _searches;
   ScratchVector<char> _read;
   size_t _searched_pages = 0;

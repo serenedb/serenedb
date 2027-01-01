@@ -50,6 +50,9 @@ class PieceTable {
 
   size_t Size() const noexcept { return _size; }
 
+  void CodesOf(std::span<const uint32_t> ids,
+               std::vector<uint16_t>& codes) const;
+
   size_t MemoryUsage() const noexcept {
     return _rows.capacity() + _ids.capacity() * sizeof(uint32_t) +
            _non_ascii.capacity() * sizeof(uint16_t);

@@ -32,6 +32,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -125,6 +126,32 @@ struct VariantRow {
   }
 };
 
+struct VariantSize {
+  idx_t bytes = 0;
+  idx_t children = 0;
+
+  void AddText(const string_t& text) {
+    bytes += EncodingUtil::LEB128Size(static_cast<uint32_t>(text.GetSize())) +
+             text.GetSize();
+  }
+
+  void AddContainer(idx_t n) {
+    bytes += EncodingUtil::LEB128Size(static_cast<uint32_t>(n));
+    if (n != 0) {
+      bytes += EncodingUtil::LEB128Size(static_cast<uint32_t>(children));
+    }
+    children += n;
+  }
+};
+
+//! Knows the size of a row before it is written. Only a large row is asked for
+class VariantRowSizes {
+ public:
+  virtual ~VariantRowSizes() = default;
+
+  virtual idx_t SizeOf(idx_t row) const = 0;
+};
+
 //===--------------------------------------------------------------------===//
 // VariantBuilder
 //===--------------------------------------------------------------------===//
@@ -135,7 +162,8 @@ struct VariantRow {
 
 class VariantBuilder {
  public:
-  explicit VariantBuilder(Vector& result);
+  explicit VariantBuilder(Vector& result,
+                          optional_ptr<const VariantRowSizes> sizes = nullptr);
 
   //! Emit a VARIANT_NULL value
   void EmitNull() { BeginValue(VariantLogicalType::VARIANT_NULL); }
@@ -181,7 +209,8 @@ class VariantBuilder {
   template<typename T>
   void EmitArrayOf(VariantLogicalType type_id, const T* values, idx_t n) {
     BeginArrayOfPrimitives(n);
-    Reserve(n, 0, 0, n * sizeof(T));
+    Reserve(n, 0, 0, 0);
+    ReserveBytes(n * sizeof(T));
     auto* const offsets = row.byte_offsets + row.value_count;
     for (idx_t i = 0; i < n; i++) {
       offsets[i] = static_cast<uint32_t>(row.byte_count + i * sizeof(T));
@@ -280,13 +309,13 @@ class VariantBuilder {
       GrowKeys(keys);
     }
     if (bytes > row.byte_room - row.byte_count) [[unlikely]] {
-      GrowBytes(bytes);
+      GrowBytes(row.byte_count + std::max(bytes, row.byte_count));
     }
   }
   VariantRow& Row() { return row; }
 
-  void FinishRow(idx_t index);
-  void Finish(idx_t count);
+  void FinishRow();
+  void Finish();
 
  private:
   struct Key {
@@ -300,15 +329,22 @@ class VariantBuilder {
   }
 
   IRS_FORCE_INLINE idx_t BeginContainer(VariantLogicalType type_id, idx_t n) {
-    Reserve(1, n, 0, 2 * VariantRow::MAX_COUNT_SIZE);
+    Reserve(1, n, 0, 0);
+    ReserveBytes(2 * VariantRow::MAX_COUNT_SIZE);
     return row.AddContainer(type_id, n);
   }
 
   template<typename T, typename PAYLOAD = PlainPayload>
   IRS_FORCE_INLINE void AddPayload(const T& value,
                                    const PAYLOAD& payload = {}) {
-    Reserve(0, 0, 0, MaxPayloadSize(value, payload));
+    ReserveBytes(MaxPayloadSize(value, payload));
     row.AddPayload(value, payload);
+  }
+
+  IRS_FORCE_INLINE void ReserveBytes(idx_t n) {
+    if (n > row.byte_room - row.byte_count) [[unlikely]] {
+      GrowRow(n);
+    }
   }
 
   template<typename T, typename PAYLOAD>
@@ -360,12 +396,15 @@ class VariantBuilder {
   void GrowValues(idx_t n);
   void GrowChildren(idx_t n);
   void GrowKeys(idx_t n);
-  void GrowBytes(idx_t n);
+  void GrowBytes(idx_t room);
+  void GrowRow(idx_t n);
 
   Vector& result;
+  const optional_ptr<const VariantRowSizes> sizes;
   ValidityMask& child_has_key;
 
   VariantRow row;
+  idx_t row_count = 0;
   idx_t value_total = 0;
   idx_t child_total = 0;
   idx_t key_total = 0;
@@ -470,20 +509,21 @@ class VariantEmitter {
 //! emitting each row of 'source' (which provides 'bool Emit(idx_t row,
 //! VariantBuilder &builder)' returning whether the row is a SQL NULL).
 template<typename SOURCE>
-void BuildVariant(SOURCE& source, idx_t count, Vector& result) {
+void BuildVariant(SOURCE& source, idx_t count, Vector& result,
+                  optional_ptr<const VariantRowSizes> sizes = nullptr) {
   if (count == 0) {
     return;
   }
-  VariantBuilder builder{result};
+  VariantBuilder builder{result, sizes};
   for (idx_t row = 0; row < count; row++) {
     if (source.Emit(row, builder)) {
       //! SPEC: If a Variant is missing in a context where a value is required,
       //! readers must return a Variant null
       FlatVector::SetNull(result, row, true);
     }
-    builder.FinishRow(row);
+    builder.FinishRow();
   }
-  builder.Finish(count);
+  builder.Finish();
 }
 
 //! Build an all-NULL canonical (unshredded) VARIANT vector with no

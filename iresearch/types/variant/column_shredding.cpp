@@ -16,6 +16,7 @@
 
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/types/variant/builder.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/shredding.hpp"
 #include "iresearch/types/variant/shredding_stats.hpp"

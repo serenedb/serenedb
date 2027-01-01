@@ -23,6 +23,8 @@
 namespace duckdb {
 namespace {
 
+constexpr idx_t MAX_ROW_SIZE = std::numeric_limits<uint32_t>::max();
+
 ArenaAllocator& HeapOf(Vector& result) {
   return StringVector::GetStringAllocator(VariantVector::GetData(result));
 }
@@ -34,8 +36,10 @@ T* RowsOf(Vector& column) {
 
 }  // namespace
 
-VariantBuilder::VariantBuilder(Vector& result)
+VariantBuilder::VariantBuilder(Vector& result,
+                               optional_ptr<const VariantRowSizes> sizes)
   : result(result),
+    sizes(sizes),
     child_has_key(
       FlatVector::ValidityMutable(VariantVector::GetChildrenKeysIndex(result))),
     blobs(RowsOf<string_t>(VariantVector::GetData(result))),
@@ -77,13 +81,26 @@ void VariantBuilder::GrowKeys(idx_t n) {
   row.key_slots = key_slots.data() + key_total;
 }
 
-void VariantBuilder::GrowBytes(idx_t n) {
+void VariantBuilder::GrowBytes(idx_t room) {
   constexpr idx_t LEAST_ROOM = 2048;
   auto& heap = HeapOf(result);
   heap.ShrinkHead(row.byte_room + STRING_COPY_SLACK - row.byte_count);
-  row.byte_room = row.byte_count + std::max({n, row.byte_count, LEAST_ROOM});
+  row.byte_room = std::max(room, row.byte_count + LEAST_ROOM);
   row.bytes = heap.Reallocate(row.bytes, row.byte_count,
                               row.byte_room + STRING_COPY_SLACK);
+}
+
+void VariantBuilder::GrowRow(idx_t n) {
+  constexpr idx_t LARGE_ROW = ArenaAllocator::ARENA_ALLOCATOR_MAX_CAPACITY;
+  auto room = row.byte_count + std::max(n, row.byte_count);
+  if (sizes && room > LARGE_ROW) {
+    const auto size = sizes->SizeOf(row_count);
+    if (size > MAX_ROW_SIZE) {
+      VariantUtils::ThrowRowTooLarge();
+    }
+    room = std::max(row.byte_count + n, size + size / 32);
+  }
+  GrowBytes(room);
 }
 
 uint32_t VariantBuilder::FindKey(const string_t& key) {
@@ -97,11 +114,11 @@ uint32_t VariantBuilder::FindKey(const string_t& key) {
   return entry->second;
 }
 
-void VariantBuilder::FinishRow(idx_t index) {
-  if (std::max(row.byte_count, row.value_count) >
-      std::numeric_limits<uint32_t>::max()) {
+void VariantBuilder::FinishRow() {
+  if (std::max(row.byte_count, row.value_count) > MAX_ROW_SIZE) {
     VariantUtils::ThrowRowTooLarge();
   }
+  const auto index = row_count++;
   value_lists[index] = list_entry_t(value_total, row.value_count);
   value_total += row.value_count;
   row.type_ids += row.value_count;
@@ -129,7 +146,7 @@ void VariantBuilder::FinishRow(idx_t index) {
   row.byte_count = 0;
 }
 
-void VariantBuilder::Finish(idx_t count) {
+void VariantBuilder::Finish() {
   HeapOf(result).ShrinkHead(row.byte_room + STRING_COPY_SLACK);
   ListVector::SetListSize(VariantVector::GetChildren(result), child_total);
   ListVector::SetListSize(VariantVector::GetValues(result), value_total);
@@ -155,7 +172,7 @@ void VariantBuilder::Finish(idx_t count) {
   }
   texts.Slice(places, key_total);
 
-  FlatVector::SetSize(result, count);
+  FlatVector::SetSize(result, row_count);
   result.Verify();
 }
 

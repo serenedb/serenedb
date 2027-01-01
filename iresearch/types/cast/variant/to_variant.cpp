@@ -39,12 +39,25 @@ namespace duckdb {
 namespace variant {
 namespace {
 
-class Source {
+class Source : public VariantRowSizes {
  public:
-  virtual ~Source() = default;
-
   virtual bool Emit(idx_t row, VariantBuilder& builder) = 0;
   virtual void EmitElements(list_entry_t rows, VariantBuilder& builder) = 0;
+  virtual void Measure(idx_t row, VariantSize& size) const = 0;
+
+  idx_t SizeOf(const idx_t row) const final {
+    VariantSize size;
+    Measure(row, size);
+    return size.bytes;
+  }
+
+ protected:
+  void MeasureAlone(const idx_t row, VariantSize& size) {
+    Vector alone(LogicalType::VARIANT(), 1);
+    VariantBuilder builder(alone);
+    Emit(row, builder);
+    size.bytes += builder.Row().byte_count;
+  }
 };
 
 using source_t = std::unique_ptr<Source>;
@@ -69,6 +82,7 @@ class SourceOf : public Source {
 class NullSource final : public SourceOf<NullSource> {
  public:
   bool Emit(idx_t, VariantBuilder&) final { return true; }
+  void Measure(idx_t, VariantSize&) const final {}
 };
 
 template<typename T, VariantLogicalType TYPE_ID, typename PAYLOAD>
@@ -104,6 +118,23 @@ class ValueSource final : public SourceOf<ValueSource<T, TYPE_ID, PAYLOAD>> {
       if (Emit(rows.offset + i, builder)) {
         builder.EmitNull();
       }
+    }
+  }
+
+  void Measure(const idx_t row, VariantSize& size) const final {
+    const auto index = format.sel->get_index(row);
+    if (!format.validity.RowIsValid(index)) {
+      return;
+    }
+    if constexpr (std::is_same_v<PAYLOAD, EnumPayload>) {
+      size.AddText(payload.values[values[index]]);
+    } else if constexpr (std::is_same_v<T, string_t>) {
+      size.AddText(values[index]);
+    } else if constexpr (std::is_same_v<PAYLOAD, DecimalPayload>) {
+      size.bytes += EncodingUtil::LEB128Size(payload.width) +
+                    EncodingUtil::LEB128Size(payload.scale) + sizeof(T);
+    } else if constexpr (!std::is_same_v<T, bool>) {
+      size.bytes += sizeof(T);
     }
   }
 
@@ -149,6 +180,16 @@ class FieldsSource final : public SourceOf<FieldsSource<HAS_KEYS>> {
     return false;
   }
 
+  void Measure(const idx_t row, VariantSize& size) const final {
+    if (!format.validity.RowIsValid(format.sel->get_index(row))) {
+      return;
+    }
+    size.AddContainer(fields.size());
+    for (const auto& field : fields) {
+      field->Measure(row, size);
+    }
+  }
+
  private:
   idx_t Begin(VariantBuilder& builder) {
     if constexpr (HAS_KEYS) {
@@ -184,14 +225,28 @@ class ElementsSource final : public SourceOf<ElementsSource<HAS_FIXED_SIZE>> {
     if (!format.validity.RowIsValid(index)) {
       return true;
     }
-    elements->EmitElements(HAS_FIXED_SIZE
-                             ? list_entry_t(index * size, size)
-                             : format.GetData<list_entry_t>()[index],
-                           builder);
+    elements->EmitElements(RowsOf(index), builder);
     return false;
   }
 
+  void Measure(const idx_t row, VariantSize& size) const final {
+    const auto index = format.sel->get_index(row);
+    if (!format.validity.RowIsValid(index)) {
+      return;
+    }
+    const auto rows = RowsOf(index);
+    size.AddContainer(rows.length);
+    for (idx_t i = 0; i < rows.length; i++) {
+      elements->Measure(rows.offset + i, size);
+    }
+  }
+
  private:
+  list_entry_t RowsOf(const idx_t index) const {
+    return HAS_FIXED_SIZE ? list_entry_t(index * size, size)
+                          : format.GetData<list_entry_t>()[index];
+  }
+
   UnifiedVectorFormat format;
   const idx_t size;
   const source_t elements;
@@ -213,6 +268,13 @@ class UnionSource final : public SourceOf<UnionSource> {
     return !tag.IsValid() || members[tag.GetValue()]->Emit(row, builder);
   }
 
+  void Measure(const idx_t row, VariantSize& size) const final {
+    const auto tag = tags[row];
+    if (tag.IsValid()) {
+      members[tag.GetValue()]->Measure(row, size);
+    }
+  }
+
  private:
   const VectorIterator<union_tag_t> tags;
   std::vector<source_t> members;
@@ -220,7 +282,8 @@ class UnionSource final : public SourceOf<UnionSource> {
 
 class VariantSource final : public SourceOf<VariantSource> {
  public:
-  explicit VariantSource(const Vector& column) : variants(column) {}
+  explicit VariantSource(const Vector& column)
+    : column(column), variants(column) {}
 
   bool Emit(const idx_t row, VariantBuilder& builder) final {
     const auto root = variants.Root(row);
@@ -231,14 +294,20 @@ class VariantSource final : public SourceOf<VariantSource> {
     return false;
   }
 
+  void Measure(const idx_t row, VariantSize& size) const final {
+    VariantSource{column}.MeasureAlone(row, size);
+  }
+
  private:
+  const Vector& column;
   const VariantIterator variants;
   VariantEmitter<VariantNode> emitter;
 };
 
 class JSONSource final : public SourceOf<JSONSource> {
  public:
-  JSONSource(const Vector& column, JSONTreeParser& parser) : parser(parser) {
+  JSONSource(const Vector& column, JSONTreeParser& parser)
+    : column(column), parser(parser) {
     column.ToUnifiedFormat(format);
     texts = format.GetData<string_t>();
   }
@@ -257,6 +326,11 @@ class JSONSource final : public SourceOf<JSONSource> {
     }
     EmitTree(*root, text.GetSize(), builder);
     return false;
+  }
+
+  void Measure(const idx_t row, VariantSize& size) const final {
+    JSONTreeParser other(JSON_TYPE_READ_FLAGS);
+    JSONSource{column, other}.MeasureAlone(row, size);
   }
 
  private:
@@ -396,6 +470,7 @@ class JSONSource final : public SourceOf<JSONSource> {
     }
   }
 
+  const Vector& column;
   JSONTreeParser& parser;
   UnifiedVectorFormat format;
   const string_t* texts;
@@ -582,7 +657,7 @@ bool CastToVARIANT(Vector& source, Vector& result, idx_t count,
   }
   auto& local_data = downCast<VariantLocalData>(*parameters.local_state);
   const auto column = ReadColumn(source, local_data.parser);
-  BuildVariant(*column, count, result);
+  BuildVariant(*column, count, result, column.get());
   return true;
 }
 

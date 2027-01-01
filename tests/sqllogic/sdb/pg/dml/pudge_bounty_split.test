@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE bounty_split (slot INT PRIMARY KEY, hero TEXT, gold INT DEFAULT 50);
+
+
+statement count 2
+INSERT INTO bounty_split VALUES (1, 'Pudge', 0), (2, 'Rubick', 322);
+
+
+query
+WITH paid AS (
+  INSERT OR REPLACE INTO bounty_split VALUES (1, 'Pudge', 100), (3, 'Techies', DEFAULT)
+  RETURNING slot, gold
+)
+UPDATE bounty_split SET gold = gold - (SELECT sum(gold) FROM paid)
+WHERE slot = 2 RETURNING hero, gold;
+----
+hero	gold
+Rubick	172
+
+
+query
+SELECT * FROM bounty_split ORDER BY slot;
+----
+slot	hero	gold
+1	Pudge	100
+2	Rubick	172
+3	Techies	50
+
+
+statement ok
+DROP TABLE bounty_split;

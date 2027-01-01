@@ -1,0 +1,50 @@
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE roshan_clock (minute INT DEFAULT 8)
+WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement count 8192
+INSERT INTO roshan_clock SELECT 8 + i % 4 FROM range(8192) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) roshan_clock;
+
+
+statement ok
+SET threads = 4;
+
+
+statement ok
+CREATE INDEX roshan_ticks ON roshan_clock USING inverted ((minute * 60))
+INCLUDE (minute included (distinct = 'exact'));
+
+
+statement ok
+ALTER TABLE roshan_clock ALTER COLUMN minute SET DEFAULT 11;
+
+
+statement count 1
+INSERT INTO roshan_clock DEFAULT VALUES;
+
+
+query
+SELECT minute * 60 AS seconds, count(*) AS attempts FROM roshan_ticks GROUP BY minute ORDER BY minute;
+----
+seconds	attempts
+480	2048
+540	2048
+600	2048
+660	2049
+
+
+statement ok
+DROP TABLE roshan_clock;
+
+
+statement ok
+RESET threads;

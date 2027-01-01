@@ -1,0 +1,22 @@
+query
+SELECT ST_AsText(ST_MakeLine([
+    'POINT (0 0)'::GEOMETRY,
+    'LINESTRING EMPTY'::GEOMETRY,
+    'MULTIPOINT EMPTY'::GEOMETRY,
+    'LINESTRING ZM (2 0 1 4, 6 0 3 8)'::GEOMETRY,
+    'LINESTRING ZM (6 0 3 8, 8 0 0 10)'::GEOMETRY
+])) AS pudge_delivery;
+----
+pudge_delivery
+LINESTRING ZM (0 0 0 0, 2 0 1 4, 6 0 3 8, 8 0 0 10)
+
+query
+WITH courier AS (
+    SELECT 'GEOMETRYCOLLECTION ZM (POINT ZM EMPTY, LINESTRING ZM (0 0 0 0, 8 0 4 8), LINESTRING ZM EMPTY, POINT ZM (8 2 5 4))'::GEOMETRY AS route
+)
+SELECT ST_AsText(ST_LocateAlong(route, 4)) AS handoff,
+       ST_AsText(ST_LocateBetween(route, 6, 2)) AS transit
+FROM courier;
+----
+handoff	transit
+MULTIPOINT ZM (4 0 2 4, 8 2 5 4)	GEOMETRYCOLLECTION ZM (LINESTRING ZM (2 0 1 2, 6 0 3 6), POINT ZM (8 2 5 4))

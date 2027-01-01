@@ -1,0 +1,33 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Invoker' AS captain) TO '${__TEST_DIR__}/bans' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+SET VARIABLE bans = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/bans/metadata/*.metadata.json'));
+
+statement ok
+COPY (SELECT encode(json_merge_patch(getvariable('bans'), '{"current-schema-id":null}')::VARCHAR))
+TO '${__TEST_DIR__}/bans/metadata/vmissing.metadata.json' (FORMAT blob);
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/bans', version => 'missing');
+----
+db error: ERROR: 'current_schema_id' field is missing from the metadata.json file
+
+
+statement ok
+COPY (SELECT encode(json_merge_patch(getvariable('bans'), '{"default-spec-id":null}')::VARCHAR))
+TO '${__TEST_DIR__}/bans/metadata/vspec.metadata.json' (FORMAT blob);
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/bans', version => 'spec');
+----
+db error: ERROR: 'default-spec-id' field is missing from the metadata.json file
+
+
+query
+SELECT captain FROM iceberg_scan('${__TEST_DIR__}/bans');
+----
+captain
+Invoker

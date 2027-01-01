@@ -519,29 +519,29 @@ class FieldTexts {
   void AddSizes(RowGroup& group) {
     if (_field.text.is_string) {
       AddStringSizes(group);
-      return;
+    } else {
+      Visit([&]<typename WRITER> {
+        if constexpr (WRITER::EXACT) {
+          AddValueSizes<WRITER>(group);
+        } else {
+          Render<WRITER>(group);
+        }
+      });
     }
-    Visit([&]<typename WRITER> {
-      if constexpr (WRITER::EXACT) {
-        AddValueSizes<WRITER>(group);
-      } else {
-        Render<WRITER>(group);
-      }
-    });
   }
 
   void Write(RowGroup& group) {
     if (_field.text.is_string) {
       WriteStrings(group);
-      return;
+    } else {
+      Visit([&]<typename WRITER> {
+        if constexpr (WRITER::EXACT) {
+          WriteValues<WRITER>(group);
+        } else {
+          WriteRendered(group);
+        }
+      });
     }
-    Visit([&]<typename WRITER> {
-      if constexpr (WRITER::EXACT) {
-        WriteValues<WRITER>(group);
-      } else {
-        WriteRendered(group);
-      }
-    });
   }
 
  private:

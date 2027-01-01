@@ -436,7 +436,7 @@ std::string_view BlockCodecName(BlockCodec codec) {
 }
 
 std::optional<BlockCodec> ParseBlockCodecOption(
-  const std::string& value, std::initializer_list<BlockCodec> allowed,
+  const std::string& value, std::span<const BlockCodec> allowed,
   std::string_view format) {
   const FileCompressionType compression(value);
   if (compression.IsUncompressed()) {

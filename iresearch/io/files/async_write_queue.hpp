@@ -14,6 +14,8 @@
 #include <absl/synchronization/mutex.h>
 
 #include <functional>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/io/files/async_memory_governor.hpp"
@@ -61,6 +63,34 @@ class AsyncWritePayload {
 
 //! Compatibility name for existing stream-oriented callers.
 using AsyncWriteBuffer = AsyncWritePayload;
+
+class StringPayload final : public AsyncWritePayload {
+ public:
+  explicit StringPayload(irs::TrackedString bytes_p)
+    : bytes(std::move(bytes_p)) {}
+  explicit StringPayload(std::string_view bytes_p) : bytes(bytes_p) {}
+
+  data_ptr_t Ptr() final { return data_ptr_cast(bytes.data()); }
+  idx_t Size() const final { return bytes.size(); }
+
+ private:
+  irs::TrackedString bytes;
+};
+
+template<typename OWNER>
+class HeldPayload final : public AsyncWritePayload {
+ public:
+  HeldPayload(OWNER owner_p, data_ptr_t data_p, idx_t size_p)
+    : owner(std::move(owner_p)), data(data_p), size(size_p) {}
+
+  data_ptr_t Ptr() final { return data; }
+  idx_t Size() const final { return size; }
+
+ private:
+  OWNER owner;
+  data_ptr_t data;
+  idx_t size;
+};
 
 //! Completion callback for one physical async write request. The error is set
 //! when the write failed.
@@ -503,7 +533,6 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   };
 
   class CoalescedWritePayload;
-  class MaterializedWritePayload;
 
  private:
   //! Schedule drain requests from already registered pending writes.

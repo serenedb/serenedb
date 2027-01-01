@@ -422,25 +422,15 @@ void ParquetScanFunction::AddNamedParameters(TableFunction& table_function) {
   }
 }
 
-//! Bind a parquet scan. The wrapped single-file function is resolved here
-//! rather than taken from the function that is being bound - callers that
-//! manage parquet files themselves (e.g. Iceberg) bind this through a
-//! TableFunction they construct, which carries none of our info
-static std::unique_ptr<FunctionData> ParquetMultiFileBind(
-  ClientContext& context, TableFunctionBindInput& input,
-  std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
-  return TableFunctionMultiFileWrapper::MultiFileBindWith(
-    context, input, return_types, names,
-    ParquetScanFunction::GetSingleFileFunction(),
-    ParquetScanFunction::GetMultiFileSettings());
-}
-
 TableFunction ParquetScanFunction::GetMultiFileFunction(Identifier name) {
   // the multi-file parquet reader is the single-file parquet reader wrapped
-  // into a multi-file function
+  // into a multi-file function. The wrapped single-file function is resolved in
+  // the bind rather than taken from the function that is being bound - callers
+  // that manage parquet files themselves (e.g. Iceberg) bind this through a
+  // TableFunction they construct, which carries none of our info
   auto result = TableFunctionMultiFileWrapper::CreateFunction(
     GetSingleFileFunction(), std::move(name), GetMultiFileSettings(),
-    ParquetMultiFileBind);
+    TableFunctionMultiFileWrapper::MultiFileBindFormat<ParquetScanFunction>);
   // the callbacks below describe the scan rather than one of its files, so they
   // are set on the wrapper
   result.get_row_id_columns = ParquetGetRowIdColumns;

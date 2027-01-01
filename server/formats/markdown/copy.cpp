@@ -196,6 +196,7 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(
 
   // For blocks mode, resolve column indices (uses md_block naming)
   if (result->markdown_mode == WriteMarkdownBindData::MarkdownMode::BLOCKS) {
+    result->whole_document = true;
     result->kind_col_idx = find_column(result->kind_column);
     result->element_type_col_idx = find_column(result->element_type_column);
     result->content_col_idx = find_column(result->content_column);
@@ -234,11 +235,7 @@ void WriteMarkdownBindData::WriteHeader(ClientContext&,
   } else if (!frontmatter.empty()) {
     head = MarkdownCopyFunction::RenderFrontmatter(*this);
   }
-  if (!head.empty()) {
-    message::Writer writer(out);
-    writer.Write(head);
-    writer.Commit(false);
-  }
+  message::Append(out, head);
 }
 
 //===--------------------------------------------------------------------===//
@@ -554,9 +551,7 @@ void MarkdownCopyFunction::RenderBlocks(WriteMarkdownLocalState& lstate,
     MdBlockFunctions::RenderMdBlocksToMarkdown(parser, lstate.blocks);
   lstate.blocks.clear();
   lstate.block_arena.Reset();
-  message::Writer writer(out);
-  writer.Write(text);
-  writer.Commit(false);
+  message::Append(out, text);
 }
 
 //===--------------------------------------------------------------------===//

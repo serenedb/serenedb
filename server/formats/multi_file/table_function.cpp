@@ -85,6 +85,15 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(
   return file;
 }
 
+Utf8Validation TableFunctionFileBindInput::GetUtf8Validation(
+  const TableFunctionBindInput& input) {
+  const auto option = input.named_parameters.find("utf8_validation");
+  if (option == input.named_parameters.end() || option->second.IsNull()) {
+    return Utf8Validation::STRICT_UTF8;
+  }
+  return ParseUtf8Validation(StringValue::Get(option->second));
+}
+
 //===--------------------------------------------------------------------===//
 // Reader
 //===--------------------------------------------------------------------===//
@@ -964,26 +973,14 @@ void TableFunctionMultiFileWrapper::CollectMetrics(ClientContext& context,
   metrics.total_row_groups_to_scan = scan_state.collected_total;
 }
 
-static optional_ptr<const FunctionData> SchemaFileBindData(
-  const MultiFileBindData& bind_data) {
-  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
-  if (data.options.schema_bind_data) {
-    return data.options.schema_bind_data.get();
-  }
-  if (!bind_data.union_readers.empty()) {
-    return downCast<TableFunctionUnionData>(*bind_data.union_readers[0])
-      .bind_data.get();
-  }
-  return nullptr;
-}
-
 bool TableFunctionMultiFileWrapper::SupportsLookup(
   const MultiFileBindData& bind_data, TableFunctionLookupInfo& info) const {
   info.row_storage = settings.row_storage;
   info.row_id_names = settings.row_id_names;
   return settings.lookup &&
          (!settings.supports_lookup ||
-          settings.supports_lookup(SchemaFileBindData(bind_data)));
+          settings.supports_lookup(
+            TableFunctionMultiFileData::FileBindData(bind_data)));
 }
 
 void TableFunctionMultiFileWrapper::FinishReading(

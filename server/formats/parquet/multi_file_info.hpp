@@ -21,6 +21,7 @@
 #include "iresearch/io/files/glob_options.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -87,6 +88,11 @@ void ParquetLookupRows(ClientContext& context, ParquetReader& reader,
 
 class ParquetScanFunction {
  public:
+  static constexpr BlockCodec BLOCK_CODECS[] = {
+    BlockCodec::SNAPPY, BlockCodec::GZIP, BlockCodec::ZSTD,
+    BlockCodec::BROTLI, BlockCodec::LZ4,
+  };
+
   //! The single-file parquet reader that the multi-file reader is built on
   static TableFunction GetSingleFileFunction();
   //! How the single-file parquet reader is wrapped into the multi-file reader

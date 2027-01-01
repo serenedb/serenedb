@@ -21,6 +21,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/arrow/ipc/file_format.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 
@@ -196,8 +197,7 @@ void ArrowStreamWriter::InitOutputFile(FileSystem& fs,
         "SIZE_METADATA requires a seekable local output to update the schema"));
   }
   if (file_format) {
-    file->WriteFrame(const_data_ptr_cast(kArrowIPCFileMagic),
-                     kArrowIPCFileHeaderSize);
+    file->WriteFrame({kArrowIPCFileMagic, kArrowIPCFileHeaderSize});
   }
 }
 
@@ -231,10 +231,8 @@ void ArrowStreamWriter::Flush(ColumnDataCollectionSerializer& serializer) {
 }
 
 void ArrowStreamWriter::Finalize() {
-  const auto end_of_stream = ArrowIpcEncoder::EndOfStream();
   absl::MutexLock guard(lock);
-  file->WriteFrame(const_data_ptr_cast(end_of_stream.data()),
-                   end_of_stream.size());
+  file->WriteFrame(irs::TrackedString{ArrowIpcEncoder::EndOfStream()});
   if (file_format) {
     WriteFooter();
   }

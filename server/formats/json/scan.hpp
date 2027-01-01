@@ -142,11 +142,8 @@ struct JSONScan {
                         const optional_ptr<FunctionData> bind_data,
                         const BoundTableFunction& function);
 
-  static void TableFunctionDefaults(TableFunction& table_function);
-  //! The named parameters shared by all read_json variants
-  static void AddReadJSONParameters(TableFunction& table_function);
-  //! The named parameters that steer the schema auto-detection
-  static void AddAutoDetectParameters(TableFunction& table_function);
+  static void TableFunctionDefaults(TableFunction& table_function,
+                                    JSONScanType type);
 };
 
 }  // namespace duckdb

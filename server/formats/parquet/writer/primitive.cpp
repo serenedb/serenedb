@@ -56,33 +56,6 @@ PrimitiveColumnWriterState::PrimitiveColumnWriterState(
   page_info.emplace_back();
 }
 
-class ParquetPagePayloadBuffer : public AsyncWriteBuffer {
- public:
-  ParquetPagePayloadBuffer(idx_t size_p,
-                           std::unique_ptr<MemoryStream> temp_writer_p,
-                           AllocatedData compressed_buf_p)
-    : size(size_p),
-      temp_writer(std::move(temp_writer_p)),
-      compressed_buf(std::move(compressed_buf_p)) {
-    D_ASSERT(temp_writer || compressed_buf.IsSet());
-  }
-
-  data_ptr_t Ptr() override {
-    if (compressed_buf.IsSet()) {
-      return compressed_buf.get();
-    }
-    D_ASSERT(temp_writer);
-    return temp_writer->GetData();
-  }
-
-  idx_t Size() const override { return size; }
-
- private:
-  idx_t size;
-  std::unique_ptr<MemoryStream> temp_writer;
-  AllocatedData compressed_buf;
-};
-
 static PageWriteInformation CreateDictionaryPageWriteInformation(
   idx_t uncompressed_size, idx_t row_count) {
   PageWriteInformation write_info;
@@ -525,9 +498,20 @@ void PrimitiveColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
         write_info.compressed_size + ParquetCrypto::FRAMING_BYTES);
     }
     write_info.prepared_header = writer.PrepareWrite(write_info.page_header);
-    write_info.prepared_payload = std::make_unique<ParquetPagePayloadBuffer>(
-      write_info.compressed_size, std::move(write_info.temp_writer),
-      std::move(write_info.compressed_buf));
+    D_ASSERT(write_info.temp_writer || write_info.compressed_buf.IsSet());
+    D_ASSERT(write_info.compressed_data ==
+             (write_info.compressed_buf.IsSet()
+                ? write_info.compressed_buf.get()
+                : write_info.temp_writer->GetData()));
+    const auto hold =
+      [&]<typename OWNER>(OWNER& owner) -> std::unique_ptr<AsyncWriteBuffer> {
+      return std::make_unique<HeldPayload<OWNER>>(std::move(owner),
+                                                  write_info.compressed_data,
+                                                  write_info.compressed_size);
+    };
+    write_info.prepared_payload = write_info.compressed_buf.IsSet()
+                                    ? hold(write_info.compressed_buf)
+                                    : hold(write_info.temp_writer);
   }
 }
 

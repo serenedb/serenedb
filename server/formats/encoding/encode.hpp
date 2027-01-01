@@ -21,25 +21,28 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/encoding/decode.hpp"
 
 namespace duckdb {
 
 std::optional<TextEncoding> CopyOutputEncoding(std::string_view name);
 
+[[noreturn]] void ThrowNotInLatin1(std::string_view utf8);
+
 class CopyEncoder {
  public:
   explicit CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {}
 
-  void Encode(std::string_view input, std::string& out);
+  void Encode(std::string_view input, irs::TrackedString& out);
 
  private:
-  void EncodeComplete(std::string_view data, std::string& out) const;
+  void EncodeComplete(std::string_view data, irs::TrackedString& out) const;
 
   const TextEncoding encoding;
   std::string carry;

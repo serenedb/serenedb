@@ -21,6 +21,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/unified_format.hpp"
 
@@ -414,7 +415,13 @@ inline VariantObjectIterator VariantNode::GetObjectChildren() const {
 
 struct VariantObjectKey {
   string_t key;
-  uint32_t position;
+  idx_t position;
+
+  bool operator<(const VariantObjectKey& other) const {
+    const auto order =
+      string_t::StringComparisonOperators::Compare(key, other.key);
+    return order != 0 ? order < 0 : position < other.position;
+  }
 };
 
 //! Sorts the keys of the objects a walk has open, one at every depth
@@ -427,21 +434,29 @@ class VariantKeySorter {
     if (buffers.size() <= depth) {
       buffers.resize(depth + 1);
     }
-    const auto size = static_cast<uint32_t>(object.size());
-    auto* const keys = irs::RoomFor(buffers[depth], size);
-    size_t count = 0;
-    for (uint32_t position = 0; position < size; position++) {
-      if (!object.IsMissing(position)) {
-        keys[count].key = object.Key(position);
+    auto& buffer = buffers[depth];
+    auto count = object.size();
+    if (buffer.size() != count) {
+      buffer.clear();
+      buffer.resize(count);
+      for (idx_t position = 0; position < count; position++) {
+        buffer[position].position = position;
+      }
+    }
+    auto* const keys = buffer.data();
+    for (idx_t i = 0; i < count;) {
+      const auto position = keys[i].position;
+      if (object.IsMissing(position)) {
+        count--;
+        keys[i].position = keys[count].position;
         keys[count].position = position;
-        count++;
+      } else {
+        keys[i++].key = object.Key(position);
       }
     }
     const std::span sorted(keys, count);
-    const auto by_key = [](const VariantObjectKey& a,
-                           const VariantObjectKey& b) { return a.key < b.key; };
-    if (!absl::c_is_sorted(sorted, by_key)) {
-      absl::c_stable_sort(sorted, by_key);
+    if (!absl::c_is_sorted(sorted)) {
+      irs::ordering::UnstableSort(sorted);
     }
     return sorted;
   }

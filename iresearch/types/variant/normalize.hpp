@@ -14,6 +14,7 @@
 #include <span>
 
 #include "iresearch/types/variant/blob_writer.hpp"
+#include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -26,7 +27,8 @@ struct VariantNormalizerState {
  public:
   VariantNormalizerState(idx_t result_row, VariantVectorData& source,
                          OrderedOwningStringMap<uint32_t>& dictionary,
-                         SelectionVector& keys_selvec);
+                         SelectionVector& keys_selvec,
+                         VariantKeySorter& key_sorter);
 
  public:
   data_ptr_t GetDestination() { return blob_data + blob_size; }
@@ -40,6 +42,7 @@ struct VariantNormalizerState {
   VariantVectorData& source;
   OrderedOwningStringMap<uint32_t>& dictionary;
   SelectionVector& keys_selvec;
+  VariantKeySorter& key_sorter;
 
   uint64_t keys_offset;
   uint64_t children_offset;
@@ -98,6 +101,7 @@ void VariantNormalizer::WriteRows(const Vector& input,
   auto& keys_entry = ListVector::GetChildMutable(keys);
   OrderedOwningStringMap<uint32_t> dictionary(
     StringVector::GetStringAllocator(keys_entry));
+  VariantKeySorter key_sorter;
 
   const auto grow = [](Vector& list, list_entry_t& entry, uint32_t size) {
     entry.length = size;
@@ -119,7 +123,8 @@ void VariantNormalizer::WriteRows(const Vector& input,
     children_entry.offset = ListVector::GetListSize(children);
     values_entry.offset = ListVector::GetListSize(values);
 
-    VariantNormalizerState state(row, variant_data, dictionary, keys_selvec);
+    VariantNormalizerState state(row, variant_data, dictionary, keys_selvec,
+                                 key_sorter);
     write(row, state);
 
     blob.SetSizeAndFinalize(state.blob_size, max_size);

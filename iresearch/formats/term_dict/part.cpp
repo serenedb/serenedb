@@ -23,10 +23,12 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
-#include <utility>
+#include <ranges>
 
 #include "iresearch/formats/term_dict/format.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 
@@ -136,31 +138,26 @@ uint64_t DictPart::RetainedBytes() const noexcept {
 }
 
 void DictPart::Block::Rebase(const PostingsBases& shift) {
-  if (bases.empty()) {
-    return;
-  }
-  bstring moved(bytes.size(), 0);
-  duckdb::MemoryStream out{moved.data(), moved.size()};
-  uint64_t copied = 0;
-  for (const auto& base : bases) {
+  for (const auto& base : bases | std::views::reverse) {
     const uint64_t value = base.value + shift.*base.stream;
     SDB_ASSERT(VSize(value) <= VSize(base.value));
-    out.WriteData(bytes.data() + copied, base.at - copied);
-    out.WriteVarint<uint64_t>(value);
-    copied = base.at + VSize(base.value);
+    std::array<byte_type, bytes_io<uint64_t>::kMaxVSize> varint;
+    auto* end = varint.data();
+    WriteVarint(value, end);
+    bytes.replace(base.at, VSize(base.value), varint.data(),
+                  end - varint.data());
   }
-  out.WriteData(bytes.data() + copied, bytes.size() - copied);
-  moved.resize(out.GetPosition());
-  bytes = std::move(moved);
 }
 
 void DictPart::Cut() {
   SealBlock(_assembler, [&](const BlockBuilder& block,
                             const BlockRecords& records, uint64_t size) {
     auto& cut = _blocks.emplace_back();
-    cut.bytes.resize(size);
-    duckdb::MemoryStream out{cut.bytes.data(), size};
-    SerializeBlock(block, records, size, out, &cut.bases);
+    cut.bytes.resize_and_overwrite(size, [&](byte_type* data, size_t) {
+      duckdb::MemoryStream out{data, size};
+      SerializeBlock(block, records, size, out, &cut.bases);
+      return size;
+    });
   });
 }
 

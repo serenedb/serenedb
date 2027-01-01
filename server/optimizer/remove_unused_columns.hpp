@@ -168,9 +168,11 @@ class BaseColumnPruner : public LogicalOperatorVisitor {
 class RemoveUnusedColumns : public BaseColumnPruner {
  public:
   explicit RemoveUnusedColumns(Optimizer& optimizer);
-  RemoveUnusedColumns(RemoveUnusedColumns& parent, bool is_root)
+  RemoveUnusedColumns(RemoveUnusedColumns& parent, bool is_root,
+                      bool repeats_matter = true)
     : everything_referenced(is_root),
       allow_missing_cte_references(parent.allow_missing_cte_references),
+      repeats_matter(repeats_matter),
       mode(parent.mode),
       optimizer(parent.optimizer),
       binder(parent.binder),
@@ -185,6 +187,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   //! below it)
   bool everything_referenced;
   bool allow_missing_cte_references = false;
+  bool repeats_matter = true;
   RemoveUnusedColumnsMode mode = RemoveUnusedColumnsMode::APPLY;
   Optimizer& optimizer;
   Binder& binder;
@@ -249,6 +252,9 @@ class RemoveUnusedColumns : public BaseColumnPruner {
     const irs::containers::FlatHashSet<ProjectionIndex>& required_columns);
   bool TryPruneRecursiveCTE(LogicalRecursiveCTE& rec);
   void VisitPrunableChildren(LogicalOperator& op);
+  bool RepeatsMatterBelow(const LogicalOperator& op, idx_t child) const;
+  optional_idx UnreadSide(LogicalOperator& op) const;
+  void RemoveSide(std::unique_ptr<LogicalOperator>& op_ref, idx_t side);
   void WritePushdownExtractColumns(
     ReferencedColumn& col,
     absl::FunctionRef<ProjectionIndex(

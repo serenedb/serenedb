@@ -707,51 +707,6 @@ std::unique_ptr<LogicalOperator> JoinBranches(
 
 }  // namespace
 
-bool MultiStageAggregateRewriter::ShouldRewrite(
-  const BoundAggregateExpression& aggregate, const LogicalAggregate& op) const {
-  if (!aggregate.Function().HasRewriteCallback() ||
-      aggregate.StateExportMode() == AggregateStateExportMode::STATE_EXPORT ||
-      aggregate.Function().GetRewritePolicy() != policy) {
-    return false;
-  }
-  if (policy == AggregateRewritePolicy::MANDATORY) {
-    return true;
-  }
-  const auto optimizer_type = aggregate.Function().GetRewriteOptimizerType();
-  if (optimizer_type == OptimizerType::INVALID ||
-      optimizer.OptimizerDisabled(optimizer_type)) {
-    return false;
-  }
-  if (policy != AggregateRewritePolicy::COST_BASED) {
-    return true;
-  }
-  if (!statistics || !aggregate.Function().GetRewriteCostCallback()) {
-    return false;
-  }
-
-  optional_idx input_cardinality;
-  if (!op.children.empty() && op.children[0]->has_estimated_cardinality) {
-    input_cardinality = op.children[0]->estimated_cardinality;
-  }
-  std::vector<optional_ptr<const BaseStatistics>> argument_statistics;
-  argument_statistics.reserve(aggregate.GetChildren().size());
-  for (auto& child : aggregate.GetChildren()) {
-    optional_ptr<const BaseStatistics> child_statistics;
-    if (child->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-      auto entry =
-        statistics->find(downCast<BoundColumnRefExpression>(*child).Binding());
-      if (entry != statistics->end()) {
-        child_statistics = entry->second.get();
-      }
-    }
-    argument_statistics.push_back(child_statistics);
-  }
-  AggregateRewriteInput rewrite_input(optimizer, op, aggregate);
-  AggregateRewriteCostInput cost_input(rewrite_input, input_cardinality,
-                                       std::move(argument_statistics));
-  return aggregate.Function().GetRewriteCostCallback()(cost_input);
-}
-
 bool MultiStageAggregateRewriter::TryRewrite(
   std::unique_ptr<LogicalOperator>& op) {
   if (op->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
@@ -776,7 +731,8 @@ bool MultiStageAggregateRewriter::TryRewrite(
       has_rewrite = true;
       continue;
     }
-    if (ShouldRewrite(aggregate, aggr)) {
+    if (aggregate.Function().HasRewriteCallback() &&
+        aggregate.StateExportMode() != AggregateStateExportMode::STATE_EXPORT) {
       rewrite_candidates[aggregate_idx] = true;
       has_rewrite = true;
     }
@@ -1015,7 +971,6 @@ bool MultiStageAggregateRewriter::TryRewrite(
 
   result->ResolveOperatorTypes();
   op = std::move(result);
-  changed = true;
   return true;
 }
 

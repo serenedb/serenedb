@@ -66,6 +66,8 @@
 #include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/window.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
+#include "server/planner/subquery/has_volatile_expressions.hpp"
+#include "server/planner/unique_keys.hpp"
 
 namespace duckdb {
 
@@ -283,7 +285,8 @@ void RemoveUnusedColumns::ReferenceVolatile(
     return;
   }
   for (idx_t i = 0; i < expressions.size(); i++) {
-    if (expressions[i]->IsVolatile()) {
+    if (expressions[i]->IsVolatile() &&
+        HasVolatileExpressionsIgnoringError(*expressions[i])) {
       column_references.emplace(ColumnBinding(table_idx, ProjectionIndex(i)),
                                 ReferencedColumn());
     }
@@ -447,10 +450,115 @@ static void RemapPrunedProjectionMap(
   }
 }
 
+bool RemoveUnusedColumns::RepeatsMatterBelow(const LogicalOperator& op,
+                                             const idx_t child) const {
+  return RepeatsMatter(op, child, repeats_matter) ||
+         op.HasOwnVolatileExpressions();
+}
+
+optional_idx RemoveUnusedColumns::UnreadSide(LogicalOperator& op) const {
+  const auto is_read = [&](const idx_t side) {
+    return absl::c_any_of(op.children[side]->GetColumnBindings(),
+                          [&](const ColumnBinding column) {
+                            return column_references.contains(column);
+                          });
+  };
+  const auto has_effects = [&](const idx_t side) {
+    return op.HasOwnVolatileExpressions() ||
+           HasVolatileExpressionsIgnoringError(*op.children[side]);
+  };
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+      for (const idx_t side : {1, 0}) {
+        if (op.children[side]->ReturnsOneRow() && !is_read(side) &&
+            !has_effects(side)) {
+          return side;
+        }
+      }
+      return {};
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+      break;
+    default:
+      return {};
+  }
+  auto& join = downCast<LogicalJoin>(op);
+  switch (join.join_type) {
+    case JoinType::MARK:
+      if (column_references.contains(
+            ColumnBinding(join.mark_index, ProjectionIndex(0))) ||
+          has_effects(1)) {
+        return {};
+      }
+      return 1;
+    case JoinType::SINGLE:
+      if (is_read(1) || has_effects(1)) {
+        return {};
+      }
+      return 1;
+    case JoinType::LEFT:
+    case JoinType::RIGHT: {
+      const idx_t side = join.join_type == JoinType::LEFT ? 1 : 0;
+      if (is_read(side)) {
+        return {};
+      }
+      const bool matches_one_row =
+        op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN
+          ? side == 1
+          : op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+              MatchesAtMostOneRow(downCast<LogicalComparisonJoin>(op), side,
+                                  true);
+      if (!matches_one_row && (repeats_matter || has_effects(side))) {
+        return {};
+      }
+      return side;
+    }
+    default:
+      return {};
+  }
+}
+
+void RemoveUnusedColumns::RemoveSide(std::unique_ptr<LogicalOperator>& op_ref,
+                                     const idx_t side) {
+  auto& op = *op_ref;
+  auto& removed = *op.children[side];
+  auto columns = removed.GetColumnBindings();
+  if (op.type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT &&
+      downCast<LogicalJoin>(op).join_type == JoinType::MARK) {
+    columns = {
+      ColumnBinding(downCast<LogicalJoin>(op).mark_index, ProjectionIndex(0))};
+  }
+  for (const auto column : columns) {
+    root.projection_map_replacements[column].clear();
+    if (!root.active_secure_views.empty()) {
+      root.secure_view_replacements[column].clear();
+    }
+  }
+  ApplySecureViewReplacements();
+  if (auto ctes = TryGetCTEMap()) {
+    LogicalOperatorVisitor::EnumerateOperators(
+      removed, [&](const LogicalOperator& reader) {
+        if (reader.type != LogicalOperatorType::LOGICAL_CTE_REF) {
+          return;
+        }
+        const auto& cte_ref = downCast<LogicalCTERef>(reader);
+        if (auto cte = ctes->find(cte_ref.cte_index); cte != ctes->end()) {
+          cte->second.seen_readers.insert(cte_ref.table_index);
+        }
+      });
+  }
+  auto kept = std::move(op.children[1 - side]);
+  op_ref = std::move(kept);
+}
+
 void RemoveUnusedColumns::VisitPrunableChildren(LogicalOperator& op) {
+  const auto matter_above = repeats_matter;
   for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
     auto old_child_bindings = op.children[child_index]->GetColumnBindings();
+    repeats_matter = RepeatsMatterBelow(op, child_index);
     VisitOperator(op.children[child_index]);
+    repeats_matter = matter_above;
     if (op.HasProjectionMap()) {
       RemapPrunedProjectionMap(op, child_index, old_child_bindings,
                                root.projection_map_replacements);
@@ -692,6 +800,13 @@ void RemoveUnusedColumns::PruneOperator(
   StackDepth::Check();
   const bool analyze = mode == RemoveUnusedColumnsMode::ANALYZE;
   auto& op = *op_ref;
+  if (!analyze && !everything_referenced) {
+    if (const auto side = UnreadSide(op); side.IsValid()) {
+      RemoveSide(op_ref, side.GetIndex());
+      VisitOperator(op_ref);
+      return;
+    }
+  }
   std::vector<std::pair<ColumnBinding, idx_t>> join_key_replacements;
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_WINDOW: {
@@ -783,7 +898,7 @@ void RemoveUnusedColumns::PruneOperator(
       // pruning) to run below ROLLUP The duplicate groups optimizer will be
       // responsible for not breaking ROLLUP by skipping when multiple grouping
       // sets are present
-      RemoveUnusedColumns remove(*this, false);
+      RemoveUnusedColumns remove(*this, false, RepeatsMatterBelow(op, 0));
       remove.VisitRowExpressions(op);
       remove.VisitOperator(op.children[0]);
       return;
@@ -916,7 +1031,7 @@ void RemoveUnusedColumns::PruneOperator(
           // We still need to recurse into the children to populate CTE info,
           // etc.
           for (auto& child : op.children) {
-            RemoveUnusedColumns remove(*this, true);
+            RemoveUnusedColumns remove(*this, true, RepeatsMatterBelow(op, 0));
             remove.VisitOperator(child);
           }
 
@@ -931,7 +1046,7 @@ void RemoveUnusedColumns::PruneOperator(
         }
         ApplySecureViewReplacements();
         for (auto& child : op.children) {
-          RemoveUnusedColumns remove(*this, true);
+          RemoveUnusedColumns remove(*this, true, RepeatsMatterBelow(op, 0));
           if (entries.size() < setop.column_count) {
             // columns were cleared
             // push a projection under this child that references the required
@@ -957,7 +1072,7 @@ void RemoveUnusedColumns::PruneOperator(
         return;
       }
       for (auto& child : op.children) {
-        RemoveUnusedColumns remove(*this, true);
+        RemoveUnusedColumns remove(*this, true, RepeatsMatterBelow(op, 0));
         remove.VisitOperator(child);
       }
       return;
@@ -967,7 +1082,7 @@ void RemoveUnusedColumns::PruneOperator(
       // for INTERSECT/EXCEPT operations we can't remove anything, just
       // recursively visit the children
       for (auto& child : op.children) {
-        RemoveUnusedColumns remove(*this, true);
+        RemoveUnusedColumns remove(*this, true, RepeatsMatterBelow(op, 0));
         remove.VisitOperator(child);
       }
       return;
@@ -1007,7 +1122,7 @@ void RemoveUnusedColumns::PruneOperator(
         ApplySecureViewReplacements();
       }
       // then recurse into the children of this projection
-      RemoveUnusedColumns remove(*this, false);
+      RemoveUnusedColumns remove(*this, false, RepeatsMatterBelow(op, 0));
       remove.VisitRowExpressions(op);
       remove.VisitOperator(op.children[0]);
       return;
@@ -1093,7 +1208,8 @@ void RemoveUnusedColumns::PruneOperator(
       // is allowed to prune outputs, the references of the parent prune the
       // continuation. Respect everything_referenced barriers, e.g. DML
       // operators that rely on a fixed child schema.
-      RemoveUnusedColumns rhs_child_optimizer(*this, everything_referenced);
+      RemoveUnusedColumns rhs_child_optimizer(*this, everything_referenced,
+                                              repeats_matter);
       if (!everything_referenced) {
         rhs_child_optimizer.column_references.reserve(column_references.size());
         for (auto& entry : column_references) {

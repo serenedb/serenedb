@@ -521,8 +521,6 @@ bool GroupingSetsOptimizer::ExpandsNow(const LogicalAggregate& aggr) const {
     return expanded == Expanded::DISTINCT
              ? aggregate.IsDistinct()
              : function.HasRewriteCallback() &&
-                 function.GetRewritePolicy() ==
-                   AggregateRewritePolicy::MANDATORY &&
                  aggregate.StateExportMode() !=
                    AggregateStateExportMode::STATE_EXPORT;
   });

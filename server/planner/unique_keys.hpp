@@ -20,8 +20,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
+#include "iresearch/utils/typedefs.hpp"
 #include "server/planner/column_binding.hpp"
 #include "server/planner/column_binding_map.hpp"
 
@@ -35,14 +37,17 @@ class LogicalOperator;
 std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get);
 
 bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
-                   bool trace_sources = false);
+                   bool trace_sources = false, idx_t joins_above = 0);
 
 bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
                    const ColumnBinding column);
 bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
                    const Expression& expr);
 
-bool MatchesAtMostOneRow(LogicalComparisonJoin& join);
+bool MatchesAtMostOneRow(LogicalComparisonJoin& join, idx_t side = 1,
+                         bool trace_sources = false);
+
+bool RepeatsMatter(const LogicalOperator& op, idx_t child, bool matter_above);
 
 const LogicalOperator& SourceOfRows(const LogicalOperator& op);
 

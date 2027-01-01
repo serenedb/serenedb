@@ -23,6 +23,9 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <unistd.h>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -980,12 +983,38 @@ void OpenUnit(const ScanGlobalState& g, ScanLocalState& l, uint32_t index,
   }
 }
 
+void Most(std::atomic<int64_t>& most, int64_t value) {
+  auto seen = most.load(std::memory_order_relaxed);
+  while (seen < value && !most.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
+  }
+}
+
+void CountThread(ScanGlobalState& g, const ScanLocalState& l) {
+  auto& c = g.counts;
+  c.comers.fetch_add(1, std::memory_order_relaxed);
+  if (l.openings == 0) {
+    return;
+  }
+  c.readers.fetch_add(1, std::memory_order_relaxed);
+  auto seen = c.first_began.load(std::memory_order_relaxed);
+  while (seen > l.began && !c.first_began.compare_exchange_weak(seen, l.began, std::memory_order_relaxed)) {
+  }
+  Most(c.last_began, l.began);
+  Most(c.last_ended, duckdb::TimePoint::Now());
+  Most(c.longest_first, l.first_opening);
+  c.first_openings.fetch_add(l.first_opening, std::memory_order_relaxed);
+  c.opening.fetch_add(l.opening, std::memory_order_relaxed);
+  c.openings.fetch_add(l.openings, std::memory_order_relaxed);
+}
+
 uint64_t LeastSteps(const ScanGlobalState& g, const ScanLocalState& l) {
   if (g.shares_always) {
     return 1;
   }
   const auto spent = static_cast<double>(duckdb::TimePoint::Now() - l.began);
-  const auto rows = static_cast<double>(l.opening) / spent *
+  const auto rows = ScanCounts::TheRule() == ScanCounts::Rule::First
+                      ? static_cast<double>(l.first_opening) / spent * static_cast<double>(l.rows_read)
+                      : static_cast<double>(l.opening) / spent *
                     static_cast<double>(l.rows_read / l.openings);
   return static_cast<uint64_t>(rows) / ScanUnits::kStep + 1;
 }
@@ -995,9 +1024,14 @@ bool ClaimPart(ScanGlobalState& g, ScanLocalState& l) {
   if (l.opening == 0 && !g.shares_always) {
     return false;
   }
+  if (ScanCounts::TheRule() == ScanCounts::Rule::None) {
+    return false;
+  }
   const auto least = LeastSteps(g, l);
+  g.counts.looked.fetch_add(1, std::memory_order_relaxed);
   for (;;) {
     UnreadSteps rest;
+    g.counts.passes.fetch_add(1, std::memory_order_relaxed);
     auto* busiest = g.units.Busiest(rest);
     if (rest.Count() < 2 * least) {
       return false;
@@ -1007,8 +1041,11 @@ bool ClaimPart(ScanGlobalState& g, ScanLocalState& l) {
     const auto middle = static_cast<uint16_t>(rest.begin + rest.Count() / 2);
     if (!busiest->compare_exchange_strong(rest, {rest.unit, rest.begin, middle},
                                           std::memory_order_relaxed)) {
+      g.counts.lost.fetch_add(1, std::memory_order_relaxed);
       continue;
     }
+    g.counts.parts.fetch_add(1, std::memory_order_relaxed);
+    g.counts.steps.fetch_add(rest.end - middle, std::memory_order_relaxed);
     const auto [begin, end] = unit.rows;
     l.claimed_run = run;
     l.unit = unit;
@@ -1024,6 +1061,40 @@ bool ClaimPart(ScanGlobalState& g, ScanLocalState& l) {
 }
 
 }  // namespace
+
+ScanCounts::Rule ScanCounts::TheRule() {
+  static const Rule rule = [] {
+    std::string side = std::getenv("SDB_OPEN") ?: "";
+    if (side.empty()) {
+      char path[4096];
+      const auto n = readlink("/proc/self/exe", path, sizeof(path));
+      side.assign(path, n > 0 ? n : 0);
+      side = std::string{"/"} + side;
+    }
+    return side.find("first") != std::string::npos  ? Rule::First
+           : side.find("none") != std::string::npos ? Rule::None
+                                                    : Rule::Each;
+  }();
+  return rule;
+}
+
+void ScanCounts::Print() const {
+  const char* own = std::getenv("SDB_PARTS_FILE");
+  const char* out = std::getenv("PROBE_OUT");
+  const std::string file = own ? own : out ? std::string{out} + "/parts.txt" : "";
+  if (file.empty()) {
+    return;
+  }
+  if (auto* f = std::fopen(file.c_str(), "a")) {
+    constexpr const char* kRules[] = {"each", "first", "none"};
+    const auto n = std::max<uint64_t>(readers, 1);
+    const auto us = [&](int64_t at) { return (at - made) / 1000; };
+    std::fprintf(f, "%s %d comers %lu readers %lu looked %lu passes %lu lost %lu parts %lu steps %lu openings %lu first_began %ld last_began %ld last_ended %ld gone %ld first_opening %ld longest_first %ld opening %ld\n",
+                 kRules[static_cast<int>(TheRule())], getpid(), comers.load(), readers.load(), looked.load(), passes.load(), lost.load(), parts.load(), steps.load(), openings.load(),
+                 us(first_began), us(last_began), us(last_ended), us(duckdb::TimePoint::Now()), first_openings / static_cast<int64_t>(n) / 1000, longest_first / 1000, opening / static_cast<int64_t>(std::max<uint64_t>(openings, 1)) / 1000);
+    std::fclose(f);
+  }
+}
 
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   l.has_unit = false;
@@ -1055,6 +1126,9 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
     if (!more) {
       if (g.shares && ClaimPart(g, l)) {
         return true;
+      }
+      if (g.shares) {
+        CountThread(g, l);
       }
       l.units_exhausted = true;
       return false;
@@ -1234,7 +1308,9 @@ bool MoreRows(const ScanGlobalState& g, ScanLocalState& l) {
   }
   if (l.opened != 0) {
     l.opening += duckdb::TimePoint::Now() - std::exchange(l.opened, 0);
-    ++l.openings;
+    if (++l.openings == 1) {
+      l.first_opening = l.opening;
+    }
   }
   auto rest = l.unread->load(std::memory_order_relaxed);
   uint16_t end = 0;

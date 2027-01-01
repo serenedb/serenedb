@@ -37,6 +37,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/utils/system/time_point.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
@@ -493,8 +494,34 @@ struct BetterScore {
   }
 };
 
+struct ScanCounts {
+  enum class Rule : uint8_t { Each, First, None };
+  static Rule TheRule();
+  void Print() const;
+
+  const int64_t made = duckdb::TimePoint::Now();
+  std::atomic<int64_t> first_began{std::numeric_limits<int64_t>::max()};
+  std::atomic<int64_t> last_began{0};
+  std::atomic<int64_t> last_ended{0};
+  std::atomic<int64_t> first_openings{0};
+  std::atomic<int64_t> longest_first{0};
+  std::atomic<int64_t> opening{0};
+  std::atomic<uint64_t> openings{0};
+  std::atomic<uint64_t> readers{0};
+  std::atomic<uint64_t> comers{0};
+  std::atomic<uint64_t> looked{0};
+  std::atomic<uint64_t> passes{0};
+  std::atomic<uint64_t> lost{0};
+  std::atomic<uint64_t> parts{0};
+  std::atomic<uint64_t> steps{0};
+};
+
 struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
+  ScanCounts counts;
   ~ScanGlobalState() final {
+    if (shares) {
+      counts.Print();
+    }
     if (order_dynamic_filter) {
       order_dynamic_filter->Reset();
     }
@@ -754,6 +781,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   int64_t began = 0;
   int64_t opened = 0;
   int64_t opening = 0;
+  int64_t first_opening = 0;
   uint64_t openings = 0;
   uint64_t rows_read = 0;
   uint64_t batch = 0;

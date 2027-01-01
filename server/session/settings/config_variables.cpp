@@ -886,13 +886,6 @@ constexpr NamedVariable kSettings[] = {
       [](duckdb::ClientContext&, duckdb::SetScope) {
         duckdb::FaultPoints::Clear();
       },
-      // SESSION scope, though the registry behind it is process-global: it
-      // is the only scope that works. GLOBAL is refused inside a
-      // transaction, and every crash-recovery test arms its fault inside an
-      // uncommitted txn; LOCAL would promise a rollback the registry cannot
-      // give. PG's PGC_SUSET developer knobs are declared the same way --
-      // session-scoped and superuser-gated -- and the gate is what makes the
-      // mismatch safe: only a superuser can reach the global registry.
       duckdb::SetScope::SESSION,
       nullptr,
       true,

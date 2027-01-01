@@ -41,7 +41,7 @@ SELECT i,
        MAP {'a': [i, i + 1]::BIGINT[2], 'b': [NULL, i]::BIGINT[2]} AS arrays,
        MAP {'a': {'n': i, 's': ['text that is not inlined ' || i]}, 'b': {'n': NULL, 's': NULL}} AS structs,
        CASE i % 3 WHEN 0 THEN 'a' WHEN 1 THEN 'b' ELSE 'absent' END AS k,
-       i % 4 AS at
+       i % 4 AS place
 FROM range(5000) r(i)
 
 query
@@ -67,11 +67,11 @@ wrong_texts	wrong_lists	wrong_arrays	wrong_structs	wrong_constants
 0	0	0	0	0
 
 query
-SELECT count(*) FILTER (WHERE map_values(texts)[at] IS DISTINCT FROM CASE at WHEN 1 THEN 'text that is not inlined ' || i END) AS wrong_texts,
-       count(*) FILTER (WHERE map_values(lists)[at] IS DISTINCT FROM CASE at WHEN 1 THEN [i, i + 1] WHEN 2 THEN [NULL, i] END) AS wrong_lists,
-       count(*) FILTER (WHERE map_values(arrays)[at] IS DISTINCT FROM CASE at WHEN 1 THEN [i, i + 1]::BIGINT[2] WHEN 2 THEN [NULL, i]::BIGINT[2] END) AS wrong_arrays,
-       count(*) FILTER (WHERE map_values(structs)[at] IS DISTINCT FROM CASE at WHEN 1 THEN {'n': i, 's': ['text that is not inlined ' || i]} WHEN 2 THEN {'n': NULL, 's': NULL} END) AS wrong_structs,
-       count(*) FILTER (WHERE ([7, NULL])[at] IS DISTINCT FROM CASE at WHEN 1 THEN 7 END) AS wrong_constants
+SELECT count(*) FILTER (WHERE map_values(texts)[place] IS DISTINCT FROM CASE place WHEN 1 THEN 'text that is not inlined ' || i END) AS wrong_texts,
+       count(*) FILTER (WHERE map_values(lists)[place] IS DISTINCT FROM CASE place WHEN 1 THEN [i, i + 1] WHEN 2 THEN [NULL, i] END) AS wrong_lists,
+       count(*) FILTER (WHERE map_values(arrays)[place] IS DISTINCT FROM CASE place WHEN 1 THEN [i, i + 1]::BIGINT[2] WHEN 2 THEN [NULL, i]::BIGINT[2] END) AS wrong_arrays,
+       count(*) FILTER (WHERE map_values(structs)[place] IS DISTINCT FROM CASE place WHEN 1 THEN {'n': i, 's': ['text that is not inlined ' || i]} WHEN 2 THEN {'n': NULL, 's': NULL} END) AS wrong_structs,
+       count(*) FILTER (WHERE ([7, NULL])[place] IS DISTINCT FROM CASE place WHEN 1 THEN 7 END) AS wrong_constants
 FROM lookups
 ----
 wrong_texts	wrong_lists	wrong_arrays	wrong_structs	wrong_constants

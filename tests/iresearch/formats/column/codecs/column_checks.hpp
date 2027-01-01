@@ -494,7 +494,8 @@ inline void CheckCounts(const ColumnUnderTest& c, const FilterForm& form) {
       first += rows;
     }
   }
-  for (const duckdb::idx_t span : {STANDARD_VECTOR_SIZE, 300}) {
+  for (const duckdb::idx_t span :
+       {duckdb::idx_t{STANDARD_VECTOR_SIZE}, duckdb::idx_t{300}}) {
     auto state = c.Open();
     for (uint64_t row = 0; row < c.Rows();) {
       const auto live = c.column.NextLive(state, row, *filter_state);

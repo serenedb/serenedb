@@ -21,7 +21,6 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <optional>
 #include <utility>
 
@@ -35,7 +34,6 @@
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
-#include "iresearch/vector/executor/scalar.hpp"
 #include "server/formats/values/text.hpp"
 
 namespace duckdb {
@@ -49,21 +47,6 @@ struct LocalTimestamp {
 
   date_t date;
   dtime_t time;
-};
-
-class LocalRows {
- public:
-  const timestamp_t* Load(const TimestampTzZone* zone,
-                          const timestamp_tz_t* instants, idx_t count) {
-    if (!zone) {
-      return reinterpret_cast<const timestamp_t*>(instants);
-    }
-    return zone->TryLocal(instants, count, _rows.data()) ? _rows.data()
-                                                         : nullptr;
-  }
-
- private:
-  std::array<timestamp_t, ScalarExecutor::BATCH_SIZE> _rows;
 };
 
 struct ZonedTimestamp : LocalTimestamp {

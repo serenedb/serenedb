@@ -28,10 +28,10 @@
 #include <limits>
 #include <type_traits>
 
-#include "iresearch/types/civil_days.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "server/function/scalar/date/civil_days.hpp"
 
 namespace irs::buckets {
 
@@ -128,7 +128,7 @@ class MonthBuckets {
   bool Starts(const T* IRS_RESTRICT values, size_t rows,
               T* IRS_RESTRICT starts) const {
     Days days;
-    if (!civil::LoadDays<kEpochDay>(values, rows, days.data())) {
+    if (!LoadDays(values, rows, days)) {
       return false;
     }
     ToStarts(days, rows);
@@ -144,7 +144,7 @@ class MonthBuckets {
   bool Numbers(const int64_t* IRS_RESTRICT micros, size_t rows,
                int64_t* IRS_RESTRICT numbers) const {
     Days days;
-    if (!civil::LoadDays<kEpochDay>(micros, rows, days.data())) {
+    if (!LoadDays(micros, rows, days)) {
       return false;
     }
     for (size_t i = 0; i < rows; ++i) {
@@ -159,31 +159,46 @@ class MonthBuckets {
  private:
   using Days = std::array<uint32_t, kMaxRows>;
 
+  static constexpr uint32_t kMonthsPerYear = 12;
   static constexpr uint32_t kEras = 8;
-<<<<<<< HEAD
-  static constexpr uint32_t kEpochDay =
-    civil::kEpochDay + kEras * civil::kDaysPer400Years;
-  static constexpr int64_t kEraMonths =
-    int64_t{kEras} * 400 * civil::kMonthsPerYear;
-=======
   static constexpr uint32_t kEraDays = kEras * civil::kDaysPer400Years;
   static constexpr uint32_t kEpochDay = civil::kEpochDay + kEraDays;
   static constexpr int64_t kEraMonths = int64_t{kEras} * 400 * kMonthsPerYear;
->>>>>>> origin/main
   static constexpr int64_t kMaxOrigin = std::numeric_limits<int32_t>::max();
   static constexpr int64_t kMicrosPerDay = civil::kMicrosPerDay;
 
+  static bool LoadDays(const int64_t* IRS_RESTRICT micros, size_t rows,
+                       Days& days) {
+    bool covered = true;
+    for (size_t i = 0; i < rows; ++i) {
+      covered &= civil::IsFourDigitYear(micros[i]);
+    }
+    if (!covered) {
+      return false;
+    }
+    for (size_t i = 0; i < rows; ++i) {
+      days[i] = civil::DayOfMicros(static_cast<uint64_t>(micros[i]) +
+                                   uint64_t{kEpochDay} * kMicrosPerDay);
+    }
+    return true;
+  }
+
+  static bool LoadDays(const int32_t* IRS_RESTRICT dates, size_t rows,
+                       Days& days) {
+    bool covered = true;
+    for (size_t i = 0; i < rows; ++i) {
+      covered &= civil::IsDayOfFourDigitYear(dates[i]);
+      days[i] = static_cast<uint32_t>(dates[i]) + kEpochDay;
+    }
+    return covered;
+  }
+
   IRS_FORCE_INLINE uint32_t Number(uint32_t day) const {
-<<<<<<< HEAD
-    return civil::FloorDivide(civil::MonthNumber(day) + _lead,
-                              static_cast<float>(_width));
-=======
     const auto civil = civil::SplitDay(day - kEraDays);
     const uint32_t month = uint32_t{kEraMonths} +
                            (civil.century * 100 + civil.year) * kMonthsPerYear +
                            civil.Month() - 1;
     return civil::FloorDivide(month + _lead, static_cast<float>(_width));
->>>>>>> origin/main
   }
 
   void ToStarts(Days& days, size_t rows) const {
@@ -193,9 +208,12 @@ class MonthBuckets {
       }
       return;
     }
+    constexpr uint32_t kMarch = 3;
     for (size_t i = 0; i < rows; ++i) {
-      days[i] = civil::FirstDayOfMonth(Number(days[i]) * _width - _lead + 1 -
-                                       civil::kMarch);
+      const uint32_t month = Number(days[i]) * _width - _lead + 1 - kMarch;
+      const uint32_t year = civil::FloorDivide(month, float{kMonthsPerYear});
+      days[i] = civil::MonthStart(civil::Hundreds(year), year,
+                                  month - year * kMonthsPerYear + kMarch);
     }
   }
 

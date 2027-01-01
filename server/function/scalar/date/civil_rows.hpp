@@ -20,7 +20,8 @@
 
 #pragma once
 
-#include <algorithm>
+#include <absl/base/optimization.h>
+
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -31,20 +32,26 @@
 #include <span>
 #include <string_view>
 
-#include "iresearch/types/civil_days.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
+#include "server/function/scalar/date/civil_days.hpp"
 
 namespace irs::civil {
 
 inline constexpr size_t kRowStep = 8;
+inline constexpr size_t kMaxRows = 256;
 inline constexpr size_t kSegmentBytes = 16;
 
 inline constexpr int64_t kMicrosPerSecond = 1'000'000;
+
+template<typename T, size_t kRows = kMaxRows>
+struct alignas(kRows == 1 ? alignof(T) : ABSL_CACHELINE_SIZE) Column
+  : std::array<T, kRows> {};
+
+using Words = Column<uint32_t>;
 
 constexpr uint32_t PackWord(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
   return a | b << 8 | c << 16 | d << 24;
@@ -56,6 +63,13 @@ constexpr uint32_t WordPart(uint32_t word, uint32_t part) {
 
 IRS_FORCE_INLINE inline uint64_t SinceFirstDay(int64_t micros) {
   return static_cast<uint64_t>(micros) + uint64_t{kEpochDay} * kMicrosPerDay;
+}
+
+inline void SplitDays(const int64_t* IRS_RESTRICT micros, size_t rows,
+                      uint32_t* IRS_RESTRICT days) {
+  for (size_t i = 0; i < rows; ++i) {
+    days[i] = DayOfMicros(SinceFirstDay(micros[i]));
+  }
 }
 
 inline void SplitTimes(const int64_t* IRS_RESTRICT micros,
@@ -71,29 +85,15 @@ inline void SplitTimes(const int64_t* IRS_RESTRICT micros,
   }
 }
 
-IRS_FORCE_INLINE inline uint32_t QuarterOf(uint32_t month) {
-  return (month + 2) * 11 >> 5;
-}
-
-constexpr uint32_t WholeWeeks(uint32_t days) { return days * 9'363 >> 16; }
-
-IRS_FORCE_INLINE inline uint32_t WeekOfDay(uint32_t day_of_year) {
-  return WholeWeeks(day_of_year - 1) + 1;
-}
-
 inline void DateWords(const uint32_t* IRS_RESTRICT days, size_t rows,
                       uint32_t* IRS_RESTRICT words) {
   for (size_t i = 0; i < rows; ++i) {
     const auto civil = SplitDay(days[i]);
-<<<<<<< HEAD
-    const uint32_t next_year = civil.IsAfterDecember();
-=======
     const uint32_t next_year = civil.NextYear();
->>>>>>> origin/main
     const uint32_t next_century = civil.year + next_year == 100;
     words[i] = PackWord(civil.century + next_century,
                         civil.year + next_year - 100 * next_century,
-                        civil.CalendarMonth(), civil.Day());
+                        civil.Month() - 12 * next_year, civil.Day());
   }
 }
 
@@ -118,14 +118,6 @@ inline void FractionWords(const uint32_t* IRS_RESTRICT micros, size_t rows,
   }
 }
 
-inline void NanoWords(const uint32_t* IRS_RESTRICT nanos, size_t rows,
-                      uint32_t* IRS_RESTRICT words) {
-  for (size_t i = 0; i < rows; ++i) {
-    const uint32_t hundreds = Hundreds(nanos[i]);
-    words[i] = PackWord(hundreds, nanos[i] - hundreds * 100, 0, 0);
-  }
-}
-
 IRS_FORCE_INLINE inline uint32_t DayOfYear(uint32_t date) {
   const uint32_t month = WordPart(date, 2);
   const uint32_t leap = IsLeap(WordPart(date, 0), WordPart(date, 1));
@@ -134,41 +126,20 @@ IRS_FORCE_INLINE inline uint32_t DayOfYear(uint32_t date) {
   return before + WordPart(date, 3);
 }
 
-<<<<<<< HEAD
-IRS_FORCE_INLINE inline uint32_t IsoWeekday(uint32_t day) {
-  return (day + 2) % 7 + 1;
-}
-
-IRS_FORCE_INLINE inline uint32_t ThursdayOfWeek(uint32_t day) {
-  return day + 4 - IsoWeekday(day);
-}
-
-=======
->>>>>>> origin/main
 inline void DayWords(const uint32_t* IRS_RESTRICT days,
                      const uint32_t* IRS_RESTRICT dates, size_t rows,
                      uint32_t* IRS_RESTRICT words) {
   for (size_t i = 0; i < rows; ++i) {
     const uint32_t day_of_year = DayOfYear(dates[i]);
     const uint32_t hundreds = Hundreds(day_of_year);
+    const uint32_t quarter = (WordPart(dates[i], 2) + 2) * 11 >> 5;
     words[i] = PackWord(hundreds, day_of_year - hundreds * 100,
-                        IsoWeekday(days[i]), QuarterOf(WordPart(dates[i], 2)));
-  }
-}
-
-inline void YearDayWords(const uint32_t* IRS_RESTRICT days,
-                         const uint32_t* IRS_RESTRICT dates, size_t rows,
-                         uint32_t* IRS_RESTRICT words) {
-  for (size_t i = 0; i < rows; ++i) {
-    const uint32_t day_of_year = DayOfYear(dates[i]);
-    const uint32_t weekday = IsoWeekday(days[i]);
-    words[i] = day_of_year | WholeWeeks(day_of_year + 6 - weekday % 7) << 16 |
-               WholeWeeks(day_of_year + 7 - weekday) << 24;
+                        IsoWeekday(days[i]), quarter);
   }
 }
 
 IRS_FORCE_INLINE inline uint32_t WeekOfYear(uint32_t date) {
-  return WeekOfDay(DayOfYear(date));
+  return ((DayOfYear(date) - 1) * 9'363 >> 16) + 1;
 }
 
 inline void WeekWords(const uint32_t* IRS_RESTRICT days,
@@ -176,7 +147,7 @@ inline void WeekWords(const uint32_t* IRS_RESTRICT days,
                       uint32_t* IRS_RESTRICT words) {
   Words thursdays;
   for (size_t i = 0; i < rows; ++i) {
-    thursdays[i] = ThursdayOfWeek(days[i]);
+    thursdays[i] = days[i] + 4 - IsoWeekday(days[i]);
   }
   Words iso_dates;
   DateWords(thursdays.data(), rows, iso_dates.data());
@@ -190,9 +161,7 @@ enum class Word : uint8_t {
   kDate,
   kClock,
   kFraction,
-  kNano,
   kDay,
-  kYearDay,
   kWeek,
 };
 
@@ -206,12 +175,7 @@ constexpr WordSet Only(Word word) {
 }
 
 inline constexpr WordSet kTimeOfDay =
-  Only(Word::kClock) | Only(Word::kFraction) | Only(Word::kNano);
-
-struct Moments {
-  Column<int64_t> micros;
-  Column<uint32_t> nanos;
-};
+  Only(Word::kClock) | Only(Word::kFraction);
 
 struct DigitRun {
   Word word;
@@ -230,13 +194,8 @@ inline constexpr DigitRun kSecond{Word::kClock, 4, 2};
 
 class RowWords {
  public:
-  void Fill(Moments& moments, size_t count, WordSet used) {
-    const auto rows = duckdb::AlignValue<size_t, kRowStep>(count);
-    SDB_ASSERT(count != 0 && rows <= kMaxRows);
-    std::fill_n(moments.micros.begin() + count, rows - count,
-                moments.micros.front());
-    std::fill_n(moments.nanos.begin() + count, rows - count, 0);
-    const auto* const micros = moments.micros.data();
+  void Fill(const int64_t* micros, size_t rows, WordSet used) {
+    SDB_ASSERT(rows % kRowStep == 0 && rows <= kMaxRows);
     SplitDays(micros, rows, _days.data());
     if (used & ~kTimeOfDay) {
       DateWords(_days.data(), rows, Mutable(Word::kDate));
@@ -249,15 +208,8 @@ class RowWords {
     if (used & Only(Word::kFraction)) {
       FractionWords(_fractions.data(), rows, Mutable(Word::kFraction));
     }
-    if (used & Only(Word::kNano)) {
-      NanoWords(moments.nanos.data(), rows, Mutable(Word::kNano));
-    }
     if (used & Only(Word::kDay)) {
       DayWords(_days.data(), (*this)[Word::kDate], rows, Mutable(Word::kDay));
-    }
-    if (used & Only(Word::kYearDay)) {
-      YearDayWords(_days.data(), (*this)[Word::kDate], rows,
-                   Mutable(Word::kYearDay));
     }
     if (used & Only(Word::kWeek)) {
       WeekWords(_days.data(), (*this)[Word::kDate], rows, Mutable(Word::kWeek));
@@ -296,8 +248,7 @@ struct Segment {
   simd::U8x16 text{};
   const Name* names = nullptr;
   Word word = Word::kDate;
-  uint8_t shift = 0;
-  uint16_t mask = 0;
+  uint8_t part = 0;
   uint8_t size = 0;
 };
 
@@ -305,44 +256,27 @@ using WordColumns = std::array<const uint32_t*, 4>;
 
 namespace detail {
 
-template<bool kHigh, typename V>
-IRS_FORCE_INLINE V DigitsOfPairs(const V& pairs) {
-  using namespace simd;
-  const auto value = std::bit_cast<Vec<uint16_t, sizeof(V) / 2>>(
-    ZipInHalves<uint8_t, kHigh>(pairs, V{}));
-  const auto tens = value * 103 >> 10;
-  return std::bit_cast<V>((value << 8) - tens * 2'559);
-}
-
 IRS_FORCE_INLINE inline std::array<simd::U8x32, 4> DigitsOfRows(
   const uint32_t* IRS_RESTRICT low, const uint32_t* IRS_RESTRICT high) {
   using namespace simd;
   const auto a = Load<U8x32>(low);
   const auto b = Load<U8x32>(high);
+  constexpr U8x32 kZero{};
+  const auto digits = [](const U8x32& pairs) IRS_FORCE_INLINE {
+    const auto value = std::bit_cast<Vec<uint16_t, 16>>(pairs);
+    const auto tens = value * 103 >> 10;
+    return std::bit_cast<U8x32>((value << 8) - tens * 2'559);
+  };
   const auto first = ZipInHalves<uint32_t, false>(a, b);
   const auto second = ZipInHalves<uint32_t, true>(a, b);
   const std::array rows{
-    Halves(DigitsOfPairs<false>(first)),
-    Halves(DigitsOfPairs<true>(first)),
-    Halves(DigitsOfPairs<false>(second)),
-    Halves(DigitsOfPairs<true>(second)),
+    Halves(digits(ZipInHalves<uint8_t, false>(first, kZero))),
+    Halves(digits(ZipInHalves<uint8_t, true>(first, kZero))),
+    Halves(digits(ZipInHalves<uint8_t, false>(second, kZero))),
+    Halves(digits(ZipInHalves<uint8_t, true>(second, kZero))),
   };
   return {Join(rows[0][0], rows[1][0]), Join(rows[2][0], rows[3][0]),
           Join(rows[0][1], rows[1][1]), Join(rows[2][1], rows[3][1])};
-}
-
-inline constexpr simd::U8x16 kPrefixOfText{
-  0x80, 0x80, 0x80, 0x80, 0,    1,    2,    3,
-  0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
-};
-
-IRS_FORCE_INLINE inline simd::U8x16 TextOf(
-  const Segment& segment, const std::array<simd::U8x16, 2>& digits, bool wide) {
-  auto text = segment.text | simd::Lookup16(digits[0], segment.digits[0]);
-  if (wide) {
-    text |= simd::Lookup16(digits[1], segment.digits[1]);
-  }
-  return text;
 }
 
 template<bool kWide, bool kInlined>
@@ -351,7 +285,9 @@ void WriteFixedRows(const WordColumns& words, size_t rows,
                     char* IRS_RESTRICT heap,
                     duckdb::string_t* IRS_RESTRICT out) {
   using namespace simd;
-  const auto prefix = Join(kPrefixOfText, kPrefixOfText);
+  constexpr U8x16 kPrefix{0x80, 0x80, 0x80, 0x80, 0,    1,    2,    3,
+                          0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80};
+  const auto prefix = Join(kPrefix, kPrefix);
   const auto begin = reinterpret_cast<uintptr_t>(heap);
   U64x4 headers{size, begin, size, begin + size};
   const U64x4 step{0, 2 * uint64_t{size}, 0, 2 * uint64_t{size}};
@@ -408,50 +344,6 @@ inline void WriteFixedRows(const WordColumns& words, bool wide, size_t rows,
   });
 }
 
-IRS_FORCE_INLINE inline simd::U8x16 DigitsOfRow(uint32_t low, uint32_t high) {
-  return detail::DigitsOfPairs<false>(
-    std::bit_cast<simd::U8x16>(simd::U32x4{low, high, 0, 0}));
-}
-
-IRS_FORCE_INLINE inline char* WriteFixedRow(
-  const std::array<simd::U8x16, 2>& digits, bool wide,
-  std::span<const Segment> segments, uint32_t size, char* heap,
-  duckdb::string_t& out) {
-  using namespace simd;
-  const auto first = detail::TextOf(segments.front(), digits, wide);
-  if (size <= duckdb::string_t::INLINE_LENGTH) {
-    Store(&out, first);
-    return heap;
-  }
-  Store(heap, first);
-  for (size_t at = 1; at < segments.size(); ++at) {
-    Store(heap + at * kSegmentBytes,
-          detail::TextOf(segments[at], digits, wide));
-  }
-  Store(&out, std::bit_cast<U64x2>(Lookup16(first, detail::kPrefixOfText)) |
-                U64x2{size, reinterpret_cast<uintptr_t>(heap)});
-  return heap + size;
-}
-
-IRS_FORCE_INLINE inline char* WriteRow(const std::array<simd::U8x16, 2>& digits,
-                                       bool wide, const RowWords& words,
-                                       size_t row,
-                                       std::span<const Segment> segments,
-                                       char* out) {
-  for (const auto& segment : segments) {
-    if (segment.names) {
-      const auto& name =
-        segment.names[words[segment.word][row] >> segment.shift & segment.mask];
-      std::memcpy(out, &name, sizeof name);
-      out += name.size;
-      continue;
-    }
-    simd::Store(out, detail::TextOf(segment, digits, wide));
-    out += segment.size;
-  }
-  return out;
-}
-
 inline char* WriteRows(const WordColumns& digit_words, bool wide,
                        const RowWords& words, size_t rows,
                        std::span<const Segment> segments, char* heap,
@@ -467,8 +359,21 @@ inline char* WriteRows(const WordColumns& digit_words, bool wide,
   }
   for (size_t i = 0; i < rows; ++i) {
     const char* const begin = heap;
-    heap =
-      WriteRow({digits[0][i], digits[1][i]}, wide, words, i, segments, heap);
+    for (const auto& segment : segments) {
+      if (segment.names) {
+        const auto& name =
+          segment.names[WordPart(words[segment.word][i], segment.part)];
+        std::memcpy(heap, &name, sizeof name);
+        heap += name.size;
+        continue;
+      }
+      auto text = segment.text | Lookup16(digits[0][i], segment.digits[0]);
+      if (wide) {
+        text |= Lookup16(digits[1][i], segment.digits[1]);
+      }
+      Store(heap, text);
+      heap += segment.size;
+    }
     sizes[i] = static_cast<uint32_t>(heap - begin);
   }
   return heap;

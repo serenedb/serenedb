@@ -49,9 +49,6 @@ struct ShortYears {
 };
 
 struct ReadPlan {
-  bool Read(const char* text, duckdb::date_t& out) const;
-  bool Read(const char* text, duckdb::timestamp_t& out) const;
-
   ReadLayout layout;
   uint8_t first_of_1900s = 0;
   bool inlined = false;
@@ -106,14 +103,8 @@ class PlansBySize {
     return Find(size, size <= duckdb::string_t::INLINE_LENGTH);
   }
 
-  template<typename T>
-    requires requires(const ReadPlan& plan, const char* text, T& out) {
-      plan.Read(text, out);
-    }
-  bool Read(std::string_view text, T& out) const {
-    const auto* const plan = ForText(text.size());
-    return plan && plan->Read(text.data(), out);
-  }
+  bool Read(std::string_view text, duckdb::date_t& out) const;
+  bool Read(std::string_view text, duckdb::timestamp_t& out) const;
 
  private:
   const ReadPlan* Find(size_t size, bool inlined) const {

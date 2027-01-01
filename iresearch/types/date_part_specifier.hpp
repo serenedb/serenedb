@@ -53,7 +53,9 @@ enum class DatePartSpecifier : uint8_t {
   INVALID,
 
   // Type ranges
+  BEGIN_BIGINT = YEAR,
   BEGIN_DOUBLE = EPOCH,
+  BEGIN_INVALID = INVALID,
 };
 
 constexpr bool IsBigintDatepart(DatePartSpecifier part_code) {

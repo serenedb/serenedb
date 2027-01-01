@@ -168,21 +168,11 @@ AggregateFunctionSet IgnoreRepeats(AggregateFunctionSet functions) {
 }  // namespace
 
 AggregateFunctionSet BitAndFun::GetFunctions() {
-<<<<<<< HEAD
-  return BitAggregates<BitAndOperation, BitStringAndOperation>();
+  return IgnoreRepeats(BitAggregates<BitAndOperation, BitStringAndOperation>());
 }
 
 AggregateFunctionSet BitOrFun::GetFunctions() {
-  return BitAggregates<BitOrOperation, BitStringOrOperation>();
-=======
-  return IgnoreRepeats(
-    BitAggregates<ReduceAggregate<BitAnd>, BitStringAndOperation>());
-}
-
-AggregateFunctionSet BitOrFun::GetFunctions() {
-  return IgnoreRepeats(
-    BitAggregates<ReduceAggregate<BitOr>, BitStringOrOperation>());
->>>>>>> origin/main
+  return IgnoreRepeats(BitAggregates<BitOrOperation, BitStringOrOperation>());
 }
 
 AggregateFunctionSet BitXorFun::GetFunctions() {

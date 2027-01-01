@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/functional/overload.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -39,7 +38,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
-#include "server/function/scalar/date/interval_batch.hpp"
 #include "server/function/scalar/date/interval_shift.hpp"
 #include "server/function/scalar/operator/functions.hpp"
 #include "server/function/scalar/operator/interpolate.hpp"
@@ -451,44 +449,13 @@ ScalarFunction DecimalBinary(const LogicalType& type,
   return function;
 }
 
-template<typename TA, typename TB, typename OP>
-void ShiftByInterval(DataChunk& input, ExpressionState& state, Vector& result) {
-  constexpr bool INTERVAL_FIRST = std::is_same_v<TA, interval_t>;
-  using T = std::conditional_t<INTERVAL_FIRST, TB, TA>;
-  const auto& interval = input.data[!INTERVAL_FIRST];
-  if (interval.GetVectorType() != VectorType::CONSTANT_VECTOR ||
-      ConstantVector::IsNull(interval)) {
-    ScalarFunction::BinaryFunction<TA, TB, timestamp_t, OP>(input, state,
-                                                            result);
-    return;
-  }
-  const auto shift = *ConstantVector::GetData<interval_t>(interval);
-  const auto shift_row = [shift](T value) {
-    return OP::template Operation<T, interval_t, timestamp_t>(value, shift);
-  };
-  constexpr int32_t sign = std::is_same_v<OP, SubtractOperator> ? -1 : 1;
-  UnaryExecutor::Execute<T, timestamp_t>(
-    input.data[INTERVAL_FIRST], result,
-    absl::Overload{shift_row, AddIntervalBatch(shift, sign)});
-}
-
-template<typename TA, typename TB, typename TR, typename OP>
-scalar_function_t TemporalCallback() {
-  constexpr bool HAS_INTERVAL =
-    std::is_same_v<TA, interval_t> || std::is_same_v<TB, interval_t>;
-  if constexpr (HAS_INTERVAL && std::is_same_v<TR, timestamp_t>) {
-    return ShiftByInterval<TA, TB, OP>;
-  } else {
-    return ScalarFunction::BinaryFunction<TA, TB, TR, OP>;
-  }
-}
-
 template<typename TA, typename TB, typename TR, typename OP>
 ScalarFunction TemporalBinary(
   const std::vector<ArgProperties>& properties = {}) {
   ScalarFunction function(
     {PrimitiveToLogicalType<TA>(), PrimitiveToLogicalType<TB>()},
-    PrimitiveToLogicalType<TR>(), TemporalCallback<TA, TB, TR, OP>());
+    PrimitiveToLogicalType<TR>(),
+    ScalarFunction::BinaryFunction<TA, TB, TR, OP>);
   function.SetFallible();
   if (!properties.empty()) {
     function.SetArgProperties(properties);

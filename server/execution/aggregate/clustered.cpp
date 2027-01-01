@@ -324,7 +324,6 @@ void ClusteredAggr::AdvanceStates(idx_t payload_size) {
   }
 }
 
-<<<<<<< HEAD
 const sel_t* ClusteredAggr::SelectedRows(
   const UnifiedVectorFormat& format) const {
   if (!format.sel->IsSet()) {
@@ -335,29 +334,6 @@ const sel_t* ClusteredAggr::SelectedRows(
   if (consecutive && absl::c_all_of(runs(), [&](const GroupRun& run) {
         return run.begin == std::exchange(covered, covered + run.count);
       })) {
-=======
-static constexpr auto kEachRow = [] {
-  std::array<sel_t, STANDARD_VECTOR_SIZE> rows;
-  absl::c_iota(rows, sel_t(0));
-  return rows;
-}();
-
-const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-    return nullptr;
-  }
-  auto& child = DictionaryVector::Child(input);
-  if (child.GetVectorType() != VectorType::FLAT_VECTOR) {
-    return nullptr;
-  }
-  const sel_t* dict_data = DictionaryVector::SelVector(input).data();
-  if (!dict_data) {
-    return nullptr;
-  }
-  auto run_range = runs();
-  if (run_range.size() != 0 &&
-      (!run_range[0].sel || run_range[0].sel == kEachRow.data())) {
->>>>>>> origin/main
     return dict_data;
   }
   D_ASSERT(state);
@@ -429,18 +405,12 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
   }
   auto* IRS_RESTRICT const built = group_runs.get();
   for (idx_t run = 0; run < runs; run++) {
-<<<<<<< HEAD
     const idx_t begin = starts[run];
     const idx_t end = starts[run + 1];
     built[run].state = groups[run] + state_offset;
     built[run].begin = begin;
     built[run].count = end - begin;
     built[run].gid = run;
-=======
-    group_runs[run] = {groups[run] + state_offset,
-                       kEachRow.data() + starts[run], run,
-                       idx_t(starts[run + 1] - starts[run])};
->>>>>>> origin/main
   }
   clustered.consecutive = true;
   clustered.group_runs = group_runs.get();

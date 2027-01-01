@@ -261,10 +261,21 @@ struct ICUDatePart : public ICUDateFunc {
     // trailing temporal argument is read. plans written by versions that erased
     // the part list have a single argument
     D_ASSERT(args.ColumnCount() == 1 || args.ColumnCount() == 2);
-    StructDateParts::Execute(args.data.back(), result,
-                             [&](idx_t part, Vector& values) {
-                               info.functions[part](args, state, values);
-                             });
+    const auto& input = args.data.back();
+    if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+      result.SetVectorType(VectorType::CONSTANT_VECTOR);
+      ConstantVector::SetNull(result, ConstantVector::IsNull(input));
+    } else {
+      result.SetVectorType(VectorType::FLAT_VECTOR);
+      FlatVector::ValidityMutable(result).Combine(input, args.size());
+    }
+
+    auto& child_entries = StructVector::GetEntries(result);
+    for (idx_t col = 0; col < child_entries.size(); ++col) {
+      info.functions[col](args, state, child_entries[col]);
+    }
+
+    result.Verify();
   }
 
   static std::unique_ptr<FunctionData> BindStruct(

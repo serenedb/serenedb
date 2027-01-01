@@ -85,23 +85,12 @@ struct BinaryLambdaWrapper {
       return fun(left, right);
     }
   }
-
-  template<typename OP, typename FUNC, typename LEFT_TYPE, typename RIGHT_TYPE,
-           typename RESULT_TYPE>
-  static bool Batch(FUNC& fun, const LEFT_TYPE* left, const RIGHT_TYPE* right,
-                    idx_t count, RESULT_TYPE* result)
-    requires requires { fun(left, right, count, result); }
-  {
-    return fun(left, right, count, result);
-  }
 };
 
 template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
          typename OPWRAPPER, typename OP, typename FUNC, bool CAN_ADD_NULLS>
 struct BinaryScalarAdapter {
   static constexpr bool ADDS_NULLS = CAN_ADD_NULLS;
-
-  FUNC& fun;
 
   explicit BinaryScalarAdapter(FUNC& fun_p) : fun(fun_p) {}
 
@@ -112,14 +101,7 @@ struct BinaryScalarAdapter {
                                                       idx);
   }
 
-  bool Batch(const LEFT_TYPE* left, const RIGHT_TYPE* right, idx_t count,
-             RESULT_TYPE* result)
-    requires requires {
-      OPWRAPPER::template Batch<OP>(fun, left, right, count, result);
-    }
-  {
-    return OPWRAPPER::template Batch<OP>(fun, left, right, count, result);
-  }
+  FUNC& fun;
 };
 
 template<typename LEFT_TYPE, typename RIGHT_TYPE, typename OP>

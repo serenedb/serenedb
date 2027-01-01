@@ -57,11 +57,6 @@ class TimestampTzZone {
     return OffsetMicros(instant);
   }
 
-<<<<<<< HEAD
-  bool TryLocal(const timestamp_tz_t* instants, idx_t count,
-                timestamp_t* local) const {
-    return lut && lut->TryLocal(&instants->value, count, &local->value);
-=======
   bool ToLocal(std::span<int64_t> instants, int64_t* offsets) const;
   void ToInstants(std::span<int64_t> walls) const;
 
@@ -71,7 +66,6 @@ class TimestampTzZone {
   bool TryResolve(int64_t wall, int64_t& instant) const {
     return (lut && lut->TryResolve(wall, instant)) ||
            TryResolveIn(*time_zone, wall, instant);
->>>>>>> origin/main
   }
 
   bool TryDayStart(int64_t local_day, int64_t& instant) const {

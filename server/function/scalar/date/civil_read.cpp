@@ -91,10 +91,13 @@ IRS_FORCE_INLINE inline void ReadMicros(const ReadPlan& plan, size_t rows,
 }
 
 template<typename Store>
-bool ReadText(const ReadPlan& plan, const char* text, Store&& store) {
+bool ReadText(const ReadPlan* plan, const char* text, Store&& store) {
+  if (!plan) {
+    return false;
+  }
   ReadColumns<1> columns;
-  ReadTexts(plan, [&](size_t) IRS_FORCE_INLINE { return text; }, 1, columns);
-  ReadWords(plan, 1, columns);
+  ReadTexts(*plan, [&](size_t) IRS_FORCE_INLINE { return text; }, 1, columns);
+  ReadWords(*plan, 1, columns);
   if (columns.irregular[0] != 0) {
     return false;
   }
@@ -102,22 +105,19 @@ bool ReadText(const ReadPlan& plan, const char* text, Store&& store) {
   return true;
 }
 
-const duckdb::string_t* FindExample(const PlansBySize& plans,
-                                    const duckdb::UnifiedVectorFormat& input,
-                                    size_t begin, size_t rows) {
-  static constexpr size_t kProbedTexts = 16;
+const ReadPlan* FindPlan(const PlansBySize& plans,
+                         const duckdb::UnifiedVectorFormat& input, size_t begin,
+                         size_t rows) {
   const auto* const texts =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(input);
-  size_t left = plans.Empty() ? 0 : kProbedTexts;
-  for (size_t i = 0; i < rows && left != 0; ++i) {
+  for (size_t i = 0; i < rows; ++i) {
     const auto row = input.sel->get_index(begin + i);
-    if (!input.validity.RowIsValid(row)) {
-      continue;
+    const auto* const plan = input.validity.RowIsValid(row)
+                               ? plans.ForRows(texts[row].GetSize())
+                               : nullptr;
+    if (plan) {
+      return plan;
     }
-    if (plans.ForRows(texts[row].GetSize())) {
-      return texts + row;
-    }
-    --left;
   }
   return nullptr;
 }
@@ -141,9 +141,8 @@ void AllowReadingNulls(const duckdb::string_t* texts,
 }
 
 const duckdb::string_t* GatherTexts(
-  const ReadPlan& plan, const duckdb::string_t& example,
-  const duckdb::UnifiedVectorFormat& input, size_t begin, size_t rows,
-  std::array<duckdb::string_t, kMaxRows>& gathered) {
+  const ReadPlan& plan, const duckdb::UnifiedVectorFormat& input, size_t begin,
+  size_t rows, std::array<duckdb::string_t, kMaxRows>& gathered) {
   static constexpr std::array<char, 2 * kSegmentBytes> kNoText{};
   const auto* const texts =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(input);
@@ -159,41 +158,23 @@ const duckdb::string_t* GatherTexts(
     }
   }
   const duckdb::string_t no_text{kNoText.data(), size};
-  const auto fit = [&](const duckdb::string_t& text,
-                       duckdb::string_t& out) IRS_FORCE_INLINE {
-    if (plan.cuts_longer && text.GetSize() > size) {
-      const bool goes_on =
-        plan.ends_in_digit && absl::ascii_isdigit(text.GetData()[size]);
-      out = goes_on ? no_text : duckdb::string_t{text.GetData(), size};
-    } else {
-      out = *(text.GetSize() == size ? &text : &no_text);
-    }
-  };
-  duckdb::string_t filler;
-  fit(example, filler);
   for (size_t i = 0; i < rows; ++i) {
     const auto row = input.sel->get_index(begin + i);
-    fit(input.validity.RowIsValid(row) ? texts[row] : filler, gathered[i]);
+    const auto& text = input.validity.RowIsValid(row) ? texts[row] : no_text;
+    const bool cut =
+      plan.cuts_longer && text.GetSize() > size &&
+      !(plan.ends_in_digit && absl::ascii_isdigit(text.GetData()[size]));
+    gathered[i] = text.GetSize() == size ? text
+                  : cut ? duckdb::string_t{text.GetData(), size}
+                        : no_text;
   }
   if (rows % 2 != 0) {
-    gathered[rows] = filler;
+    gathered[rows] = no_text;
   }
   return gathered.data();
 }
 
 }  // namespace
-
-bool ReadPlan::Read(const char* text, duckdb::date_t& out) const {
-  return ReadText(*this, text, [&](const auto& columns) IRS_FORCE_INLINE {
-    out.days = columns.days[0];
-  });
-}
-
-bool ReadPlan::Read(const char* text, duckdb::timestamp_t& out) const {
-  return ReadText(*this, text, [&](auto& columns) IRS_FORCE_INLINE {
-    ReadMicros(*this, 1, columns, &out.value);
-  });
-}
 
 bool ReadPlanner::Add(const Place& place) {
   if (_size == _places.size()) {
@@ -319,11 +300,23 @@ void PlansBySize::Add(const ReadPlanner& planner) {
   }
 }
 
+bool PlansBySize::Read(std::string_view text, duckdb::date_t& out) const {
+  return ReadText(ForText(text.size()), text.data(),
+                  [&](const auto& columns)
+                    IRS_FORCE_INLINE { out.days = columns.days[0]; });
+}
+
+bool PlansBySize::Read(std::string_view text, duckdb::timestamp_t& out) const {
+  const auto* const plan = ForText(text.size());
+  return ReadText(plan, text.data(), [&](auto& columns) IRS_FORCE_INLINE {
+    ReadMicros(*plan, 1, columns, &out.value);
+  });
+}
+
 bool RowReader::Read(const PlansBySize& plans,
                      const duckdb::UnifiedVectorFormat& input, size_t begin,
                      size_t rows) {
-  const auto* const example = FindExample(plans, input, begin, rows);
-  _plan = example ? plans.ForRows(example->GetSize()) : nullptr;
+  _plan = FindPlan(plans, input, begin, rows);
   if (!_plan) {
     for (size_t at = 0; at < _irregular.size(); ++at) {
       const size_t first = std::min(at * kMaskRows, rows);
@@ -333,8 +326,7 @@ bool RowReader::Read(const PlansBySize& plans,
     return false;
   }
   std::array<duckdb::string_t, kMaxRows> gathered;
-  const auto* const texts =
-    GatherTexts(*_plan, *example, input, begin, rows, gathered);
+  const auto* const texts = GatherTexts(*_plan, input, begin, rows, gathered);
   if (_plan->inlined) {
     ReadInlinedRows(texts, rows + rows % 2, _plan->layout,
                     _columns.pairs.data(), _columns.irregular.data());
@@ -365,18 +357,10 @@ void RowReader::ReadDates(size_t rows) {
   }
   _any_irregular = any != 0;
   _irregular.fill(0);
-  if (!_any_irregular) {
-    return;
-  }
-  using Days = simd::Vec<int32_t, kRowStep>;
-  using Flags = simd::Vec<uint32_t, kRowStep>;
-  std::fill_n(_columns.irregular.begin() + rows, kMaxRows - rows, 0U);
-  for (size_t i = 0; i < rows; i += kRowStep) {
-    const auto irregular = simd::Load<Flags>(&_columns.irregular[i]) != 0;
-    const auto days = simd::Load<Days>(&_columns.days[i]);
-    simd::Store(&_columns.days[i], days & ~irregular);
-    _irregular[i / kMaskRows] |= uint64_t{simd::MoveMask(irregular)}
-                                 << i % kMaskRows;
+  for (size_t i = 0; _any_irregular && i < rows; ++i) {
+    const bool irregular = _columns.irregular[i] != 0;
+    _columns.days[i] = irregular ? 0 : _columns.days[i];
+    _irregular[i / kMaskRows] |= uint64_t{irregular} << i % kMaskRows;
   }
 }
 

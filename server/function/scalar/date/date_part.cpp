@@ -9,11 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <algorithm>
 #include <array>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
@@ -38,19 +36,12 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-<<<<<<< HEAD
-#include "iresearch/utils/system/cpu_features.hpp"
-#include "iresearch/vector/struct.hpp"
-#include "server/execution/expression/executor.hpp"
-#include "server/function/scalar/date/bucket_rows.hpp"
-=======
 #include "iresearch/vector/executor/scalar.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/date/civil_days.hpp"
->>>>>>> origin/main
 #include "server/function/scalar/date/civil_rows.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
 #include "server/function/scalar/date/date_part_reader.hpp"
@@ -170,8 +161,6 @@ std::unique_ptr<BaseStatistics> PropagateSimpleDatePartStatistics(
   return result.ToUnique();
 }
 
-<<<<<<< HEAD
-=======
 struct AnyDay {
   int64_t day;
 
@@ -195,7 +184,6 @@ IRS_FORCE_INLINE inline bool ToFourDigitDay(timestamp_t input, uint32_t& day) {
   return fits;
 }
 
->>>>>>> origin/main
 struct DatePart {
   static dtime_t AsTime(dtime_ns_t input) {
     return dtime_t(input.value / Interval::NANOS_PER_MICRO);
@@ -324,74 +312,6 @@ struct DatePart {
       }
     }
 
-<<<<<<< HEAD
-    template<typename TA, typename TR, typename DATA_TYPE>
-    static bool Batch(const TA* input, idx_t count, TR* result, DATA_TYPE&)
-      requires requires { OP::Batch(input, count, result); }
-    {
-      return OP::Batch(input, count, result);
-    }
-  };
-
-  template<typename OP>
-  struct LocalPartOperator {
-    const TimestampTzZone* zone;
-
-    template<typename TR>
-    bool operator()(const timestamp_tz_t* input, idx_t count, TR* result) const
-      requires requires(const timestamp_t* local) {
-        OP::Batch(local, count, result);
-      }
-    {
-      LocalRows rows;
-      const auto* const local = rows.Load(zone, input, count);
-      return local && OP::Batch(local, count, result);
-    }
-  };
-
-  template<typename OP>
-  struct DayPart {
-    template<typename TA>
-    static bool Batch(const TA* input, idx_t count, int64_t* result)
-      requires(std::is_same_v<TA, date_t> || std::is_same_v<TA, timestamp_t>)
-    {
-      static_assert(ScalarExecutor::BATCH_SIZE <= irs::civil::kMaxRows);
-      return irs::WithAvx512([&]() IRS_FORCE_INLINE {
-        irs::civil::Words parts;
-        if (!irs::civil::LoadDays(RawValues(input), count, parts.data())) {
-          return false;
-        }
-        for (idx_t row = 0; row < count; row++) {
-          parts[row] = OP::OfDay(parts[row]);
-        }
-        std::copy_n(parts.data(), count, result);
-        return true;
-      });
-    }
-
-   private:
-    static const int32_t* RawValues(const date_t* dates) {
-      return &dates->days;
-    }
-    static const int64_t* RawValues(const timestamp_t* timestamps) {
-      return &timestamps->value;
-    }
-  };
-
-  template<int64_t WITHIN, int64_t UNIT>
-  struct TimePart {
-    static bool Batch(const timestamp_t* input, idx_t count, int64_t* result) {
-      if (!irs::buckets::BucketStarts(&input->value, count, WITHIN, 0,
-                                      result)) {
-        return false;
-      }
-      for (idx_t row = 0; row < count; row++) {
-        const auto rest = static_cast<uint64_t>(input[row].value - result[row]);
-        result[row] = irs::civil::FloorDivide(rest, double{UNIT});
-      }
-      return true;
-    }
-=======
     template<typename TA>
     static bool Batch(const TA* input, idx_t count, int64_t* parts,
                       Vector& result)
@@ -426,7 +346,6 @@ struct DatePart {
         }
       }
     }
->>>>>>> origin/main
   };
 
   template<typename TA, typename TR, typename OP>
@@ -448,26 +367,14 @@ struct DatePart {
                             Vector& result) {
     const auto& info = downCast<ICUDateFunc::BindData>(
       *downCast<BoundFunctionExpression>(state.expr).BindInfo());
-    const auto* const zone = info.zone.get();
-    const auto extract = [zone](timestamp_tz_t instant) -> std::optional<TR> {
-      if (!instant.IsFinite()) {
-        return std::nullopt;
-      }
-      return OP::template Operation<ZonedTimestamp, TR>(
-        ZonedTimestamp(instant, zone));
-    };
     UnaryExecutor::Execute<timestamp_tz_t, TR>(
       input.data.back(), result,
-<<<<<<< HEAD
-      absl::Overload{extract, LocalPartOperator<OP>{zone}});
-=======
       [zone = info.zone.get()](timestamp_tz_t instant) -> std::optional<TR> {
         if (!instant.IsFinite()) {
           return std::nullopt;
         }
         return Extract<OP, TR>(ZonedTimestamp(instant, zone));
       });
->>>>>>> origin/main
   }
 
   template<typename OP>
@@ -507,16 +414,6 @@ struct DatePart {
     return (static_cast<uint32_t>(year) + YEARS - 1) / YEARS;
   }
 
-<<<<<<< HEAD
-  struct YearOperator : DayPart<YearOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return irs::civil::SplitDay(day).CalendarYear();
-    }
-
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return PeriodOfYear<1>(AstronomicalYear(input));
-=======
   struct YearOperator {
     static constexpr std::string_view kUnits = "year";
 
@@ -526,7 +423,6 @@ struct DatePart {
     }
     static int64_t Of(interval_t input) {
       return input.months / Interval::MONTHS_PER_YEAR;
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -536,16 +432,6 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct MonthOperator : DayPart<MonthOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return irs::civil::SplitDay(day).CalendarMonth();
-    }
-
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return Date::ExtractMonth(input);
-=======
   struct MonthOperator {
     static constexpr std::string_view kUnits = "month";
 
@@ -555,7 +441,6 @@ struct DatePart {
     }
     static int64_t Of(interval_t input) {
       return input.months % Interval::MONTHS_PER_YEAR;
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -577,23 +462,12 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct DayOperator : DayPart<DayOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return irs::civil::SplitDay(day).Day();
-    }
-
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return Date::ExtractDay(input);
-=======
   struct DayOperator {
     static constexpr std::string_view kUnits = "day";
 
     template<typename DAY>
     IRS_FORCE_INLINE static int64_t OfDay(DAY day) {
       return day.Day();
->>>>>>> origin/main
     }
     static int64_t Of(interval_t input) { return input.days; }
 
@@ -607,15 +481,8 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct DecadeOperator : DayPart<DecadeOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return YearOperator::OfDay(day) / 10;
-    }
-=======
   struct DecadeOperator {
     static constexpr std::string_view kUnits = "decade";
->>>>>>> origin/main
 
     // From the PG docs: "The year field divided by 10"
     template<typename YEAR>
@@ -646,15 +513,8 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct CenturyOperator : DayPart<CenturyOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return (YearOperator::OfDay(day) + 99) / 100;
-    }
-=======
   struct CenturyOperator {
     static constexpr std::string_view kUnits = "century";
->>>>>>> origin/main
 
     // From the PG docs:
     // "The first century starts at 0001-01-01 00:00:00 AD, although they did
@@ -682,15 +542,8 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct MillenniumOperator : DayPart<MillenniumOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return (YearOperator::OfDay(day) + 999) / 1000;
-    }
-=======
   struct MillenniumOperator {
     static constexpr std::string_view kUnits = "millennium";
->>>>>>> origin/main
 
     // See the century comment
     template<typename DAY>
@@ -712,16 +565,6 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct QuarterOperator : DayPart<QuarterOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return irs::civil::QuarterOf(MonthOperator::OfDay(day));
-    }
-
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return (Date::ExtractMonth(input) - 1) / Interval::MONTHS_PER_QUARTER + 1;
-=======
   struct QuarterOperator {
     static constexpr std::string_view kUnits = "quarter";
 
@@ -736,7 +579,6 @@ struct DatePart {
     }
     static int64_t Of(interval_t input) {
       return MonthOperator::Of(input) / Interval::MONTHS_PER_QUARTER + 1;
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -749,16 +591,6 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct DayOfWeekOperator : DayPart<DayOfWeekOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return irs::civil::IsoWeekday(day) % 7;
-    }
-
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return Date::ExtractISODayOfTheWeek(input) % 7;
-=======
   struct DayOfWeekOperator {
     static constexpr std::string_view kUnits = "dow";
 
@@ -772,7 +604,6 @@ struct DatePart {
     template<typename DAY>
     IRS_FORCE_INLINE static int64_t OfDay(DAY day) {
       return DayOfWeekFromISO(day.IsoWeekday());
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -782,21 +613,11 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct ISODayOfWeekOperator : DayPart<ISODayOfWeekOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return irs::civil::IsoWeekday(day);
-    }
-
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-=======
   struct ISODayOfWeekOperator {
     static constexpr std::string_view kUnits = "isodow";
 
     template<typename DAY>
     IRS_FORCE_INLINE static int64_t OfDay(DAY day) {
->>>>>>> origin/main
       // isodow (Monday = 1, Sunday = 7)
       return day.IsoWeekday();
     }
@@ -808,23 +629,12 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct DayOfYearOperator : DayPart<DayOfYearOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return irs::civil::SplitDay(day).CalendarDayOfYear();
-    }
-
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return Date::ExtractDayOfTheYear(input);
-=======
   struct DayOfYearOperator {
     static constexpr std::string_view kUnits = "doy";
 
     template<typename DAY>
     IRS_FORCE_INLINE static int64_t OfDay(DAY day) {
       return day.YearDay().day;
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -836,17 +646,6 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct WeekOperator : DayPart<WeekOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return irs::civil::WeekOfDay(
-        DayOfYearOperator::OfDay(irs::civil::ThursdayOfWeek(day)));
-    }
-
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return Date::ExtractISOWeekNumber(input);
-=======
   struct WeekOperator {
     static constexpr std::string_view kUnits = "week";
 
@@ -857,7 +656,6 @@ struct DatePart {
     template<typename DAY>
     IRS_FORCE_INLINE static int64_t OfDay(DAY day) {
       return WeekFromThursday(day.Thursday().YearDay().day);
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -869,23 +667,12 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct ISOYearOperator : DayPart<ISOYearOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      return YearOperator::OfDay(irs::civil::ThursdayOfWeek(day));
-    }
-
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return Date::FromAstronomicalYear(Date::ExtractISOYearNumber(input));
-=======
   struct ISOYearOperator {
     static constexpr std::string_view kUnits = "isoyear";
 
     template<typename DAY>
     IRS_FORCE_INLINE static int64_t OfDay(DAY day) {
       return PeriodOfYear<1>(day.Thursday().YearDay().year);
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -895,18 +682,8 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct YearWeekOperator : DayPart<YearWeekOperator> {
-    IRS_FORCE_INLINE static uint32_t OfDay(uint32_t day) {
-      const auto thursday =
-        irs::civil::SplitDay(irs::civil::ThursdayOfWeek(day));
-      return thursday.CalendarYear() * 100 +
-             irs::civil::WeekOfDay(thursday.CalendarDayOfYear());
-    }
-=======
   struct YearWeekOperator {
     static constexpr std::string_view kUnits = "yearweek";
->>>>>>> origin/main
 
     template<typename TR>
     static TR YearWeekFromParts(TR yyyy, TR ww) {
@@ -1085,12 +862,6 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct MicrosecondsOperator : TimePart<Interval::MICROS_PER_MINUTE, 1> {
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return 0;
-=======
   struct MicrosecondsOperator {
     // remove everything but the second & microsecond part
     static int64_t Of(date_t) { return 0; }
@@ -1103,7 +874,6 @@ struct DatePart {
     }
     static int64_t Of(dtime_t input) {
       return input.value % Interval::MICROS_PER_MINUTE;
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -1115,19 +885,11 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct MillisecondsOperator
-    : TimePart<Interval::MICROS_PER_MINUTE, Interval::MICROS_PER_MSEC> {
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return 0;
-=======
   struct MillisecondsOperator {
     template<typename TA>
     static int64_t Of(TA input) {
       return Extract<MicrosecondsOperator, int64_t>(input) /
              Interval::MICROS_PER_MSEC;
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -1139,19 +901,11 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct SecondsOperator
-    : TimePart<Interval::MICROS_PER_MINUTE, Interval::MICROS_PER_SEC> {
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return 0;
-=======
   struct SecondsOperator {
     template<typename TA>
     static int64_t Of(TA input) {
       return Extract<MicrosecondsOperator, int64_t>(input) /
              Interval::MICROS_PER_SEC;
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -1163,13 +917,6 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct MinutesOperator
-    : TimePart<Interval::MICROS_PER_HOUR, Interval::MICROS_PER_MINUTE> {
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return 0;
-=======
   struct MinutesOperator {
     // remove the hour part, and truncate to minutes
     static int64_t Of(date_t) { return 0; }
@@ -1185,7 +932,6 @@ struct DatePart {
     static int64_t Of(dtime_t input) {
       return (input.value % Interval::MICROS_PER_HOUR) /
              Interval::MICROS_PER_MINUTE;
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -1197,13 +943,6 @@ struct DatePart {
     }
   };
 
-<<<<<<< HEAD
-  struct HoursOperator
-    : TimePart<Interval::MICROS_PER_DAY, Interval::MICROS_PER_HOUR> {
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return 0;
-=======
   struct HoursOperator {
     static int64_t Of(date_t) { return 0; }
     static int64_t Of(timestamp_t input) {
@@ -1216,7 +955,6 @@ struct DatePart {
     }
     static int64_t Of(dtime_t input) {
       return input.value / Interval::MICROS_PER_HOUR;
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -1272,29 +1010,6 @@ struct DatePart {
   };
 
   struct EpochOperator {
-<<<<<<< HEAD
-    static double Seconds(timestamp_t input) {
-      return static_cast<double>(input.value) / Interval::MICROS_PER_SEC;
-    }
-
-    static bool Batch(const timestamp_t* input, idx_t count, double* result) {
-      bool finite = true;
-      for (idx_t row = 0; row < count; row++) {
-        finite &= input[row].IsFinite();
-      }
-      if (!finite) {
-        return false;
-      }
-      for (idx_t row = 0; row < count; row++) {
-        result[row] = Seconds(input[row]);
-      }
-      return true;
-    }
-
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return TR(Date::Epoch(input));
-=======
     static double Of(date_t input) { return double(Date::Epoch(input)); }
     static double Of(timestamp_t input) {
       D_ASSERT(input.IsFinite());
@@ -1321,7 +1036,6 @@ struct DatePart {
     }
     static double Of(dtime_tz_t input) {
       return double(input.utc_micros()) / double(Interval::MICROS_PER_SEC);
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -1333,11 +1047,6 @@ struct DatePart {
   };
 
   struct EraOperator {
-<<<<<<< HEAD
-    template<typename TA, typename TR>
-    static TR Operation(TA input) {
-      return Date::ExtractYear(input) > 0 ? 1 : 0;
-=======
     static constexpr std::string_view kUnits = "era";
 
     template<typename TR>
@@ -1348,7 +1057,6 @@ struct DatePart {
     template<typename DAY>
     IRS_FORCE_INLINE static int64_t OfDay(DAY day) {
       return EraFromYear(day.YearDay().year);
->>>>>>> origin/main
     }
 
     template<typename T>
@@ -1487,738 +1195,6 @@ struct DatePart {
         input.child_stats, LogicalType::DOUBLE);
     }
   };
-<<<<<<< HEAD
-};
-
-template<>
-int64_t DatePart::YearOperator::Operation(timestamp_t input) {
-  return YearOperator::Operation<date_t, int64_t>(Timestamp::GetDate(input));
-}
-
-template<>
-int64_t DatePart::YearOperator::Operation(interval_t input) {
-  return input.months / Interval::MONTHS_PER_YEAR;
-}
-
-template<>
-int64_t DatePart::YearOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"year\" not recognized"));
-}
-
-template<>
-int64_t DatePart::YearOperator::Operation(dtime_ns_t input) {
-  return YearOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::YearOperator::Operation(dtime_tz_t input) {
-  return YearOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::MonthOperator::Operation(timestamp_t input) {
-  return MonthOperator::Operation<date_t, int64_t>(Timestamp::GetDate(input));
-}
-
-template<>
-int64_t DatePart::MonthOperator::Operation(interval_t input) {
-  return input.months % Interval::MONTHS_PER_YEAR;
-}
-
-template<>
-int64_t DatePart::MonthOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"month\" not recognized"));
-}
-
-template<>
-int64_t DatePart::MonthOperator::Operation(dtime_ns_t input) {
-  return MonthOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::MonthOperator::Operation(dtime_tz_t input) {
-  return MonthOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::DayOperator::Operation(timestamp_t input) {
-  return DayOperator::Operation<date_t, int64_t>(Timestamp::GetDate(input));
-}
-
-template<>
-int64_t DatePart::DayOperator::Operation(interval_t input) {
-  return input.days;
-}
-
-template<>
-int64_t DatePart::DayOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"day\" not recognized"));
-}
-
-template<>
-int64_t DatePart::DayOperator::Operation(dtime_ns_t input) {
-  return DayOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::DayOperator::Operation(dtime_tz_t input) {
-  return DayOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::DecadeOperator::Operation(interval_t input) {
-  return input.months / Interval::MONTHS_PER_DECADE;
-}
-
-template<>
-int64_t DatePart::DecadeOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"decade\" not recognized"));
-}
-
-template<>
-int64_t DatePart::DecadeOperator::Operation(dtime_tz_t input) {
-  return DecadeOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::CenturyOperator::Operation(interval_t input) {
-  return input.months / Interval::MONTHS_PER_CENTURY;
-}
-
-template<>
-int64_t DatePart::CenturyOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"century\" not recognized"));
-}
-
-template<>
-int64_t DatePart::CenturyOperator::Operation(dtime_tz_t input) {
-  return CenturyOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::MillenniumOperator::Operation(interval_t input) {
-  return input.months / Interval::MONTHS_PER_MILLENIUM;
-}
-
-template<>
-int64_t DatePart::MillenniumOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"millennium\" not recognized"));
-}
-
-template<>
-int64_t DatePart::MillenniumOperator::Operation(dtime_tz_t input) {
-  return MillenniumOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::QuarterOperator::Operation(timestamp_t input) {
-  return QuarterOperator::Operation<date_t, int64_t>(Timestamp::GetDate(input));
-}
-
-template<>
-int64_t DatePart::QuarterOperator::Operation(interval_t input) {
-  return MonthOperator::Operation<interval_t, int64_t>(input) /
-           Interval::MONTHS_PER_QUARTER +
-         1;
-}
-
-template<>
-int64_t DatePart::QuarterOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"quarter\" not recognized"));
-}
-
-template<>
-int64_t DatePart::QuarterOperator::Operation(dtime_ns_t input) {
-  return QuarterOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::QuarterOperator::Operation(dtime_tz_t input) {
-  return QuarterOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::DayOfWeekOperator::Operation(timestamp_t input) {
-  return DayOfWeekOperator::Operation<date_t, int64_t>(
-    Timestamp::GetDate(input));
-}
-
-template<>
-int64_t DatePart::DayOfWeekOperator::Operation(interval_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("interval units \"dow\" not recognized"));
-}
-
-template<>
-int64_t DatePart::DayOfWeekOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"dow\" not recognized"));
-}
-
-template<>
-int64_t DatePart::DayOfWeekOperator::Operation(dtime_ns_t input) {
-  return DayOfWeekOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::DayOfWeekOperator::Operation(dtime_tz_t input) {
-  return DayOfWeekOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::ISODayOfWeekOperator::Operation(timestamp_t input) {
-  return ISODayOfWeekOperator::Operation<date_t, int64_t>(
-    Timestamp::GetDate(input));
-}
-
-template<>
-int64_t DatePart::ISODayOfWeekOperator::Operation(interval_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("interval units \"isodow\" not recognized"));
-}
-
-template<>
-int64_t DatePart::ISODayOfWeekOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"isodow\" not recognized"));
-}
-
-template<>
-int64_t DatePart::ISODayOfWeekOperator::Operation(dtime_ns_t input) {
-  return ISODayOfWeekOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::ISODayOfWeekOperator::Operation(dtime_tz_t input) {
-  return ISODayOfWeekOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::DayOfYearOperator::Operation(timestamp_t input) {
-  return DayOfYearOperator::Operation<date_t, int64_t>(
-    Timestamp::GetDate(input));
-}
-
-template<>
-int64_t DatePart::DayOfYearOperator::Operation(interval_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("interval units \"doy\" not recognized"));
-}
-
-template<>
-int64_t DatePart::DayOfYearOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"doy\" not recognized"));
-}
-
-template<>
-int64_t DatePart::DayOfYearOperator::Operation(dtime_ns_t input) {
-  return DayOfYearOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::DayOfYearOperator::Operation(dtime_tz_t input) {
-  return DayOfYearOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::WeekOperator::Operation(timestamp_t input) {
-  return WeekOperator::Operation<date_t, int64_t>(Timestamp::GetDate(input));
-}
-
-template<>
-int64_t DatePart::WeekOperator::Operation(interval_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("interval units \"week\" not recognized"));
-}
-
-template<>
-int64_t DatePart::WeekOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"week\" not recognized"));
-}
-
-template<>
-int64_t DatePart::WeekOperator::Operation(dtime_ns_t input) {
-  return WeekOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::WeekOperator::Operation(dtime_tz_t input) {
-  return WeekOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::ISOYearOperator::Operation(timestamp_t input) {
-  return ISOYearOperator::Operation<date_t, int64_t>(Timestamp::GetDate(input));
-}
-
-template<>
-int64_t DatePart::ISOYearOperator::Operation(interval_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("interval units \"isoyear\" not recognized"));
-}
-
-template<>
-int64_t DatePart::ISOYearOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"isoyear\" not recognized"));
-}
-
-template<>
-int64_t DatePart::ISOYearOperator::Operation(dtime_ns_t input) {
-  return ISOYearOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::ISOYearOperator::Operation(dtime_tz_t input) {
-  return ISOYearOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::YearWeekOperator::Operation(timestamp_t input) {
-  return YearWeekOperator::Operation<date_t, int64_t>(
-    Timestamp::GetDate(input));
-}
-
-template<>
-int64_t DatePart::YearWeekOperator::Operation(interval_t input) {
-  const auto yyyy = YearOperator::Operation<interval_t, int64_t>(input);
-  const auto ww = WeekOperator::Operation<interval_t, int64_t>(input);
-  return YearWeekOperator::YearWeekFromParts<int64_t>(yyyy, ww);
-}
-
-template<>
-int64_t DatePart::YearWeekOperator::Operation(dtime_t input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("\"time\" units \"yearweek\" not recognized"));
-}
-
-template<>
-int64_t DatePart::YearWeekOperator::Operation(dtime_ns_t input) {
-  return YearWeekOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::YearWeekOperator::Operation(dtime_tz_t input) {
-  return YearWeekOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-bool DatePart::EpochNanosecondsOperator::TryOperation(timestamp_t input,
-                                                      int64_t& result) {
-  D_ASSERT(input.IsFinite());
-  return Timestamp::TryGetEpochNanoSeconds(input, result);
-}
-
-template<>
-bool DatePart::EpochNanosecondsOperator::TryOperation(date_t input,
-                                                      int64_t& result) {
-  D_ASSERT(input.IsFinite());
-  return TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
-    input.days, Interval::MICROS_PER_DAY * 1000, result);
-}
-
-template<>
-int64_t DatePart::EpochNanosecondsOperator::Operation(timestamp_t input) {
-  int64_t result;
-  if (!TryOperation<timestamp_t, int64_t>(input, result)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-      ERR_MSG("Could not convert Timestamp(US) to Timestamp(NS)"));
-  }
-  return result;
-}
-
-template<>
-int64_t DatePart::EpochNanosecondsOperator::Operation(date_t input) {
-  int64_t result;
-  if (!TryOperation<date_t, int64_t>(input, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Could not convert DATE (", Date::ToString(input),
-                            ") to nanoseconds"));
-  }
-  return result;
-}
-
-template<>
-int64_t DatePart::EpochNanosecondsOperator::Operation(interval_t input) {
-  return Interval::GetNanoseconds(input);
-}
-
-template<>
-int64_t DatePart::EpochNanosecondsOperator::Operation(dtime_t input) {
-  return input.value * Interval::NANOS_PER_MICRO;
-}
-
-template<>
-int64_t DatePart::EpochNanosecondsOperator::Operation(dtime_ns_t input) {
-  return input.value;
-}
-
-template<>
-int64_t DatePart::EpochNanosecondsOperator::Operation(dtime_tz_t input) {
-  return DatePart::EpochNanosecondsOperator::Operation<dtime_t, int64_t>(
-    dtime_t(input.utc_micros()));
-}
-
-template<>
-bool DatePart::EpochMicrosecondsOperator::TryOperation(date_t input,
-                                                       int64_t& result) {
-  return TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
-    input.days, Interval::MICROS_PER_DAY, result);
-}
-
-template<>
-int64_t DatePart::EpochMicrosecondsOperator::Operation(date_t input) {
-  int64_t result;
-  if (!TryOperation<date_t, int64_t>(input, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Could not convert DATE (", Date::ToString(input),
-                            ") to microseconds"));
-  }
-  return result;
-}
-
-template<>
-int64_t DatePart::EpochMicrosecondsOperator::Operation(interval_t input) {
-  return Interval::GetMicro(input);
-}
-
-template<>
-int64_t DatePart::EpochMillisOperator::Operation(timestamp_t input) {
-  D_ASSERT(input.IsFinite());
-  return CoarsenTimestamp::Round<timestamp_t, timestamp_ms_t>(input).value;
-}
-
-template<>
-int64_t DatePart::EpochMicrosecondsOperator::Operation(dtime_t input) {
-  return input.value;
-}
-
-template<>
-int64_t DatePart::EpochMicrosecondsOperator::Operation(dtime_ns_t input) {
-  return DatePart::EpochMicrosecondsOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::EpochMicrosecondsOperator::Operation(dtime_tz_t input) {
-  return input.utc_micros();
-}
-
-template<>
-int64_t DatePart::EpochMillisOperator::Operation(date_t input) {
-  return Date::EpochMilliseconds(input);
-}
-
-template<>
-int64_t DatePart::EpochMillisOperator::Operation(interval_t input) {
-  return Interval::GetMilli(input);
-}
-
-template<>
-int64_t DatePart::EpochMillisOperator::Operation(dtime_t input) {
-  return input.value / Interval::MICROS_PER_MSEC;
-}
-
-template<>
-int64_t DatePart::EpochMillisOperator::Operation(dtime_tz_t input) {
-  return DatePart::EpochMillisOperator::Operation<dtime_t, int64_t>(
-    dtime_t(input.utc_micros()));
-}
-
-template<>
-int64_t DatePart::NanosecondsOperator::Operation(timestamp_ns_t input) {
-  if (!input.IsFinite()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Can't get nanoseconds of infinite TIMESTAMP"));
-  }
-  date_t date;
-  dtime_t time;
-  int32_t nanos;
-  Timestamp::Convert(input, date, time, nanos);
-  // remove everything but the second & nanosecond part
-  return (time.value % Interval::MICROS_PER_MINUTE) *
-           Interval::NANOS_PER_MICRO +
-         nanos;
-}
-
-template<>
-int64_t DatePart::NanosecondsOperator::Operation(dtime_ns_t input) {
-  return input.value % Interval::NANOS_PER_MINUTE;
-}
-
-template<int64_t UNIT>
-inline int64_t FloorRemainder(int64_t value) {
-  const auto remainder = value % UNIT;
-  return remainder < 0 ? remainder + UNIT : remainder;
-}
-
-template<>
-int64_t DatePart::MicrosecondsOperator::Operation(timestamp_t input) {
-  D_ASSERT(input.IsFinite());
-  return FloorRemainder<Interval::MICROS_PER_MINUTE>(input.value);
-}
-
-template<>
-int64_t DatePart::MicrosecondsOperator::Operation(interval_t input) {
-  // remove everything but the second & microsecond part
-  return input.micros % Interval::MICROS_PER_MINUTE;
-}
-
-template<>
-int64_t DatePart::MicrosecondsOperator::Operation(dtime_t input) {
-  // remove everything but the second & microsecond part
-  return input.value % Interval::MICROS_PER_MINUTE;
-}
-
-template<>
-int64_t DatePart::MicrosecondsOperator::Operation(dtime_ns_t input) {
-  return DatePart::MicrosecondsOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::MicrosecondsOperator::Operation(dtime_tz_t input) {
-  return DatePart::MicrosecondsOperator::Operation<dtime_t, int64_t>(
-    input.time());
-}
-
-template<>
-int64_t DatePart::MillisecondsOperator::Operation(timestamp_t input) {
-  D_ASSERT(input.IsFinite());
-  return MicrosecondsOperator::Operation<timestamp_t, int64_t>(input) /
-         Interval::MICROS_PER_MSEC;
-}
-
-template<>
-int64_t DatePart::MillisecondsOperator::Operation(interval_t input) {
-  return MicrosecondsOperator::Operation<interval_t, int64_t>(input) /
-         Interval::MICROS_PER_MSEC;
-}
-
-template<>
-int64_t DatePart::MillisecondsOperator::Operation(dtime_t input) {
-  return MicrosecondsOperator::Operation<dtime_t, int64_t>(input) /
-         Interval::MICROS_PER_MSEC;
-}
-
-template<>
-int64_t DatePart::MillisecondsOperator::Operation(dtime_ns_t input) {
-  return MillisecondsOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::MillisecondsOperator::Operation(dtime_tz_t input) {
-  return DatePart::MillisecondsOperator::Operation<dtime_t, int64_t>(
-    input.time());
-}
-
-template<>
-int64_t DatePart::SecondsOperator::Operation(timestamp_t input) {
-  D_ASSERT(input.IsFinite());
-  return MicrosecondsOperator::Operation<timestamp_t, int64_t>(input) /
-         Interval::MICROS_PER_SEC;
-}
-
-template<>
-int64_t DatePart::SecondsOperator::Operation(interval_t input) {
-  return MicrosecondsOperator::Operation<interval_t, int64_t>(input) /
-         Interval::MICROS_PER_SEC;
-}
-
-template<>
-int64_t DatePart::SecondsOperator::Operation(dtime_t input) {
-  return MicrosecondsOperator::Operation<dtime_t, int64_t>(input) /
-         Interval::MICROS_PER_SEC;
-}
-
-template<>
-int64_t DatePart::SecondsOperator::Operation(dtime_ns_t input) {
-  return SecondsOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::SecondsOperator::Operation(dtime_tz_t input) {
-  return DatePart::SecondsOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::MinutesOperator::Operation(timestamp_t input) {
-  D_ASSERT(input.IsFinite());
-  return FloorRemainder<Interval::MICROS_PER_HOUR>(input.value) /
-         Interval::MICROS_PER_MINUTE;
-}
-
-template<>
-int64_t DatePart::MinutesOperator::Operation(interval_t input) {
-  // remove the hour part, and truncate to minutes
-  return (input.micros % Interval::MICROS_PER_HOUR) /
-         Interval::MICROS_PER_MINUTE;
-}
-
-template<>
-int64_t DatePart::MinutesOperator::Operation(dtime_t input) {
-  // remove the hour part, and truncate to minutes
-  return (input.value % Interval::MICROS_PER_HOUR) /
-         Interval::MICROS_PER_MINUTE;
-}
-
-template<>
-int64_t DatePart::MinutesOperator::Operation(dtime_ns_t input) {
-  return MinutesOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::MinutesOperator::Operation(dtime_tz_t input) {
-  return DatePart::MinutesOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::HoursOperator::Operation(timestamp_t input) {
-  D_ASSERT(input.IsFinite());
-  return FloorRemainder<Interval::MICROS_PER_DAY>(input.value) /
-         Interval::MICROS_PER_HOUR;
-}
-
-template<>
-int64_t DatePart::HoursOperator::Operation(interval_t input) {
-  return input.micros / Interval::MICROS_PER_HOUR;
-}
-
-template<>
-int64_t DatePart::HoursOperator::Operation(dtime_t input) {
-  return input.value / Interval::MICROS_PER_HOUR;
-}
-
-template<>
-int64_t DatePart::HoursOperator::Operation(dtime_ns_t input) {
-  return HoursOperator::Operation<dtime_t, int64_t>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-int64_t DatePart::HoursOperator::Operation(dtime_tz_t input) {
-  return DatePart::HoursOperator::Operation<dtime_t, int64_t>(input.time());
-}
-
-template<>
-int64_t DatePart::DayParentOperator::Operation(date_t input) {
-  return input.days;
-}
-
-template<>
-int64_t DatePart::DayParentOperator::Operation(timestamp_t input) {
-  return Timestamp::GetDate(input).days;
-}
-
-// a time-of-day value always lies within a single day
-template<>
-int64_t DatePart::DayParentOperator::Operation(dtime_t input) {
-  return 0;
-}
-
-template<>
-int64_t DatePart::DayParentOperator::Operation(dtime_ns_t input) {
-  return 0;
-}
-
-// TIME_TZ parts are not monotone under its UTC-based ordering, so only
-// identical values share a parent
-template<>
-int64_t DatePart::DayParentOperator::Operation(dtime_tz_t input) {
-  return NumericCast<int64_t>(input.bits);
-}
-
-template<>
-int64_t DatePart::DayHourParentOperator::Operation(dtime_tz_t input) {
-  return NumericCast<int64_t>(input.bits);
-}
-
-template<>
-int64_t DatePart::DayHourMinuteParentOperator::Operation(dtime_tz_t input) {
-  return NumericCast<int64_t>(input.bits);
-}
-
-template<>
-int64_t DatePart::DayHourMinuteParentOperator::Operation(timestamp_ns_t input) {
-  date_t date;
-  dtime_t time;
-  int32_t nanos;
-  Timestamp::Convert(input, date, time, nanos);
-  return int64_t(date.days) * 24 * 60 +
-         time.value / Interval::MICROS_PER_MINUTE;
-}
-
-template<>
-double DatePart::EpochOperator::Operation(timestamp_t input) {
-  D_ASSERT(input.IsFinite());
-  return Seconds(input);
-}
-
-template<>
-double DatePart::EpochOperator::Operation(interval_t input) {
-  int64_t interval_years = input.months / Interval::MONTHS_PER_YEAR;
-  int64_t interval_days;
-  interval_days = Interval::DAYS_PER_YEAR * interval_years;
-  interval_days +=
-    Interval::DAYS_PER_MONTH * (input.months % Interval::MONTHS_PER_YEAR);
-  interval_days += input.days;
-  int64_t interval_epoch;
-  interval_epoch = interval_days * Interval::SECS_PER_DAY;
-  // we add 0.25 days per year to sort of account for leap days
-  interval_epoch += interval_years * (Interval::SECS_PER_DAY / 4);
-  return double(interval_epoch) +
-         double(input.micros) / double(Interval::MICROS_PER_SEC);
-}
-
-// TODO: We can't propagate interval statistics because we can't easily compare
-// interval_t for order.
-template<>
-std::unique_ptr<BaseStatistics>
-DatePart::EpochOperator::PropagateStatistics<interval_t>(
-  ClientContext& context, FunctionStatisticsInput& input) {
-  return nullptr;
-}
-
-template<>
-double DatePart::EpochOperator::Operation(dtime_t input) {
-  return double(input.value) / double(Interval::MICROS_PER_SEC);
-}
-
-template<>
-double DatePart::EpochOperator::Operation(dtime_ns_t input) {
-  return EpochOperator::Operation<dtime_t, double>(
-    AsTime::Operation<dtime_ns_t, dtime_t>(input));
-}
-
-template<>
-double DatePart::EpochOperator::Operation(dtime_tz_t input) {
-  return double(input.utc_micros()) / double(Interval::MICROS_PER_SEC);
-}
-
-=======
 
   struct StructOperator {
     using part_codes_t = std::vector<DatePartSpecifier>;
@@ -2544,7 +1520,6 @@ double DatePart::EpochOperator::Operation(dtime_tz_t input) {
   };
 };
 
->>>>>>> origin/main
 template<>
 std::unique_ptr<BaseStatistics>
 DatePart::EpochOperator::PropagateStatistics<dtime_t>(
@@ -2619,83 +1594,6 @@ DatePart::PropagateZonedStatistics<DatePart::TimezoneMinuteOperator>(
     input.child_stats);
 }
 
-<<<<<<< HEAD
-template<typename T>
-int64_t ExtractElement(DatePartSpecifier type, T element) {
-  switch (type) {
-    case DatePartSpecifier::YEAR:
-      return DatePart::YearOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::MONTH:
-      return DatePart::MonthOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::DAY:
-      return DatePart::DayOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::DECADE:
-      return DatePart::DecadeOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::CENTURY:
-      return DatePart::CenturyOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::MILLENNIUM:
-      return DatePart::MillenniumOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::QUARTER:
-      return DatePart::QuarterOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::DOW:
-      return DatePart::DayOfWeekOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::ISODOW:
-      return DatePart::ISODayOfWeekOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::DOY:
-      return DatePart::DayOfYearOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::WEEK:
-      return DatePart::WeekOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::ISOYEAR:
-      return DatePart::ISOYearOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::YEARWEEK:
-      return DatePart::YearWeekOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::MICROSECONDS:
-      return DatePart::MicrosecondsOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::MILLISECONDS:
-      return DatePart::MillisecondsOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::SECOND:
-      return DatePart::SecondsOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::MINUTE:
-      return DatePart::MinutesOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::HOUR:
-      return DatePart::HoursOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::ERA:
-      return DatePart::EraOperator::template Operation<T, int64_t>(element);
-    case DatePartSpecifier::TIMEZONE:
-      return DatePart::TimezoneOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::TIMEZONE_HOUR:
-      return DatePart::TimezoneHourOperator::template Operation<T, int64_t>(
-        element);
-    case DatePartSpecifier::TIMEZONE_MINUTE:
-      return DatePart::TimezoneMinuteOperator::template Operation<T, int64_t>(
-        element);
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Specifier type not implemented for DATEPART"));
-  }
-}
-
-template<typename T>
-double ExtractDoubleElement(DatePartSpecifier type, T element) {
-  switch (type) {
-    case DatePartSpecifier::EPOCH:
-      return DatePart::EpochOperator::template Operation<T, double>(element);
-    case DatePartSpecifier::JULIAN_DAY:
-      return DatePart::JulianDayOperator::template Operation<T, double>(
-        element);
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Specifier type not implemented for DATEPART"));
-  }
-=======
 using DatePartOperators = irs::TypeAxis<
   irs::TypeEntry<DatePartSpecifier::YEAR, DatePart::YearOperator>,
   irs::TypeEntry<DatePartSpecifier::MONTH, DatePart::MonthOperator>,
@@ -2739,7 +1637,6 @@ IRS_FORCE_INLINE inline auto ResolvePart(DatePartSpecifier part, FUNC&& func) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Specifier type not implemented for DATEPART"));
   });
->>>>>>> origin/main
 }
 
 template<typename T>
@@ -2862,67 +1759,6 @@ std::unique_ptr<FunctionData> BindIntervalPart(BindScalarFunctionInput& input) {
   return nullptr;
 }
 
-<<<<<<< HEAD
-template<typename OP>
-ScalarFunctionSet GetDatePartFunction() {
-  ScalarFunctionSet operator_set;
-  ScalarFunction date_fun({}, LogicalType::BIGINT,
-                          DatePart::UnaryFunction<date_t, int64_t, OP>, nullptr,
-                          OP::template PropagateStatistics<date_t>);
-  date_fun.GetSignature().AddParameter("ts", LogicalType::DATE);
-  operator_set.AddFunction(date_fun);
-  ScalarFunction ts_fun({}, LogicalType::BIGINT,
-                        DatePart::UnaryFunction<timestamp_t, int64_t, OP>,
-                        nullptr, OP::template PropagateStatistics<timestamp_t>);
-  ts_fun.GetSignature().AddParameter("ts", LogicalType::TIMESTAMP);
-  operator_set.AddFunction(ts_fun);
-  ScalarFunction interval_fun(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::UnaryFunction<interval_t, int64_t, OP>,
-    BindIntervalPart<OP>);
-  interval_fun.GetSignature().AddParameter("ts", LogicalType::INTERVAL);
-  interval_fun.SetFallible();
-  operator_set.AddFunction(interval_fun);
-  return operator_set;
-}
-
-ScalarFunctionSet GetGenericTimePartFunction(
-  const LogicalType& result_type, scalar_function_t date_func,
-  scalar_function_t ts_func, scalar_function_t interval_func,
-  scalar_function_t time_func, scalar_function_t time_ns_func,
-  scalar_function_t timetz_func, function_statistics_t date_stats,
-  function_statistics_t ts_stats, function_statistics_t time_stats,
-  function_statistics_t time_ns_stats, function_statistics_t timetz_stats,
-  const Identifier& param_name = "ts") {
-  ScalarFunctionSet operator_set;
-  ScalarFunction date_fun({}, result_type, std::move(date_func), nullptr,
-                          date_stats);
-  date_fun.GetSignature().AddParameter(param_name, LogicalType::DATE);
-  operator_set.AddFunction(date_fun);
-  ScalarFunction ts_fun({}, result_type, std::move(ts_func), nullptr, ts_stats);
-  ts_fun.GetSignature().AddParameter(param_name, LogicalType::TIMESTAMP);
-  operator_set.AddFunction(ts_fun);
-  ScalarFunction interval_fun({}, result_type, std::move(interval_func));
-  interval_fun.GetSignature().AddParameter(param_name, LogicalType::INTERVAL);
-  operator_set.AddFunction(interval_fun);
-  ScalarFunction time_fun({}, result_type, std::move(time_func), nullptr,
-                          time_stats);
-  time_fun.GetSignature().AddParameter(param_name, LogicalType::TIME);
-  operator_set.AddFunction(time_fun);
-  ScalarFunction time_ns_fun({}, result_type, std::move(time_ns_func), nullptr,
-                             time_ns_stats);
-  time_ns_fun.GetSignature().AddParameter(param_name, LogicalType::TIME_NS);
-  operator_set.AddFunction(time_ns_fun);
-  ScalarFunction timetz_fun({}, result_type, std::move(timetz_func), nullptr,
-                            timetz_stats);
-  timetz_fun.GetSignature().AddParameter(param_name, LogicalType::TIME_TZ);
-  operator_set.AddFunction(timetz_fun);
-  return operator_set;
-}
-
-template<typename OP, typename TR = int64_t>
-ScalarFunctionSet GetTimePartFunction(
-=======
 using DayTypes =
   irs::TypeAxis<LogicalTypeEntry<LogicalTypeId::DATE, date_t>,
                 LogicalTypeEntry<LogicalTypeId::TIMESTAMP, timestamp_t>>;
@@ -2955,7 +1791,6 @@ void AddPartFunction(ScalarFunctionSet& functions,
 
 template<typename TYPES, typename OP, typename TR = int64_t>
 ScalarFunctionSet GetPartFunctions(
->>>>>>> origin/main
   const LogicalType& result_type = LogicalType::BIGINT,
   std::string_view parameter = "ts") {
   ScalarFunctionSet functions;
@@ -2999,13 +1834,6 @@ struct DayNameOperator {
   }
 };
 
-struct NoZoneOperator {
-  template<typename TA, typename TR>
-  static TR Operation(TA) {
-    return 0;
-  }
-};
-
 struct StructDatePart {
   using part_codes_t = std::vector<DatePartSpecifier>;
 
@@ -3026,26 +1854,100 @@ struct StructDatePart {
                                       std::move(part_codes));
   }
 
-  static scalar_function_t PartCallback(DatePartSpecifier part,
-                                        LogicalTypeId type) {
-    const bool is_zone = part == DatePartSpecifier::TIMEZONE ||
-                         part == DatePartSpecifier::TIMEZONE_HOUR ||
-                         part == DatePartSpecifier::TIMEZONE_MINUTE;
-    if (is_zone && type == LogicalTypeId::DATE) {
-      return DatePart::UnaryFunction<date_t, int64_t, NoZoneOperator>;
-    }
-    return DatePartUnaryCallback(part, type);
-  }
-
+  template<typename INPUT_TYPE>
   static void Function(DataChunk& args, ExpressionState& state,
                        Vector& result) {
-    const auto& info = downCast<BindData>(
-      *downCast<BoundFunctionExpression>(state.expr).BindInfo());
-    const auto& input = args.data.back();
-    const auto type = input.GetType().id();
-    StructDateParts::Execute(input, result, [&](idx_t part, Vector& values) {
-      PartCallback(info.part_codes[part], type)(args, state, values);
-    });
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
+    // the part list is folded into the bind data during the bind - only the
+    // trailing temporal argument is read. plans written by versions that erased
+    // the part list have a single argument
+    D_ASSERT(args.ColumnCount() == 1 || args.ColumnCount() == 2);
+    const auto count = args.size();
+    const Vector& input = args.data[args.ColumnCount() - 1];
+
+    // Type counts
+    constexpr auto kBigintCount = size_t(DatePartSpecifier::BEGIN_DOUBLE) -
+                                  size_t(DatePartSpecifier::BEGIN_BIGINT);
+    constexpr auto kDoubleCount = size_t(DatePartSpecifier::BEGIN_INVALID) -
+                                  size_t(DatePartSpecifier::BEGIN_DOUBLE);
+    std::array<int64_t*, kBigintCount> bigint_values{};
+    std::array<double*, kDoubleCount> double_values{};
+    const auto part_mask = DatePart::StructOperator::GetMask(info.part_codes);
+
+    auto& child_entries = StructVector::GetEntries(result);
+
+    // The first computer of a part "owns" it
+    // and other requesters just reference the owner
+    std::array<size_t, size_t(DatePartSpecifier::JULIAN_DAY) + 1> owners;
+    owners.fill(child_entries.size());
+    for (size_t col = 0; col < child_entries.size(); ++col) {
+      const auto part_index = size_t(info.part_codes[col]);
+      if (owners[part_index] == child_entries.size()) {
+        owners[part_index] = col;
+      }
+    }
+
+    auto entries = input.Values<INPUT_TYPE>();
+
+    // Start with a valid flat vector
+    result.SetVectorType(VectorType::FLAT_VECTOR);
+    auto& res_valid = FlatVector::ValidityMutable(result);
+    if (res_valid.GetData()) {
+      res_valid.SetAllValid(count);
+    }
+
+    // Start with valid children
+    for (size_t col = 0; col < child_entries.size(); ++col) {
+      auto& child_entry = child_entries[col];
+      child_entry.SetVectorType(VectorType::FLAT_VECTOR);
+      auto& child_validity = FlatVector::ValidityMutable(child_entry);
+      if (child_validity.GetData()) {
+        child_validity.SetAllValid(count);
+      }
+
+      // Pre-multiplex
+      const auto part_index = size_t(info.part_codes[col]);
+      if (owners[part_index] == col) {
+        if (IsBigintDatepart(info.part_codes[col])) {
+          bigint_values[part_index - size_t(DatePartSpecifier::BEGIN_BIGINT)] =
+            FlatVector::GetDataMutable<int64_t>(child_entry);
+        } else {
+          double_values[part_index - size_t(DatePartSpecifier::BEGIN_DOUBLE)] =
+            FlatVector::GetDataMutable<double>(child_entry);
+        }
+      }
+    }
+
+    for (idx_t i = 0; i < count; ++i) {
+      auto entry = entries[i];
+      if (entry.IsValid()) {
+        if (Value::IsFinite(entry.GetValue())) {
+          DatePart::StructOperator::Operation(bigint_values, double_values,
+                                              entry.GetValue(), i, part_mask);
+        } else {
+          for (auto& child_entry : child_entries) {
+            FlatVector::ValidityMutable(child_entry).SetInvalid(i);
+          }
+        }
+      } else {
+        res_valid.SetInvalid(i);
+        for (auto& child_entry : child_entries) {
+          FlatVector::ValidityMutable(child_entry).SetInvalid(i);
+        }
+      }
+    }
+
+    // Reference any duplicate parts
+    for (size_t col = 0; col < child_entries.size(); ++col) {
+      const auto part_index = size_t(info.part_codes[col]);
+      const auto owner = owners[part_index];
+      if (owner != col) {
+        child_entries[col].Reference(child_entries[owner]);
+      }
+    }
+
+    result.Verify();
   }
 
   static void SerializeFunction(Serializer& serializer,
@@ -3065,22 +1967,20 @@ struct StructDatePart {
     return std::make_unique<BindData>(std::move(stype), std::move(part_codes));
   }
 
-  static ScalarFunction GetFunction(LogicalTypeId type) {
+  template<typename INPUT_TYPE>
+  static ScalarFunction GetFunction(const LogicalType& temporal_type) {
     auto part_type = LogicalType::LIST(LogicalType::VARCHAR);
     auto result_type = LogicalType::STRUCT({});
-    ScalarFunction result({}, result_type, Function, Bind);
+    ScalarFunction result({}, result_type, Function<INPUT_TYPE>, Bind);
     result.GetSignature()
       .AddParameter("part_list", part_type)
-      .AddParameter("ts", LogicalType(type));
+      .AddParameter("ts", temporal_type);
     result.SetSerializeCallback(SerializeFunction);
     result.SetDeserializeCallback(DeserializeFunction);
     return result;
   }
 };
-<<<<<<< HEAD
-=======
 
->>>>>>> origin/main
 void SetNonDecreasingExceptInterval(ScalarFunctionSet& functions) {
   functions.ApplyToFunctions([](ScalarFunction& function) {
     // Interval components need not preserve the normalized interval ordering.
@@ -3092,23 +1992,6 @@ void SetNonDecreasingExceptInterval(ScalarFunctionSet& functions) {
 }
 
 }  // namespace
-
-void StructDateParts::Execute(
-  const Vector& input, Vector& result,
-  absl::FunctionRef<void(idx_t part, Vector& values)> execute_part) {
-  if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    result.SetVectorType(VectorType::CONSTANT_VECTOR);
-    ConstantVector::SetNull(result, ConstantVector::IsNull(input));
-  } else {
-    result.SetVectorType(VectorType::FLAT_VECTOR);
-    FlatVector::ValidityMutable(result).Combine(input, input.size());
-  }
-  auto& parts = StructVector::GetEntries(result);
-  for (idx_t part = 0; part < parts.size(); part++) {
-    execute_part(part, parts[part]);
-  }
-  result.Verify();
-}
 
 scalar_function_t ZonedDatePart::Function(DatePartSpecifier part) {
   return FindPartCallbacks(part, LogicalTypeId::TIMESTAMP_TZ).function;
@@ -3186,29 +2069,17 @@ std::vector<DatePartSpecifier> BindDatePartStruct(
 }
 
 ScalarFunctionSet YearFun::GetFunctions() {
-<<<<<<< HEAD
-  auto set = GetDatePartFunction<DatePart::YearOperator>();
-=======
   auto set = GetPartFunctions<DatePartTypes, DatePart::YearOperator>();
->>>>>>> origin/main
   SetNonDecreasingExceptInterval(set);
   return set;
 }
 
 ScalarFunctionSet MonthFun::GetFunctions() {
-<<<<<<< HEAD
-  return GetDatePartFunction<DatePart::MonthOperator>();
-}
-
-ScalarFunctionSet DayFun::GetFunctions() {
-  return GetDatePartFunction<DatePart::DayOperator>();
-=======
   return GetPartFunctions<DatePartTypes, DatePart::MonthOperator>();
 }
 
 ScalarFunctionSet DayFun::GetFunctions() {
   return GetPartFunctions<DatePartTypes, DatePart::DayOperator>();
->>>>>>> origin/main
 }
 
 ScalarFunctionSet DecadeFun::GetFunctions() {
@@ -3467,17 +2338,9 @@ ScalarFunctionSet DatePartFun::GetFunctions() {
   });
 
   // struct variants
-<<<<<<< HEAD
-  for (const auto type : {LogicalTypeId::DATE, LogicalTypeId::TIMESTAMP,
-                          LogicalTypeId::TIME, LogicalTypeId::TIME_NS,
-                          LogicalTypeId::INTERVAL, LogicalTypeId::TIME_TZ}) {
-    date_part.AddFunction(StructDatePart::GetFunction(type));
-  }
-=======
   TYPES::ForEach([&]<typename T, LogicalTypeId TYPE> {
     date_part.AddFunction(StructDatePart::GetFunction<T>(TYPE));
   });
->>>>>>> origin/main
 
   date_part.SetFallible();
 

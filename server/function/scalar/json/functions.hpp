@@ -114,6 +114,7 @@ class JSONFunctions {
   static TableFunction GetJSONTableFunction(
     Identifier name, std::shared_ptr<JSONScanInfo> function_info);
   static CopyFunction GetJSONCopyFunction();
+  static ScalarFunction GetJSONCopyToJSONFunction();
   static CopyFunction GetGeoJSONCopyFunction();
   static LogicalType GetJSONCopyPayloadType(const LogicalType& type);
   static std::unique_ptr<FunctionData> BindJSONCopyFormats(

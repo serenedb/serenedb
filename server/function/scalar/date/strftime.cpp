@@ -22,10 +22,7 @@
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
-<<<<<<< HEAD
-=======
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
->>>>>>> origin/main
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 #include "server/function/scalar/timestamptz/strptime.hpp"
@@ -35,8 +32,6 @@
 namespace duckdb {
 namespace {
 
-<<<<<<< HEAD
-=======
 struct StrfTimeBindData : public FunctionData {
   explicit StrfTimeBindData(StrfTimeFormat format_p, bool is_null)
     : format(std::move(format_p)), is_null(is_null) {}
@@ -108,7 +103,6 @@ void AddStrfTimeOrders(ScalarFunctionSet& set, const LogicalType& type) {
   set.AddFunction(std::move(format_data));
 }
 
->>>>>>> origin/main
 struct StrpTimeBindData : public FunctionData {
   explicit StrpTimeBindData(std::vector<StrpTimeFormat> formats_p)
     : formats(std::move(formats_p)) {}
@@ -283,8 +277,6 @@ void AddStrpTimeFormats(ScalarFunctionSet& set,
 
 }  // namespace
 
-<<<<<<< HEAD
-=======
 ScalarFunctionSet StrfTimeFun::GetFunctions() {
   ScalarFunctionSet strftime("strftime");
   AddStrfTimeOrders<date_t>(strftime, LogicalType::DATE);
@@ -299,7 +291,6 @@ ScalarFunctionSet StrfTimeFun::GetFunctions() {
   return strftime;
 }
 
->>>>>>> origin/main
 ScalarFunctionSet StrpTimeFun::GetFunctions() {
   ScalarFunctionSet strptime("strptime");
   AddStrpTimeFormats(strptime, StrpTimeFunction::Parse<timestamp_t>,

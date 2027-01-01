@@ -20,11 +20,21 @@
 
 #include <gtest/gtest.h>
 
+#include "iresearch/types/date.hpp"
 #include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 
 namespace sdb {
 namespace {
+
+using duckdb::Date;
+
+TEST(StrfTimeFormatTest, FormatsTimestampFieldsWithoutSeparators) {
+  const auto stamp = duckdb::Timestamp::FromDatetime(Date::FromDate(1992, 1, 1),
+                                                     duckdb::dtime_t{0});
+  EXPECT_EQ(duckdb::StrfTimeFormat::Format(stamp, "%Y%m%d"), "19920101");
+}
 
 TEST(StrpTimeFormatTest, TimeFormatRequiresSeconds) {
   duckdb::StrpTimeFormat format;

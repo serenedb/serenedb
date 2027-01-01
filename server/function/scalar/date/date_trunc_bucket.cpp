@@ -477,37 +477,36 @@ std::unique_ptr<Expression> CyclicBucketRewrite::Unbucket(
 
 namespace {
 
-void AddTo(LabelText& label, const StrTimeFormat& format) {
-  for (idx_t i = 0; i < format.specifiers.size(); i++) {
-    label.AddConstant(format.literals[i]);
-    switch (format.specifiers[i]) {
-      case StrTimeSpecifier::ABBREVIATED_MONTH_NAME:
-      case StrTimeSpecifier::FULL_MONTH_NAME:
-      case StrTimeSpecifier::ABBREVIATED_WEEKDAY_NAME:
-      case StrTimeSpecifier::FULL_WEEKDAY_NAME:
-      case StrTimeSpecifier::AM_PM:
-        label.AddName();
-        break;
-      case StrTimeSpecifier::YEAR_DECIMAL:
-      case StrTimeSpecifier::YEAR_ISO:
-      case StrTimeSpecifier::YEAR_WITHOUT_CENTURY:
-      case StrTimeSpecifier::MONTH_DECIMAL:
-      case StrTimeSpecifier::DAY_OF_MONTH:
-      case StrTimeSpecifier::DAY_OF_YEAR_DECIMAL:
-      case StrTimeSpecifier::HOUR_24_DECIMAL:
-      case StrTimeSpecifier::HOUR_12_DECIMAL:
-      case StrTimeSpecifier::MINUTE_DECIMAL:
-      case StrTimeSpecifier::SECOND_DECIMAL:
-      case StrTimeSpecifier::UTC_OFFSET:
-      case StrTimeSpecifier::TZ_NAME:
-        label.AddFreeNumber();
-        break;
-      default:
-        break;
+struct StrfTimeInspector : public StrfTimeFormat {
+  using StrfTimeFormat::specifiers;
+
+  void AddTo(LabelText& label) const {
+    for (idx_t i = 0; i < specifiers.size(); i++) {
+      label.AddConstant(literals[i]);
+      switch (specifiers[i]) {
+        case StrTimeSpecifier::ABBREVIATED_MONTH_NAME:
+        case StrTimeSpecifier::FULL_MONTH_NAME:
+        case StrTimeSpecifier::ABBREVIATED_WEEKDAY_NAME:
+        case StrTimeSpecifier::FULL_WEEKDAY_NAME:
+        case StrTimeSpecifier::AM_PM:
+          label.AddName();
+          break;
+        case StrTimeSpecifier::YEAR_DECIMAL:
+        case StrTimeSpecifier::YEAR_ISO:
+          label.AddFreeNumber();
+          break;
+        default:
+          if (absl::c_linear_search(var_length_specifiers, specifiers[i])) {
+            label.AddFreeNumber();
+          }
+      }
     }
+    label.AddConstant(literals.back());
   }
-  label.AddConstant(format.literals.back());
-}
+};
+
+}  // namespace
+namespace {
 
 struct TruncationLevel {
   DateCoordinates::Level level;
@@ -539,11 +538,11 @@ void LabelText::AddFreeNumber() {
 
 bool DateCoordinates::AddFormat(const std::string& format_string,
                                 LabelText& label) {
-  StrTimeFormat format;
+  StrfTimeInspector format;
   if (!StrTimeFormat::ParseFormatSpecifier(format_string, format).empty()) {
     return false;
   }
-  AddTo(label, format);
+  format.AddTo(label);
   for (const auto specifier : format.specifiers) {
     switch (specifier) {
       case StrTimeSpecifier::YEAR_DECIMAL:

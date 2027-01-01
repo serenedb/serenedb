@@ -23,11 +23,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-<<<<<<< HEAD
-#include "iresearch/vector/executor/unary.hpp"
-=======
 #include "server/catalog/transaction.hpp"
->>>>>>> origin/main
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/interval_shift.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"

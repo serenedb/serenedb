@@ -28,6 +28,7 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -40,11 +41,6 @@ namespace duckdb {
 
 namespace civil = irs::civil;
 
-<<<<<<< HEAD
-void StrTimeFormat::AddFormatSpecifier(StrTimeSpecifier specifier) {
-  specifiers.push_back(specifier);
-  literals.emplace_back();
-=======
 static constexpr idx_t YEAR_DIGITS = 4;
 
 static idx_t StrfTimepecifierSize(StrTimeSpecifier specifier) {
@@ -509,7 +505,6 @@ std::string StrfTimeFormat::Format(timestamp_t timestamp,
                                 return size;
                               });
   return result;
->>>>>>> origin/main
 }
 
 std::string StrTimeFormat::ParseFormatSpecifier(std::string_view format_string,
@@ -522,23 +517,8 @@ std::string StrTimeFormat::ParseFormatSpecifier(std::string_view format_string,
   format.literals.clear();
   format.numeric_width.clear();
   format.constant_size = 0;
-  const auto most_specifiers = absl::c_count(format_string, '%');
-  format.specifiers.reserve(most_specifiers);
-  format.literals.reserve(most_specifiers + 1);
-  format.literals.emplace_back();
-  auto error = AppendFormat(format_string, format);
-  if (error.empty()) {
-    for (const auto& literal : format.literals) {
-      format.constant_size += literal.size();
-    }
-    format.Finish();
-  }
-  return error;
-}
-
-std::string StrTimeFormat::AppendFormat(std::string_view format_string,
-                                        StrTimeFormat& format) {
   idx_t pos = 0;
+  std::string current_literal;
   for (idx_t i = 0; i < format_string.size(); i++) {
     if (format_string[i] == '%') {
       if (i + 1 == format_string.size()) {
@@ -546,7 +526,7 @@ std::string StrTimeFormat::AppendFormat(std::string_view format_string,
       }
       if (i > pos) {
         // push the previous string to the current literal
-        format.literals.back().append(format_string, pos, i - pos);
+        current_literal.append(format_string, pos, i - pos);
       }
       char format_char = format_string[++i];
       if (format_char == '%') {
@@ -669,7 +649,7 @@ std::string StrTimeFormat::AppendFormat(std::string_view format_string,
           case 'x':
           case 'X':
           case 'T': {
-            std::string_view subformat;
+            std::string subformat;
             if (format_char == 'c') {
               // %c: Locale's appropriate date and time representation.
               // we push the ISO timestamp representation here
@@ -683,7 +663,24 @@ std::string StrTimeFormat::AppendFormat(std::string_view format_string,
               // we push the ISO time format here
               subformat = "%H:%M:%S";
             }
-            AppendFormat(subformat, format);
+            // parse the subformat in a separate format specifier
+            StrfTimeFormat locale_format;
+            std::string error =
+              StrTimeFormat::ParseFormatSpecifier(subformat, locale_format);
+            if (!error.empty()) {
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                              ERR_MSG("Failed to bind sub-format specifier \"",
+                                      subformat, "\": ", error));
+            }
+            // add the previous literal to the first literal of the subformat
+            locale_format.literals[0] =
+              std::move(current_literal) + locale_format.literals[0];
+            current_literal = "";
+            // now push the subformat into the current format specifier
+            for (idx_t i = 0; i < locale_format.specifiers.size(); i++) {
+              format.AddFormatSpecifier(std::move(locale_format.literals[i]),
+                                        locale_format.specifiers[i]);
+            }
             pos = i + 1;
             continue;
           }
@@ -692,18 +689,20 @@ std::string StrTimeFormat::AppendFormat(std::string_view format_string,
                                 std::string_view(&format_char, 1));
         }
       }
-      format.AddFormatSpecifier(specifier);
+      format.AddFormatSpecifier(std::move(current_literal), specifier);
+      current_literal = "";
       pos = i + 1;
     }
   }
   // add the final literal
-  format.literals.back().append(format_string, pos);
+  if (pos < format_string.size()) {
+    current_literal.append(format_string, pos);
+  }
+  format.AddLiteral(std::move(current_literal));
+  format.Finish();
   return std::string();
 }
 
-<<<<<<< HEAD
-void StrpTimeFormat::AddFormatSpecifier(StrTimeSpecifier specifier) {
-=======
 void StrTimeFormat::ParseOrThrow(std::string_view format_string,
                                  StrTimeFormat& format,
                                  QueryLocation location) {
@@ -877,9 +876,8 @@ void StrfTimeFormat::ConvertTimestampNSVector(const Vector& input,
 
 void StrpTimeFormat::AddFormatSpecifier(std::string preceding_literal,
                                         StrTimeSpecifier specifier) {
->>>>>>> origin/main
   numeric_width.push_back(NumericSpecifierWidth(specifier));
-  StrTimeFormat::AddFormatSpecifier(specifier);
+  StrTimeFormat::AddFormatSpecifier(std::move(preceding_literal), specifier);
 }
 
 int StrpTimeFormat::NumericSpecifierWidth(StrTimeSpecifier specifier) {

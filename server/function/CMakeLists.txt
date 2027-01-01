@@ -256,7 +256,6 @@ sdb_unity_sources(
     sereneserver
     function_scalar_date
     scalar/date/age.cpp
-    scalar/date/civil_format.cpp
     scalar/date/civil_read.cpp
     scalar/date/civil_write.cpp
     scalar/date/current.cpp
@@ -268,7 +267,6 @@ sdb_unity_sources(
     scalar/date/make_date.cpp
     scalar/date/strftime.cpp
     scalar/date/strftime_format.cpp
-    scalar/date/strftime_writer.cpp
     scalar/date/time_bucket.cpp
     scalar/date/to_interval.cpp
 )

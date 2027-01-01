@@ -118,16 +118,10 @@ struct ICUDateFunc : ICUHelpers {
     };
 
     explicit CalendarCacheState(const BindData& info)
-<<<<<<< HEAD
-      : base_calendar(info.calendar->Copy()),
-        cal_setting(info.cal_setting),
-        base_lut(info.lut) {}
-=======
       : cal_setting(info.cal_setting) {
       session.calendar.emplace(*info.calendar, cal_setting);
       session.zone = info.zone;
     }
->>>>>>> origin/main
 
     [[noreturn]] static void ThrowUnknownZone(const CacheEntry& entry);
     static CacheEntry& CheckKnown(CacheEntry& entry) {
@@ -150,23 +144,17 @@ struct ICUDateFunc : ICUHelpers {
       return GetEntry(tz_id).tz.get();
     }
 
-<<<<<<< HEAD
-    Calendar* GetBaseCalendar() { return base_calendar.get(); }
-    const ZoneLUT* GetBaseLUT() const { return base_lut.get(); }
-=======
     CacheEntry& ZoneOfText(const string_t& tz_id) {
       return tz_id.GetSize() == 0 ? session : GetEntry(tz_id);
     }
 
     Calendar* GetBaseCalendar() { return session.calendar->GetCalendar(); }
->>>>>>> origin/main
 
    private:
     CacheEntry& GetEntry(const string_t& tz_id);
 
     CacheEntry session;
     std::string cal_setting;
-    std::shared_ptr<const ZoneLUT> base_lut;
     irs::containers::NodeHashMap<std::string, CacheEntry> cache;
     //! Exploit locality for timestamp rows
     std::pair<const std::string, CacheEntry>* last = nullptr;
@@ -199,6 +187,8 @@ struct ICUDateFunc : ICUHelpers {
   static timestamp_tz_t GetTime(Calendar* calendar, uint64_t micros);
   //! Gets the timestamp from the calendar, assuming it is in range.
   static timestamp_tz_t GetTimeUnsafe(Calendar* calendar, uint64_t micros = 0);
+  //! Sets the calendar to the timestamp, returning the unused ns part
+  static uint64_t SetTimeNS(Calendar* calendar, timestamp_tz_ns_t date);
   //! Extracts the UTC offset (in seconds) of the calendar, returns false if a
   //! TIMETZ cannot represent it
   static bool TryGetTimeTZOffset(Calendar* calendar, int32_t& offset);

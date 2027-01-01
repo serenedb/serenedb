@@ -481,17 +481,6 @@ SELECT to_date('2024-01- x', 'YYYY-MM-DD');
 
 
 statement ok
-SET TimeZone = 'Asia/Tokyo';
-
-
-query
-SELECT count(*) AS n, count(to_char(nullif(v, last), 'J')) AS texts FROM (SELECT CASE WHEN i % 3 = 0 THEN timestamptz '294247-01-10 04:00:54.775806+00' ELSE timestamptz '2024-01-01 00:00:00+00' END AS v, timestamptz '294247-01-10 04:00:54.775806+00' AS last FROM generate_series(1, 300) AS g(i)) AS t;
-----
-n	texts
-300	200
-
-
-statement ok
 DROP TABLE few;
 
 

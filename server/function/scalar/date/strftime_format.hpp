@@ -19,15 +19,11 @@
 #include <string_view>
 #include <vector>
 
-<<<<<<< HEAD
-#include "iresearch/utils/containers/small_vector.hpp"
-=======
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/query_location.hpp"
->>>>>>> origin/main
 #include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar/date/civil_write.hpp"
 #include "server/function/scalar_function.hpp"
@@ -126,8 +122,10 @@ struct StrTimeFormat {
 
   //! The full format specifier, for error messages
   std::string format_specifier;
+
+ protected:
   //! The format specifiers
-  irs::containers::SmallVector<StrTimeSpecifier, 16> specifiers;
+  std::vector<StrTimeSpecifier> specifiers;
   //! The literals that appear in between the format specifiers
   //! The following must hold: literals.size() = specifiers.size() + 1
   //! Format is literals[0], specifiers[0], literals[1], ..., specifiers[n - 1],
@@ -135,20 +133,17 @@ struct StrTimeFormat {
   std::vector<std::string> literals;
   //! The constant size that appears in the format string
   idx_t constant_size = 0;
-
- protected:
   //! The max numeric width of the specifier (if it is parsed as a number), or
   //! -1 if it is not a number
   std::vector<int> numeric_width;
 
-  virtual void AddFormatSpecifier(StrTimeSpecifier specifier);
+ protected:
+  void AddLiteral(std::string literal);
+  virtual void AddFormatSpecifier(std::string preceding_literal,
+                                  StrTimeSpecifier specifier);
   virtual void Finish() {}
+};
 
-<<<<<<< HEAD
- private:
-  static std::string AppendFormat(std::string_view format_string,
-                                  StrTimeFormat& format);
-=======
 struct StrfTimeParts {
   int32_t year = 0;
   int32_t month = 0;
@@ -225,7 +220,6 @@ struct StrfTimeFormat
 
  private:
   std::shared_ptr<const irs::civil::WritePlan> plan;
->>>>>>> origin/main
 };
 
 struct StrpTimeFormat
@@ -282,7 +276,8 @@ struct StrpTimeFormat
  protected:
   static std::string FormatStrpTimeError(std::string_view input,
                                          optional_idx position);
-  void AddFormatSpecifier(StrTimeSpecifier specifier) override;
+  void AddFormatSpecifier(std::string preceding_literal,
+                          StrTimeSpecifier specifier) override;
   int NumericSpecifierWidth(StrTimeSpecifier specifier);
   int32_t TryParseCollection(const char* data, idx_t& pos, idx_t size,
                              const string_t collection[],

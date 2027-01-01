@@ -33,10 +33,7 @@
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-<<<<<<< HEAD
-=======
 #include "iresearch/vector/executor/binary.hpp"
->>>>>>> origin/main
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/values/text.hpp"
@@ -44,13 +41,9 @@
 #include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar/date/civil_write.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
-#include "server/function/scalar/date/strftime_writer.hpp"
+#include "server/function/scalar/timestamptz/bucket.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
-<<<<<<< HEAD
-#include "server/function/scalar/timestamptz/zone_casts.hpp"
-=======
 #include "server/function/scalar/timestamptz/zoned_timestamp.hpp"
->>>>>>> origin/main
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
@@ -268,11 +261,6 @@ struct ICUStrptime : public ICUDateFunc {
                      : ERRCODE_INVALID_DATETIME_FORMAT);
       return std::nullopt;
     } else if (!has_offset) {
-      const auto* const lut = cache.GetBaseLUT();
-      timestamp_tz_t instant;
-      if (!tz.GetSize() && lut && ICUZoneCasts::Try(*lut, us, instant)) {
-        return instant;
-      }
       // Convert parts to a TZ (default or parsed) if no offset was provided
       auto& zone = cache.ZoneOfText(tz);
       if (!zone.calendar) {
@@ -489,9 +477,6 @@ bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
     });
 }
 
-<<<<<<< HEAD
-struct ICUToVarchar : public ICUDateFunc {
-=======
 struct ICUStrftime : public ICUDateFunc {
   struct ParsedFormat {
     ParsedFormat(std::string_view text, std::string_view tz_name) {
@@ -699,7 +684,6 @@ struct ICUStrftime : public ICUDateFunc {
     loader.AddFunction(set);
   }
 
->>>>>>> origin/main
   template<typename T>
   static string_t CastOperation(const TimestampTzZone* zone, T input,
                                 Vector& result) {
@@ -755,18 +739,11 @@ struct ICUStrftime : public ICUDateFunc {
 };
 
 void RegisterICUStrptimeFunctions(BuiltinFunctions& loader) {
-<<<<<<< HEAD
-  ICUStrptime::AddBinaryTimestampFunction("strptime", loader);
-  ICUStrptime::AddBinaryTimestampFunction("try_strptime", loader);
-
-  loader.AddFunction(ZonedStrftimeFunctions());
-=======
   ICUStrftime::AddBinaryTimestampFunction("strftime", loader);
->>>>>>> origin/main
 
   // Add string casts
   ICUStrptime::AddCasts(loader);
-  ICUToVarchar::AddCasts(loader);
+  ICUStrftime::AddCasts(loader);
 }
 
 }  // namespace duckdb

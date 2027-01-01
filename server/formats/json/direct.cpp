@@ -1983,6 +1983,7 @@ void JsonDirectDecoder::FinishRecord(idx_t id, idx_t count) {
     auto& [rows, base_rows] = record.members[i];
     if (target.GetType().IsDomain()) {
       checked.clear();
+      checked.reserve(count);
       idx_t taken = 0;
       for (idx_t row = 0; row < count; row++) {
         if (taken < rows.size() && rows[taken] == row) {

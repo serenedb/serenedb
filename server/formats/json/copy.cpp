@@ -376,6 +376,7 @@ class JSONCopyEncoder final : public CopyRowsEncoder {
 
   void Encode(DataChunk& chunk, message::Buffer& out) final {
     ListVector::DropUnusedElements(chunk.data[0], chunk.size());
+    chunk.data[0].Flatten();
     write(context, formats, json, chunk.data[0], chunk.size(), separator, out);
   }
 

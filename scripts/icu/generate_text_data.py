@@ -6,8 +6,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from icu_data import BreakRules, Dictionary, Normalization, ResourceBundle  # noqa: E402
-from generator import ICU_CMAKE, output  # noqa: E402
-from generated_from import Stamp  # noqa: E402
+from generator import output  # noqa: E402
+import generated_from  # noqa: E402
 from unicode_inputs import (  # noqa: E402
     CODE_POINT_LIMIT,
     ICU_VERSION,
@@ -26,7 +26,6 @@ from unicode_inputs import (  # noqa: E402
 OUTPUT = output("data.cpp")
 TABLES = output("text_tables.hpp")
 COLLATION_DATA = output("collation", "data.cpp")
-STAMP = Stamp(ICU_CMAKE, __file__, sources=[COLLATION_DATA], outputs=[OUTPUT, TABLES])
 
 RULE_SETS = [
     ("word", "brkitr/word.brk"),
@@ -975,7 +974,7 @@ def main():
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
         print("wrote %s" % path)
-    STAMP.write()
+    generated_from.record(__file__)
     return 0
 
 

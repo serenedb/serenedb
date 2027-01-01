@@ -14,7 +14,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include <iterator>
 #include <mutex>
@@ -2448,27 +2447,6 @@ ProgressData PhysicalHashJoin::GetProgress(ClientContext& context,
   gstate.lock.Unlock();
 
   return gstate.external_progress.Update(res);
-}
-
-InsertionOrderPreservingMap<std::string> PhysicalHashJoin::ParamsToString()
-  const {
-  InsertionOrderPreservingMap<std::string> result;
-  result["Join Type"] = magic_enum::enum_name(join_type);
-
-  result["Conditions"] = absl::StrCat(
-    absl::StrJoin(
-      conditions, "\n",
-      [](std::string* out, const JoinCondition& join_condition) {
-        absl::StrAppend(
-          out, join_condition.GetLHS().GetName().GetIdentifierName(), " ",
-          ExpressionTypeToOperator(join_condition.GetComparisonType()), " ",
-          join_condition.GetRHS().GetName().GetIdentifierName());
-      }),
-    predicate && !conditions.empty() ? "\n" : "",
-    predicate ? predicate->ToString() : std::string());
-
-  SetEstimatedCardinality(result, estimated_cardinality);
-  return result;
 }
 
 }  // namespace duckdb

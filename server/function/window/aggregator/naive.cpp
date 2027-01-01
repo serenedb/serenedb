@@ -204,9 +204,9 @@ bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
   // One of the indices will be scanned, so make it the left one
   auto lhs = lidx;
   auto rhs = ridx;
-  if (!cursor->RowIsVisible(lhs)) {
+  if (!cursor->state.Contains(lhs)) {
     std::swap(lhs, rhs);
-    D_ASSERT(cursor->RowIsVisible(lhs));
+    D_ASSERT(cursor->state.Contains(lhs));
   }
 
   auto& scanned = cursor->chunk;
@@ -214,7 +214,7 @@ bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
   SelectionVector lsel(&l, 1);
 
   auto rreader = cursor.get();
-  if (!cursor->RowIsVisible(rhs)) {
+  if (!cursor->state.Contains(rhs)) {
     // Values on different pages!
     rreader = comparer.get();
     rreader->Seek(rhs);
@@ -282,7 +282,7 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
 
   const auto update = [&](data_ptr_t agg_state, const idx_t f) {
     // Seek to the current position
-    if (!cursor->RowIsVisible(f)) {
+    if (!cursor->state.Contains(f)) {
       // We need to flush when we cross a chunk boundary
       FlushStates(gsink);
       cursor->Seek(f);

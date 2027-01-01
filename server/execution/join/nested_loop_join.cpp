@@ -185,8 +185,10 @@ class NestedLoopJoinGlobalState : public GlobalSinkState {
   absl::Mutex nj_lock;
   //! Materialized data of the RHS
   ColumnDataCollection right_payload_data;
+  ColumnDataAppendState payload_append_state;
   //! Materialized join condition of the RHS
   ColumnDataCollection right_condition_data;
+  ColumnDataAppendState condition_append_state;
   //! Whether or not the RHS of the nested loop join has NULL values
   std::atomic<bool> has_null;
   //! A bool indicating for each tuple in the RHS if they found a match (only
@@ -198,7 +200,9 @@ class NestedLoopJoinGlobalState : public GlobalSinkState {
  private:
   void ResetState(ClientContext& context) {
     right_payload_data.Reset();
+    right_payload_data.InitializeAppend(payload_append_state);
     right_condition_data.Reset();
+    right_condition_data.InitializeAppend(condition_append_state);
     has_null = false;
     right_outer.Reset();
     global_filter_state = op.GlobalFilterState(context);
@@ -280,8 +284,9 @@ SinkResultType PhysicalNestedLoopJoin::Sink(ExecutionContext& context,
 
   // append the payload data and the conditions
   absl::MutexLock nj_guard(gstate.nj_lock);
-  gstate.right_payload_data.Append(chunk);
-  gstate.right_condition_data.Append(lstate.right_condition);
+  gstate.right_payload_data.Append(gstate.payload_append_state, chunk);
+  gstate.right_condition_data.Append(gstate.condition_append_state,
+                                     lstate.right_condition);
   return SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -306,6 +311,8 @@ SinkFinalizeType PhysicalNestedLoopJoin::Finalize(
     filter_pushdown->Finalize(context, *gsink.global_filter_state, *this);
   }
 
+  gsink.payload_append_state = ColumnDataAppendState();
+  gsink.condition_append_state = ColumnDataAppendState();
   gsink.right_outer.Initialize(gsink.right_payload_data.Count(),
                                Allocator::Get(context));
   if (gsink.right_payload_data.Count() == 0 && EmptyResultIfRHSIsEmpty()) {
@@ -480,9 +487,11 @@ static void ResolveSimpleJoinPredicate(
       ConstantVector::Reference(
         left_reference, count_t(state.right_condition.size()),
         state.left_condition.data[0], left_row, state.left_condition.size());
-      MarkJoinRowComparison::Compare(
-        left_reference, state.right_condition.data[0],
-        conditions[0].GetComparisonType(), comparison);
+      auto& right = state.right_condition.data[0];
+      comparison.SetVectorType(VectorType::FLAT_VECTOR);
+      FlatVector::ValidityMutable(comparison).Reset(right.size());
+      VectorOperations::Compare(conditions[0].GetComparisonType(),
+                                left_reference, right, comparison);
       auto comparisons = comparison.Values<bool>();
       idx_t candidate_count = 0;
       for (idx_t right_row = 0; right_row < state.right_condition.size();
@@ -679,86 +688,31 @@ OperatorResultType PhysicalNestedLoopJoin::ResolveComplexJoin(
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
-class NestedLoopJoinGlobalScanState : public GlobalSourceState {
- public:
-  explicit NestedLoopJoinGlobalScanState(const PhysicalNestedLoopJoin& op,
-                                         ClientContext& context)
-    : op(op) {
-    ResetState(context);
-  }
-
-  const PhysicalNestedLoopJoin& op;
-  OuterJoinGlobalScanState scan_state;
-
- private:
-  void ResetState(ClientContext& context) {
-    auto& sink = downCast<NestedLoopJoinGlobalState>(*op.sink_state);
-    sink.right_outer.InitializeScan(sink.right_payload_data, scan_state);
-    GlobalSourceState::Reset(context);
-  }
-
- public:
-  idx_t MaxThreads() override {
-    auto& sink = downCast<NestedLoopJoinGlobalState>(*op.sink_state);
-    return sink.right_outer.MaxThreads();
-  }
-
-  bool SupportsReuse() const override { return true; }
-
-  void Reset(ClientContext& context) override { ResetState(context); }
-};
-
-class NestedLoopJoinLocalScanState : public LocalSourceState {
- public:
-  explicit NestedLoopJoinLocalScanState(const PhysicalNestedLoopJoin& op,
-                                        NestedLoopJoinGlobalScanState& gstate) {
-    auto& sink = downCast<NestedLoopJoinGlobalState>(*op.sink_state);
-    sink.right_outer.InitializeScan(gstate.scan_state, scan_state);
-  }
-
-  OuterJoinLocalScanState scan_state;
-
- public:
-  bool SupportsReuse() const override { return true; }
-
-  void Reset(ExecutionContext&, GlobalSourceState&) override {
-    scan_state.Reset();
-  }
-};
-
 ProgressData PhysicalNestedLoopJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  return downCast<NestedLoopJoinGlobalScanState>(gstate)
-    .scan_state.GetProgress();
+  return downCast<OuterJoinGlobalSourceState>(gstate).GetProgress();
 }
 
 std::unique_ptr<GlobalSourceState> PhysicalNestedLoopJoin::GetGlobalSourceState(
   ClientContext& context) const {
-  return std::make_unique<NestedLoopJoinGlobalScanState>(*this, context);
+  auto& sink = downCast<NestedLoopJoinGlobalState>(*sink_state);
+  return std::make_unique<OuterJoinGlobalSourceState>(sink.right_outer,
+                                                      sink.right_payload_data);
 }
 
 std::unique_ptr<LocalSourceState> PhysicalNestedLoopJoin::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
-  return std::make_unique<NestedLoopJoinLocalScanState>(
-    *this, downCast<NestedLoopJoinGlobalScanState>(gstate));
+  return downCast<OuterJoinGlobalSourceState>(gstate).GetLocalState();
 }
 
 SourceResultType PhysicalNestedLoopJoin::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
   D_ASSERT(PropagatesBuildSide(join_type));
-  // check if we need to scan any unmatched tuples from the RHS for the
-  // full/right outer join
-  auto& sink = downCast<NestedLoopJoinGlobalState>(*sink_state);
-  auto& gstate = downCast<NestedLoopJoinGlobalScanState>(input.global_state);
-  auto& lstate = downCast<NestedLoopJoinLocalScanState>(input.local_state);
-
   // if the LHS is exhausted in a FULL/RIGHT OUTER JOIN, we scan chunks we still
   // need to output
-  sink.right_outer.Scan(gstate.scan_state, lstate.scan_state, chunk);
-
-  return chunk.size() == 0 ? SourceResultType::FINISHED
-                           : SourceResultType::HAVE_MORE_OUTPUT;
+  return downCast<OuterJoinGlobalSourceState>(input.global_state)
+    .GetData(input.local_state, chunk);
 }
 
 }  // namespace duckdb

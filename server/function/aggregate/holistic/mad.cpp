@@ -299,7 +299,10 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
     auto& rmask = FlatVector::ValidityMutable(result);
 
-    QuantileIncluded<INPUT_TYPE> included(fmask, data);
+    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
+    D_ASSERT(!partition.all_valid.empty());
+    // Paged chunks do not track this but it is really necessary for performance
+    const bool all_included = fmask.CannotHaveNull() && partition.all_valid[0];
 
     D_ASSERT(aggr_input_data.bind_data);
     auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
@@ -342,7 +345,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         deviations.clear();
         deviations.reserve(n);
 
-        if (included.AllValid()) {
+        if (all_included) {
           for (const auto& frame : frames) {
             for (auto i = frame.start; i < frame.end; ++i) {
               deviations.push_back(mad(data[i]));

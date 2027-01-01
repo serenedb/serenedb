@@ -99,11 +99,42 @@ struct ListSearchState : public FunctionLocalState {
   irs::TrackedFlatHashMap<string_t, int32_t> positions;
 };
 
+template<typename RETURN_TYPE>
+IRS_FORCE_INLINE void WriteSearchResult(VectorWriter<RETURN_TYPE>& writer,
+                                        const idx_t position) {
+  if constexpr (std::is_same_v<RETURN_TYPE, int32_t>) {
+    if (position == 0) {
+      writer.WriteNull();
+    } else {
+      writer.WriteValue(UnsafeNumericCast<int32_t>(position));
+    }
+  } else {
+    writer.WriteValue(RETURN_TYPE(position != 0));
+  }
+}
+
+template<typename Simple, typename Nested>
+auto ResolveSearchedType(const PhysicalType type, const Simple& simple,
+                         const Nested& nested) {
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(type, simple, [&] {
+    switch (type) {
+      case PhysicalType::STRUCT:
+      case PhysicalType::LIST:
+      case PhysicalType::ARRAY:
+        return nested();
+      default:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("This function has not been implemented for logical type ",
+                  magic_enum::enum_name(type)));
+    }
+  });
+}
+
 template<typename RETURN_TYPE, bool FIND_NULLS>
 idx_t ListSearchMapOp(const Vector& list_vec, const Vector& source_vec,
                       const Vector& target_vec, Vector& result_vec,
                       const idx_t target_count, ListSearchState& state) {
-  constexpr bool return_pos = std::is_same_v<RETURN_TYPE, int32_t>;
   result_vec.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<RETURN_TYPE>(result_vec, target_count);
   if (ConstantVector::IsNull(list_vec)) {
@@ -137,20 +168,8 @@ idx_t ListSearchMapOp(const Vector& list_vec, const Vector& source_vec,
     } else {
       position = state.null_position;
     }
-    if (position == 0) {
-      if constexpr (return_pos) {
-        result_data.WriteNull();
-      } else {
-        result_data.WriteValue(RETURN_TYPE(false));
-      }
-      continue;
-    }
-    total_matches++;
-    if constexpr (return_pos) {
-      result_data.WriteValue(position);
-    } else {
-      result_data.WriteValue(RETURN_TYPE(true));
-    }
+    total_matches += position != 0;
+    WriteSearchResult(result_data, position);
   }
   return total_matches;
 }
@@ -159,9 +178,6 @@ template<typename T, typename RETURN_TYPE, bool FIND_NULLS>
 idx_t ListSearchSimpleOp(const Vector& input_list, const Vector& list_child,
                          const Vector& target, Vector& result,
                          const idx_t count) {
-  // If the return type is not a bool, return the position
-  const auto return_pos = std::is_same_v<RETURN_TYPE, int32_t>;
-
   const auto list_entries = input_list.Values<list_entry_t>();
   const auto child_data = list_child.Values<T>();
   const auto target_data = target.Values<T>();
@@ -185,53 +201,26 @@ idx_t ListSearchSimpleOp(const Vector& input_list, const Vector& list_child,
     const bool target_valid = target_entry.IsValid();
 
     // We are finished, if we are not looking for NULL, and the target is NULL.
-    const auto finished = !FIND_NULLS && !target_valid;
-    // We did not find the target (finished, or list is empty).
-    if (finished || list.length == 0) {
-      if (finished || return_pos) {
-        // Return NULL as the position.
-        result_data.WriteNull();
-      } else {
-        // Set 'contains' to false.
-        result_data.WriteValue(RETURN_TYPE(false));
-      }
+    if (!FIND_NULLS && !target_valid) {
+      result_data.WriteNull();
       continue;
     }
 
-    const auto entry_length = list.length;
-    const auto entry_offset = list.offset;
-
-    bool found = false;
-    RETURN_TYPE found_value{};
-
-    for (auto list_idx = entry_offset;
-         list_idx < entry_length + entry_offset && !found; list_idx++) {
-      auto child_entry = child_data[list_idx];
+    idx_t position = 0;
+    for (idx_t i = 0; i < list.length; ++i) {
+      auto child_entry = child_data[list.offset + i];
       const bool child_valid = child_entry.IsValid();
 
       if ((FIND_NULLS && !child_valid && !target_valid) ||
           (child_valid && target_valid &&
            Equals::Operation<T>(child_entry.GetValue(),
                                 target_entry.GetValue()))) {
-        found = true;
+        position = i + 1;
         total_matches++;
-        if (return_pos) {
-          found_value = UnsafeNumericCast<int32_t>(1 + list_idx - entry_offset);
-        } else {
-          found_value = RETURN_TYPE(true);
-        }
+        break;
       }
     }
-
-    if (!found) {
-      if (return_pos) {
-        result_data.WriteNull();
-      } else {
-        result_data.WriteValue(RETURN_TYPE(false));
-      }
-    } else {
-      result_data.WriteValue(found_value);
-    }
+    WriteSearchResult(result_data, position);
   }
 
   return total_matches;
@@ -276,25 +265,15 @@ idx_t ListSearchOp(const Vector& list_v, const Vector& source_v,
     return ListSearchMapOp<RETURN_TYPE, FIND_NULLS>(
       list_v, source_v, target_v, result_v, target_count, state);
   }
-  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+  return ResolveSearchedType(
     type,
     [&]<typename T> IRS_FORCE_INLINE {
       return ListSearchSimpleOp<T, RETURN_TYPE, FIND_NULLS>(
         list_v, source_v, target_v, result_v, target_count);
     },
     [&] {
-      switch (type) {
-        case PhysicalType::STRUCT:
-        case PhysicalType::LIST:
-        case PhysicalType::ARRAY:
-          return ListSearchNestedOp<RETURN_TYPE, FIND_NULLS>(
-            list_v, source_v, target_v, result_v, target_count);
-        default:
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INTERNAL_ERROR),
-            ERR_MSG("This function has not been implemented for logical type ",
-                    magic_enum::enum_name(type)));
-      }
+      return ListSearchNestedOp<RETURN_TYPE, FIND_NULLS>(
+        list_v, source_v, target_v, result_v, target_count);
     });
 }
 

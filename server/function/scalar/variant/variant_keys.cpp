@@ -22,19 +22,19 @@ static void VariantKeysFunction(DataChunk& input, ExpressionState& state,
   VariantKeySorter key_sorter;
   VariantPathFunction::Execute<VectorListType<string_t>>(
     input, state, result,
-    [&](const std::optional<VariantNode>& node,
+    [&](const VariantNode& node,
         VectorWriter<VectorListType<string_t>>& list_writer) {
-      if (!node) {
+      if (node.IsMissing()) {
         list_writer.WriteNull();
         return;
       }
-      if (node->GetTypeId() != VariantLogicalType::OBJECT) {
+      if (node.GetTypeId() != VariantLogicalType::OBJECT) {
         list_writer.WriteList(0);
         return;
       }
 
       auto keys_writer = list_writer.WriteDynamicList();
-      for (const auto& child : key_sorter.Sort(node->GetObjectChildren(), 0)) {
+      for (const auto& child : key_sorter.Sort(node.GetObjectChildren(), 0)) {
         keys_writer.WriteElement().WriteValue(child.key);
       }
     });

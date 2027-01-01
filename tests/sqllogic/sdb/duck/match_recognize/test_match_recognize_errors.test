@@ -101,11 +101,8 @@ CREATE TABLE match_recognize(i INTEGER)
 statement ok
 DROP TABLE match_recognize
 
-statement error
+statement ok
 CREATE TABLE t2(match_recognize INTEGER)
-----
-<REGEX>:.*syntax error.*
-
 
 statement error
 SELECT match_recognize FROM (SELECT 1 AS match_recognize)

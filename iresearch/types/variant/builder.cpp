@@ -114,6 +114,125 @@ uint32_t VariantBuilder::FindKey(const string_t& key) {
   return entry->second;
 }
 
+void VariantBuilder::EmitJSON(const JSONNode& root, idx_t text_size) {
+  constexpr idx_t MAX_NODE_SIZE = 2 * Row::MAX_COUNT_SIZE;
+  const auto* node = &root;
+  const auto* const end = root.Next();
+  const auto count = static_cast<idx_t>(end - node);
+  Reserve(count, count, count, text_size + count * MAX_NODE_SIZE);
+  auto out = row;
+  auto room = byte_room;
+  Level level;
+  while (true) {
+    switch (node->type) {
+      case JSONValueType::JSON_NULL:
+        out.AddValue(VariantLogicalType::VARIANT_NULL);
+        break;
+      case JSONValueType::BOOLEAN:
+        out.AddValue(node->boolean ? VariantLogicalType::BOOL_TRUE
+                                   : VariantLogicalType::BOOL_FALSE);
+        break;
+      case JSONValueType::UNSIGNED_INTEGER:
+        out.AddValue(VariantLogicalType::UINT64);
+        out.AddPayload(node->unsigned_integer);
+        break;
+      case JSONValueType::SIGNED_INTEGER:
+        out.AddValue(VariantLogicalType::INT64);
+        out.AddPayload(node->signed_integer);
+        break;
+      case JSONValueType::DOUBLE:
+      case JSONValueType::RAW:
+        out.AddValue(VariantLogicalType::DOUBLE);
+        out.AddPayload(node->GetNumber());
+        break;
+      case JSONValueType::STRING: {
+        const auto needed =
+          node->size + static_cast<idx_t>(end - node) * MAX_NODE_SIZE;
+        if (needed > room - out.byte_count) [[unlikely]] {
+          row = out;
+          Reserve(0, 0, 0, needed);
+          out = row;
+          room = byte_room;
+        }
+        out.AddValue(VariantLogicalType::VARCHAR);
+        out.AddPayload(node->GetString());
+        break;
+      }
+      case JSONValueType::ARRAY:
+        levels.push_back(level);
+        level = {
+          .members = node->size,
+          .child = out.AddContainer(VariantLogicalType::ARRAY, node->size)};
+        HaveNoKeys(level.child, level.members);
+        break;
+      case JSONValueType::OBJECT:
+        levels.push_back(level);
+        level = {.members = node->size,
+                 .slot = out.key_count,
+                 .value = out.value_count,
+                 .object = ++object_count};
+        level.child = out.AddContainer(VariantLogicalType::OBJECT, node->size);
+        out.key_count += node->size;
+        break;
+      default:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unknown JSON value type in a cast to VARIANT"));
+    }
+    ++node;
+    while (level.members == 0) {
+      if (levels.empty()) {
+        row = out;
+        return;
+      }
+      if (level.repeated != 0) [[unlikely]] {
+        LeaveOutRepeated(level, out);
+      }
+      level = levels.back();
+      levels.pop_back();
+    }
+    --level.members;
+    auto child = level.child;
+    if (level.object == 0) {
+      ++level.child;
+    } else {
+      const auto index = KeyIndex(string_t(node->GetString()));
+      ++node;
+      auto& key = keys[index];
+      if (key.object == level.object) [[unlikely]] {
+        child = key.child;
+        ++level.repeated;
+      } else {
+        key.object = level.object;
+        key.child = static_cast<uint32_t>(child);
+        out.child_keys[child] = static_cast<uint32_t>(level.slot);
+        out.key_slots[level.slot] = index;
+        ++level.slot;
+        ++level.child;
+      }
+    }
+    out.child_values[child] = static_cast<uint32_t>(out.value_count);
+  }
+}
+
+void VariantBuilder::LeaveOutRepeated(const Level& object, const Row& row) {
+  const auto first = row.child_keys[object.child - 1];
+  std::fill_n(row.child_keys + object.child, object.repeated, first);
+  std::fill_n(row.child_values + object.child, object.repeated,
+              static_cast<uint32_t>(object.value));
+  std::fill_n(row.key_slots + object.slot, object.repeated,
+              row.key_slots[first]);
+
+  auto* const count = row.bytes + row.byte_offsets[object.value];
+  uint32_t size;
+  const auto width = EncodingUtil::DecodeUnsignedLEB128(count, size);
+  size -= static_cast<uint32_t>(object.repeated);
+  for (idx_t i = 0; i < width; i++) {
+    const uint32_t more = i + 1 < width ? 0x80 : 0;
+    count[i] = static_cast<uint8_t>(((size >> (7 * i)) & 0x7F) | more);
+  }
+}
+
 void VariantBuilder::FinishRow() {
   if (std::max(row.byte_count, row.value_count) > MAX_ROW_SIZE) {
     VariantUtils::ThrowRowTooLarge();

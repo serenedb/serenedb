@@ -56,7 +56,7 @@ class Source : public VariantRowSizes {
     Vector alone(LogicalType::VARIANT(), 1);
     VariantBuilder builder(alone);
     Emit(row, builder);
-    size.bytes += builder.Row().byte_count;
+    size.bytes += builder.RowSize();
   }
 };
 
@@ -324,7 +324,7 @@ class JSONSource final : public SourceOf<JSONSource> {
     if (!root || root->type == JSONValueType::JSON_NULL) {
       return true;
     }
-    EmitTree(*root, text.GetSize(), builder);
+    builder.EmitJSON(*root, text.GetSize());
     return false;
   }
 
@@ -334,180 +334,47 @@ class JSONSource final : public SourceOf<JSONSource> {
   }
 
  private:
-  static constexpr idx_t MAX_NODE_SIZE = 2 * VariantRow::MAX_COUNT_SIZE;
-
-  struct Level {
-    idx_t members = 0;
-    idx_t child = 0;
-    idx_t slot = 0;
-    idx_t value = 0;
-    idx_t object = 0;
-    idx_t repeated = 0;
-  };
-
-  void EmitTree(const JSONNode& root, idx_t text_size,
-                VariantBuilder& builder) {
-    const auto* node = &root;
-    const auto* const end = root.Next();
-    const auto count = static_cast<idx_t>(end - node);
-    builder.Reserve(count, count, count, text_size + count * MAX_NODE_SIZE);
-    auto row = builder.Row();
-    auto room = builder.ByteRoom();
-    Level level;
-    while (true) {
-      switch (node->type) {
-        case JSONValueType::JSON_NULL:
-          row.AddValue(VariantLogicalType::VARIANT_NULL);
-          break;
-        case JSONValueType::BOOLEAN:
-          row.AddValue(node->boolean ? VariantLogicalType::BOOL_TRUE
-                                     : VariantLogicalType::BOOL_FALSE);
-          break;
-        case JSONValueType::UNSIGNED_INTEGER:
-          row.AddValue(VariantLogicalType::UINT64);
-          row.AddPayload(node->unsigned_integer);
-          break;
-        case JSONValueType::SIGNED_INTEGER:
-          row.AddValue(VariantLogicalType::INT64);
-          row.AddPayload(node->signed_integer);
-          break;
-        case JSONValueType::DOUBLE:
-        case JSONValueType::RAW:
-          row.AddValue(VariantLogicalType::DOUBLE);
-          row.AddPayload(node->GetNumber());
-          break;
-        case JSONValueType::STRING: {
-          const auto needed =
-            node->size + static_cast<idx_t>(end - node) * MAX_NODE_SIZE;
-          if (needed > room - row.byte_count) [[unlikely]] {
-            builder.SetCounts(row);
-            builder.Reserve(0, 0, 0, needed);
-            row = builder.Row();
-            room = builder.ByteRoom();
-          }
-          row.AddValue(VariantLogicalType::VARCHAR);
-          row.AddPayload(node->GetString());
-          break;
-        }
-        case JSONValueType::ARRAY:
-          levels.push_back(level);
-          level = {
-            .members = node->size,
-            .child = row.AddContainer(VariantLogicalType::ARRAY, node->size)};
-          builder.HaveNoKeys(level.child, level.members);
-          break;
-        case JSONValueType::OBJECT:
-          levels.push_back(level);
-          level = {.members = node->size,
-                   .slot = row.key_count,
-                   .value = row.value_count,
-                   .object = builder.NewObject()};
-          level.child =
-            row.AddContainer(VariantLogicalType::OBJECT, node->size);
-          row.key_count += node->size;
-          break;
-        default:
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INTERNAL_ERROR),
-            ERR_MSG("Unknown JSON value type in a cast to VARIANT"));
-      }
-      ++node;
-      while (level.members == 0) {
-        if (levels.empty()) {
-          builder.SetCounts(row);
-          return;
-        }
-        if (level.repeated != 0) [[unlikely]] {
-          LeaveOutRepeated(level, row);
-        }
-        level = levels.back();
-        levels.pop_back();
-      }
-      --level.members;
-      auto child = level.child;
-      if (level.object == 0) {
-        ++level.child;
-      } else {
-        const auto index = builder.KeyIndex(string_t(node->GetString()));
-        ++node;
-        auto& key = builder.KeyAt(index);
-        if (key.object == level.object) [[unlikely]] {
-          child = key.child;
-          ++level.repeated;
-        } else {
-          key.object = level.object;
-          key.child = static_cast<uint32_t>(child);
-          row.child_keys[child] = static_cast<uint32_t>(level.slot);
-          row.key_slots[level.slot] = index;
-          ++level.slot;
-          ++level.child;
-        }
-      }
-      row.child_values[child] = static_cast<uint32_t>(row.value_count);
-    }
-  }
-
-  static void LeaveOutRepeated(const Level& object, VariantRow& row) {
-    const auto first = row.child_keys[object.child - 1];
-    std::fill_n(row.child_keys + object.child, object.repeated, first);
-    std::fill_n(row.child_values + object.child, object.repeated,
-                static_cast<uint32_t>(object.value));
-    std::fill_n(row.key_slots + object.slot, object.repeated,
-                row.key_slots[first]);
-
-    auto* const count = row.bytes + row.byte_offsets[object.value];
-    uint32_t size;
-    const auto width = EncodingUtil::DecodeUnsignedLEB128(count, size);
-    size -= static_cast<uint32_t>(object.repeated);
-    for (idx_t i = 0; i < width; i++) {
-      const uint32_t more = i + 1 < width ? 0x80 : 0;
-      count[i] = static_cast<uint8_t>(((size >> (7 * i)) & 0x7F) | more);
-    }
-  }
-
   const Vector& column;
   JSONTreeParser& parser;
   UnifiedVectorFormat format;
   const string_t* texts;
-  std::vector<Level> levels;
 };
 
-source_t ReadValues(Vector& column) {
+template<typename T, VariantLogicalType TYPE_ID,
+         typename PAYLOAD = PlainPayload>
+source_t ReadAs(const Vector& column, const PAYLOAD& payload = {}) {
+  return std::make_unique<ValueSource<T, TYPE_ID, PAYLOAD>>(column, payload);
+}
+
+source_t ReadValues(const Vector& column) {
   const auto& type = column.GetType();
   return irs::ResolveOr<FixedVariantTypes::Join<TextVariantTypes>>(
     VariantTypes::FromSQL(type.id()),
-    [&]<typename T, VariantLogicalType TYPE_ID> -> source_t {
-      return std::make_unique<ValueSource<T, TYPE_ID, PlainPayload>>(
-        column, PlainPayload{});
+    [&]<typename T, VariantLogicalType TYPE_ID> {
+      return ReadAs<T, TYPE_ID>(column);
     },
     [&] -> source_t {
       switch (type.id()) {
         case LogicalTypeId::SQLNULL:
           return std::make_unique<NullSource>();
         case LogicalTypeId::BOOLEAN:
-          return std::make_unique<
-            ValueSource<bool, VariantLogicalType::BOOL_TRUE, PlainPayload>>(
-            column, PlainPayload{});
+          return ReadAs<bool, VariantLogicalType::BOOL_TRUE>(column);
         case LogicalTypeId::CHAR:
-          return std::make_unique<
-            ValueSource<string_t, VariantLogicalType::VARCHAR, PlainPayload>>(
-            column, PlainPayload{});
-        case LogicalTypeId::DECIMAL:
+          return ReadAs<string_t, VariantLogicalType::VARCHAR>(column);
+        case LogicalTypeId::DECIMAL: {
+          const DecimalPayload payload{DecimalType::GetWidth(type),
+                                       DecimalType::GetScale(type)};
           return irs::Resolve<DecimalTypes>(
-            type.InternalType(), [&]<typename T> -> source_t {
-              return std::make_unique<
-                ValueSource<T, VariantLogicalType::DECIMAL, DecimalPayload>>(
-                column, DecimalPayload{DecimalType::GetWidth(type),
-                                       DecimalType::GetScale(type)});
+            type.InternalType(), [&]<typename T> {
+              return ReadAs<T, VariantLogicalType::DECIMAL>(column, payload);
             });
+        }
         case LogicalTypeId::ENUM: {
-          const auto& names = EnumType::GetValuesInsertOrder(type);
-          return irs::Resolve<EnumTypes>(
-            type.InternalType(), [&]<typename T> -> source_t {
-              return std::make_unique<
-                ValueSource<T, VariantLogicalType::VARCHAR, EnumPayload>>(
-                column, EnumPayload{FlatVector::GetData<string_t>(names)});
-            });
+          const EnumPayload payload{FlatVector::GetData<string_t>(
+            EnumType::GetValuesInsertOrder(type))};
+          return irs::Resolve<EnumTypes>(type.InternalType(), [&]<typename T> {
+            return ReadAs<T, VariantLogicalType::VARCHAR>(column, payload);
+          });
         }
         case LogicalTypeId::TYPE:
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

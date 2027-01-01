@@ -322,17 +322,13 @@ void Vector::AddHeapReference(const Vector& other) {
   AddAuxiliaryData(std::make_unique<AuxiliaryDataSetHolder>(auxiliary_data));
 }
 
-void Vector::Reserve(idx_t to_reserve_p) {
-  auto reserve_size = VectorBuffer::GetReserveSize(to_reserve_p);
+void Vector::Reserve(idx_t to_reserve) {
   if (!buffer) {
-    Initialize(VectorDataInitialization::UNINITIALIZED, reserve_size);
+    Initialize(VectorDataInitialization::UNINITIALIZED,
+               VectorBuffer::GetReserveSize(to_reserve));
     return;
   }
-  auto capacity = buffer->Capacity();
-  if (reserve_size <= capacity) {
-    return;
-  }
-  buffer->Reserve(reserve_size, VectorAppendMode::ALLOW_RESIZE);
+  buffer->Reserve(to_reserve, VectorAppendMode::ALLOW_RESIZE);
 }
 
 void Vector::Append(const Vector& source, idx_t count,

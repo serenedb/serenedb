@@ -213,8 +213,11 @@ void Emit(std::string& out, std::string_view style, std::string_view text,
   }
 }
 
-std::vector<std::string_view> SplitWords(std::string_view text) {
-  return absl::StrSplit(text, absl::ByAnyChar(kBlanks), absl::SkipEmpty());
+std::string_view NextWord(std::string_view& text) {
+  text.remove_prefix(std::min(text.find_first_not_of(kBlanks), text.size()));
+  const auto word = text.substr(0, text.find_first_of(kBlanks));
+  text.remove_prefix(word.size());
+  return word;
 }
 
 bool StartsWithSpace(std::string_view text) {
@@ -227,7 +230,7 @@ bool EndsWithSpace(std::string_view text) {
 
 size_t LongestWordWidth(std::string_view text) {
   size_t longest = 0;
-  for (const auto word : SplitWords(text)) {
+  for (auto word = NextWord(text); !word.empty(); word = NextWord(text)) {
     longest = std::max(longest, Width(word));
   }
   return longest;
@@ -250,31 +253,32 @@ struct Line {
   size_t width = 0;
 };
 
-std::vector<Line> WrapLines(std::span<const Run> runs, int32_t width) {
-  std::vector<Line> lines;
+void WrapLines(std::span<const Run> runs, int32_t width, auto&& write_line) {
   if (runs.empty()) {
-    return lines;
+    return;
   }
-  if (width <= 0) {
-    lines.emplace_back();
-    for (const auto& run : runs) {
-      if (run.newline) {
-        lines.emplace_back();
-        continue;
-      }
-      Emit(lines.back().text, run.style, run.text, run.url);
-      lines.back().width += Width(run.text);
-    }
-    return lines;
-  }
-  const auto budget = static_cast<size_t>(width);
   std::string line;
   size_t used = 0;
+  if (width <= 0) {
+    for (const auto& run : runs) {
+      if (run.newline) {
+        write_line(line, used);
+        line.clear();
+        used = 0;
+        continue;
+      }
+      Emit(line, run.style, run.text, run.url);
+      used += Width(run.text);
+    }
+    write_line(line, used);
+    return;
+  }
+  const auto budget = static_cast<size_t>(width);
   size_t chain_offset = 0;
   size_t chain_used = 0;
   auto flush = [&] {
     if (!line.empty()) {
-      lines.push_back({.text = std::move(line), .width = used});
+      write_line(line, used);
       line.clear();
       used = 0;
     }
@@ -292,9 +296,11 @@ std::vector<Line> WrapLines(std::span<const Run> runs, int32_t width) {
       pending_space = true;
     }
     bool first_word = true;
-    const auto words = run.atomic ? std::vector<std::string_view>{run.text}
-                                  : SplitWords(run.text);
-    for (auto word : words) {
+    std::string_view rest = run.text;
+    const auto next_word = [&] {
+      return run.atomic ? std::exchange(rest, {}) : NextWord(rest);
+    };
+    for (auto word = next_word(); !word.empty(); word = next_word()) {
       auto word_width = Width(word);
       const auto glued = used != 0 && !pending_space && first_word;
       const size_t sep = used != 0 && !glued ? 1 : 0;
@@ -322,12 +328,10 @@ std::vector<Line> WrapLines(std::span<const Run> runs, int32_t width) {
         chain_used = used;
       }
       while (!run.atomic && word_width > budget) {
-        std::string_view rest = word;
-        const auto head = TakeWidth(rest, budget);
+        const auto head = TakeWidth(word, budget);
         Emit(line, run.style, head, run.url);
         used = Width(head);
         flush();
-        word = rest;
         word_width = Width(word);
       }
       Emit(line, run.style, word, run.url);
@@ -340,13 +344,12 @@ std::vector<Line> WrapLines(std::span<const Run> runs, int32_t width) {
     }
   }
   flush();
-  return lines;
 }
 
 void WrapRuns(std::string& out, std::span<const Run> runs, int32_t width) {
-  for (const auto& line : WrapLines(runs, width)) {
-    absl::StrAppend(&out, line.text, "\n");
-  }
+  WrapLines(runs, width, [&](std::string_view line, size_t) {
+    absl::StrAppend(&out, line, "\n");
+  });
 }
 
 std::string_view TokenStyle(duckdb::SimplifiedTokenType type, const Style& s) {
@@ -702,10 +705,7 @@ class Renderer {
   }
 
   void Table(std::string& out, cmark_node* table, int32_t width) {
-    struct Cell {
-      std::vector<Run> runs;
-      std::string plain;
-    };
+    using Cell = std::vector<Run>;
     std::vector<std::vector<Cell>> rows;
     for (auto* row = cmark_node_first_child(table); row;
          row = cmark_node_next(row)) {
@@ -718,11 +718,7 @@ class Renderer {
       for (auto* cell = cmark_node_first_child(row); cell;
            cell = cmark_node_next(cell)) {
         auto& target = cells.emplace_back();
-        Inlines(target.runs, cell, style, false);
-        for (auto& run : target.runs) {
-          run.atomic = false;
-          target.plain.append(run.text);
-        }
+        Inlines(target, cell, style, false);
       }
     }
     if (rows.empty()) {
@@ -734,10 +730,16 @@ class Renderer {
     }
     std::vector<size_t> widths(columns, 0);
     std::vector<size_t> floors(columns, kMinTableColumn);
-    for (const auto& row : rows) {
+    std::string plain;
+    for (auto& row : rows) {
       for (size_t i = 0; i < row.size(); ++i) {
-        widths[i] = std::max(widths[i], Width(row[i].plain));
-        floors[i] = std::max(floors[i], LongestWordWidth(row[i].plain));
+        plain.clear();
+        for (auto& run : row[i]) {
+          run.atomic = false;
+          plain.append(run.text);
+        }
+        widths[i] = std::max(widths[i], Width(plain));
+        floors[i] = std::max(floors[i], LongestWordWidth(plain));
       }
     }
     const auto budget = Capped(width, kMaxTableWidth);
@@ -762,13 +764,23 @@ class Renderer {
       }
     };
     shrink(floors);
-    shrink(std::vector<size_t>(columns, kMinTableColumn));
+    if (total > budget) {
+      absl::c_fill(floors, kMinTableColumn);
+      shrink(floors);
+    }
+    std::vector<std::vector<Line>> wrapped(columns);
     const auto row_lines = [&](std::span<const Cell> cells) {
-      std::vector<std::vector<Line>> wrapped(columns);
+      for (auto& lines : wrapped) {
+        lines.clear();
+      }
       size_t height = 1;
       for (size_t i = 0; i < cells.size(); ++i) {
-        wrapped[i] = WrapLines(cells[i].runs, static_cast<int32_t>(widths[i]));
-        height = std::max(height, wrapped[i].size());
+        auto& lines = wrapped[i];
+        WrapLines(cells[i], static_cast<int32_t>(widths[i]),
+                  [&](std::string& line, size_t used) {
+                    lines.push_back({.text = std::move(line), .width = used});
+                  });
+        height = std::max(height, lines.size());
       }
       for (size_t line = 0; line < height; ++line) {
         Emit(out, _s.layout, "|");
@@ -900,8 +912,8 @@ void MarkdownToAnsiFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                   requested));
       }
       return duckdb::StringVector::AddString(
-        result, RenderMarkdown(markdown.GetString(), requested, colored,
-                               base.GetString()));
+        result,
+        RenderMarkdown(markdown.AsView(), requested, colored, base.AsView()));
     });
 }
 

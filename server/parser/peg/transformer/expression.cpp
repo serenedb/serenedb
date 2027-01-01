@@ -16,11 +16,13 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
+#include <array>
 #include <limits>
 #include <ranges>
 #include <span>
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -1033,21 +1035,18 @@ static bool IsRegexMatch(std::string_view symbol) {
 
 static std::unique_ptr<ParsedExpression> OperatorCall(
   std::string_view symbol,
-  std::vector<std::unique_ptr<ParsedExpression>> operands) {
+  std::span<std::unique_ptr<ParsedExpression>> operands) {
   if (IsRegexMatch(symbol) && absl::ConsumePrefix(&symbol, "!")) {
-    return Negate(FunctionExpression::OfOperator(symbol, std::move(operands)));
+    return Negate(FunctionExpression::OfOperator(symbol, operands));
   }
-  return FunctionExpression::OfOperator(symbol, std::move(operands));
+  return FunctionExpression::OfOperator(symbol, operands);
 }
 
 static std::unique_ptr<ParsedExpression> InfixCall(
   std::string_view symbol, std::unique_ptr<ParsedExpression> left,
   std::unique_ptr<ParsedExpression> right) {
-  std::vector<std::unique_ptr<ParsedExpression>> operands;
-  operands.reserve(2);
-  operands.push_back(std::move(left));
-  operands.push_back(std::move(right));
-  return FunctionExpression::OfOperator(symbol, std::move(operands));
+  std::array operands{std::move(left), std::move(right)};
+  return FunctionExpression::OfOperator(symbol, operands);
 }
 
 static std::unique_ptr<ParsedExpression> ApplyBetweenInLikeOperator(
@@ -1070,13 +1069,14 @@ static std::unique_ptr<ParsedExpression> ApplyBetweenInLikeOperator(
         symbol.insert(0, "!");
         has_not = false;
       }
-      std::vector<std::unique_ptr<ParsedExpression>> operands;
-      operands.reserve(arguments.size() + 1);
-      operands.push_back(std::move(expr));
-      for (auto& argument : arguments) {
-        operands.push_back(std::move(argument.GetExpressionMutable()));
+      std::array<std::unique_ptr<ParsedExpression>, 3> operands{
+        std::move(expr)};
+      SDB_ASSERT(arguments.size() == 1 || arguments.size() == 2);
+      for (size_t i = 0; i < arguments.size(); ++i) {
+        operands[i + 1] = std::move(arguments[i].GetExpressionMutable());
       }
-      result = OperatorCall(symbol, std::move(operands));
+      result =
+        OperatorCall(symbol, std::span{operands}.first(arguments.size() + 1));
       break;
     }
     case ExpressionClass::ARRAY_OPERATOR: {
@@ -1245,10 +1245,9 @@ static std::string_view BuiltinOperatorName(
 
 static std::unique_ptr<ParsedExpression> TransformOperatorFunction(
   const std::string& operator_name,
-  std::vector<std::unique_ptr<ParsedExpression>> children) {
+  std::span<std::unique_ptr<ParsedExpression>> children) {
   const auto symbol = BuiltinOperatorName(operator_name);
-  auto result =
-    OperatorCall(symbol.empty() ? operator_name : symbol, std::move(children));
+  auto result = OperatorCall(symbol.empty() ? operator_name : symbol, children);
   if (symbol != operator_name &&
       result->GetExpressionClass() == ExpressionClass::FUNCTION) {
     if (auto& call = downCast<FunctionExpression>(*result); !call.IsBuiltin()) {
@@ -1264,7 +1263,7 @@ static std::string_view DivisionSymbol(const PEGTransformer& transformer) {
 
 static std::unique_ptr<ParsedExpression> TransformBinaryOperator(
   PEGTransformer& transformer, const std::string& operator_name,
-  std::vector<std::unique_ptr<ParsedExpression>> children) {
+  std::span<std::unique_ptr<ParsedExpression>, 2> children) {
   const auto op = BuiltinOperatorName(operator_name);
   if (op == "->") {
     return std::make_unique<OperatorExpression>(
@@ -1279,7 +1278,7 @@ static std::unique_ptr<ParsedExpression> TransformBinaryOperator(
   if (op == "/") {
     name.replace(name.size() - 1, 1, DivisionSymbol(transformer));
   }
-  auto result = TransformOperatorFunction(name, std::move(children));
+  auto result = TransformOperatorFunction(name, children);
   if (result->GetExpressionType() == ExpressionType::OPERATOR_NOT) {
     transformer.AddDepth(1);
   }
@@ -1363,11 +1362,8 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(
       expr = ApplyOperandTails(transformer, std::move(expr), std::move(*tails));
       continue;
     }
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    children.push_back(std::move(expr));
-    children.push_back(std::move(tail.expression));
-    expr =
-      TransformBinaryOperator(transformer, tail.op.name, std::move(children));
+    std::array children{std::move(expr), std::move(tail.expression)};
+    expr = TransformBinaryOperator(transformer, tail.op.name, children);
   }
   return expr;
 }
@@ -1376,9 +1372,8 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCustomPrefixExpression(
   PEGTransformer& transformer, const std::string& custom_prefix_operator,
   std::unique_ptr<ParsedExpression> tilde_expression) {
-  std::vector<std::unique_ptr<ParsedExpression>> children;
-  children.push_back(std::move(tilde_expression));
-  return TransformOperatorFunction(custom_prefix_operator, std::move(children));
+  return TransformOperatorFunction(custom_prefix_operator,
+                                   {&tilde_expression, 1});
 }
 
 OtherOperatorTail PEGTransformerFactory::TransformAnyAllTail(
@@ -1512,9 +1507,7 @@ PEGTransformerFactory::TransformTildeExpression(
   }
   transformer.AddDepth(tilde_prefix_operator->size());
   for (const auto& prefix : *tilde_prefix_operator) {
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    children.push_back(std::move(expr));
-    expr = TransformOperatorFunction(prefix, std::move(children));
+    expr = TransformOperatorFunction(prefix, {&expr, 1});
   }
   return expr;
 }
@@ -1617,9 +1610,7 @@ static std::unique_ptr<ParsedExpression> TransformPrefixOperators(
         continue;
       }
     }
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    children.push_back(std::move(expr));
-    expr = TransformOperatorFunction(prefix, std::move(children));
+    expr = TransformOperatorFunction(prefix, {&expr, 1});
     if (locate_operators) {
       const auto start =
         transformer.GetLocation(prefix_children[i - 1]).Start();

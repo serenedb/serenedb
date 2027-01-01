@@ -96,18 +96,34 @@ bool StringUtil::TryParseQuotedString(std::string_view str, idx_t& pos,
   if (pos >= str.size() || str[pos] != quote) {
     return false;
   }
-  std::string value;
-  for (idx_t i = pos + 1; i < str.size(); i++) {
-    if (str[i] != quote) {
-      value += str[i];
-    } else if (i + 1 < str.size() && str[i + 1] == quote) {
-      value += quote;
-      i++;
-    } else {
-      pos = i + 1;
-      result = std::move(value);
-      return true;
+  const auto start = pos + 1;
+  idx_t escaped = 0;
+  for (idx_t end = start; end < str.size(); ++end) {
+    if (str[end] != quote) {
+      continue;
     }
+    if (end + 1 < str.size() && str[end + 1] == quote) {
+      ++escaped;
+      ++end;
+      continue;
+    }
+    const auto body = str.substr(start, end - start);
+    if (!escaped) {
+      result.assign(body);
+    } else {
+      const auto length = body.size() - escaped;
+      result.resize_and_overwrite(length, [&](char* out, size_t n) {
+        for (size_t i = 0; i < body.size(); ++i) {
+          *out++ = body[i];
+          if (body[i] == quote) {
+            ++i;
+          }
+        }
+        return n;
+      });
+    }
+    pos = end + 1;
+    return true;
   }
   return false;
 }

@@ -12,6 +12,6 @@ db error: ERROR: Duplicate named argument "delim" in function call to "read_csv"
 
 
 statement error
-FROM read_csv('x.csv', header := ['a']);
+FROM read_csv('x.csv', all_varchar := ['a']);
 ----
-db error: ERROR: Could not cast value ['a'] to named parameter "header" of type BOOLEAN: Unimplemented type for cast (VARCHAR[] -> BOOLEAN)
+db error: ERROR: Could not cast value ['a'] to named parameter "all_varchar" of type BOOLEAN: Unimplemented type for cast (VARCHAR[] -> BOOLEAN)

@@ -11,11 +11,15 @@
 
 #include "server/parser/peg/transformer/transformer.hpp"
 
+#include <algorithm>
+#include <utility>
+
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/parameter.hpp"
 #include "server/parser/expression_depth_check.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/query_node/select.hpp"
@@ -94,45 +98,23 @@ void PEGTransformer::VerifyHeight(const ParseResult& parse_result,
 }
 #endif
 
-void PEGTransformer::ParamTypeCheck(PreparedParamType last_type,
-                                    PreparedParamType new_type) {
-  // Mixing positional/auto-increment and named parameters is not supported
-  if (last_type == PreparedParamType::INVALID) {
-    return;
+std::unique_ptr<ParsedExpression> PEGTransformer::Parameter(
+  Identifier name, idx_t new_index, PreparedParamType type) {
+  if (last_param_type != PreparedParamType::INVALID &&
+      (last_param_type == PreparedParamType::NAMED) !=
+        (type == PreparedParamType::NAMED)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Mixing named and positional parameters is not supported yet"));
   }
-  if (last_type == PreparedParamType::NAMED) {
-    if (new_type != PreparedParamType::NAMED) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("Mixing named and positional parameters is not supported yet"));
-    }
-  }
-  if (last_type != PreparedParamType::NAMED) {
-    if (new_type == PreparedParamType::NAMED) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("Mixing named and positional parameters is not supported yet"));
-    }
-  }
-}
-
-bool PEGTransformer::GetParam(const Identifier& identifier, idx_t& index,
-                              PreparedParamType type) {
-  ParamTypeCheck(last_param_type, type);
-  auto entry = named_parameter_map.find(identifier);
-  if (entry == named_parameter_map.end()) {
-    return false;
-  }
-  index = entry->second;
-  return true;
-}
-
-void PEGTransformer::SetParam(const Identifier& identifier, idx_t index,
-                              PreparedParamType type) {
-  ParamTypeCheck(last_param_type, type);
   last_param_type = type;
-  D_ASSERT(!named_parameter_map.count(identifier));
-  named_parameter_map[identifier] = index;
+  const auto index =
+    named_parameter_map.try_emplace(name, new_index).first->second;
+  prepared_statement_parameter_index =
+    std::max(prepared_statement_parameter_index, index);
+  auto parameter = std::make_unique<ParameterExpression>();
+  parameter->IdentifierMutable() = std::move(name);
+  return parameter;
 }
 
 void PEGTransformer::ClearParameters() {
@@ -155,7 +137,8 @@ void PEGTransformer::PivotEntryCheck(std::string_view type) const {
   }
 }
 
-std::unique_ptr<BaseTableRef> PEGTransformer::TakeInto(const QueryNode& query) {
+std::unique_ptr<CreateTableInfo> PEGTransformer::TakeInto(
+  const QueryNode& query) {
   const auto* first = &query;
   while (first->type == QueryNodeType::SET_OPERATION_NODE) {
     first = downCast<SetOperationNode>(*first).children.front().get();
@@ -180,27 +163,28 @@ bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start,
 void PEGTransformer::RegisterWindowClause(const Identifier& window_name,
                                           const WindowExpression& window) {
   D_ASSERT(named_windows);
-  if (named_windows->contains(window_name)) {
+  const auto [entry, is_new] = named_windows->try_emplace(window_name);
+  if (!is_new) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WINDOWING_ERROR),
       ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name),
               " is already defined"));
   }
-  (*named_windows)[window_name] = {downCast<WindowExpression>(window.Copy()),
-                                   height};
+  entry->second = {downCast<WindowExpression>(window.Copy()), height};
 }
 
 std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(
   const Identifier& window_name) {
-  if (!named_windows || !named_windows->contains(window_name)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-      ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name),
-              " does not exist"));
+  if (named_windows) {
+    if (const auto entry = named_windows->find(window_name);
+        entry != named_windows->end()) {
+      height = std::max(height, entry->second.height);
+      return downCast<WindowExpression>(entry->second.window->Copy());
+    }
   }
-  auto& named_window = named_windows->at(window_name);
-  height = std::max(height, named_window.height);
-  return downCast<WindowExpression>(named_window.window->Copy());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name),
+                          " does not exist"));
 }
 
 }  // namespace duckdb

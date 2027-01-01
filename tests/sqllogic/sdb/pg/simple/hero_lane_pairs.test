@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+CREATE TABLE rotations(hero TEXT, lane TEXT, tips INT);
+
+statement count 4
+INSERT INTO rotations VALUES ('pudge', 'mid', 300), ('pudge', 'mid', 22), ('pudge', 'safe', 1), ('chinchopa', 'safe', 7);
+
+statement ok
+CREATE MACRO pudge_tips(route) AS TABLE
+SELECT tally FROM rotations PIVOT (sum(tips) FOR (hero, lane) IN (('pudge', route) AS tally));
+
+foreach threshold 0 20
+
+statement ok
+SET pivot_filter_threshold = ${threshold};
+
+query
+SELECT * FROM rotations PIVOT (sum(tips) FOR (hero, lane) IN (
+    ('pudge', mid) AS solo, (pudge, safe) AS carry, ('chinchopa', safe) AS support, ('riki', offlane) AS invisible
+));
+----
+solo	carry	support	invisible
+322	1	7	NULL
+
+query
+SELECT (SELECT tally FROM pudge_tips('mid')) AS solo,
+       (SELECT tally FROM pudge_tips('safe')) AS carry,
+       (SELECT tally FROM pudge_tips('offlane')) AS missing
+ORDER BY solo;
+----
+solo	carry	missing
+322	1	NULL
+
+query
+SELECT (SELECT sum(total) FROM rotations PIVOT (sum(tips) FOR hero IN (pudge AS total))) AS butcher,
+       (SELECT sum(total) FROM rotations PIVOT (sum(tips) FOR hero IN (chinchopa AS total))) AS support
+ORDER BY butcher;
+----
+butcher	support
+323	7
+
+endloop
+
+statement ok
+RESET pivot_filter_threshold;
+
+statement error
+SELECT * FROM rotations PIVOT (sum(tips) FOR (hero, lane) IN (('pudge', rotations.lane)));
+----
+db error: ERROR: PIVOT IN list cannot contain qualified column references

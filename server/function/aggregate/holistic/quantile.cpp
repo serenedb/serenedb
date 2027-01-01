@@ -194,7 +194,7 @@ struct QuantileScalarOperation : public QuantileOperation {
     auto& data = state.GetOrCreateWindowCursor(partition);
     const auto& fmask = partition.filter_mask;
 
-    QuantileIncluded<INPUT_TYPE> included(fmask, data);
+    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
 
     D_ASSERT(aggr_input_data.bind_data);
     auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
@@ -372,7 +372,7 @@ struct QuantileListOperation : QuantileOperation {
     D_ASSERT(aggr_input_data.bind_data);
     auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
 
-    QuantileIncluded<INPUT_TYPE> included(fmask, data);
+    WindowIncludedRows<INPUT_TYPE> included{fmask, data};
 
     // Result is a constant LIST<RESULT_TYPE> with a fixed length
     auto& lmask = FlatVector::ValidityMutable(list);
@@ -614,16 +614,23 @@ AggregateFunction GetContinuousQuantileTemplated(const LogicalType& type) {
             ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Unimplemented continuous quantile DECIMAL aggregate"));
         });
-    case LogicalTypeId::DATE:
-      return OP::template GetFunction<date_t, timestamp_t>(
+    case LogicalTypeId::DATE: {
+      auto function = OP::template GetFunction<date_t, timestamp_t>(
         type, LogicalType::TIMESTAMP);
+      function.SetFallible();
+      return function;
+    }
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_TZ:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::TIMESTAMP_SEC:
     case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return OP::template GetFunction<timestamp_t, timestamp_t>(type, type);
+    case LogicalTypeId::TIMESTAMP_NS: {
+      auto function =
+        OP::template GetFunction<timestamp_t, timestamp_t>(type, type);
+      function.SetFallible();
+      return function;
+    }
     case LogicalTypeId::TIME:
       return OP::template GetFunction<dtime_t, dtime_t>(type, type);
     case LogicalTypeId::TIME_TZ:

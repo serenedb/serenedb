@@ -1,0 +1,119 @@
+control substitution on
+
+# When keys and references are checked survives a crash and a clean restart.
+statement ok
+CREATE TABLE dcr_parent (id INT PRIMARY KEY, v INT CONSTRAINT dcr_v UNIQUE DEFERRABLE);
+
+
+statement ok
+CREATE TABLE dcr_child (id INT, parent INT CONSTRAINT dcr_of REFERENCES dcr_parent DEFERRABLE INITIALLY DEFERRED);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO dcr_child VALUES (1, 1);
+
+
+statement ok
+INSERT INTO dcr_parent VALUES (1, 1);
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+CREATE TABLE dcr_other (parent INT CONSTRAINT dcr_changed REFERENCES dcr_parent);
+
+
+statement ok
+ALTER TABLE dcr_other ALTER CONSTRAINT dcr_changed DEFERRABLE;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_stop
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname LIKE 'dcr\_%' AND contype IN ('u', 'f') ORDER BY 1;
+----
+conname	definition
+dcr_changed	FOREIGN KEY (parent) REFERENCES dcr_parent(id) DEFERRABLE
+dcr_of	FOREIGN KEY (parent) REFERENCES dcr_parent(id) DEFERRABLE INITIALLY DEFERRED
+dcr_v	UNIQUE (v) DEFERRABLE
+
+
+connection after_stop
+statement ok
+BEGIN;
+
+
+connection after_stop
+statement ok
+INSERT INTO dcr_child VALUES (2, 2);
+
+
+connection after_stop
+statement ok
+SET CONSTRAINTS dcr_v, dcr_changed DEFERRED;
+
+
+connection after_stop
+statement ok
+INSERT INTO dcr_other VALUES (2);
+
+
+connection after_stop
+statement ok
+INSERT INTO dcr_parent VALUES (2, 1);
+
+
+connection after_stop
+statement ok
+UPDATE dcr_parent SET v = 2 WHERE id = 2;
+
+
+connection after_stop
+statement ok
+COMMIT;
+
+
+connection after_stop
+statement error (23503)
+INSERT INTO dcr_other VALUES (3);
+
+
+connection after_stop
+query
+SELECT (SELECT count(*) FROM dcr_child) AS children, (SELECT count(*) FROM dcr_other) AS others, (SELECT count(*) FROM dcr_parent) AS parents;
+----
+children	others	parents
+2	1	2

@@ -99,9 +99,11 @@ struct FixedPreparedBatchData {
 
 class FixedBatchCopyGlobalState : public GlobalSinkState {
  public:
-  explicit FixedBatchCopyGlobalState(ClientContext& context_p,
-                                     idx_t minimum_memory_per_thread)
+  FixedBatchCopyGlobalState(ClientContext& context_p,
+                            const PhysicalBatchCopyToFile& op,
+                            idx_t minimum_memory_per_thread)
     : initialized(false),
+      output_file(context_p, op.file_path, op.temp_file),
       output_lifecycle(context_p),
       memory_manager(context_p, minimum_memory_per_thread),
       rows_copied(0),
@@ -113,6 +115,7 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
 
   //! Whether or not the copy has been initialized
   std::atomic<bool> initialized;
+  const CopyOutputFile output_file;
   //! Destroy after global_state so its handle closes before cleanup.
   CopyOutputLifecycle output_lifecycle;
   BatchMemoryManager memory_manager;
@@ -150,9 +153,9 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
       return;
     }
     // initialize writing to the file
-    output_lifecycle.RegisterFile(op.file_path);
+    output_lifecycle.RegisterFile(output_file.Path());
     global_state = op.function.copy_to_initialize_global(context, *op.bind_data,
-                                                         op.file_path);
+                                                         output_file.Path());
     if (op.function.initialize_operator) {
       op.function.initialize_operator(*global_state, op);
     }
@@ -409,9 +412,7 @@ SinkFinalizeType PhysicalBatchCopyToFile::FinalFlush(
   gstate.memory_manager.FinalCheck();
   if (function.copy_to_finalize && gstate.global_state) {
     function.copy_to_finalize(context, *bind_data, *gstate.global_state);
-    if (use_tmp_file) {
-      PhysicalCopyToFile::MoveTmpFile(context, file_path);
-    }
+    gstate.output_file.MoveToTarget();
   }
   gstate.output_lifecycle.MarkSuccessful();
   return SinkFinalizeType::READY;
@@ -714,7 +715,7 @@ bool PhysicalBatchCopyToFile::FlushBatchData(
     DUCKDB_LOG(
       context, PhysicalOperatorLogType, *this, "PhysicalBatchCopyToFile",
       "FlushBatch",
-      {{"file", file_path},
+      {{"file", gstate.output_file.Path()},
        {"rows", absl::StrCat(batch_data->batch_analyzer.current_batch_size)},
        {"size",
         absl::StrCat(batch_data->batch_analyzer.current_batch_size_bytes)},
@@ -826,9 +827,9 @@ std::unique_ptr<GlobalSinkState> PhysicalBatchCopyToFile::GetGlobalSinkState(
     BatchMemoryManager::MINIMUM_MEMORY_PER_COLUMN_PER_THREAD *
     children[0].get().GetTypes().size();
   auto result = std::make_unique<FixedBatchCopyGlobalState>(
-    context, minimum_memory_per_thread);
-  result->output_gate =
-    sdb::ConnectionContext::Get(context).GetCopyOutputGate(file_path);
+    context, *this, minimum_memory_per_thread);
+  result->output_gate = sdb::ConnectionContext::Get(context).GetCopyOutputGate(
+    result->output_file.Path());
   if (write_empty_file) {
     // if we are writing the file also if it is empty - initialize now
     result->Initialize(context, *this);
@@ -843,9 +844,6 @@ SourceResultType PhysicalBatchCopyToFile::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
   auto& g = downCast<FixedBatchCopyGlobalState>(*sink_state);
-  auto fp = use_tmp_file
-              ? PhysicalCopyToFile::GetNonTmpFile(context.client, file_path)
-              : file_path;
   switch (return_type) {
     case CopyFunctionReturnType::CHANGED_ROWS:
       chunk.data[0].Append(
@@ -854,7 +852,7 @@ SourceResultType PhysicalBatchCopyToFile::GetDataInternal(
     case CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST: {
       std::vector<Value> file_list;
       if (g.global_state) {
-        file_list.emplace_back(std::move(fp));
+        file_list.emplace_back(file_path);
       }
       chunk.data[0].Append(
         Value::BIGINT(NumericCast<int64_t>(g.rows_copied.load())));
@@ -864,7 +862,6 @@ SourceResultType PhysicalBatchCopyToFile::GetDataInternal(
     }
     case CopyFunctionReturnType::WRITTEN_FILE_STATISTICS: {
       if (g.written_file_info) {
-        g.written_file_info->file_path = std::move(fp);
         PhysicalCopyToFile::ReturnStatistics(chunk, *g.written_file_info);
       }
       break;

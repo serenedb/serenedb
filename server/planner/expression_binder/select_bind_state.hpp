@@ -35,7 +35,7 @@ struct SelectBindState {
   //! the binding might change the expressions (e.g. when a * clause is present)
   std::vector<std::unique_ptr<ParsedExpression>> original_expressions;
   std::vector<std::unique_ptr<ParsedExpression>> unbound_groups;
-  parsed_expression_map_t<ProjectionIndex> group_map;
+  SubexpressionMap<ParsedExpression, ProjectionIndex> group_map;
   NameIndex group_alias_map;
   irs::containers::FlatHashMap<ProjectionIndex, ProjectionIndex>
     collated_groups;

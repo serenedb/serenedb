@@ -14,7 +14,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "server/remote/iceberg/expression/value.hpp"
 
 namespace duckdb {
 
@@ -88,10 +87,7 @@ irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
     }
     if (const auto* value =
           FindPartitionValue(partition_values, field.partition_field_id)) {
-      constants.emplace(
-        item.first, value->IsNull()
-                      ? Value(*type)
-                      : IcebergValue::TransformPartitionValue(*value, *type));
+      constants.emplace(item.first, value->DefaultCastAs(*type));
     }
   }
   return constants;

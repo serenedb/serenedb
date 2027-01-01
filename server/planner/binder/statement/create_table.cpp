@@ -21,17 +21,23 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/definition/current_names.hpp"
+#include "server/catalog/definition/print.hpp"
 #include "server/catalog/definition/references.hpp"
+#include "server/catalog/names.hpp"
 #include "server/catalog/rights/rights.hpp"
 #include "server/catalog/statement/table.hpp"
 #include "server/parser/statement/create.hpp"
@@ -39,6 +45,7 @@
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/binder/statement/table_builder.hpp"
 #include "server/planner/operator/fill_table.hpp"
+#include "server/planner/relation/plan.hpp"
 
 namespace duckdb {
 
@@ -52,6 +59,169 @@ using sdb::catalog::TableDefinition;
 namespace {
 
 constexpr std::string_view kCreateTable = "CREATE_TABLE";
+
+struct TableLike {
+  explicit TableLike(Binder& binder, const CreateTableInfo& written)
+    : info{written} {
+    size_t added = 0;
+    for (const auto& like : written.likes) {
+      std::vector<ParsedColumn> columns;
+      Take(binder, like, columns);
+      const auto place = info.columns.begin() + like.position + added;
+      added += columns.size();
+      info.columns.insert(place, std::make_move_iterator(columns.begin()),
+                          std::make_move_iterator(columns.end()));
+    }
+    info.likes.clear();
+  }
+
+  void WriteComments(sdb::catalog::Object& created) const {
+    const auto& table = created.As<TableDefinition>();
+    const auto named = [](const auto& parts, std::string_view name) {
+      return absl::c_find_if(
+               parts, [&](const auto& part) { return part.name == name; })
+        ->oid;
+    };
+    for (const auto& comment : _comments) {
+      const auto part = comment.of_column
+                          ? named(table.columns, comment.name)
+                          : named(table.constraints, comment.name);
+      sdb::catalog::PartOf(created.header, part).comment = comment.text;
+    }
+  }
+
+  CreateTableInfo info;
+  std::vector<CopiedIndex> indexes;
+
+ private:
+  struct Comment {
+    std::string name;
+    std::string text;
+    bool of_column = false;
+  };
+
+  void Take(Binder& binder, const LikeClause& like,
+            std::vector<ParsedColumn>& columns) {
+    const auto relation = binder.GetLookup().GetRelation({.name = like.table});
+    const auto kind = sdb::connector::KindOf(relation);
+    if (kind != Kind::Table && kind != Kind::View &&
+        kind != Kind::SystemTable) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                      ERR_MSG("relation \"", sdb::connector::NameOf(relation),
+                              "\" is invalid in LIKE clause"),
+                      ERR_DETAIL(sdb::catalog::NotSupportedFor(kind)));
+    }
+    const auto* local = std::get_if<sdb::catalog::LocalRelation>(&relation);
+    if (local) {
+      Check(binder.View(), binder.CheckAs(), *local->object,
+            sdb::catalog::AclMode::Select)
+        .Require();
+    }
+    if (local && !local->directory && kind == Kind::Table) {
+      TakeTable(binder, like, *local->object, columns);
+      return;
+    }
+    for (const auto& column :
+         sdb::connector::ColumnsOf(binder.context, relation)) {
+      columns.push_back(
+        {.name = Identifier{column.name}, .type = *column.type});
+      if (column.not_null && kind != Kind::View) {
+        info.constraints.push_back({.type = Constraint::Type::NotNull,
+                                    .columns = {Identifier{column.name}}});
+      }
+    }
+  }
+
+  void TakeTable(Binder& binder, const LikeClause& like,
+                 const sdb::catalog::Object& source,
+                 std::vector<ParsedColumn>& columns) {
+    const auto& table = source.As<TableDefinition>();
+    const sdb::catalog::Printer printer{binder.View(), 0};
+    const auto comment = [&](sdb::catalog::Oid part, const std::string& name,
+                             bool of_column) {
+      const auto* found =
+        like.comments ? sdb::catalog::FindPart(source.header, part) : nullptr;
+      if (found && !found->comment.empty()) {
+        _comments.emplace_back(name, found->comment, of_column);
+      }
+    };
+    columns.reserve(table.columns.size());
+    for (const auto& column : table.columns) {
+      using enum sdb::catalog::Column::Content;
+      auto& copy = columns.emplace_back(ParsedColumn{
+        .name = Identifier{column.name},
+        .type = column.type,
+      });
+      const bool generated =
+        column.content == Stored || column.content == Virtual;
+      if (column.identity != sdb::catalog::Column::Identity::None) {
+        if (like.identity) {
+          copy.identity = sdb::catalog::IdentityOf(printer, column);
+          copy.identity->sequence = {};
+        }
+      } else if (column.value && (generated ? like.generated : like.defaults)) {
+        copy.value = WithCurrentNames(printer, *column.value);
+        copy.content = column.content;
+      }
+      if (like.compression) {
+        copy.compression = column.compression;
+        copy.compression_level = column.compression_level;
+      }
+      comment(column.oid, column.name, true);
+    }
+    const auto names = sdb::catalog::NamesOfColumns(table);
+    for (const auto& constraint : table.constraints) {
+      using enum Constraint::Type;
+      const bool is_key =
+        constraint.type == Primary || constraint.type == Unique;
+      if (constraint.type == Foreign || (is_key && !like.indexes) ||
+          (constraint.type == Check && !like.constraints)) {
+        continue;
+      }
+      auto& copy = info.constraints.emplace_back(ParsedConstraint{
+        .type = constraint.type,
+        .check_mode = constraint.check_mode,
+      });
+      copy.columns.reserve(constraint.columns.size());
+      for (const auto column : constraint.columns) {
+        copy.columns.emplace_back(names.at(column));
+      }
+      if (constraint.check) {
+        copy.check = WithCurrentNames(printer, *constraint.check);
+      }
+      if (!is_key) {
+        copy.name = Identifier{constraint.name};
+        comment(constraint.oid, constraint.name, false);
+      }
+    }
+    if (like.indexes) {
+      TakeIndexes(binder, like, source, printer);
+    }
+  }
+
+  void TakeIndexes(Binder& binder, const LikeClause& like,
+                   const sdb::catalog::Object& source,
+                   const sdb::catalog::Printer& printer) {
+    const auto first = indexes.size();
+    const auto oid = source.header.oid;
+    binder.View().VersionOf(oid).ForEachIndex(
+      oid, [&](const sdb::catalog::Object& index) {
+        auto& copy = indexes.emplace_back(CopiedIndex{
+          .oid = index.header.oid,
+          .info = printer.Index(index),
+        });
+        copy.info.name = {};
+        if (like.comments) {
+          copy.comment = index.header.comment;
+        }
+      });
+    absl::c_sort(
+      std::span{indexes}.subspan(first),
+      [](const CopiedIndex& a, const CopiedIndex& b) { return a.oid < b.oid; });
+  }
+
+  std::vector<Comment> _comments;
+};
 
 std::vector<ParsedColumn> ColumnsOfQuery(const CreateTableInfo& info,
                                          BoundStatement& query) {
@@ -164,6 +334,22 @@ BoundStatement FillTable(Binder& binder, LogicalFillTable::Table table,
   return result;
 }
 
+BoundStatement CreateWithIndexes(Binder& binder, NewObject created,
+                                 std::vector<CopiedIndex> indexes) {
+  Writes(binder, created.object.header.oid);
+  return BindRun(binder, kCreateTable,
+                 [created = std::move(created), indexes = std::move(indexes),
+                  scope = binder.GetRunScope()](ClientContext& context) {
+                   Change change{context, scope.get()};
+                   const auto* table = Create(change, created);
+                   const auto oid = table ? table->header.oid : 0;
+                   std::move(change).Apply();
+                   if (oid != 0) {
+                     CopyIndexes(context, scope.get(), oid, indexes);
+                   }
+                 });
+}
+
 BoundStatement CreateOnServer(Binder& binder, const CreateTableInfo& info,
                               std::span<const ParsedColumn> columns,
                               const NewPlace& place,
@@ -198,25 +384,30 @@ BoundStatement CreateOnServer(Binder& binder, const CreateTableInfo& info,
 
 }  // namespace
 
-BoundStatement BindCreateTable(Binder& binder, CreateTableInfo& info) {
-  auto place = WhereToCreate(binder, info);
-  const auto& name = info.name.name;
+BoundStatement BindCreateTable(Binder& binder, CreateTableInfo& written) {
+  auto place = WhereToCreate(binder, written);
+  const auto& name = written.name.name;
   if (!place.in.server) {
     if (auto skipped =
-          SkipExisting(binder, kCreateTable, info, place.in.schema)) {
+          SkipExisting(binder, kCreateTable, written, place.in.schema)) {
       return *std::move(skipped);
     }
-  } else if (info.query &&
-             info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT &&
-             binder.GetLookup().FindRelation(Asked{.name = info.name})) {
+  } else if (written.query &&
+             written.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT &&
+             binder.GetLookup().FindRelation(Asked{.name = written.name})) {
     return BindNotice(
       binder, kCreateTable,
       absl::StrCat("relation \"", name, "\" already exists, skipping"));
   }
-  if (!info.partition.empty() && !place.in.server) {
+  if (!written.partition.empty() && !place.in.server) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("PARTITIONED BY is not supported"));
   }
+  std::optional<TableLike> like;
+  if (!written.likes.empty()) {
+    like.emplace(binder, written);
+  }
+  const auto& info = like ? like->info : written;
   std::vector<ParsedColumn> of_query;
   std::unique_ptr<LogicalOperator> rows;
   if (info.query) {
@@ -230,12 +421,23 @@ BoundStatement BindCreateTable(Binder& binder, CreateTableInfo& info) {
     info.query ? of_query : info.columns;
   CheckColumnNames(columns | std::views::transform(&ParsedColumn::name));
   if (place.in.server) {
+    if (like && !like->indexes.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("LIKE ... INCLUDING INDEXES cannot copy indexes to \"",
+                place.in.server->header.name, "\""));
+    }
     return CreateOnServer(binder, info, columns, place, std::move(rows));
   }
   auto created = MakeIn(binder, place, "table", name, [&] {
     return MakeTable(binder, info, columns, place);
   });
   created.notice = std::move(place.notice);
+  if (like) {
+    like->WriteComments(created.object);
+    return CreateWithIndexes(binder, std::move(created),
+                             std::move(like->indexes));
+  }
   if (!rows) {
     return BindCreate(binder, kCreateTable, std::move(created));
   }

@@ -151,10 +151,18 @@ void ClassifySegmentColFilters(
       continue;
     }
     if (!reader) {
-      if (!states.AdmitsNull(*g.client_context, *spec.filter, cf.type)) {
-        out.segment_dead = true;
-        out.active.clear();
-        return;
+      switch (states.OnNull(*g.client_context, *spec.filter, cf.type)) {
+        case irs::NullVerdict::Passes:
+          break;
+        case irs::NullVerdict::Drops:
+          out.segment_dead = true;
+          out.active.clear();
+          return;
+        case irs::NullVerdict::Unknown:
+          spec.row_fields = {&cf.field, 1};
+          spec.row_types = {&cf.type, 1};
+          out.active.push_back(spec);
+          break;
       }
       continue;
     }

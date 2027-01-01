@@ -268,12 +268,15 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateFromChain(
       "statement, adding a region to your profile in ~/.aws/config or "
       "configure the AWS_REGION or AWS_DEFAULT_REGION environment variables.");
   }
-  const auto credentials = aws::SharedProvider(options)->Current();
+  const bool pending = input.creating && validation == "none";
+  const auto credentials =
+    pending ? nullptr : aws::SharedProvider(options)->Current();
   if (!credentials && validation != "none") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(ChainError(options)));
   }
   auto secret = MakeSecret(input);
+  secret->pending = pending;
   auto& values = secret->secret_map;
   if (!options.region.empty()) {
     values.try_emplace("region", options.region);

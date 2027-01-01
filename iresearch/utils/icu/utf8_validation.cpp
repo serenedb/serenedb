@@ -20,25 +20,17 @@
 
 #include "iresearch/utils/icu/utf8_validation.hpp"
 
-#include <absl/strings/match.h>
-
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
-Utf8Validation ParseUtf8Validation(const std::string& value) {
-  if (absl::EqualsIgnoreCase(value, "strict")) {
-    return Utf8Validation::STRICT_UTF8;
-  }
-  if (absl::EqualsIgnoreCase(value, "replace")) {
-    return Utf8Validation::REPLACE_UTF8;
-  }
-  if (absl::EqualsIgnoreCase(value, "ignore")) {
-    return Utf8Validation::IGNORE_UTF8;
+Utf8Validation ParseUtf8Validation(std::string_view value) {
+  if (const auto mode = TryEnumFromString<Utf8Validation>(value)) {
+    return *mode;
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                   ERR_MSG("utf8_validation option \"", value,

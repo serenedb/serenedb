@@ -86,37 +86,9 @@ void BaseUUID::BytesToString(const uint8_t* bytes, char* buf) {
 }
 
 void BaseUUID::ToString(hugeint_t input, char* buf) {
-  // Flip back before convert to string
   uint8_t bytes[16];
-  absl::big_endian::Store64(bytes, uint64_t(input.upper) ^ (uint64_t(1) << 63));
-  absl::big_endian::Store64(bytes + 8, input.lower);
+  ToBlob(input, bytes);
   BytesToString(bytes, buf);
-}
-
-hugeint_t BaseUUID::FromUHugeint(uhugeint_t input) {
-  hugeint_t result;
-  result.lower = input.lower;
-  if (input.upper > uint64_t(std::numeric_limits<int64_t>::max())) {
-    result.upper =
-      int64_t(input.upper - uint64_t(std::numeric_limits<int64_t>::max()) - 1);
-  } else {
-    result.upper =
-      int64_t(input.upper) - std::numeric_limits<int64_t>::max() - 1;
-  }
-  return result;
-}
-
-uhugeint_t BaseUUID::ToUHugeint(hugeint_t input) {
-  uhugeint_t result;
-  result.lower = input.lower;
-  if (input.upper >= 0) {
-    result.upper =
-      uint64_t(input.upper) + uint64_t(std::numeric_limits<int64_t>::max()) + 1;
-  } else {
-    result.upper =
-      uint64_t(input.upper + std::numeric_limits<int64_t>::max() + 1);
-  }
-  return result;
 }
 
 hugeint_t BaseUUID::Convert(const std::array<uint8_t, 16>& bytes) {
@@ -204,21 +176,11 @@ hugeint_t UUIDv7::GenerateRandomUUID(RandomEngine& engine, int64_t unix_ts_ms) {
   // Fill in variant field.
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
 
-  // Flip the top byte
-  auto result = Convert(bytes);
-  result.upper ^= std::numeric_limits<int64_t>::min();
-  return result;
+  return FromBlob(bytes.data());
 }
 
 hugeint_t UUIDv7::GenerateRandomUUID() {
   return GenerateRandomUUID(ThreadEngine());
-}
-
-void BaseUUID::ToBlob(hugeint_t input, data_ptr_t output) {
-  // Based on ParquetUUIDOperator::Operation from parquet extension
-  absl::big_endian::Store64(
-    output, static_cast<uint64_t>(input.upper) ^ (uint64_t(1) << 63));
-  absl::big_endian::Store64(output + 8, input.lower);
 }
 
 }  // namespace duckdb

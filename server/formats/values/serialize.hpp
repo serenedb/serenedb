@@ -38,11 +38,12 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/unified_format.hpp"
 #include "server/catalog/pg_catalog/functions/regproc.hpp"
-#include "server/formats/csv/encoder.hpp"
 #include "server/formats/rows/writer.hpp"
 #include "server/formats/values/nested_text.hpp"
 #include "server/formats/values/text.hpp"
@@ -84,13 +85,13 @@ struct SerializationSettings {
   std::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
   int8_t extra_float_digits = 0;
   ByteaOutput bytea_output;
-  char copy_delim = '\t';
   char csv_quote = '"';
   char csv_escape = '"';
   bool csv_single_column = false;
   // The session a regclass / regnamespace rendering resolves through.
   duckdb::ClientContext* client = nullptr;
   duckdb::TextEscaping copy_escaping;
+  std::string copy_delim = "\t";
   std::string copy_null = "\\N";
   std::string copy_newline = "\n";
   duckdb::ByteSet csv_specials;
@@ -243,15 +244,16 @@ class ChunkSerializer {
 void RenderText(SerializationContext& context, const duckdb::DataChunk& input,
                 duckdb::DataChunk& output);
 
-void SetCopyText(SerializationContext& context, char delim,
-                 std::string null_str);
+void SetCopyText(SerializationContext& context, std::string delim,
+                 std::string null_str, std::string new_line = "\n",
+                 char comment = '\0');
 
 void SerializeCopyTextHeader(SerializationContext& context,
                              std::span<const duckdb::Identifier> names);
 
-void SetCopyCsv(SerializationContext& context, char delim, char quote,
+void SetCopyCsv(SerializationContext& context, std::string delim, char quote,
                 char escape, std::string null_str, std::string new_line,
-                bool single_column);
+                bool single_column, char comment = '\0');
 
 void SerializeCopyCsvHeader(SerializationContext& context,
                             std::span<const duckdb::Identifier> names);

@@ -17,7 +17,6 @@
 
 #include <span>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -457,18 +456,7 @@ std::unique_ptr<LogicalOperator> LogicalGet::Copy() const {
   return WithChildren(std::move(copy));
 }
 
-std::vector<TableIndex> LogicalGet::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 std::string LogicalGet::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(
-      absl::AsciiStrToUpper(function.GetName().GetIdentifierName()), " #",
-      table_index.index);
-  }
-#endif
   return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
 }
 

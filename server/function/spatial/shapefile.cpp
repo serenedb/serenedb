@@ -35,6 +35,7 @@
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/catalog/types/builtin.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/formats/shapefile.hpp"
 #include "server/function/spatial/geometry/local_state.hpp"
@@ -146,6 +147,11 @@ struct ST_ReadSHP {
   static std::unique_ptr<FunctionData> Bind(
     ClientContext& context, TableFunctionBindInput& input,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
+    if (input.inputs[0].IsNull()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("ST_ReadSHP cannot take NULL as a file path parameter"));
+    }
     auto result = std::make_unique<ShapefileBindData>();
     result->file_name = StringValue::Get(input.inputs[0]);
 
@@ -620,8 +626,7 @@ struct ST_ReadSHP {
                             const GlobalTableFunctionState* global_state) {
     auto& gstate = downCast<ShapefileGlobalState>(*global_state);
     auto& bind_data = downCast<ShapefileBindData>(*bind_data_p);
-    return static_cast<double>(gstate.shape_idx) /
-           static_cast<double>(bind_data.shape_count);
+    return Percent(gstate.shape_idx, bind_data.shape_count);
   }
 
   static std::unique_ptr<NodeStatistics> GetCardinality(
@@ -651,7 +656,6 @@ struct ST_ReadSHP {
     read_func.table_scan_progress = GetProgress;
     read_func.cardinality = GetCardinality;
     read_func.projection_pushdown = true;
-    read_func.parallelism = TableFunctionParallelism::SEQUENTIAL;
     FunctionBuilder::RegisterTable(loader,
                                    TableFunctionSet(std::move(read_func)),
                                    "Read a Shapefile into a table");
@@ -795,8 +799,7 @@ struct Shapefile_Meta {
                             const GlobalTableFunctionState* gstate) {
     auto& state = downCast<ShapeFileMetaGlobalState>(*gstate);
     auto& bind_data = downCast<ShapeFileMetaBindData>(*bind_data_p);
-    return static_cast<double>(state.current_file_idx) /
-           static_cast<double>(bind_data.files.size());
+    return Percent(state.current_file_idx, bind_data.files.size());
   }
 
   static std::unique_ptr<NodeStatistics> GetCardinality(

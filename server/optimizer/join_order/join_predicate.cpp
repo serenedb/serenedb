@@ -63,19 +63,8 @@ bool JoinOrderUtil::HasValidJoinEndpoints(const FilterInfo& filter) {
 }
 
 bool JoinOrderUtil::HasDisjointJoinEndpoints(const FilterInfo& filter) {
-  if (!HasValidJoinEndpoints(filter)) {
-    return false;
-  }
-  auto& left = *filter.left_set;
-  auto& right = *filter.right_set;
-  for (idx_t left_idx = 0; left_idx < left.count; left_idx++) {
-    for (idx_t right_idx = 0; right_idx < right.count; right_idx++) {
-      if (left.relations[left_idx] == right.relations[right_idx]) {
-        return false;
-      }
-    }
-  }
-  return true;
+  return HasValidJoinEndpoints(filter) &&
+         !JoinRelationSet::Intersects(*filter.left_set, *filter.right_set);
 }
 
 RelationIndex JoinOrderUtil::GetBindingRelation(const ColumnBinding& binding) {

@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -150,7 +152,7 @@ class DocsMask final : public docs_mask::Chunked<DocsMask<K>, K> {
 
 namespace docs_mask {
 
-alignas(64) inline constexpr uint64_t kNoWords[kChunkWords] = {};
+ABSL_CACHELINE_ALIGNED inline constexpr uint64_t kNoWords[kChunkWords] = {};
 
 }  // namespace docs_mask
 

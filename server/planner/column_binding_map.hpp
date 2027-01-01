@@ -11,24 +11,15 @@
 
 #pragma once
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/planner/column_binding.hpp"
 
 namespace duckdb {
 
-struct ColumnBindingHashFunction {
-  uint64_t operator()(const ColumnBinding& a) const {
-    return CombineHash(Hash(a.table_index), Hash(a.column_index));
-  }
-};
-
 template<typename T>
-using column_binding_map_t =
-  irs::containers::FlatHashMap<ColumnBinding, T, ColumnBindingHashFunction>;
+using column_binding_map_t = irs::containers::FlatHashMap<ColumnBinding, T>;
 
-using column_binding_set_t =
-  irs::containers::FlatHashSet<ColumnBinding, ColumnBindingHashFunction>;
+using column_binding_set_t = irs::containers::FlatHashSet<ColumnBinding>;
 
 }  // namespace duckdb

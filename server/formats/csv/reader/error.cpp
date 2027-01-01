@@ -12,6 +12,7 @@
 #include "server/formats/csv/reader/error.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -95,19 +96,17 @@ void CSVErrorHandler::ThrowCopyError(const CSVError& csv_error) {
 }
 
 void CSVErrorHandler::ThrowOverRejectLimit() {
-  if (reject_tolerance == 0 || errors.size() <= reject_tolerance) {
+  if (reject_tolerance == 0 || skipped_rows <= reject_tolerance) {
     return;
   }
-  if (errors.back().errcode) {
-    duckdb::ThrowCopyError(
-      ERRCODE_INVALID_TEXT_REPRESENTATION,
-      absl::StrCat("skipped more than REJECT_LIMIT (", reject_tolerance,
-                   ") rows due to data type incompatibility"));
-  }
+  const auto& last = errors.back();
+  const auto [line_end, reason] =
+    last.errcode
+      ? std::pair<std::string_view, std::string_view>{}
+      : std::pair<std::string_view, std::string_view>{"\n", last.error_message};
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                   ERR_MSG("skipped more than REJECT_LIMIT (", reject_tolerance,
-                          ") rows due to data type incompatibility\n",
-                          errors.back().error_message));
+                          ") rows due to ", SkipReason(), line_end, reason));
 }
 
 static idx_t EarliestOf(std::span<const CSVError> list) {
@@ -128,23 +127,28 @@ void CSVErrorHandler::ThrowEarliestFailure(bool any) {
   }
   const idx_t earliest = EarliestOf(failures);
   if (any || CanGetLine(failures[earliest].GetBoundaryIndex())) {
-    ThrowCopyError(failures[earliest]);
+    Throw(failures[earliest]);
   }
 }
 
-std::vector<std::string> CSVErrorHandler::CopySkippedRows() {
+std::vector<std::string> CSVErrorHandler::Skipped() {
   absl::MutexLock parallel_lock(main_mutex);
   std::vector<std::pair<idx_t, std::string>> rows;
-  for (auto& error : errors) {
-    if (!error.errcode) {
+  rows.reserve(errors.size());
+  for (const auto& error : errors) {
+    if (!error.first_of_row) {
       continue;
     }
     const auto line = GetLineInternal(error.error_info);
     rows.emplace_back(
       line,
-      absl::StrCat("skipping row due to data type incompatibility at line ",
-                   line, " for column \"", error.copy_column, "\": \"",
-                   error.copy_value, "\""));
+      error.type == CSVErrorType::CAST_ERROR && error.copy_has_value
+        ? absl::StrCat("skipping row due to data type incompatibility at line ",
+                       line, " for column \"", error.copy_column, "\": \"",
+                       error.copy_value, "\"")
+        : absl::StrCat(
+            "skipping row at line ", line, ": ",
+            absl::StripTrailingAsciiWhitespace(error.error_message)));
   }
   absl::c_stable_sort(rows, [](const std::pair<idx_t, std::string>& a,
                                const std::pair<idx_t, std::string>& b) {
@@ -159,35 +163,41 @@ std::vector<std::string> CSVErrorHandler::CopySkippedRows() {
 }
 
 void CSVErrorHandler::ThrowError(const CSVError& csv_error) {
-  auto error_to_throw = csv_error;
-  idx_t error_to_throw_row = GetLineInternal(error_to_throw.error_info);
-  if (PrintLineNumber(error_to_throw) && !errors.empty()) {
+  const auto* earliest = &csv_error;
+  if (PrintLineNumber(csv_error)) {
     // We stored a previous error here, we pick the one that happens the
     // earliest to throw
+    auto line = GetLineInternal(csv_error.error_info);
     for (const auto& error : errors) {
-      if (CanGetLine(error.GetBoundaryIndex())) {
-        idx_t cur_error_to_throw = GetLineInternal(error.error_info);
-        if (cur_error_to_throw < error_to_throw_row) {
-          error_to_throw = error;
-          error_to_throw_row = cur_error_to_throw;
-        }
+      if (!CanGetLine(error.GetBoundaryIndex())) {
+        continue;
+      }
+      const auto other = GetLineInternal(error.error_info);
+      if (other < line) {
+        earliest = &error;
+        line = other;
       }
     }
   }
-  if (error_to_throw.errcode) {
-    ThrowCopyError(error_to_throw);
+  Throw(*earliest);
+}
+
+void CSVErrorHandler::Throw(const CSVError& csv_error) {
+  if (csv_error.errcode) {
+    ThrowCopyError(csv_error);
   }
-  const bool print_line = PrintLineNumber(error_to_throw);
-  const bool has_row = print_line && !error_to_throw.csv_row.empty();
-  const auto error = absl::StrCat(
-    print_line ? "CSV Error on Line: " : "",
-    print_line ? absl::StrCat(error_to_throw_row) : std::string_view(),
-    print_line ? "\n" : "", has_row ? "Original Line: " : "",
-    has_row ? error_to_throw.csv_row : std::string_view{}, has_row ? "\n" : "",
-    error_to_throw.full_error_message.empty()
-      ? error_to_throw.error_message
-      : error_to_throw.full_error_message);
-  THROW_SQL_ERROR(ERR_CODE(ErrcodeOf(error_to_throw.type)), ERR_MSG(error));
+  std::string error;
+  if (PrintLineNumber(csv_error)) {
+    absl::StrAppend(&error, "CSV Error on Line: ",
+                    GetLineInternal(csv_error.error_info), "\n");
+    if (!csv_error.csv_row.empty()) {
+      absl::StrAppend(&error, "Original Line: ", csv_error.csv_row, "\n");
+    }
+  }
+  absl::StrAppend(&error, csv_error.full_error_message.empty()
+                            ? csv_error.error_message
+                            : csv_error.full_error_message);
+  THROW_SQL_ERROR(ERR_CODE(ErrcodeOf(csv_error.type)), ERR_MSG(error));
 }
 
 idx_t CSVErrorHandler::EarliestError() const { return EarliestOf(errors); }
@@ -205,7 +215,7 @@ void CSVErrorHandler::Absorb(CSVErrorHandler& other) {
 
 void CSVErrorHandler::Error(const CSVError& csv_error, bool force_error) {
   absl::MutexLock parallel_lock(main_mutex);
-  if (ignore_errors && csv_error.errcode &&
+  if (ignore_errors && !ignore_malformed &&
       csv_error.type != CSVErrorType::CAST_ERROR) {
     failures.push_back(csv_error);
     ThrowEarliestFailure(false);
@@ -217,6 +227,8 @@ void CSVErrorHandler::Error(const CSVError& csv_error, bool force_error) {
     // We store this error, we can't throw it now, or we are ignoring it
     errors.push_back(csv_error);
     if (ignore_errors) {
+      skipped_rows += csv_error.first_of_row;
+      skipped_malformed |= csv_error.type != CSVErrorType::CAST_ERROR;
       ThrowOverRejectLimit();
     }
     return;
@@ -331,7 +343,7 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p,
                    LinesPerBoundary error_info_p, idx_t row_byte_position,
                    optional_idx byte_position_p,
                    const CSVReaderOptions& reader_options,
-                   const std::string& fixes, std::string_view current_path)
+                   std::string_view fixes, std::string_view current_path)
   : error_message(std::move(error_message_p)),
     type(type_p),
     column_idx(column_idx_p),
@@ -385,7 +397,7 @@ void CSVError::RemoveNewLine(std::string& error) {
 }
 
 CSVError CSVError::CastError(const CSVReaderOptions& options,
-                             const std::string& column_name,
+                             std::string_view column_name,
                              std::string& cast_error, idx_t column_idx,
                              std::string& csv_row, LinesPerBoundary error_info,
                              idx_t row_byte_position,
@@ -459,7 +471,7 @@ CSVError CSVError::InvalidState(const CSVReaderOptions& options,
 }
 CSVError CSVError::HeaderSniffingError(
   const CSVReaderOptions& options, std::span<const HeaderValue> best_header_row,
-  const idx_t column_count, const std::string& delimiter) {
+  const idx_t column_count, std::string_view delimiter) {
   return CSVError(
     absl::StrCat(
       "Error when sniffing file \"", options.file_path,
@@ -484,7 +496,7 @@ CSVError CSVError::HeaderSniffingError(
 }
 
 CSVError CSVError::SniffingError(const CSVReaderOptions& options,
-                                 const std::string& search_space,
+                                 std::string_view search_space,
                                  idx_t max_columns_found,
                                  SetColumns& set_columns, bool type_detection) {
   const auto& marks = options.dialect_options.state_machine_options;

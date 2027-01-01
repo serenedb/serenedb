@@ -19,16 +19,21 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/btree_set.h>
 
 #include <iterator>
 #include <memory>
 #include <ranges>
+#include <span>
 #include <string_view>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -36,6 +41,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/plan_uses.hpp"
+#include "server/catalog/relation.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/parser/common_table_expression_info.hpp"
 #include "server/parser/query_node/copy.hpp"
@@ -53,9 +59,12 @@
 #include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/deep_copy.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/planner/operator/insert.hpp"
 #include "server/planner/operator/materialized_cte.hpp"
 #include "server/planner/operator/repeatability.hpp"
+#include "server/planner/operator/row_id_handling.hpp"
 #include "server/planner/operator/visitor.hpp"
+#include "server/planner/operator/write.hpp"
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "server/planner/table_binding.hpp"
 #include "server/remote/source.hpp"
@@ -73,6 +82,8 @@ struct BoundCTEData {
 };
 
 namespace {
+
+using sdb::catalog::LocalRelation;
 
 bool Writes(QueryNodeType type) {
   return type == QueryNodeType::INSERT_QUERY_NODE ||
@@ -134,6 +145,48 @@ bool ReadsKnownData(const LogicalOperator& plan,
                           ". Specify the values in an IN list."));
 }
 
+LogicalWrite* WriteOfTable(LogicalOperator& plan) {
+  switch (plan.type) {
+    case LogicalOperatorType::LOGICAL_INSERT:
+    case LogicalOperatorType::LOGICAL_UPDATE:
+    case LogicalOperatorType::LOGICAL_DELETE:
+    case LogicalOperatorType::LOGICAL_MERGE_INTO: {
+      auto& write = static_cast<LogicalWrite&>(plan);
+      return std::holds_alternative<LocalRelation>(write.relation) ? &write
+                                                                   : nullptr;
+    }
+    default:
+      return nullptr;
+  }
+}
+
+void CollectWrites(LogicalOperator& plan, std::span<const TableIndex> indexes,
+                   std::vector<LogicalWrite*>& writes) {
+  StackDepth::Check();
+  if (auto* write = WriteOfTable(plan);
+      write && absl::c_linear_search(indexes, write->table_index)) {
+    writes.push_back(write);
+  }
+  for (auto& child : plan.children) {
+    CollectWrites(*child, indexes, writes);
+  }
+}
+
+bool ReachesRows(const LogicalWrite& write) {
+  return write.type != LogicalOperatorType::LOGICAL_INSERT ||
+         downCast<LogicalInsert>(write).action_type != OnConflictAction::THROW;
+}
+
+bool ReachesSharedRows(LogicalOperator& plan) {
+  StackDepth::Check();
+  const auto* write = WriteOfTable(plan);
+  return (write &&
+          write->row_id_handling == RowIdHandling::KEEP_FIRST_OF_STATEMENT &&
+          ReachesRows(*write)) ||
+         absl::c_any_of(plan.children,
+                        [](auto& child) { return ReachesSharedRows(*child); });
+}
+
 }  // namespace
 
 BoundStatement Binder::BindNode(QueryNode& node) {
@@ -167,6 +220,12 @@ BoundStatement Binder::BindMain(QueryNode& node) {
 IRS_NO_INLINE BoundStatement Binder::BindWithCTEs(QueryNode& node) {
   std::reference_wrapper<Binder> current = *this;
   std::vector<BoundCTEData> ctes;
+  const auto first_write = scope->writes.size();
+  const absl::Cleanup keep_scans = [&] {
+    for (const auto& cte : ctes) {
+      Reads().Keep(std::move(cte.state->query.plan));
+    }
+  };
   idx_t writes = 0;
   for (auto& [name, cte] : node.cte_map.map) {
     const auto type = cte->query_node->type;
@@ -198,7 +257,108 @@ IRS_NO_INLINE BoundStatement Binder::BindWithCTEs(QueryNode& node) {
                               server.header.name));
     }
   }
+  if (scope->writes.size() - first_write > 1) {
+    OrderWrites(ctes, first_write, result);
+  }
   return result;
+}
+
+void Binder::OrderWrites(std::span<const BoundCTEData> ctes, size_t first_write,
+                         BoundStatement& statement) {
+  std::vector<LogicalWrite*> writes;
+  CollectWrites(*statement.plan, std::span{scope->writes}.subspan(first_write),
+                writes);
+  const auto table_of = [](const LogicalWrite& write) {
+    return std::get<LocalRelation>(write.relation).object->header.oid;
+  };
+  irs::containers::FlatHashMap<sdb::catalog::Oid, size_t> writers;
+  for (const auto* write : writes) {
+    writers[table_of(*write)] += ReachesRows(*write);
+  }
+  std::erase_if(writes, [&](const LogicalWrite* write) {
+    return writers[table_of(*write)] < 2;
+  });
+  if (writes.empty()) {
+    return;
+  }
+  for (auto* write : writes) {
+    write->row_id_handling = RowIdHandling::KEEP_FIRST_OF_STATEMENT;
+  }
+
+  struct Part {
+    std::unique_ptr<LogicalOperator> plan;
+    TableIndex index;
+    absl::btree_set<idx_t> reads;
+    bool placed = false;
+  };
+  RecursiveDependentJoinPlanner::Plan(*this, statement.plan);
+  std::vector<Part> parts;
+  parts.reserve(ctes.size() + 1);
+  const auto add = [&](std::unique_ptr<LogicalOperator> plan, TableIndex index,
+                       const LogicalOperator& body) {
+    auto& part =
+      parts.emplace_back(Part{.plan = std::move(plan), .index = index});
+    CollectReferences(body, part.reads);
+  };
+  auto rest = std::move(statement.plan);
+  for (const auto& cte : ctes) {
+    if (rest->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE &&
+        downCast<LogicalMaterializedCTE>(*rest).table_index == cte.index) {
+      auto plan = std::exchange(rest, std::move(rest->children[1]));
+      const auto& body = *plan->children[0];
+      add(std::move(plan), cte.index, body);
+    }
+  }
+  const bool main_reaches_rows = ReachesSharedRows(*rest);
+  const auto& body = *rest;
+  add(std::move(rest), GenerateTableIndex(), body);
+  auto& main = parts.back();
+
+  std::vector<Part*> order;
+  order.reserve(parts.size());
+  const auto place_read = [&](this const auto& place_read,
+                              const Part& reader) -> void {
+    for (auto& part : parts) {
+      if (reader.reads.contains(part.index.index) &&
+          !std::exchange(part.placed, true)) {
+        place_read(part);
+        order.push_back(&part);
+      }
+    }
+  };
+  const auto place = [&](Part& part) {
+    if (!std::exchange(part.placed, true)) {
+      place_read(part);
+      order.push_back(&part);
+    }
+  };
+  place_read(main);
+  if (main_reaches_rows) {
+    place(main);
+  }
+  for (size_t i = parts.size() - 1; i-- != 0;) {
+    place(parts[i]);
+  }
+  place(main);
+
+  if (order.back() == &main) {
+    order.pop_back();
+    statement.plan = std::move(main.plan);
+  } else {
+    statement.plan = std::make_unique<LogicalCTERef>(
+      GenerateTableIndex(), main.index, statement.types, statement.names);
+  }
+  for (auto* part : order | std::views::reverse) {
+    if (part == &main) {
+      statement.plan = std::make_unique<LogicalMaterializedCTE>(
+        Identifier{"statement"}, main.index, statement.types.size(),
+        std::move(main.plan), std::move(statement.plan),
+        CTEMaterialize::CTE_MATERIALIZE_ALWAYS);
+    } else {
+      part->plan->children[1] = std::move(statement.plan);
+      statement.plan = std::move(part->plan);
+    }
+  }
 }
 
 CTEBindState::CTEBindState(Binder& parent_binder,
@@ -344,16 +504,19 @@ std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
     }
   }
   const auto index = rows.plan->GetRootIndex();
-  const auto found = ReadNow([&] -> PlanningRead {
-                       const auto result =
-                         sdb::ConnectionContext::Get(context).RunBound(
-                           *this, {
-                                    .plan = WithOpenCTEs(std::move(rows.plan)),
-                                    .types = rows.types,
-                                    .names = rows.names,
-                                  });
-                       return {.rows = result->TakeCollection()};
-                     }).rows;
+  const auto found = ReadNow(
+                       {
+                         .plan = std::move(rows.plan),
+                         .types = rows.types,
+                         .names = rows.names,
+                       },
+                       [&](BoundStatement query) -> PlanningRead {
+                         const auto result =
+                           sdb::ConnectionContext::Get(context).RunBound(
+                             *this, std::move(query));
+                         return {.rows = result->TakeCollection()};
+                       })
+                       .rows;
   rows.plan = std::make_unique<LogicalColumnDataGet>(index, rows.types, found);
   return std::make_unique<LogicalColumnDataGet>(GenerateTableIndex(),
                                                 rows.types, found);

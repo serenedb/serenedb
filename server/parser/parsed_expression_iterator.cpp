@@ -38,7 +38,7 @@
 
 namespace duckdb {
 
-void ParsedExpressionIterator::EnumerateChildren(
+IRS_NO_INLINE void ParsedExpressionIterator::EnumerateChildren(
   const ParsedExpression& expression,
   absl::FunctionRef<void(const ParsedExpression& child)> callback) {
   StackDepth::Check();
@@ -47,7 +47,7 @@ void ParsedExpressionIterator::EnumerateChildren(
   }
 }
 
-void ParsedExpressionIterator::EnumerateChildren(
+IRS_NO_INLINE void ParsedExpressionIterator::EnumerateChildren(
   ParsedExpression& expr,
   absl::FunctionRef<void(ParsedExpression& child)> callback) {
   EnumerateChildren(expr, [&](std::unique_ptr<ParsedExpression>& child) {
@@ -56,7 +56,7 @@ void ParsedExpressionIterator::EnumerateChildren(
   });
 }
 
-void ParsedExpressionIterator::EnumerateChildren(
+IRS_NO_INLINE void ParsedExpressionIterator::EnumerateChildren(
   ParsedExpression& expr,
   absl::FunctionRef<void(std::unique_ptr<ParsedExpression>& child)> callback) {
   StackDepth::Check();

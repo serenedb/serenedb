@@ -32,7 +32,7 @@
 
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 

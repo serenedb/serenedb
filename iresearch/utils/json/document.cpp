@@ -25,6 +25,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
+#include <absl/strings/strip.h>
 
 #include <bit>
 
@@ -32,6 +33,7 @@
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/text/to_string.hpp"
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -1005,18 +1007,9 @@ static simdjson::error_code DiagnoseJSONRoot(const char* data, idx_t len,
   return simdjson::INCORRECT_TYPE;
 }
 
-static optional_idx JSONEscapeUnit(const char* data, idx_t len, idx_t pos) {
-  if (pos + 6 > len || data[pos] != '\\' || data[pos + 1] != 'u') {
-    return optional_idx();
-  }
-  idx_t unit = 0;
-  for (idx_t i = pos + 2; i < pos + 6; i++) {
-    if (!absl::IsHexDigit(data[i])) {
-      return optional_idx();
-    }
-    unit = unit * 16 + static_cast<idx_t>(absl::HexDigitValue(data[i]));
-  }
-  return unit;
+static std::optional<uint32_t> JSONEscapeUnit(std::string_view text) {
+  return absl::ConsumePrefix(&text, "\\u") ? irs::ReadHexDigits(text, 4)
+                                           : std::nullopt;
 }
 
 static optional_idx JSONStringFault(const char* data, idx_t len,
@@ -1052,19 +1045,19 @@ static optional_idx JSONStringFault(const char* data, idx_t len,
         message = "invalid escaped sequence in string";
         return i;
     }
-    const auto unit = JSONEscapeUnit(data, len, i);
-    if (!unit.IsValid()) {
+    const std::string_view escape{data + i, len - i};
+    const auto unit = JSONEscapeUnit(escape);
+    if (!unit) {
       message = "invalid escaped sequence in string";
       return i;
     }
-    if (unit.GetIndex() >= 0xDC00 && unit.GetIndex() <= 0xDFFF) {
+    if (irs::utf8_utils::IsLowSurrogate(*unit)) {
       message = "invalid high surrogate in string";
       return i;
     }
-    if (unit.GetIndex() >= 0xD800 && unit.GetIndex() <= 0xDBFF) {
-      const auto low = JSONEscapeUnit(data, len, i + 6);
-      if (!low.IsValid() || low.GetIndex() < 0xDC00 ||
-          low.GetIndex() > 0xDFFF) {
+    if (irs::utf8_utils::IsHighSurrogate(*unit)) {
+      const auto low = JSONEscapeUnit(escape.substr(6));
+      if (!low || !irs::utf8_utils::IsLowSurrogate(*low)) {
         message = "no low surrogate in string";
         return i;
       }

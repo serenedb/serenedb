@@ -11,8 +11,9 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <memory>
+#include <utility>
 
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/collation/data.hpp"
 
@@ -53,14 +54,7 @@ const CollationRoot& GetCollationRoot() {
   return root;
 }
 
-const CollationTailoring& GetCollationTailoring(uint32_t unit) {
-  static absl::Mutex lock;
-  static irs::containers::NodeHashMap<uint32_t, CollationTailoring> tailorings;
-
-  absl::MutexLock guard(lock);
-  if (const auto known = tailorings.find(unit); known != tailorings.end()) {
-    return known->second;
-  }
+static CollationTailoring ReadTailoring(uint32_t unit) {
   auto reader = OpenUnit(unit, TAILORING_ARRAY_COUNT);
   CollationTailoring result{};
   result.table.ces = reader.Read<collation_element_t>();
@@ -73,7 +67,18 @@ const CollationTailoring& GetCollationTailoring(uint32_t unit) {
   uint32_t reorder_count;
   const auto reorder = reader.Read<uint8_t>(reorder_count);
   result.reorder_table = reorder_count ? reorder : nullptr;
-  return tailorings.emplace(unit, result).first->second;
+  return result;
+}
+
+const CollationTailoring& GetCollationTailoring(uint32_t unit) {
+  static absl::Mutex lock;
+  static irs::containers::NodeHashMap<uint32_t, CollationTailoring> tailorings;
+
+  absl::MutexLock guard(lock);
+  return irs::containers::FindOrMake(
+           tailorings, unit,
+           [&] { return std::pair{unit, ReadTailoring(unit)}; })
+    ->second;
 }
 
 }  // namespace duckdb::collation

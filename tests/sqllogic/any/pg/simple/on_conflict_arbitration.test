@@ -77,6 +77,38 @@ a	b
 12	NULL
 
 
+# A row that one key keeps out takes none of the others
+
+statement ok
+INSERT INTO oca_two VALUES (20, 50), (21, 50), (21, 51) ON CONFLICT DO NOTHING;
+
+
+query
+SELECT a, b FROM oca_two WHERE a >= 20 ORDER BY a;
+----
+a	b
+20	50
+21	51
+
+
+statement ok
+CREATE TABLE oca_texts (a TEXT PRIMARY KEY, b TEXT UNIQUE);
+
+
+statement ok
+INSERT INTO oca_texts
+SELECT repeat('a', 100) || i / 3, repeat('b', 100) || CASE WHEN i % 3 = 0 THEN 0 ELSE i END
+FROM generate_series(0, 29999) AS g(i)
+ON CONFLICT DO NOTHING;
+
+
+query
+SELECT count(*) AS n, count(DISTINCT a) AS a, count(DISTINCT b) AS b FROM oca_texts;
+----
+n	a	b
+10000	10000	10000
+
+
 statement ok
 CREATE TABLE oca_expr (id INT PRIMARY KEY, team INT, email TEXT);
 

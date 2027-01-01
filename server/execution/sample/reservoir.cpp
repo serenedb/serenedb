@@ -13,7 +13,7 @@
 
 #include <absl/numeric/int128.h>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -401,15 +401,10 @@ void ReservoirSample::Verify() {
     D_ASSERT(NumSamplesCollected() >= GetPriorityQueueSize());
   }
   auto base_reservoir_copy = base_reservoir_sample->Copy();
-  irs::containers::FlatHashMap<idx_t, idx_t> index_count;
-  while (!base_reservoir_copy->reservoir_weights.empty()) {
-    auto& pair = base_reservoir_copy->reservoir_weights.top();
-    if (index_count.find(pair.second) == index_count.end()) {
-      index_count[pair.second] = 1;
-      base_reservoir_copy->reservoir_weights.pop();
-    } else {
-      index_count[pair.second] += 1;
-      base_reservoir_copy->reservoir_weights.pop();
+  irs::containers::FlatHashSet<idx_t> indexes;
+  auto& weights = base_reservoir_copy->reservoir_weights;
+  for (; !weights.empty(); weights.pop()) {
+    if (!indexes.insert(weights.top().second).second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Duplicate selection index in reservoir weights"));

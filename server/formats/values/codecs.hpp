@@ -39,8 +39,8 @@ class ValueDecoder {
                       irs::pg::SqlErrorData& error) = 0;
 };
 
-ValueRendering ValueRenderingFromString(const std::string& name,
-                                        const std::string& option);
+ValueRendering ValueRenderingFromString(std::string_view name,
+                                        std::string_view option);
 std::unique_ptr<ValueDecoder> MakeValueDecoder(ClientContext& context,
                                                const LogicalType& type,
                                                ValueRendering rendering);

@@ -109,14 +109,12 @@ void CopyStatistics(
   if (entry == statistics_map.end()) {
     return;
   }
-  std::unique_ptr<BaseStatistics> statistics;
-  if (entry->second) {
-    statistics = entry->second->Copy().ToUnique();
+  if (!entry->second) {
+    statistics_map.erase(target);
+    return;
   }
-  statistics_map.erase(target);
-  if (statistics) {
-    statistics_map.emplace(target, std::move(statistics));
-  }
+  auto statistics = entry->second->Copy().ToUnique();
+  statistics_map.insert_or_assign(target, std::move(statistics));
 }
 
 bool GetBindingWidth(

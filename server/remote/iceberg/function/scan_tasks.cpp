@@ -103,18 +103,15 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
     std::unique_ptr<Expression> filter;
     if (!sql.IsNull()) {
       auto& text = StringValue::Get(sql);
-      auto entry = row_filters.find(text);
-      if (entry == row_filters.end()) {
+      auto& bound = row_filters[text];
+      if (!bound) {
         //! Parse and bind each distinct predicate once, even when many tasks
         //! carry it.
-        entry = row_filters
-                  .emplace(text, IcebergRowFilter::Bind(
-                                   context, text, bind.layout.schema_type))
-                  .first;
+        bound = IcebergRowFilter::Bind(context, text, bind.layout.schema_type);
       }
       //! The executor rewrites column references to scan positions, so preserve
       //! the cached expression.
-      filter = entry->second->Copy();
+      filter = bound->Copy();
     }
     active = std::make_shared<IcebergTaskExecutor>(
       context, execution, std::move(task), column_indexes, std::move(filter));

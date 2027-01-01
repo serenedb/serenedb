@@ -74,7 +74,7 @@ struct RowMatcher {
   MatchFunction GetStructMatchFunction(const LogicalType& type,
                                        const ExpressionType predicate);
   template<bool NO_MATCH_SEL>
-  MatchFunction GetListMatchFunction(const ExpressionType predicate);
+  MatchFunction GetNestedMatchFunction(const ExpressionType predicate);
 
  private:
   optional_ptr<const TupleDataLayout> rhs_layout;

@@ -11,7 +11,6 @@
 
 #include "server/parser/expression/lambdaref.hpp"
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"

@@ -155,7 +155,7 @@ static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin& join,
 static double DynamicFilterBuildBonus(
   LogicalComparisonJoin& join, const idx_t probe_idx, const idx_t build_idx,
   const idx_t build_cardinality,
-  reference_map_t<const LogicalOperator, bool>& filtering) {
+  reference_memo_t<const LogicalOperator, bool>& filtering) {
   if (!JoinFilterPushdownOptimizer::IsFiltering(*join.children[build_idx],
                                                 filtering)) {
     return 1;

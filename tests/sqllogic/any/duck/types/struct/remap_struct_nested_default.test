@@ -1,0 +1,109 @@
+# A nested field without a source takes its default field by field, by name and at every level.
+
+query
+SELECT r.v1, r.s.a, r.s.b, r.s FROM (SELECT remap_struct({'i': 1}, NULL::STRUCT(v1 INT, s STRUCT(a INT, b VARCHAR)), {'v1': 'i'}, {'s': {'b': 'two', 'a': 1}}) AS r) q;
+----
+v1	a	b	s
+1	1	two	(1,two)
+
+query
+SELECT r.s.b, r.s.t.c, r.s.t.d, r.s.l FROM (SELECT remap_struct({'i': 1}, NULL::STRUCT(v1 INT, s STRUCT(t STRUCT(c INT, d VARCHAR), l INT[], b INT)), {'v1': 'i'}, {'s': {'b': 2, 'l': [7, 8], 't': {'d': 'x', 'c': 9}}}) AS r) q;
+----
+b	c	d	l
+2	9	x	{7,8}
+
+query
+SELECT r.s.a, r.s.b, r.s IS NULL AS missing FROM (SELECT remap_struct({'i': 1}, NULL::STRUCT(v1 INT, s STRUCT(a INT, b INT)), {'v1': 'i'}, {'s': {'b': NULL::INT, 'a': 1}}) AS r) q;
+----
+a	b	missing
+1	NULL	f
+
+query
+SELECT r.v1, r.s.a, r.s IS NULL AS missing FROM (SELECT remap_struct({'i': 1}, NULL::STRUCT(v1 INT, s STRUCT(a INT, b INT)), {'v1': 'i'}, {'s': NULL::STRUCT(b INT, a INT)}) AS r) q;
+----
+v1	a	missing
+1	NULL	t
+
+# A row that is NULL has no defaults, however deep they are.
+
+query
+SELECT x IS NULL AS no_row, r IS NULL AS no_result, r.v1, r.v2, r.s IS NULL AS no_struct, r.s.a, r.s.t IS NULL AS no_inner, r.s.t.c
+FROM (SELECT x, remap_struct(x, NULL::STRUCT(v1 INT, v2 INT, s STRUCT(a INT, t STRUCT(c INT))), {'v1': 'i'}, {'v2': 5, 's': {'t': {'c': 3}, 'a': 1}}) AS r FROM (VALUES ({'i': 1}), (NULL), ({'i': 3})) v(x)) q;
+----
+no_row	no_result	v1	v2	no_struct	a	no_inner	c
+f	f	1	5	f	1	f	3
+t	t	NULL	NULL	t	NULL	t	NULL
+f	f	3	5	f	1	f	3
+
+skipif duckdb
+query
+SELECT r.v1, r.p IS NULL AS no_array, r.p[2] AS second FROM (SELECT remap_struct(x, NULL::STRUCT(v1 INT, p INT[2]), {'v1': 'i'}, {'p': [7, 8]::INT[2]}) AS r FROM (VALUES ({'i': 1}), (NULL), ({'i': 3})) v(x)) q;
+----
+v1	no_array	second
+1	f	8
+NULL	t	NULL
+3	f	8
+
+query
+SELECT count(*) AS rows, count(r) AS known, count(r.s) AS structs, count(r.s.a) AS a, sum(r.s.a) AS sum_a, count(r.s.b) AS b, min(r.s.b) AS min_b, sum(r.v1) AS sum_v1
+FROM (SELECT remap_struct(CASE WHEN i % 7 <> 0 THEN {'i': i} END, NULL::STRUCT(v1 BIGINT, s STRUCT(a INT, b VARCHAR)), {'v1': 'i'}, {'s': {'b': 'two', 'a': 1}}) AS r FROM range(5000) t(i)) q;
+----
+rows	known	structs	a	sum_a	b	min_b	sum_v1
+5000	4285	4285	4285	4285	4285	two	10710715
+
+# The same inside the elements of lists and the values of maps.
+
+query
+SELECT i, e IS NULL AS no_element, e.v1, e.s.a, e.s.b FROM (SELECT i, unnest(remap_struct(l, NULL::STRUCT(v1 INT, s STRUCT(a INT, b INT))[], {'list': ('list', {'v1': 'i'})}, {'list': {'s': {'b': 2, 'a': 1}}})) AS e FROM (VALUES (1, [{'i': 1}, NULL]), (2, []), (3, [{'i': 3}])) v(i, l)) q ORDER BY 1, 2;
+----
+i	no_element	v1	a	b
+1	f	1	1	2
+1	t	NULL	NULL	NULL
+3	f	3	1	2
+
+query
+SELECT m[1].v1 AS v1, m[1].s.a AS a, m[1].s.b AS b, m[2].s.a AS a2 FROM (SELECT remap_struct(MAP {1: {'i': 1}, 2: NULL}, NULL::MAP(INT, STRUCT(v1 INT, s STRUCT(a INT, b INT))), {'key': 'key', 'value': ('value', {'v1': 'i'})}, {'value': {'s': {'b': 2, 'a': 1}}}) AS m) q;
+----
+v1	a	b	a2
+1	1	2	NULL
+
+# Defaults for the elements of a list or a map need a source to take the elements from.
+
+skipif duckdb
+statement error
+SELECT remap_struct({'i': 1}, NULL::STRUCT(v1 INT, l STRUCT(a INT)[]), {'v1': 'i'}, {'l': {'list': {'a': 1}}});
+----
+<REGEX>:.*Default value l fills in fields of the elements of a STRUCT.*the target value needs a source for these elements.*
+
+
+skipif duckdb
+statement error
+SELECT remap_struct({'i': 1}, NULL::STRUCT(v1 INT, s STRUCT(m MAP(INT, STRUCT(a INT)))), {'v1': 'i'}, {'s': {'m': {'value': {'a': 1}}}});
+----
+<REGEX>:.*Default value m fills in fields of the elements of a MAP.*the target value needs a source for these elements.*
+
+
+# A field added to a struct column gives no values to rows without a struct.
+
+statement ok
+CREATE TABLE readings(id INT, s STRUCT(x INT));
+
+statement ok
+INSERT INTO readings VALUES (1, {'x': 1}), (2, NULL), (3, {'x': 3});
+
+statement ok
+ALTER TABLE readings ADD COLUMN s.n STRUCT(a INT, b INT) DEFAULT {'a': 1, 'b': 2};
+
+query
+SELECT id, s IS NULL AS no_struct, s.x, s.n.a, s.n.b FROM readings ORDER BY id;
+----
+id	no_struct	x	a	b
+1	f	1	1	2
+2	t	NULL	NULL	NULL
+3	f	3	1	2
+
+query
+SELECT count(*) AS ones FROM readings WHERE s.n.a = 1;
+----
+ones
+2

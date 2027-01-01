@@ -41,6 +41,7 @@ target_sources(
         pg_catalog/functions/pg_config.cpp
         pg_catalog/functions/pg_hba_file_rules.cpp
         pg_catalog/functions/pg_ident_file_mappings.cpp
+        pg_catalog/functions/pg_cursor.cpp
         pg_catalog/functions/pg_prepared_statement.cpp
         pg_catalog/functions/pg_show_all_settings.cpp
         pg_catalog/functions/regproc.cpp

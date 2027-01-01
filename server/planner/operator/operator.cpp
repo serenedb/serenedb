@@ -91,11 +91,7 @@ void LogicalOperator::SetParamsEstimatedCardinality(
 
 InsertionOrderPreservingMap<ExplainValue> LogicalOperator::ParamsToValue()
   const {
-  InsertionOrderPreservingMap<ExplainValue> result;
-  for (auto& entry : ParamsToString()) {
-    result[entry.first] = std::move(entry.second);
-  }
-  return result;
+  return ToExplainValues(ParamsToString());
 }
 
 void LogicalOperator::SetEstimatedCardinality(idx_t _estimated_cardinality) {
@@ -272,6 +268,14 @@ std::vector<LogicalType> LogicalOperator::MapTypes(
   }
 }
 
+void LogicalOperator::AppendTypesOf(
+  std::span<const std::unique_ptr<Expression>> values) {
+  types.append_range(
+    std::views::transform(values, [](const auto& value) -> const LogicalType& {
+      return value->GetReturnType();
+    }));
+}
+
 void LogicalOperator::KeepBindings(std::vector<ProjectionIndex>& projection_map,
                                    LogicalOperator& child,
                                    std::span<const ColumnBinding> bindings) {
@@ -310,16 +314,7 @@ std::vector<ColumnBinding> LogicalOperator::MapBindings(
 
 std::string LogicalOperator::ToString(optional_ptr<ClientContext> context,
                                       const ProfilerPrintFormat& format) const {
-  auto renderer = context ? TreeRenderer::CreateRenderer(*context, format)
-                          : TreeRenderer::CreateRenderer(format);
-  if (!renderer) {
-    // formats without output (e.g. "no_output") render nothing
-    return std::string();
-  }
-  StringTreeRenderer ss;
-  auto tree = RenderTree::CreateRenderTree(*this);
-  renderer->ToStream(*tree, ss);
-  return ss.str();
+  return TreeRenderer::RenderPlan(*this, context, format);
 }
 
 void LogicalOperator::Verify(ClientContext& context) {

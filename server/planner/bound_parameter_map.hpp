@@ -56,9 +56,6 @@ struct BoundParameterMap {
  private:
   std::shared_ptr<BoundParameterData> CreateOrGetData(
     const Identifier& identifier);
-  void CreateNewParameter(
-    const std::string& id,
-    const std::shared_ptr<BoundParameterData>& param_data);
 
  private:
   bound_parameter_map_t parameters;

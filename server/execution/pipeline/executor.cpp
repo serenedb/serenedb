@@ -554,14 +554,10 @@ void Executor::AddToBeRescheduled(std::shared_ptr<Task>& task_p) {
                                                              task_p);
       wake = TakeListener(Listener::Driver);
     } else {
-      if (to_be_rescheduled_tasks.find(*task_p) !=
-          to_be_rescheduled_tasks.end()) {
+      if (!to_be_rescheduled_tasks.try_emplace(*task_p, std::move(task_p))
+             .second) {
         return;
       }
-      // Save the reference before move -- evaluation order of operator[] key
-      // and assignment value is unspecified pre-C++17
-      auto& task_ref = *task_p;
-      to_be_rescheduled_tasks[task_ref] = std::move(task_p);
       // Only a result-sink park needs the consumer, so only a store that can
       // park wakes it
       if (ResultStoreCanPark()) {

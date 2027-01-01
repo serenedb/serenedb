@@ -74,8 +74,8 @@ class CastDecoder final : public ValueDecoder {
 
 }  // namespace
 
-ValueRendering ValueRenderingFromString(const std::string& name,
-                                        const std::string& option) {
+ValueRendering ValueRenderingFromString(std::string_view name,
+                                        std::string_view option) {
   if (absl::EqualsIgnoreCase(name, "duckdb")) {
     return ValueRendering::NATIVE;
   }

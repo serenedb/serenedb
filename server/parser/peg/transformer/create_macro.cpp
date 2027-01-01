@@ -211,7 +211,7 @@ FunctionWithType PEGTransformerFactory::TransformMacroDefinition(
   }
   if (const auto* quoted =
         in_sql && !body.text.empty() ? TextOf(function) : nullptr) {
-    function.body = std::string{*quoted};
+    function.body = *quoted;
   } else {
     result.text = std::move(body.text);
   }

@@ -52,24 +52,19 @@ statement ok
 SET sdb_index_profile_nodes = true;
 
 
-statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id FROM batches WHERE words @@ 'some' AND kind >= 4 LIMIT 11850;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=11850, rows=11850, time=0.000000s) Limit: 11850
-      TABLE_SCAN (est=64000, rows=11864, time=0.000000s) Table: batches; Projections: id
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
-          Term {Field: words(string); Value: some; Posting Lists: 1; Estimated Matches: 29,269; Postings: 29,269; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 19,981
-          docs::Posting {Plans: 1; Calls: 400; Plan: 0µs; Time: 0µs; Rows: 19,981}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=11850, rows=11850) Limit: 11850
+      TABLE_SCAN (est=64000, rows=11864) Table: batches; Projections: id
+        Index Filter Prepare: Segments: 2 of 2
+          Term {Field: words(string); Value: some; Posting Lists: 1; Estimated Matches: 29,269; Postings: 29,269}
+        Index Filter Execute: Rows: 19,981
+          docs::Posting {Plans: 1; Calls: 400; Rows: 19,981}
         Column Filter:
           Column {Field: kind; Check: kind >= 4}
 
@@ -79,19 +74,18 @@ PREPARE batches_first AS SELECT id FROM batches WHERE words @@ 'some' AND kind >
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 EXECUTE batches_first(11850);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=64000, rows=11850, time=0.000000s)
-      TABLE_SCAN (est=64000, rows=11864, time=0.000000s) Table: batches; Projections: id
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
-          Term {Field: words(string); Value: some; Posting Lists: 1; Estimated Matches: 29,269; Postings: 29,269; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 19,981
-          docs::Posting {Plans: 1; Calls: 400; Plan: 0µs; Time: 0µs; Rows: 19,981}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=64000, rows=11850)
+      TABLE_SCAN (est=64000, rows=11864) Table: batches; Projections: id
+        Index Filter Prepare: Segments: 2 of 2
+          Term {Field: words(string); Value: some; Posting Lists: 1; Estimated Matches: 29,269; Postings: 29,269}
+        Index Filter Execute: Rows: 19,981
+          docs::Posting {Plans: 1; Calls: 400; Rows: 19,981}
         Column Filter:
           Column {Field: kind; Check: kind >= 4}
 
@@ -101,41 +95,39 @@ DEALLOCATE batches_first;
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id, name FROM batches JOIN (VALUES (4, 'four'), (5, 'five'), (6, 'six'), (7, 'seven'), (8, 'eight'), (9, 'nine')) kinds(kind, name) USING (kind)
 WHERE words @@ 'some' AND kind >= 4 LIMIT 11850;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    STREAMING_LIMIT (est=11850, rows=11850, time=0.000000s) Limit: 11850
-      HASH_JOIN (est=38400, rows=11864, time=0.000000s) Join Type: INNER; Conditions: kind = kind
-        TABLE_SCAN (est=64000, rows=11864, time=0.000000s) Table: batches; Projections: kind, id
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
-            Term {Field: words(string); Value: some; Posting Lists: 1; Estimated Matches: 29,269; Postings: 29,269; Time: 0µs}
-          Index Filter Execute: Total: 0µs; Rows: 19,981
-            docs::Posting {Plans: 1; Calls: 400; Plan: 0µs; Time: 0µs; Rows: 19,981}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=11850, rows=11850) Limit: 11850
+      HASH_JOIN (est=38400, rows=11864) Join Type: INNER; Conditions: kind = kind
+        TABLE_SCAN (est=64000, rows=11864) Table: batches; Projections: kind, id
+          Index Filter Prepare: Segments: 2 of 2
+            Term {Field: words(string); Value: some; Posting Lists: 1; Estimated Matches: 29,269; Postings: 29,269}
+          Index Filter Execute: Rows: 19,981
+            docs::Posting {Plans: 1; Calls: 400; Rows: 19,981}
           Column Filter:
             Column {Field: kind; Check: (kind >= 4) AND optional: kind IN PRF(kind)}
-        FILTER (est=6, rows=6, time=0.000000s) Expression: (kind >= 4)
-          COLUMN_DATA_SCAN (est=6, rows=6, time=0.000000s)
+        FILTER (est=6, rows=6) Expression: (kind >= 4)
+          COLUMN_DATA_SCAN (est=6, rows=6)
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact)
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
 SELECT id FROM batches WHERE words @@ 'rare' ORDER BY id LIMIT 2665;
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=2665, rows=2665, time=0.000000s) Top: 2665; Order By: id ASC
-      TABLE_SCAN (est=320000, rows=2669, time=0.000000s) Table: batches; Projections: id
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
-          Term {Field: words(string); Value: rare; Posting Lists: 1; Estimated Matches: 3,909; Postings: 3,909; Time: 0µs}
-        Index Filter Execute: Total: 0µs; Rows: 2,669
-          docs::Posting {Plans: 1; Calls: 400; Plan: 0µs; Time: 0µs; Rows: 2,669}
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TOP_N (est=2665, rows=2665) Top: 2665; Order By: id ASC
+      TABLE_SCAN (est=320000, rows=2669) Table: batches; Projections: id
+        Index Filter Prepare: Segments: 2 of 2
+          Term {Field: words(string); Value: rare; Posting Lists: 1; Estimated Matches: 3,909; Postings: 3,909}
+        Index Filter Execute: Rows: 2,669
+          docs::Posting {Plans: 1; Calls: 400; Rows: 2,669}
         Column Filter:
           Dynamic Column {Field: id; Check: optional: Dynamic Filter (id < ?)}
 

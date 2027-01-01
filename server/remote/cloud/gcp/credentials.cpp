@@ -157,7 +157,7 @@ class KeyFile final : public cloud::TokenSource {
 
 class Metadata final : public cloud::TokenSource {
  public:
-  explicit Metadata(std::string scope) : _scope{std::move(scope)} {}
+  explicit Metadata(std::string_view scope) : _scope{scope} {}
 
  protected:
   std::optional<cloud::Token> Fetch() final {
@@ -261,7 +261,7 @@ std::shared_ptr<cloud::TokenSource> Default(std::string_view scope,
   if (!file.empty()) {
     return FromFile(file, scope, proxy);
   }
-  return std::make_shared<Metadata>(std::string{scope});
+  return std::make_shared<Metadata>(scope);
 }
 
 std::string DefaultCredentialsFile() {

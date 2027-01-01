@@ -18,15 +18,9 @@
 #include "iresearch/utils/memory/allocator.hpp"
 #include "server/formats/arrow/ipc/codecs.hpp"
 #include "server/formats/arrow/ipc/metadata.hpp"
-#include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 #include "server/formats/arrow/wrapper.hpp"
 
 namespace duckdb::ext_arrow {
-
-struct ArrowIpcMessagePrefix {
-  uint32_t continuation_token;
-  int32_t metadata_size;
-};
 
 //! Bytes some other object keeps alive
 struct IpcBytes {
@@ -66,7 +60,7 @@ class IPCStreamReader {
   }
 
   //! Sets the projection pushdown for this reader, by top level column index
-  void SetColumnProjection(const std::vector<idx_t>& column_indexes);
+  void SetColumnProjection(std::span<const idx_t> column_indexes);
   //! Gets the base schema with no projection pushdown
   const ArrowSchema* GetBaseSchema();
 
@@ -137,7 +131,6 @@ class IPCStreamReader {
   Allocator& allocator;
 
   ArrowIpcMessagePrefix message_prefix{};
-  static constexpr uint32_t kContinuationToken = 0xFFFFFFFF;
 };
 
 }  // namespace duckdb::ext_arrow

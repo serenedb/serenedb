@@ -25,6 +25,7 @@
 #include "server/formats/csv/sniffer/schema_discovery.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/formats/multi_file/reader.hpp"
+#include "server/formats/multi_file/single_file.hpp"
 #include "server/formats/multi_file/states.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/formats/rows/input.hpp"
@@ -40,8 +41,6 @@ struct ReadSingleCSVFileData : public ReadCSVData {
   //! The names/types this file is read with
   std::vector<Identifier> csv_names;
   std::vector<LogicalType> csv_types;
-
-  bool SupportStatementCache() const override { return false; }
 };
 
 struct ReadSingleCSVFileGlobalState : public GlobalTableFunctionState {
@@ -64,6 +63,7 @@ struct ReadSingleCSVFileGlobalState : public GlobalTableFunctionState {
   optional_ptr<const MultiFileList> files;
   std::shared_ptr<CSVFileScan> file_scan;
   std::unique_ptr<CsvScanGlobal> scan;
+  ScanProjection projection;
   mutable absl::Mutex lock;
   bool finished = false;
   idx_t max_threads = 1;
@@ -74,6 +74,7 @@ struct ReadSingleCSVFileLocalState : public LocalTableFunctionState {
   bool scanning = false;
   idx_t range = 0;
   std::unique_ptr<CsvScan> scan;
+  DataChunk scanned;
 };
 
 static void VerifyColumnOptions(const CSVReaderOptions& options,
@@ -141,24 +142,37 @@ static void SniffCSVFile(ClientContext& context, ReadSingleCSVFileData& result,
 
 static void ApplyCopyRules(CSVReaderOptions& options,
                            std::shared_ptr<const CopyFromRules> rules) {
-  auto& copy = rules->options;
-  const bool csv = copy.format == CopyFormat::CSV;
-  options.auto_detect = false;
-  options.SetDelimiter(std::string(1, copy.delimiter));
-  auto& dialect = options.dialect_options.state_machine_options;
-  dialect.quote.Set(csv ? copy.quote : '\0');
-  dialect.escape.Set(csv ? copy.escape : '\0');
-  dialect.comment.Set('\0');
-  dialect.new_line = NewLineIdentifier::SINGLE_N;
-  options.SetHeader(copy.header);
-  options.null_str = {copy.null_str};
+  const auto& copy = rules->options;
+  const bool text = copy.format == CopyFormat::TEXT;
+  auto& marks = options.dialect_options.state_machine_options;
+  options.auto_detect = copy.detect;
   options.allow_quoted_nulls = false;
-  options.ignore_errors.Set(copy.ignore_errors);
-  options.rejects_limit = copy.reject_limit;
-  options.encoding = copy.encoding;
-  options.compression = copy.compression;
+  options.escape_sequences = text;
   options.rendering = copy.rendering;
-  options.copy_rules = std::move(rules);
+  options.log_verbosity = CopyLogVerbosity::DEFAULT;
+  options.null_str = copy.nulls;
+  for (const auto& option : copy.given) {
+    options.ApplyOption(option, {});
+  }
+  if (text) {
+    marks.quote.Set('\0');
+    marks.escape.Set('\\');
+  }
+  if (!copy.detect) {
+    marks.delimiter = copy.delimiter;
+    if (!text) {
+      marks.escape = copy.escape;
+    }
+  }
+  if (!options.Given(CopyOptionId::QUOTING)) {
+    options.postgres_quoting =
+      !text && !copy.detect && marks.strict_mode.GetValue();
+  }
+  if (options.PostgresRows() && !options.Given(CopyOptionId::NEW_LINE)) {
+    marks.new_line = NewLineIdentifier::SINGLE_N;
+  }
+  options.user_defined_parameters = rules->arguments;
+  options.copy = std::move(rules);
 }
 
 static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
@@ -277,15 +291,18 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
   }
   options.dialect_options.num_cols = names.size();
   if (options.escape_sequences) {
-    auto& dialect = options.dialect_options.state_machine_options;
-    if (dialect.quote.GetValue() != '\0' || dialect.escape.GetValue() != '\\' ||
-        dialect.delimiter.GetValue().size() != 1 ||
-        options.null_str.size() > 1) {
+    const auto& marks = options.dialect_options.state_machine_options;
+    if (marks.quote.GetValue() != '\0' || marks.escape.GetValue() != '\\') {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("read_csv: escape_sequences reads PostgreSQL "
-                              "text and needs quote := '', escape := '\\', a "
-                              "single-byte delimiter and at most one nullstr"));
+                              "text and needs quote := '' and escape := "
+                              "'\\'"));
     }
+  }
+  if (options.header_match && !options.copy && options.name_list.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("read_csv: header := 'match' compares the first "
+                            "line with names or columns, give one of them"));
   }
 
   if (verify_against_file) {
@@ -457,6 +474,9 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(
   result->scan =
     std::make_unique<CsvScanGlobal>(context, file_scan, input.filters);
   result->max_threads = result->scan->MaxThreads();
+  if (input.CanRemoveFilterColumns()) {
+    result->projection = ScanProjection(input, csv_data.csv_types);
+  }
   return std::move(result);
 }
 
@@ -468,6 +488,7 @@ static std::unique_ptr<LocalTableFunctionState> ReadSingleCSVFileInitLocal(
   if (gstate.scan) {
     result->scan = std::make_unique<CsvScan>(*gstate.scan);
   }
+  gstate.projection.InitializeScanned(context.client, result->scanned);
   return std::move(result);
 }
 
@@ -493,24 +514,23 @@ static void StoreRejected(ReadSingleCSVFileGlobalState& gstate,
 static void NoticeSkippedRows(ClientContext& context,
                               const CSVReaderOptions& options,
                               CSVErrorHandler& handler) {
-  auto& rules = options.copy_rules;
-  if (!rules || !rules->options.ignore_errors) {
+  const auto verbosity = options.log_verbosity;
+  if (verbosity == CopyLogVerbosity::SILENT || !options.SkipsRows()) {
     return;
   }
   const auto notice = [&](std::string_view message) {
     context.WarnUser(message, ERRCODE_SUCCESSFUL_COMPLETION);
   };
-  const auto rows = handler.CopySkippedRows();
-  const auto verbosity = rules->options.log_verbosity;
+  const auto rows = handler.Skipped();
   if (verbosity == CopyLogVerbosity::VERBOSE) {
     for (auto& row : rows) {
       notice(row);
     }
   }
-  if (!rows.empty() && verbosity != CopyLogVerbosity::SILENT) {
+  if (!rows.empty()) {
     notice(absl::StrCat(rows.size(),
                         rows.size() == 1 ? " row was" : " rows were",
-                        " skipped due to data type incompatibility"));
+                        " skipped due to ", handler.SkipReason()));
   }
 }
 
@@ -569,8 +589,7 @@ static bool ReadSingleCSVFileSupportsRandomAccess(
 static bool ReadSingleCSVFileSupportsLookup(
   optional_ptr<const FunctionData> bind_data) {
   return ReadSingleCSVFileSupportsRandomAccess(bind_data) &&
-         !downCast<ReadSingleCSVFileData>(*bind_data)
-            .options.ignore_errors.GetValue();
+         !downCast<ReadSingleCSVFileData>(*bind_data).options.SkipsRows();
 }
 
 static void ReadSingleCSVFileFunction(ClientContext& context,
@@ -578,6 +597,7 @@ static void ReadSingleCSVFileFunction(ClientContext& context,
                                       DataChunk& output) {
   auto& gstate = downCast<ReadSingleCSVFileGlobalState>(*input.global_state);
   auto& lstate = downCast<ReadSingleCSVFileLocalState>(*input.local_state);
+  auto& target = gstate.projection.Target(lstate.scanned, output);
   while (true) {
     if (!lstate.scanning) {
       if (lstate.claimed_externally) {
@@ -592,9 +612,12 @@ static void ReadSingleCSVFileFunction(ClientContext& context,
     }
     lstate.scan->UseFilterOrder(input.filter_order);
     const bool file_done =
-      lstate.scan->Scan(output, STANDARD_VECTOR_SIZE, input);
-    if (output.size() != 0 ||
-        input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
+      lstate.scan->Scan(target, STANDARD_VECTOR_SIZE, input);
+    if (target.size() != 0) {
+      gstate.projection.Emit(target, output);
+      return;
+    }
+    if (input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
       return;
     }
     lstate.scanning = false;

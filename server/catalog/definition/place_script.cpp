@@ -107,6 +107,8 @@ bool IsText(const FunctionDefinition& function) {
   return std::holds_alternative<std::string>(function.body);
 }
 
+}  // namespace
+
 std::vector<const Object*> InOrderOfUse(const CatalogView& view,
                                         std::vector<const Object*> objects) {
   const auto place = [](const Object& object) {
@@ -158,6 +160,8 @@ std::vector<const Object*> InOrderOfUse(const CatalogView& view,
   }
   return ordered;
 }
+
+namespace {
 
 std::vector<const Object*> NeededBy(const CatalogView& view,
                                     std::span<const Object* const> objects) {

@@ -15,8 +15,10 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/speculate.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -29,9 +31,6 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
       expr.GetReturnType().InternalType() == PhysicalType::STRUCT) {
     return;  // FIXME: get this working for STRUCT
-  }
-  if (expr.IsVolatile()) {
-    return;
   }
 
   // Set input_col_idx accordingly, marking the expression as eligible for
@@ -51,6 +50,9 @@ void ExecuteFunctionState::ResolveDictionaryInput() {
       break;  // FIXME
     }
     input_col_idx = child_idx;
+  }
+  if (input_col_idx.IsValid() && expr.IsVolatile()) {
+    input_col_idx.SetInvalid();
   }
 }
 
@@ -148,7 +150,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
 
     // Loop over the dictionary, executing at most STANDARD_VECTOR_SIZE at a
     // time
-    try {
+    const bool executed = Speculate([&] {
       for (idx_t offset = 0; offset < input_dictionary_size;
            offset += STANDARD_VECTOR_SIZE) {
         const auto count =
@@ -167,9 +169,8 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
         VectorOperations::Copy(output_intermediate, new_dictionary->data, count,
                                0, offset);
       }
-    } catch (const irs::QueryCanceled&) {
-      throw;
-    } catch (...) {
+    });
+    if (!executed) {
       failed_input_dictionary_id = input_dictionary_id;
       return false;
     }
@@ -290,6 +291,38 @@ void ExpressionExecutor::ExecuteArgument(ExpressionState& state, idx_t child,
           &rows, count, result);
 }
 
+IRS_FORCE_INLINE ExpressionExecutor::EvaluatedArguments
+ExpressionExecutor::EvaluateArguments(const BoundFunctionExpression& expr,
+                                      ExpressionState& state,
+                                      const SelectionVector* sel, idx_t count) {
+  auto& arguments = state.intermediate_chunk;
+  // if the input is constant and there function is non-volatile we only need to
+  // run it on one value
+  bool all_constant = true;
+  if (expr.Function().GetStability() == FunctionStability::VOLATILE) {
+    // we cannot optimize away constant vectors for volatile functions
+    all_constant = false;
+  }
+  auto default_null_handling = expr.Function().GetNullHandling() ==
+                               FunctionNullHandling::DEFAULT_NULL_HANDLING;
+  for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
+    D_ASSERT(state.types[i] == expr.GetChildren()[i]->GetReturnType());
+    Execute(*expr.GetChildren()[i], state.child_states[i].get(), sel, count,
+            arguments.data[i]);
+    if (arguments.data[i].GetVectorType() != VectorType::CONSTANT_VECTOR) {
+      all_constant = false;
+    } else if (default_null_handling &&
+               ConstantVector::IsNull(arguments.data[i])) {
+      // constant NULL input: result is NULL
+      return EvaluatedArguments::CONSTANT_NULL;
+    }
+  }
+  SetRowCount(arguments, all_constant ? 1 : count);
+  arguments.Verify();
+  return all_constant ? EvaluatedArguments::CONSTANTS
+                      : EvaluatedArguments::ROWS;
+}
+
 void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
                                  ExpressionState* state,
                                  const SelectionVector* sel, idx_t count,
@@ -309,32 +342,12 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
     D_ASSERT(result.GetType() == expr.GetReturnType());
     return;
   }
-  // if the input is constant and there function is non-volatile we only need to
-  // run it on one value
-  bool all_constant = true;
-  if (expr.Function().GetStability() == FunctionStability::VOLATILE) {
-    // we cannot optimize away constant vectors for volatile functions
-    all_constant = false;
+  const auto evaluated = EvaluateArguments(expr, *state, sel, count);
+  if (evaluated == EvaluatedArguments::CONSTANT_NULL) {
+    ConstantVector::SetNull(result, count_t(count));
+    return;
   }
-  auto default_null_handling = expr.Function().GetNullHandling() ==
-                               FunctionNullHandling::DEFAULT_NULL_HANDLING;
-  if (!state->types.empty()) {
-    for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
-      D_ASSERT(state->types[i] == expr.GetChildren()[i]->GetReturnType());
-      Execute(*expr.GetChildren()[i], state->child_states[i].get(), sel, count,
-              arguments.data[i]);
-      if (arguments.data[i].GetVectorType() != VectorType::CONSTANT_VECTOR) {
-        all_constant = false;
-      } else if (default_null_handling &&
-                 ConstantVector::IsNull(arguments.data[i])) {
-        // constant NULL input: result is NULL
-        ConstantVector::SetNull(result, count_t(count));
-        return;
-      }
-    }
-  }
-  SetRowCount(arguments, all_constant ? 1 : count);
-  arguments.Verify();
+  const bool all_constant = evaluated == EvaluatedArguments::CONSTANTS;
 
   auto& execute_function_state = downCast<ExecuteFunctionState>(*state);
   auto dictionary_executed =
@@ -381,30 +394,12 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression& expr,
     return expr.Function().GetCallbacks().select_function(
       arguments, *state, sel, true_sel, false_sel);
   }
-  bool all_constant = true;
-  if (expr.Function().GetStability() == FunctionStability::VOLATILE) {
-    all_constant = false;
-  }
-  auto default_null_handling = expr.Function().GetNullHandling() ==
-                               FunctionNullHandling::DEFAULT_NULL_HANDLING;
-  for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
-    D_ASSERT(state->types[i] == expr.GetChildren()[i]->GetReturnType());
-    Execute(*expr.GetChildren()[i], state->child_states[i].get(), sel, count,
-            arguments.data[i]);
-    if (arguments.data[i].GetVectorType() != VectorType::CONSTANT_VECTOR) {
-      all_constant = false;
-    } else if (default_null_handling &&
-               ConstantVector::IsNull(arguments.data[i])) {
-      Vector result(LogicalType::BOOLEAN);
-      ConstantVector::SetNull(result, count_t(1));
-      return SelectBooleanResult(result, sel, count, true_sel, false_sel);
-    }
-  }
-  SetRowCount(arguments, all_constant ? 1 : count);
-  arguments.Verify();
-  if (all_constant) {
+  const auto evaluated = EvaluateArguments(expr, *state, sel, count);
+  if (evaluated != EvaluatedArguments::ROWS) {
     Vector result(LogicalType::BOOLEAN);
-    if (expr.Function().HasFunctionCallback()) {
+    if (evaluated == EvaluatedArguments::CONSTANT_NULL) {
+      ConstantVector::SetNull(result, count_t(1));
+    } else if (expr.Function().HasFunctionCallback()) {
       expr.Function().Execute(arguments, *state, result);
       result.FlattenAndSetConstant();
     } else {

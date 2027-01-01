@@ -1065,19 +1065,8 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
       case SpatialJoinState::START: {
         // Check if the build side is empty
         if (!gstate.rtree || gstate.rtree->Count() == 0) {
-          if (EmptyResultIfRHSIsEmpty()) {
-            return OperatorResultType::FINISHED;
-          }
-
-          // Slice the input chunk to what we need
-          lstate.probe_side_row_chunk.ReferenceColumns(
-            input, probe_side_output_columns);
-
-          // Construct empty join result
-          PhysicalComparisonJoin::ConstructEmptyJoinResult(
-            join_type, false, lstate.probe_side_row_chunk, chunk);
-
-          return OperatorResultType::NEED_MORE_INPUT;
+          return JoinEmptyRight(input, chunk, false,
+                                &probe_side_output_columns);
         }
 
         lstate.state = SpatialJoinState::INIT;

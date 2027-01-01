@@ -164,10 +164,6 @@ RuneSet Union(RuneSet x, std::span<const std::u32string> y, bool suffix) {
   return x;
 }
 
-bool IsSurrogate(re2::Rune rune) noexcept {
-  return rune >= 0xD800 && rune <= 0xDFFF;
-}
-
 bool MayFold(re2::Rune rune) noexcept {
   return rune < 0x80 && absl::ascii_isalpha(static_cast<unsigned char>(rune));
 }
@@ -404,7 +400,7 @@ class Extractor {
       }
     };
     for (const auto rune : runes) {
-      _poisoned = _poisoned || IsSurrogate(rune);
+      _poisoned = _poisoned || utf8_utils::IsSurrogate(rune);
       if (fold && MayFold(rune)) {
         flush();
         pieces.push_back(AsciiCases(rune));
@@ -440,7 +436,7 @@ class Extractor {
     set.reserve(size);
     for (const auto& range : cc) {
       for (auto rune = range.lo; rune <= range.hi; ++rune) {
-        _poisoned = _poisoned || IsSurrogate(rune);
+        _poisoned = _poisoned || utf8_utils::IsSurrogate(rune);
         set.emplace_back(1, static_cast<char32_t>(rune));
       }
     }
@@ -814,7 +810,7 @@ class LikeShape {
     Spellings tails;
     tails.reserve(runes.size());
     for (auto rune : runes) {
-      if (IsSurrogate(rune)) {
+      if (utf8_utils::IsSurrogate(rune)) {
         return false;
       }
       AppendRune(tails.emplace_back(), rune, _bytes);

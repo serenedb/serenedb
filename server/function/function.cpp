@@ -24,7 +24,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -270,9 +269,7 @@ void FunctionSignature::FillNamedDefaults(
     return;
   }
   for (auto& [name, value] : named_parameters) {
-    if (!result.contains(name)) {
-      result.insert(name, std::move(value));
-    }
+    result.try_emplace(name, std::move(value));
   }
   named_parameters = std::move(result);
 }
@@ -356,14 +353,6 @@ BoundSimpleFunction::BoundSimpleFunction(const SimpleFunction& function)
 std::string BoundSimpleFunction::ToString() const {
   return absl::StrCat(Function::CallToString(name, arguments), " -> ",
                       return_type.ToString());
-}
-
-hash_t BoundSimpleFunction::Hash() const {
-  auto hash = return_type.Hash();
-  for (const auto& argument : arguments) {
-    hash = CombineHash(hash, argument.Hash());
-  }
-  return hash;
 }
 
 std::string_view BindFunctionInput::GetArgumentName(

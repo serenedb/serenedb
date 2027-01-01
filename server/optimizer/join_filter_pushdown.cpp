@@ -104,7 +104,8 @@ static bool PushdownJoinFilterExpressionInternal(const Expression& expr,
       !(allow_struct && StructType::IsStruct(return_type))) {
     return false;
   }
-  if (return_type.id() == LogicalTypeId::INTERVAL || expr.IsVolatile()) {
+  if (return_type.id() == LogicalTypeId::INTERVAL ||
+      return_type.id() == LogicalTypeId::TIME_TZ || expr.IsVolatile()) {
     return false;
   }
   switch (expr.GetExpressionClass()) {
@@ -366,7 +367,7 @@ class FilterTargetFinder {
   const bool for_scan_order;
   //! Reach only the scans of the pipeline the producer of the filter reads from
   const bool stop_at_breakers;
-  reference_map_t<const LogicalOperator, bool> skippable_subtrees;
+  reference_memo_t<const LogicalOperator, bool> skippable_subtrees;
   reference_map_t<const LogicalOperator,
                   std::shared_ptr<filter_equality_graph_t>>
     equality_graphs;
@@ -571,31 +572,30 @@ bool FilterTargetFinder::FilterTargetPreservesRightInput(JoinType type) {
 
 const filter_equality_graph_t& FilterTargetFinder::GetEqualities(
   const LogicalOperator& op) {
-  if (const auto known = equality_graphs.find(op);
-      known != equality_graphs.end()) {
-    return *known->second;
+  auto& known = equality_graphs[op];
+  if (known) {
+    return *known;
   }
   const auto graph = std::make_shared<filter_equality_graph_t>();
-  equality_graphs.emplace(op, graph);
+  known = graph;
   CollectEqualities(op, graph);
   return *graph;
 }
 
 bool FilterTargetFinder::CanSkipSubtree(const LogicalOperator& op) {
-  auto entry = skippable_subtrees.find(op);
-  if (entry != skippable_subtrees.end()) {
-    return entry->second;
+  const auto [entry, is_new] = skippable_subtrees.try_emplace(op);
+  auto& can_skip = entry->second;
+  if (is_new) {
+    can_skip =
+      op.type != LogicalOperatorType::LOGICAL_CTE_REF &&
+      op.type != LogicalOperatorType::LOGICAL_RECURSIVE_CTE &&
+      !op.HasOwnSideEffects() && !op.HasOwnVolatileExpressions() &&
+      absl::c_all_of(op.children,
+                     [&](const std::unique_ptr<LogicalOperator>& child) {
+                       return CanSkipSubtree(*child);
+                     });
   }
-  const auto result =
-    op.type != LogicalOperatorType::LOGICAL_CTE_REF &&
-    op.type != LogicalOperatorType::LOGICAL_RECURSIVE_CTE &&
-    !op.HasOwnSideEffects() && !op.HasOwnVolatileExpressions() &&
-    absl::c_all_of(op.children,
-                   [&](const std::unique_ptr<LogicalOperator>& child) {
-                     return CanSkipSubtree(*child);
-                   });
-  skippable_subtrees.emplace(op, result);
-  return result;
+  return can_skip;
 }
 
 void FilterTargetFinder::CollectEqualities(
@@ -644,25 +644,17 @@ struct EquivalentFilterColumn {
   std::reference_wrapper<const JoinFilterPushdownColumn> source;
   ColumnBinding binding;
 
-  struct Hash {
-    hash_t operator()(const EquivalentFilterColumn& column) const {
-      auto& source = column.source.get();
-      auto result = CombineHash(duckdb::Hash(source.join_filter_idx),
-                                ColumnBindingHashFunction()(column.binding));
-      result = CombineHash(result, source.storage_type.Hash());
-      result = CombineHash(result, duckdb::Hash(uint8_t(source.mode)));
-      return source.input_expression
-               ? CombineHash(result, source.input_expression->Hash())
-               : result;
-    }
-  };
-  struct Equality {
-    bool operator()(const EquivalentFilterColumn& a,
-                    const EquivalentFilterColumn& b) const {
-      return a.binding == b.binding &&
-             IsSameFilterOfAnyColumn(a.source.get(), b.source.get());
-    }
-  };
+  bool operator==(const EquivalentFilterColumn& other) const {
+    return binding == other.binding &&
+           IsSameFilterOfAnyColumn(source, other.source);
+  }
+  template<typename H>
+  friend H AbslHashValue(H state, const EquivalentFilterColumn& column) {
+    const JoinFilterPushdownColumn& source = column.source;
+    return H::combine(std::move(state), column.binding, source.join_filter_idx,
+                      source.storage_type, source.mode,
+                      source.input_expression);
+  }
 };
 
 std::vector<JoinFilterPushdownColumn>
@@ -671,10 +663,7 @@ FilterTargetFinder::ExpandEquivalentFilterColumns(
   const std::vector<JoinFilterPushdownColumn>& columns) {
   D_ASSERT(!equalities.empty());
   std::vector<EquivalentFilterColumn> pending;
-  irs::containers::FlatHashSet<EquivalentFilterColumn,
-                               EquivalentFilterColumn::Hash,
-                               EquivalentFilterColumn::Equality>
-    seen;
+  irs::containers::FlatHashSet<EquivalentFilterColumn> seen;
   for (auto& column : columns) {
     EquivalentFilterColumn initial{column, column.probe_column_index};
     if (seen.insert(initial).second) {
@@ -978,31 +967,28 @@ void JoinFilterPushdownOptimizer::GetCTEFilterTargets(
 
 bool JoinFilterPushdownOptimizer::IsFiltering(
   const LogicalOperator& op,
-  reference_map_t<const LogicalOperator, bool>& filtering) {
-  auto entry = filtering.find(op);
-  if (entry != filtering.end()) {
-    return entry->second;
+  reference_memo_t<const LogicalOperator, bool>& filtering) {
+  const auto [entry, is_new] = filtering.try_emplace(op);
+  auto& is_filtering = entry->second;
+  if (!is_new) {
+    return is_filtering;
   }
-  bool result = false;
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET:
-      result = downCast<LogicalGet>(op).table_filters.HasFilters();
+      is_filtering = downCast<LogicalGet>(op).table_filters.HasFilters();
       break;
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_TOP_N:
-      result = true;
+      is_filtering = true;
       break;
     default:
-      for (auto& child : op.children) {
-        if (IsFiltering(*child, filtering)) {
-          result = true;
-          break;
-        }
-      }
+      is_filtering = absl::c_any_of(
+        op.children, [&](const std::unique_ptr<LogicalOperator>& child) {
+          return IsFiltering(*child, filtering);
+        });
       break;
   }
-  filtering.emplace(op, result);
-  return result;
+  return is_filtering;
 }
 
 static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn& column,

@@ -33,8 +33,8 @@ void Grego::DayToFields(int32_t day, int32_t& year, int8_t& month, int8_t& dom,
 
 bool Grego::TimeToFields(int64_t time, int32_t& year, int8_t& month,
                          int8_t& dom, int8_t& dow, int16_t& doy, int32_t& mid) {
-  const auto day =
-    FloorDiv::Divide(time, static_cast<int32_t>(MILLIS_PER_DAY), mid);
+  const auto day = DateTrunc::FloorDiv(time, MILLIS_PER_DAY);
+  mid = static_cast<int32_t>(DateTrunc::FloorMod(time, MILLIS_PER_DAY));
   if (day > int64_t(std::numeric_limits<int32_t>::max()) ||
       day < int64_t(std::numeric_limits<int32_t>::min())) {
     return false;

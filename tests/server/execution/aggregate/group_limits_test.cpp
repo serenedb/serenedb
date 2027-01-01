@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -45,6 +46,7 @@
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/sync/published.hpp"
@@ -356,6 +358,45 @@ TEST(DistinctEstimateTest, DifferentKeysAreCountedOnce) {
       EXPECT_EQ(expected.size(), keys.Count());
     }
   }
+}
+
+TEST(DistinctEstimateTest, PairsTellTheNumberOfValuesInAnyOrder) {
+  constexpr size_t kRows = 1'000'000;
+  constexpr size_t kDraws = 1024;
+  enum class Order {
+    Together,
+    InTurn,
+    AtRandom,
+  };
+  for (const size_t values : {100, 1000, 10'000}) {
+    for (const auto order : {Order::Together, Order::InTurn, Order::AtRandom}) {
+      std::vector<uint64_t> keys(kDraws);
+      for (size_t draw = 0; draw < kDraws; ++draw) {
+        const auto row = irs::RandomPlace(draw, kRows);
+        switch (order) {
+          case Order::Together:
+            keys[draw] = row / (kRows / values);
+            break;
+          case Order::InTurn:
+            keys[draw] = row % values;
+            break;
+          case Order::AtRandom:
+            keys[draw] = irs::RandomPlace(kDraws + row, values);
+            break;
+        }
+      }
+      absl::c_sort(keys);
+      const auto estimate = irs::ValuesForPairs(keys, kRows);
+      EXPECT_GT(3 * estimate, 2 * values) << static_cast<int>(order);
+      EXPECT_LT(2 * estimate, 3 * values) << static_cast<int>(order);
+    }
+  }
+}
+
+TEST(DistinctEstimateTest, WithoutPairsEveryRowMayDiffer) {
+  std::vector<uint64_t> keys(1024);
+  absl::c_iota(keys, 0);
+  EXPECT_EQ(irs::ValuesForPairs(keys, 5'000'000), 5'000'000);
 }
 
 TEST(DistinctEstimateTest, UnevenValuesAreManyMoreThanTheirRepeatsTell) {
@@ -1541,8 +1582,8 @@ TEST(RowSampleTest, RowsPerGroupLeaveFrequentGroupsOut) {
             std::array<duckdb::hash_t, kChunk> hashes;
             absl::c_generate(hashes, [&] {
               const bool is_rare = rng() % 10 < rare_of_ten;
-              return duckdb::Hash<uint64_t>(is_rare ? 100 + rng() % groups
-                                                    : rng() % 8);
+              return absl::StableHash(is_rare ? 100 + rng() % groups
+                                              : rng() % 8);
             });
             sample.Add(hashes, hashes.size());
             sampled += hashes.size();
@@ -1562,7 +1603,7 @@ TEST(RowSampleTest, RowsPerGroupLeaveFrequentGroupsOut) {
   }
   Rng rng{17};
   std::array<duckdb::hash_t, STANDARD_VECTOR_SIZE> few;
-  absl::c_generate(few, [&] { return duckdb::Hash<uint64_t>(rng() % 20); });
+  absl::c_generate(few, [&] { return absl::StableHash(rng() % 20); });
   irs::RowSample sample{kInputRows, 1};
   sample.Add(few, few.size());
   EXPECT_EQ(0, sample.RarePart());
@@ -1581,7 +1622,8 @@ TEST(RowSampleTest, KeysWithALongTailAreNotTakenForFew) {
     while (!sample.KnowsEnough()) {
       std::array<duckdb::hash_t, STANDARD_VECTOR_SIZE> hashes;
       absl::c_generate(hashes, [&] {
-        return duckdb::Hash(static_cast<uint64_t>(std::pow(kKeys, part(rng))));
+        return absl::StableHash(
+          static_cast<uint64_t>(std::pow(kKeys, part(rng))));
       });
       sample.Add(hashes, hashes.size());
     }
@@ -1597,7 +1639,7 @@ TEST(RowSampleTest, AChunkGivesOnlyTheShareOfItsThread) {
   constexpr size_t kShare = 64;
   std::array<duckdb::hash_t, STANDARD_VECTOR_SIZE> hashes;
   for (size_t i = 0; i != hashes.size(); ++i) {
-    hashes[i] = duckdb::Hash<uint64_t>(i < kShare / 2 ? i : 1000 + i % 7);
+    hashes[i] = absl::StableHash(i < kShare / 2 ? i : 1000 + i % 7);
   }
   irs::RowSample sample{10'000, kThreads};
   sample.Add(hashes, hashes.size());
@@ -1608,7 +1650,7 @@ TEST(RowSampleTest, AChunkGivesOnlyTheShareOfItsThread) {
   EXPECT_TRUE(sample.KnowsEnough());
   EXPECT_EQ(0, sample.RarePart());
   EXPECT_TRUE(sample.IsFrequent(hashes[0]));
-  EXPECT_FALSE(sample.IsFrequent(duckdb::Hash<uint64_t>(12345)));
+  EXPECT_FALSE(sample.IsFrequent(absl::StableHash(uint64_t{12345})));
 }
 
 TEST(RowSampleTest, FrequentGroupsLieWithinTheBoundOrBeyondIt) {

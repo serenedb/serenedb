@@ -101,7 +101,7 @@ struct StrTimeFormat {
  public:
   virtual ~StrTimeFormat() = default;
 
-  static std::string ParseFormatSpecifier(const std::string& format_string,
+  static std::string ParseFormatSpecifier(std::string_view format_string,
                                           StrTimeFormat& format);
 
   bool HasFormatSpecifier(StrTimeSpecifier s) const {
@@ -230,6 +230,8 @@ struct StrpTimeFormat
   bool TryParse(std::string_view text, date_t& result,
                 std::string* error_message = nullptr) const;
   bool TryParse(std::string_view text, timestamp_t& result,
+                std::string* error_message = nullptr) const;
+  bool TryParse(std::string_view text, timestamp_ns_t& result,
                 std::string* error_message = nullptr) const;
 
   const irs::civil::PlansBySize& Plans() const { return plans; }

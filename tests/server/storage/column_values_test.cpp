@@ -878,6 +878,132 @@ TEST_F(ColumnValuesTest, RepeatedListsAreStoredOnceHoweverTheirRowsArrive) {
   }
 }
 
+TEST_F(ColumnValuesTest, RowsKeepTheirListsInRunsAndBetweenOthers) {
+  const duckdb::LogicalType text = duckdb::LogicalType::VARCHAR;
+  const auto type = duckdb::LogicalType::LIST(text);
+  const duckdb::Value word{"a text that is longer than twelve bytes"};
+  constexpr duckdb::idx_t kLongest = STANDARD_VECTOR_SIZE + 1;
+  constexpr duckdb::idx_t kShortElements = 3;
+  const std::vector<duckdb::Value> entries = {
+    duckdb::Value::LIST(text, {duckdb::Value{"a"}, word}),
+    duckdb::Value::LIST(text, {word}),
+    duckdb::Value{type},
+    duckdb::Value::LIST(
+      text, std::vector<duckdb::Value>(kLongest, duckdb::Value{"x"})),
+    duckdb::Value::LIST(text, {}),
+    duckdb::Value::LIST(text, {duckdb::Value{"a"}, word}),
+  };
+  constexpr duckdb::idx_t kOrder[] = {0, 0, 1, 0, 2, 0, 5, 3, 3,
+                                      0, 3, 4, 4, 1, 2, 2, 5};
+  const auto dictionary =
+    duckdb::DictionaryVector::CreateReusableDictionary(type, entries.size());
+  for (duckdb::idx_t i = 0; i < entries.size(); ++i) {
+    dictionary->data.SetValue(i, entries[i]);
+  }
+  for (const duckdb::idx_t run : {1, 3, 70}) {
+    const auto rows = std::size(kOrder) * run;
+    duckdb::SelectionVector sel{rows};
+    duckdb::Vector flat{type, rows};
+    duckdb::FlatVector::SetSize(flat, rows);
+    std::vector<duckdb::Value> expected;
+    for (duckdb::idx_t row = 0; row < rows; ++row) {
+      sel.set_index(row, kOrder[row / run]);
+      expected.push_back(entries[kOrder[row / run]]);
+      flat.SetValue(row, expected.back());
+    }
+    duckdb::Vector named{type, nullptr, 0};
+    named.Dictionary(dictionary, sel, rows);
+    duckdb::Vector unnamed{dictionary->data, sel, rows};
+    for (const auto* vector : {&flat, &named, &unnamed}) {
+      for (const duckdb::idx_t piece : {1, 64, 511, 512, 513, 2048}) {
+        SCOPED_TRACE(absl::StrCat("runs of ", run, ", pieces of ", piece,
+                                  vector == &flat    ? ", flat"
+                                  : vector == &named ? ", named dictionary"
+                                                     : ", dictionary"));
+        irs::ListIngest ingest{type, /*borrow=*/false};
+        for (duckdb::idx_t off = 0; off < rows; off += piece) {
+          ingest.Add(*vector, off, std::min(piece, rows - off));
+        }
+        const auto parts = ingest.Take();
+        std::vector<duckdb::Value> elements;
+        for (const auto& chunk : parts.elems) {
+          for (duckdb::idx_t i = 0; i < chunk.count; ++i) {
+            elements.push_back(chunk.data.GetValue(i));
+          }
+        }
+        ASSERT_EQ(parts.codes.size(), rows);
+        ASSERT_EQ(elements.size(), parts.elem_count);
+        EXPECT_EQ(parts.elem_count % kLongest, kShortElements);
+        if (vector == &named) {
+          EXPECT_EQ(parts.elem_count, kLongest + kShortElements);
+        }
+        std::vector<duckdb::Value> found;
+        for (duckdb::idx_t row = 0; row < rows; ++row) {
+          if (expected[row].IsNull()) {
+            found.emplace_back(type);
+            continue;
+          }
+          const auto code = parts.codes[row];
+          ASSERT_LT(code, parts.ends.size());
+          found.push_back(duckdb::Value::LIST(
+            text, {elements.begin() + (code == 0 ? 0 : parts.ends[code - 1]),
+                   elements.begin() + parts.ends[code]}));
+        }
+        ExpectVariantValuesEqual(expected, found);
+      }
+    }
+  }
+}
+
+TEST_F(ColumnValuesTest, ConstantListsAreStoredOnceBesideOthers) {
+  const duckdb::LogicalType number = duckdb::LogicalType::BIGINT;
+  const auto type = duckdb::LogicalType::LIST(number);
+  const auto list = [&](int64_t value) {
+    return duckdb::Value::LIST(
+      number, {duckdb::Value::BIGINT(value), duckdb::Value::BIGINT(2)});
+  };
+  constexpr duckdb::idx_t kRows = 3000;
+  duckdb::Vector different{type, kRows};
+  duckdb::FlatVector::SetSize(different, kRows);
+  for (duckdb::idx_t i = 0; i < kRows; ++i) {
+    different.SetValue(i, list(static_cast<int64_t>(i)));
+  }
+  irs::ListIngest ingest{type, /*borrow=*/false};
+  std::vector<duckdb::Value> expected;
+  for (const bool is_constant : {true, false, true, true, true, true, true}) {
+    for (const auto& value : {list(1), duckdb::Value{type}}) {
+      if (is_constant) {
+        ingest.Add(duckdb::Vector{value, duckdb::count_t{kRows}}, 0, kRows);
+        expected.resize(expected.size() + kRows, value);
+      } else {
+        ingest.Add(different, 0, kRows);
+        for (duckdb::idx_t i = 0; i < kRows; ++i) {
+          expected.push_back(list(static_cast<int64_t>(i)));
+        }
+      }
+    }
+  }
+  const auto parts = ingest.Take();
+  std::vector<duckdb::Value> elements;
+  for (const auto& chunk : parts.elems) {
+    for (duckdb::idx_t i = 0; i < chunk.count; ++i) {
+      elements.push_back(chunk.data.GetValue(i));
+    }
+  }
+  ASSERT_EQ(parts.codes.size(), expected.size());
+  for (size_t row = 0; row < expected.size(); ++row) {
+    if (expected[row].IsNull()) {
+      continue;
+    }
+    const auto code = parts.codes[row];
+    ASSERT_LT(code, parts.ends.size());
+    const auto end = parts.ends[code];
+    ASSERT_EQ(elements[end - 2],
+              duckdb::ListValue::GetChildren(expected[row])[0])
+      << row;
+  }
+}
+
 TEST_F(ColumnValuesTest, RepeatedListRowGroupsKeepTheirCodes) {
   const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
   tests::IndexDir dir{TestEnv::MemoryRoot()};

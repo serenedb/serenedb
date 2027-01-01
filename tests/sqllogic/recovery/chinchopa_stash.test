@@ -1,0 +1,105 @@
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
+CREATE TABLE stash (loot VARIANT);
+
+statement ok
+INSERT INTO stash VALUES ({hook: 322}), ({hook: 0});
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=INTEGER]';
+
+statement error
+VACUUM (FLUSH_TABLE) stash;
+----
+db error: ERROR: Could not parse type string 'INTEGER]'
+
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=INTEGER[hook]';
+
+statement error
+VACUUM (FLUSH_TABLE) stash;
+----
+db error: ERROR: Could not parse type string 'INTEGER[hook]'
+
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=INTEGER[0]';
+
+statement error
+VACUUM (FLUSH_TABLE) stash;
+----
+db error: ERROR: Could not parse type string 'INTEGER[0]'
+
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=DECIMAL(3,4)';
+
+statement error
+VACUUM (FLUSH_TABLE) stash;
+----
+db error: ERROR: Could not parse type string 'DECIMAL(3,4)'
+
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=ENUM(pudge)';
+
+statement error
+VACUUM (FLUSH_TABLE) stash;
+----
+db error: ERROR: Could not parse type string 'ENUM(pudge)'
+
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=STRUCT(ward)';
+
+statement error
+VACUUM (FLUSH_TABLE) stash;
+----
+db error: ERROR: Could not parse type string 'STRUCT(ward)'
+
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=COURIER(2)';
+
+statement error
+VACUUM (FLUSH_TABLE) stash;
+----
+db error: ERROR: Could not parse type string 'COURIER(2)'
+
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=STRUCT(hook DECIMAL(4,1)';
+
+statement error
+VACUUM (FLUSH_TABLE) stash;
+----
+db error: ERROR: Incongruent parentheses in string: 'hook DECIMAL(4,1'
+
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=STRUCT(hook INTEGER))';
+
+statement error
+VACUUM (FLUSH_TABLE) stash;
+----
+db error: ERROR: Incongruent parentheses in string: 'hook INTEGER)'
+
+
+statement ok
+SET sdb_faults = 'force_variant_shredding=STRUCT(hook INTEGER)';
+
+statement ok
+VACUUM (FLUSH_TABLE) stash;
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT loot.hook::INTEGER AS bounty FROM stash ORDER BY 1;
+----
+bounty
+0
+322

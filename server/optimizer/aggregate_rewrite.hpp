@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/table_index.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/optimizer/type.hpp"
 #include "server/planner/expression/expression.hpp"

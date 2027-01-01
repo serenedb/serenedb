@@ -160,7 +160,7 @@ ObjectIdentity IdentifyType(const Session& session, uint64_t oid) {
   if (const auto* builtin = FindBuiltinType(static_cast<int64_t>(oid))) {
     identity.schema = std::string{
       FindSystemObject(irs::pg::kSystemNamespaces, builtin->nsp)->name};
-    identity.name = std::string{builtin->name};
+    identity.name = builtin->name;
     return identity;
   }
   const auto& object = *FindShownOwner(session, oid);
@@ -310,23 +310,6 @@ ObjectIdentity IdentifyDefaultAcl(const Session& session, uint64_t oid) {
   return identity;
 }
 
-struct NamedClass {
-  uint64_t classid;
-  Kind kind;
-};
-
-constexpr NamedClass kNamedClasses[] = {
-  {kPgAmTable, Kind::AccessMethod},
-  {kPgAuthidTable, Kind::Role},
-  {kPgDatabaseTable, Kind::Database},
-  {kPgForeignDataWrapperTable, Kind::Wrapper},
-  {kPgForeignServerTable, Kind::Server},
-  {kPgLanguageTable, Kind::Language},
-  {kPgNamespaceTable, Kind::Schema},
-  {kPgSubscriptionTable, Kind::Subscription},
-  {kPgTablespaceTable, Kind::Tablespace},
-};
-
 ObjectIdentity IdentifyNamed(const Session& session, Kind kind, uint64_t oid) {
   auto identity = Missing(catalog::NounOf(kind));
   if (const auto* object = FindShown(session, oid, kind)) {
@@ -367,13 +350,27 @@ std::optional<ObjectIdentity> IdentifyObject(const Session& session,
       return IdentifyMembership(session, objid);
     case kPgDefaultAclTable:
       return IdentifyDefaultAcl(session, objid);
+    case kPgAmTable:
+      return IdentifyNamed(session, Kind::AccessMethod, objid);
+    case kPgAuthidTable:
+      return IdentifyNamed(session, Kind::Role, objid);
+    case kPgDatabaseTable:
+      return IdentifyNamed(session, Kind::Database, objid);
+    case kPgForeignDataWrapperTable:
+      return IdentifyNamed(session, Kind::Wrapper, objid);
+    case kPgForeignServerTable:
+      return IdentifyNamed(session, Kind::Server, objid);
+    case kPgLanguageTable:
+      return IdentifyNamed(session, Kind::Language, objid);
+    case kPgNamespaceTable:
+      return IdentifyNamed(session, Kind::Schema, objid);
+    case kPgSubscriptionTable:
+      return IdentifyNamed(session, Kind::Subscription, objid);
+    case kPgTablespaceTable:
+      return IdentifyNamed(session, Kind::Tablespace, objid);
+    default:
+      return std::nullopt;
   }
-  const auto named = absl::c_find_if(
-    kNamedClasses,
-    [&](const NamedClass& each) { return each.classid == classid; });
-  return named == std::end(kNamedClasses)
-           ? std::nullopt
-           : std::optional{IdentifyNamed(session, named->kind, objid)};
 }
 
 std::optional<std::string> DescribeObject(const Session& session,

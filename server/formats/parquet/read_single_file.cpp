@@ -50,8 +50,6 @@ struct ReadSingleParquetFileData : public TableFunctionData {
   irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
     projection_expressions;
 
-  bool SupportStatementCache() const override { return false; }
-
   std::unique_ptr<FunctionData> Copy() const override {
     return std::make_unique<ReadSingleParquetFileData>(*this);
   }

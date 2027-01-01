@@ -290,7 +290,7 @@ class FullSortRunCollector {
   std::shared_ptr<ColumnDataAllocator> allocator;
   OpenRun open_run;
   std::vector<std::unique_ptr<OpenPartition>> partitions;
-  HashPartitionTable partition_table;
+  HashPartitionTable partition_table{8 * MAX_PARTITIONS};
   idx_t partitioned_rows = 0;
   SelectionVector partition_rows{STANDARD_VECTOR_SIZE};
   DataChunk partition_keys;

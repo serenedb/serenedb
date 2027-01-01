@@ -32,7 +32,8 @@ CSVFileScan::CSVFileScan(ClientContext& context, const OpenFileInfo& file_p,
   : file(file_p),
     buffer_manager(std::move(buffer_manager_p)),
     error_handler(std::make_shared<CSVErrorHandler>(
-      options_p.ignore_errors.GetValue(), options_p.RejectTolerance())),
+      options_p.SkipsRows(), options_p.RejectTolerance(),
+      options_p.ignore_errors.GetValue())),
     options(std::move(options_p)) {
   // Initialize Buffer Manager
   if (!buffer_manager) {

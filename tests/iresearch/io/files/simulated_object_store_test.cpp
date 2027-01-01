@@ -37,6 +37,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/io/files/simulated_object_store.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_param.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -261,8 +262,7 @@ TEST(SimulatedObjectStoreTest,
   EXPECT_EQ(0, store.Requests().head);
   store.Publish(files.Fs().JoinPath(files.Root(), "written"),
                 std::string(400000, '\0'));
-  irs::Runtime::Get().FileCache().SetEnabled(false);
-  irs::Runtime::Get().FileCache().SetEnabled(true);
+  tests::DropCachedBlocks(irs::Runtime::Get().FileCache());
 
   duckdb::InputFileReader in{*in_file};
   const auto error = Error([&] { in.Read<uint32_t>(); });

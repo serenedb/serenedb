@@ -91,13 +91,11 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(
     if (aggr.GetFilter()) {
       auto& filter_ref = *aggr.GetFilter();
       auto& bound_ref_expr = downCast<BoundReferenceExpression>(filter_ref);
-      auto it = filter_indexes.find(filter_ref);
-      if (it == filter_indexes.end()) {
-        filter_indexes[filter_ref] = bound_ref_expr.Index();
-        bound_ref_expr.IndexMutable() = aggregate_input_idx++;
-      } else {
-        ++aggregate_input_idx;
+      if (filter_indexes.try_emplace(filter_ref, bound_ref_expr.Index())
+            .second) {
+        bound_ref_expr.IndexMutable() = aggregate_input_idx;
       }
+      ++aggregate_input_idx;
     }
   }
 }

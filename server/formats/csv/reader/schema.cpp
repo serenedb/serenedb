@@ -11,11 +11,11 @@
 
 #include "server/formats/csv/reader/schema.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <array>
+#include <vector>
 
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -100,14 +100,20 @@ void CSVSchema::MergeSchemas(CSVSchema& other, bool null_padding) {
   for (idx_t i = 0; i < names.size(); i++) {
     positions.emplace(names[i], i);
   }
-  const bool by_name = absl::c_all_of(columns, [&](const auto& column) {
-    return positions.contains(column.name);
-  });
+  std::vector<idx_t> same_names;
+  same_names.reserve(columns.size());
+  for (const auto& column : columns) {
+    const auto position = positions.find(column.name);
+    if (position == positions.end()) {
+      break;
+    }
+    same_names.push_back(position->second);
+  }
+  const bool by_name = same_names.size() == columns.size();
   const auto shared =
     by_name ? columns.size() : std::min(columns.size(), other.columns.size());
   for (idx_t i = 0; i < shared; i++) {
-    const auto& other_column =
-      other.columns[by_name ? positions.find(columns[i].name)->second : i];
+    const auto& other_column = other.columns[by_name ? same_names[i] : i];
     auto this_type = columns[i].type.id();
     auto other_type = other_column.type.id();
     if (columns[i].type != other_column.type) {

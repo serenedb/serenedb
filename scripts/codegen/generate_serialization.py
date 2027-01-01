@@ -59,7 +59,6 @@ MEMBER_KEYS = {
     "base",
     "default",
     "equals_skip",
-    "hash_skip",
     "named",
     "accessor",
     "accessor_mut",

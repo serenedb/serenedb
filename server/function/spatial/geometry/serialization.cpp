@@ -20,158 +20,71 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "server/function/spatial/geometry/allocator.hpp"
+#include "server/function/spatial/geometry/vertices.hpp"
 #include "server/function/spatial/util/binary_reader.hpp"
 #include "server/function/spatial/util/binary_writer.hpp"
 #include "server/function/spatial/util/math.hpp"
 
 namespace duckdb {
+namespace {
 
-size_t Serde::GetRequiredSize(const sgl::geometry& geom) {
-  const auto root = geom.get_parent();
-  auto part = &geom;
+template<typename WRITER>
+void WriteVertices(WRITER& writer, const sgl::geometry& line) {
+  const auto count = line.get_vertex_count();
+  writer.Write(static_cast<uint32_t>(count));
+  writer.Copy(line.get_vertex_array(), line.get_vertex_width() * count);
+}
 
-  size_t total_size = 0;
-
-  while (true) {
-    total_size += sizeof(uint8_t);   // LE/BE byte
-    total_size += sizeof(uint32_t);  // type id
-    switch (part->get_type()) {
+template<typename WRITER>
+void WriteGeometry(WRITER& writer, const sgl::geometry& geom) {
+  sgl::visit_parts(geom, [&](const sgl::geometry& part) {
+    writer.Write(uint8_t{1});
+    writer.Write(static_cast<uint32_t>(part.get_type()) + part.has_z() * 1000 +
+                 part.has_m() * 2000);
+    switch (part.get_type()) {
       case sgl::geometry_type::POINT: {
-        total_size += part->get_vertex_width();
-      } break;
-      case sgl::geometry_type::LINESTRING: {
-        total_size += sizeof(uint32_t) +
-                      (part->get_vertex_width() * part->get_vertex_count());
-      } break;
-      case sgl::geometry_type::POLYGON: {
-        total_size += sizeof(uint32_t);  // ring count
-        const auto tail = part->get_last_part();
-        if (tail) {
-          auto ring = tail;
-          do {
-            ring = ring->get_next();
-            total_size += sizeof(uint32_t) +
-                          (ring->get_vertex_width() * ring->get_vertex_count());
-          } while (ring != tail);
-        }
-      } break;
+        constexpr auto nan = std::numeric_limits<double>::quiet_NaN();
+        constexpr sgl::vertex_xyzm empty{nan, nan, nan, nan};
+        writer.Copy(part.is_empty() ? reinterpret_cast<const char*>(&empty)
+                                    : part.get_vertex_array(),
+                    part.get_vertex_width());
+        return false;
+      }
+      case sgl::geometry_type::LINESTRING:
+        WriteVertices(writer, part);
+        return false;
+      case sgl::geometry_type::POLYGON:
+        writer.Write(static_cast<uint32_t>(part.get_part_count()));
+        sgl::visit_vertex_arrays(part, [&](const sgl::geometry& ring) {
+          WriteVertices(writer, ring);
+        });
+        return false;
       case sgl::geometry_type::MULTI_POINT:
       case sgl::geometry_type::MULTI_LINESTRING:
       case sgl::geometry_type::MULTI_POLYGON:
-      case sgl::geometry_type::GEOMETRY_COLLECTION: {
-        total_size += sizeof(uint32_t);  // part count
-        if (part->is_empty()) {
-          break;
-        }
-        part = part->get_first_part();
-        continue;
-      }
-      default: {
+      case sgl::geometry_type::GEOMETRY_COLLECTION:
+        writer.Write(static_cast<uint32_t>(part.get_part_count()));
+        return true;
+      default:
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Cannot serialize geometry of type ",
-                                static_cast<int>(part->get_type())));
-      }
+                                static_cast<int>(part.get_type())));
     }
+  });
+}
 
-    while (true) {
-      const auto parent = part->get_parent();
-      if (parent == root) {
-        return total_size;
-      }
-      if (part != parent->get_last_part()) {
-        part = part->get_next();
-        break;
-      }
-      part = parent;
-    }
-  }
+}  // namespace
+
+size_t Serde::GetRequiredSize(const sgl::geometry& geom) {
+  BinarySizer sizer;
+  WriteGeometry(sizer, geom);
+  return sizer.Size();
 }
 
 void Serde::Serialize(const sgl::geometry& geom, char* buffer,
                       size_t buffer_size) {
-  const auto root = geom.get_parent();
-  auto part = &geom;
-
   BinaryWriter writer(buffer, buffer_size);
-
-  while (true) {
-    writer.Write<uint8_t>(1);  // Little Endian
-
-    // Also write type
-    auto type_id = static_cast<uint32_t>(part->get_type());
-    type_id += part->has_z() * 1000;
-    type_id += part->has_m() * 2000;
-    writer.Write<uint32_t>(type_id);
-
-    switch (part->get_type()) {
-      case sgl::geometry_type::POINT: {
-        constexpr auto nan = std::numeric_limits<double>::quiet_NaN();
-        const auto vert_empty = sgl::vertex_xyzm{nan, nan, nan, nan};
-        const auto vert_array = part->is_empty()
-                                  ? reinterpret_cast<const char*>(&vert_empty)
-                                  : part->get_vertex_array();
-        const auto vert_width = part->get_vertex_width();
-
-        writer.Copy(vert_array, vert_width);
-      } break;
-      case sgl::geometry_type::LINESTRING: {
-        const auto vert_array = part->get_vertex_array();
-        const auto vert_width = part->get_vertex_width();
-        const auto vert_count = part->get_vertex_count();
-
-        writer.Write<uint32_t>(vert_count);
-        writer.Copy(vert_array, vert_width * vert_count);
-      } break;
-      case sgl::geometry_type::POLYGON: {
-        const auto ring_count = part->get_part_count();
-        writer.Write<uint32_t>(ring_count);
-        const auto tail = part->get_last_part();
-        if (tail) {
-          auto ring = tail;
-          do {
-            ring = ring->get_next();
-
-            const auto vert_array = ring->get_vertex_array();
-            const auto vert_width = ring->get_vertex_width();
-            const auto vert_count = ring->get_vertex_count();
-
-            writer.Write<uint32_t>(vert_count);
-            writer.Copy(vert_array, vert_width * vert_count);
-
-          } while (ring != tail);
-        }
-      } break;
-      case sgl::geometry_type::MULTI_POINT:
-      case sgl::geometry_type::MULTI_LINESTRING:
-      case sgl::geometry_type::MULTI_POLYGON:
-      case sgl::geometry_type::GEOMETRY_COLLECTION: {
-        const auto part_count = part->get_part_count();
-        writer.Write<uint32_t>(part_count);
-        if (part->is_empty()) {
-          break;
-        }
-        part = part->get_first_part();
-        continue;
-      }
-      default: {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("Cannot serialize geometry of type ",
-                                static_cast<int>(part->get_type())));
-      }
-    }
-
-    while (true) {
-      const auto parent = part->get_parent();
-      if (parent == root) {
-        return;
-      }
-      if (part != parent->get_last_part()) {
-        part = part->get_next();
-        break;
-      }
-      part = parent;
-    }
-  }
+  WriteGeometry(writer, geom);
 }
 
 template<typename GEOM_TYPE = sgl::geometry>

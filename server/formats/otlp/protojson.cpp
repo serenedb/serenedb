@@ -36,6 +36,7 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 
@@ -344,8 +345,8 @@ void SerdeRead(Context ctx, ResourceRecords<Record>& out) {
 }
 
 template<typename Record>
-void ParseRequest(std::string_view json, utils::JsonParser& parser,
-                  ExportRequest<Record>& out) {
+void ParseExport(std::string_view json, utils::JsonParser& parser,
+                 ExportRequest<Record>& out) {
   if (const auto ec =
         parser.Parse(json, json.size() + simdjson::SIMDJSON_PADDING);
       ec != simdjson::SUCCESS) {
@@ -375,19 +376,19 @@ void ParseRequest(std::string_view json, utils::JsonParser& parser,
 
 }  // namespace
 
-void ParseLogsRequest(std::string_view json, utils::JsonParser& parser,
-                      ExportLogsRequest& out) {
-  ParseRequest(json, parser, out);
+void ParseRequest(std::string_view json, utils::JsonParser& parser,
+                  ExportLogsRequest& out) {
+  ParseExport(json, parser, out);
 }
 
-void ParseTracesRequest(std::string_view json, utils::JsonParser& parser,
-                        ExportTracesRequest& out) {
-  ParseRequest(json, parser, out);
+void ParseRequest(std::string_view json, utils::JsonParser& parser,
+                  ExportTracesRequest& out) {
+  ParseExport(json, parser, out);
 }
 
-void ParseMetricsRequest(std::string_view json, utils::JsonParser& parser,
-                         ExportMetricsRequest& out) {
-  ParseRequest(json, parser, out);
+void ParseRequest(std::string_view json, utils::JsonParser& parser,
+                  ExportMetricsRequest& out) {
+  ParseExport(json, parser, out);
 }
 
 }  // namespace sdb::otel

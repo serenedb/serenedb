@@ -64,8 +64,7 @@ class BlockManager {
 
   //! Returns the block allocation size of this block manager.
   idx_t GetBlockAllocSize() const { return block_alloc_size.GetIndex(); }
-  //! Returns the block header size including the 8-byte checksum of this block
-  //! manager.
+  //! Returns the block header size of this block manager.
   idx_t GetBlockHeaderSize() const {
     if (!block_header_size.IsValid()) {
       return Storage::DEFAULT_BLOCK_HEADER_SIZE;
@@ -92,7 +91,7 @@ class BlockManager {
   //! default_block_alloc_size for file-backed block managers. This is NOT the
   //! actual memory available on a block (block_size).
   optional_idx block_alloc_size;
-  //! The size of the block headers (including checksum) in this block manager.
+  //! The size of the block headers in this block manager.
   //! Defaults to DEFAULT_BLOCK_HEADER_SIZE for in-memory block managers.
   optional_idx block_header_size;
 };

@@ -21,6 +21,7 @@
 #include "server/formats/csv/sniffer/scanner.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include <algorithm>
 #include <bit>
@@ -163,7 +164,7 @@ CsvColumnCounter::CsvColumnCounter(
     state_machine(std::move(state_machine_p)),
     error_handler(std::move(error_handler_p)),
     result(*state_machine, result_size),
-    lexer(RowDialect::DuckDB(CsvGrammar::For(*state_machine)), 1,
+    lexer(RowDialect::For(*state_machine), 1,
           state_machine->options.maximum_line_size.GetValue(), false) {
   if (start == DConstants::INVALID_INDEX) {
     done = true;
@@ -188,7 +189,7 @@ idx_t CsvColumnCounter::SkipRows(CSVBufferManager& buffer_manager,
   if (rows == 0) {
     return 0;
   }
-  RowSkip skip(RowDialect::DuckDB(CsvGrammar::For(state_machine)), rows);
+  RowSkip skip(RowDialect::For(state_machine).SkippedLines(), rows);
   idx_t offset = 0;
   for (idx_t index = 0;; index++) {
     auto handle = buffer_manager.GetBuffer(index);
@@ -373,6 +374,7 @@ RowDialect CountingDialect(const RowDialect& dialect,
   }
   if (absent(result.escape)) {
     result.escape = '\0';
+    result.backslash = false;
     if (quote_absent) {
       result.escape_in_quotes = false;
       result.unquoted_escape = false;
@@ -428,6 +430,10 @@ bool CsvColumnCounter::AddRows(idx_t first) {
         return false;
       }
     }
+    if (IsEndMarker(row)) {
+      finished = true;
+      return false;
+    }
     AddRow(row);
   }
   while (NextBoundary(boundary) && boundary <= cursor.pos) {
@@ -438,6 +444,17 @@ bool CsvColumnCounter::AddRows(idx_t first) {
     }
   }
   return true;
+}
+
+bool CsvColumnCounter::IsEndMarker(const RowCount& row) const {
+  if (!lexer.Dialect().backslash || row.columns != 1 ||
+      row.end == DConstants::INVALID_INDEX) {
+    return false;
+  }
+  const auto& bytes = *window->bytes;
+  const std::string_view line{bytes.data + (row.begin - bytes.offset),
+                              row.end - row.begin};
+  return absl::StripTrailingAsciiWhitespace(line) == "\\.";
 }
 
 void CsvColumnCounter::AddRow(const RowCount& row) {

@@ -240,4 +240,6 @@ constexpr bool ComparisonAcceptsNulls(const ExpressionType type) {
          type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
 }
 
+[[noreturn]] void ThrowUnsupportedComparison(ExpressionType type);
+
 }  // namespace duckdb

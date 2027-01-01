@@ -22,7 +22,9 @@
 
 #include <algorithm>
 
-#include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/comparison_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "re2/literal_finder.h"
 #include "server/function/scalar/string/like_matcher.hpp"
@@ -47,20 +49,9 @@ bool RawCompare(ExpressionType type, std::string_view field,
   const string_t left(field.data(), UnsafeNumericCast<uint32_t>(field.size()));
   const string_t right(constant.data(),
                        UnsafeNumericCast<uint32_t>(constant.size()));
-  switch (type) {
-    case ExpressionType::COMPARE_EQUAL:
-      return Equals::Operation(left, right);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return NotEquals::Operation(left, right);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return LessThan::Operation(left, right);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return LessThanEquals::Operation(left, right);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return GreaterThan::Operation(left, right);
-    default:
-      return GreaterThanEquals::Operation(left, right);
-  }
+  return irs::Resolve<ValueComparisons>(
+    type,
+    [&]<typename OP> IRS_FORCE_INLINE { return OP::Operation(left, right); });
 }
 
 }  // namespace

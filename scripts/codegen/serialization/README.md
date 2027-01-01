@@ -23,7 +23,7 @@ A member:
 - `property`: where the class keeps it, when that isn't `name`. `serialize_property`: only for writing.
 - `base`: reads it as its base class.
 - `serialize_skip`: isn't written, takes part only in the other generated functions.
-- `equals_skip`, `hash_skip`, `accessor`, `accessor_mut`, `nullable`: for parsed expressions.
+- `equals_skip`, `accessor`, `accessor_mut`, `nullable`: for parsed expressions.
 
 A field of `text` is the name of a member, or a field of its own with `name`, `type`, `default`, `property` and `serialize_property`, and:
 

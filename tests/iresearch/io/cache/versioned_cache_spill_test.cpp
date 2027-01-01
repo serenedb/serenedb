@@ -25,7 +25,7 @@
 namespace duckdb::cache_test {
 namespace {
 
-class VersionedCacheSpillTest : public TestBase {};
+class VersionedCacheSpillTest : public FileCacheTest {};
 
 std::vector<std::string> NamedCopies(const std::string& directory) {
   LocalFileSystem local;
@@ -41,7 +41,7 @@ std::vector<std::string> NamedCopies(const std::string& directory) {
   return result;
 }
 
-constexpr idx_t COPY_SIZE = 32 + BLOCK;
+constexpr idx_t COPY_SIZE = 8 + BLOCK;
 
 template<typename ORDER>
 void PinBlocks(ExternalFileCache& cache, InputFile& file, idx_t blocks,
@@ -60,6 +60,7 @@ struct CacheSession {
   const SpillSize spill;
   CountingSourceFileSystem fs;
   ExternalFileCache cache;
+  const ExternalFileCacheStatistics before = cache.GetStatistics();
 };
 
 TEST_F(VersionedCacheSpillTest, NewCacheReadsPersistentCopies) {
@@ -74,7 +75,7 @@ TEST_F(VersionedCacheSpillTest, NewCacheReadsPersistentCopies) {
     auto cached = file.Open(first.cache, first.fs);
     PinBlocks(first.cache, *cached, 32, forward);
     ASSERT_EQ(first.fs.ReadCount(), 32);
-    ASSERT_GT(first.cache.GetStatistics().spilled, 0);
+    ASSERT_GT(first.cache.GetStatistics().spilled, first.before.spilled);
     ASSERT_EQ(CountFiles(directory, ".tmp"), 0);
   }
 
@@ -86,7 +87,9 @@ TEST_F(VersionedCacheSpillTest, NewCacheReadsPersistentCopies) {
     auto cached = file.Open(second.cache, second.fs);
     PinBlocks(second.cache, *cached, 32, backward);
     ASSERT_EQ(second.fs.ReadCount(), 32 - kept);
-    ASSERT_GE(second.cache.GetStatistics().spill_reads, kept);
+    ASSERT_GE(
+      second.cache.GetStatistics().spill_reads - second.before.spill_reads,
+      kept);
   }
   ASSERT_EQ(NamedCopies(directory).size(), 32);
   {
@@ -212,7 +215,7 @@ TEST_F(VersionedCacheSpillTest, RequiredSpillReclaimsSpaceFromRemoteCopies) {
     auto memory = db.cache.CreateUnbackedFile(
       "memory://external_file_cache_spill_room.bin");
     AppendBlocks(memory, 16, [](idx_t block) { return block + 1; });
-    ASSERT_GT(db.cache.GetStatistics().spilled, 0);
+    ASSERT_GT(db.cache.GetStatistics().spilled, db.before.spilled);
     ASSERT_LE(db.Buffers().GetUsedSwap(), 24 * COPY_SIZE);
     ASSERT_LT(NamedCopies(directory).size(), copies);
     for (idx_t block = 0; block < 16; block++) {
@@ -239,7 +242,7 @@ TEST_F(VersionedCacheSpillTest, UnversionedCopiesAreTemporary) {
     CacheSession db;
     auto cached = file.Open(db.cache, db.fs, "");
     PinBlocks(db.cache, *cached, 32, [](idx_t i) { return i; });
-    ASSERT_GT(db.cache.GetStatistics().spilled, 0);
+    ASSERT_GT(db.cache.GetStatistics().spilled, db.before.spilled);
     ASSERT_FALSE((NamedCopies(directory).empty()));
     ASSERT_EQ(CountFiles(directory, ".tmp"), 0);
   }
@@ -305,16 +308,15 @@ TEST_F(VersionedCacheSpillTest, DisablingSpillBypassesCopiesWhenReopening) {
     CacheSession session;
     auto cached = file.Open(session.cache, session.fs);
     PinBlocks(session.cache, *cached, 32, forward);
-    ASSERT_GT(session.cache.GetStatistics().spilled, 0);
+    ASSERT_GT(session.cache.GetStatistics().spilled, session.before.spilled);
   }
   const tests::ScopedSetting no_spill{"external_file_cache_spill",
                                       Value::BOOLEAN(false)};
   CacheSession session;
   auto cached = file.Open(session.cache, session.fs);
-  const auto before = session.cache.GetStatistics().spilled;
   PinBlocks(session.cache, *cached, 32, forward);
   EXPECT_EQ(session.fs.ReadCount(), 32);
-  EXPECT_EQ(session.cache.GetStatistics().spilled, before);
+  EXPECT_EQ(session.cache.GetStatistics().spilled, session.before.spilled);
 }
 
 }  // namespace

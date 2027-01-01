@@ -21,6 +21,7 @@
 #include "server/app/job_scheduler.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/numeric/int128.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
@@ -35,7 +36,6 @@
 #include "iresearch/parallel/task_scheduler_token.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/date.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
@@ -136,8 +136,7 @@ int64_t Jitter(catalog::Oid seed, duckdb::timestamp_t slot, int64_t spread) {
   if (spread == 0) {
     return 0;
   }
-  const auto hash =
-    duckdb::CombineHash(duckdb::Hash(seed), duckdb::Hash(slot.value));
+  const auto hash = absl::StableHash(seed, slot.value);
   return static_cast<int64_t>(hash % static_cast<uint64_t>(spread)) -
          spread / 2;
 }
@@ -538,8 +537,8 @@ void JobState::RunWork(Work& work, duckdb::ClientContext* caller) {
   duckdb::QueryParameters parameters;
   parameters.caller_drives = true;
   if (work.index) {
-    auto reindex =
-      std::make_unique<duckdb::ReindexStatement>(*work.index, false);
+    auto reindex = std::make_unique<duckdb::ReindexStatement>(
+      duckdb::ReindexScope::INDEX, *work.index);
     reindex->reference.oid = std::get<catalog::Oid>(definition.work);
     context.Query(std::move(reindex), parameters)->ThrowIfError();
     return;

@@ -25,6 +25,7 @@
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/quantizers/scalar_codec.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -51,19 +52,11 @@ struct Sq8LevelRows {
 constexpr size_t kSq8LevelRows = 64;
 constexpr size_t kSq8LevelRowsAhead = 8;
 
-void Sq8FetchLines(const void* from, size_t bytes) noexcept {
-  const auto first = reinterpret_cast<uintptr_t>(from) & ~uintptr_t{63};
-  const auto last = reinterpret_cast<uintptr_t>(from) + bytes - 1;
-  for (auto line = first; line <= last; line += 64) {
-    __builtin_prefetch(reinterpret_cast<const void*>(line), 0, 3);
-  }
-}
-
 void Sq8FetchLevel(const Sq8Levels& lv, const uint8_t* code,
                    uint32_t k) noexcept {
   const uint32_t b = k * lv.width;
   if (b < lv.d) {
-    Sq8FetchLines(code + b, std::min(lv.d, b + lv.width) - b);
+    PrefetchLines(code + b, std::min(lv.d - b, lv.width));
   }
 }
 
@@ -71,7 +64,7 @@ void Sq8FetchRow(const Sq8Levels& lv, const Sq8LevelRows& rows,
                  size_t i) noexcept {
   Sq8FetchLevel(lv, rows.codes[i], 0);
   Sq8FetchLevel(lv, rows.codes[i], 1);
-  Sq8FetchLines(rows.tails[i], rows.tail_stride * sizeof(float));
+  PrefetchLines(rows.tails[i], rows.tail_stride * sizeof(float));
 }
 
 template<typename F>

@@ -22,6 +22,8 @@
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/extension_operator.hpp"
+#include "server/planner/operator/merge_into.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 
 namespace duckdb {
 
@@ -92,6 +94,16 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       SetBindings(op.GetColumnBindings(), op.types);
       return;
     }
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN: {
+      auto& predicate = downCast<BoundFunctionExpression>(
+        *downCast<LogicalSpatialJoin>(op).spatial_predicate);
+      for (idx_t side = 0; side < op.children.size(); side++) {
+        VisitOperator(*op.children[side]);
+        VisitExpression(&predicate.GetChildrenMutable()[side]);
+      }
+      SetBindings(op.GetColumnBindings(), op.types);
+      return;
+    }
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
       // ANY join, this join is different because we evaluate the expression on
       // the bindings of BOTH join sides at once i.e. we set the bindings first
@@ -144,6 +156,41 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       external_binding_updates--;
       binding_positions_valid = false;
       types.clear();
+      return;
+    }
+    case LogicalOperatorType::LOGICAL_MERGE_INTO: {
+      VisitOperatorChildren(op);
+      const auto row_bindings = bindings;
+      const auto row_types = types;
+      const auto resolve =
+        [&](std::vector<std::unique_ptr<Expression>>& values) {
+          for (auto& value : values) {
+            VisitExpression(&value);
+          }
+        };
+      for (auto& [_, actions] : downCast<LogicalMergeInto>(op).actions) {
+        for (auto& action : actions) {
+          if (action->condition) {
+            VisitExpression(&action->condition);
+          }
+          if (action->shared.empty()) {
+            resolve(action->expressions);
+            continue;
+          }
+          resolve(action->shared);
+          std::vector<LogicalType> shared_types;
+          shared_types.reserve(action->shared.size());
+          for (const auto& value : action->shared) {
+            shared_types.push_back(value->GetReturnType());
+          }
+          SetBindings(LogicalOperator::GenerateColumnBindings(
+                        action->shared_index, action->shared.size()),
+                      std::move(shared_types));
+          resolve(action->expressions);
+          SetBindings(row_bindings, row_types);
+        }
+      }
+      SetBindings(op.GetColumnBindings(), op.types);
       return;
     }
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE: {

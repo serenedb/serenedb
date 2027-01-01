@@ -13,8 +13,8 @@
 
 #include <optional>
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/containers/row_keys.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -52,8 +52,6 @@ class MapValidityChecker {
   MapInvalidReason CheckRow(idx_t row);
 
  private:
-  static constexpr idx_t SMALL_MAP = 8;
-
   const VectorIterator<string_t>& KeyTexts();
 
   VectorIterator<list_entry_t> entries;
@@ -61,7 +59,7 @@ class MapValidityChecker {
   VectorValidityIterator key_validity;
   std::optional<Vector> sort_keys;
   std::optional<VectorIterator<string_t>> key_texts;
-  irs::containers::FlatHashSet<string_t, StringHash> seen;
+  irs::containers::RowKeys<string_t> row_keys;
 };
 
 }  // namespace duckdb

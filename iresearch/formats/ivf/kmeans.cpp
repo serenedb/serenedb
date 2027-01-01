@@ -312,14 +312,8 @@ IRS_FORCE_INLINE PairCounts AssignPruned(const float* x, int n, int d,
     const int bx = std::min(kXBatch, n - xi);
     for (int yj = 0; yj < k; yj += kYBatch) {
       const int by = std::min(kYBatch, k - yj);
-      {
-        const float alpha = 1.0f;
-        const float beta = 0.0f;
-        sgemm_("Transpose", "Not transpose", &by, &bx, &d_prime, &alpha,
-               y + static_cast<size_t>(yj) * d, &d,
-               x + static_cast<size_t>(xi) * d, &d, &beta, s.partial_ip.data(),
-               &by);
-      }
+      Gemm("T", "N", by, bx, d_prime, 1.f, y + static_cast<size_t>(yj) * d, d,
+           x + static_cast<size_t>(xi) * d, d, 0.f, s.partial_ip.data(), by);
       for (int i = 0; i < bx; ++i) {
         const float xnp = s.x_norms[xi + i];
         float tau_i = tau[xi + i];

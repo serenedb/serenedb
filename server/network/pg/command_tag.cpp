@@ -35,6 +35,7 @@
 #include "server/parser/info/object_name.hpp"
 #include "server/parser/statement/alter.hpp"
 #include "server/parser/statement/create.hpp"
+#include "server/parser/statement/cursor.hpp"
 #include "server/parser/statement/deallocate.hpp"
 #include "server/parser/statement/discard.hpp"
 #include "server/parser/statement/drop.hpp"
@@ -286,6 +287,22 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
       return make("ANALYZE");
     case StatementType::REINDEX_STATEMENT:
       return make("REINDEX");
+    case StatementType::LOCK_STATEMENT:
+      return make("LOCK TABLE");
+    case StatementType::SET_CONSTRAINTS_STATEMENT:
+      return make("SET CONSTRAINTS");
+    case StatementType::DECLARE_CURSOR_STATEMENT:
+      return make("DECLARE CURSOR");
+    case StatementType::FETCH_STATEMENT:
+      return make(irs::utils::downCast<duckdb::FetchStatement>(statement).moves
+                    ? "MOVE"
+                    : "FETCH",
+                  true);
+    case StatementType::CLOSE_CURSOR_STATEMENT:
+      return make(irs::utils::downCast<duckdb::CloseCursorStatement>(statement)
+                      .cursor.empty()
+                    ? "CLOSE CURSOR ALL"
+                    : "CLOSE CURSOR");
     case StatementType::ATTACH_STATEMENT:
       return make("ATTACH");
     case StatementType::DETACH_STATEMENT:

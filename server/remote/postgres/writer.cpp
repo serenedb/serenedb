@@ -199,7 +199,7 @@ class CopyWriter final {
       _binary{columns.binary},
       _context{RemoteText(&context)} {
     if (!_binary) {
-      irs::pg::SetCopyText(_context, '\t', "\\N");
+      irs::pg::SetCopyText(_context, "\t", "\\N");
       columns.wire.clear();
     }
     auto sent = _types;
@@ -426,7 +426,7 @@ class InsertSink final : public catalog::RemoteSink {
     if (types.empty()) {
       return;
     }
-    irs::pg::SetCopyCsv(_serialization, ',', '\'', '\'', "NULL", "", false);
+    irs::pg::SetCopyCsv(_serialization, ",", '\'', '\'', "NULL", "", false);
     const std::vector formats(types.size(), irs::pg::VarFormat::CopyCsvQuoted);
     _serializer = std::make_unique<irs::pg::ChunkSerializer>(types, formats,
                                                              _serialization);

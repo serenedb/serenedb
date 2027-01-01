@@ -62,6 +62,14 @@ void Interrupt(duckdb::optional_ptr<duckdb::ClientContext> context) {
 
 }  // namespace
 
+bool IsGlob(std::string_view path) {
+  return path.find_first_of("*[\\") != std::string_view::npos;
+}
+
+std::string_view LiteralPrefix(std::string_view pattern) {
+  return pattern.substr(0, pattern.find_first_of("*?[\\"));
+}
+
 std::vector<std::string_view> SplitPath(std::string_view path) {
   return absl::StrSplit(path, '/', absl::SkipEmpty{});
 }
@@ -118,7 +126,7 @@ ListingGlob::ListingGlob(ListTarget target, std::string pattern,
     _max_concurrency{std::max<uint64_t>(
       Setting<duckdb::S3ListConcurrencySetting>(opener), 1)} {
   _parts = SplitPath(_pattern);
-  _shared = _pattern.substr(0, _pattern.find_first_of("*[\\"));
+  _shared = LiteralPrefix(_pattern);
   _recursive = Setting<duckdb::S3AllowRecursiveGlobbingSetting>(opener);
 }
 

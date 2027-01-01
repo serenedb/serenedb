@@ -59,6 +59,7 @@
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -304,6 +305,7 @@ class FilterVerdicts {
 
   void Defer(uint32_t entries, bool nullable) {
     _ranged = false;
+    _pending.clear();
     _verdicts.assign(entries, kUnfiltered);
     _verdicts.front() = nullable ? kUnfiltered : kRejected;
     _filtered = nullable ? 0 : 1;
@@ -314,6 +316,9 @@ class FilterVerdicts {
   std::span<const uint32_t> Unfiltered(const duckdb::SelectionVector& codes,
                                        const duckdb::SelectionVector& rows,
                                        idx_t count) {
+    for (const auto code : _pending) {
+      _verdicts[code] = kUnfiltered;
+    }
     _pending.clear();
     for (idx_t i = 0; i < count; ++i) {
       const auto code = codes.get_index(rows.get_index(i));
@@ -333,6 +338,7 @@ class FilterVerdicts {
       _verdicts[_pending[kept.get_index(i)]] = kAccepted;
     }
     _filtered += _pending.size();
+    _pending.clear();
     _matches += kept_count;
     if (_filtered == _verdicts.size()) {
       _accepted_bits = AcceptedBits();
@@ -670,6 +676,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     entries.dictionary =
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
+    entries.dictionary->sorted = owner->sorted;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
     entries.heap = cached.Heap();
@@ -1107,8 +1114,8 @@ struct Outputs {
       const auto bytes = column.TextBytes();
       for (idx_t i = 0; i < asked.count; ++i) {
         const auto& value = values[entry_at(i)];
-        PrefetchText(value.GetData(),
-                     std::min<uint64_t>(value.GetSize(), bytes));
+        PrefetchLines(value.GetData(),
+                      std::min<uint64_t>(value.GetSize(), bytes));
       }
     }
     write(strings.nullable,

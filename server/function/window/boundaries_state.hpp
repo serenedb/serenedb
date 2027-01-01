@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/executor.hpp"
@@ -86,8 +87,32 @@ class WindowBoundariesState {
   static bool RequiresPeers(const BoundWindowExpression& wexpr);
   static idx_t FindNextStart(const ValidityMask& mask, idx_t l, const idx_t r,
                              idx_t& n);
+  static bool HasStart(const ValidityMask& mask, const idx_t begin,
+                       const idx_t end) {
+    idx_t missing = 1;
+    FindNextStart(mask, begin, end, missing);
+    return missing == 0;
+  }
   static idx_t FindPrevStart(const ValidityMask& mask, const idx_t l, idx_t r,
                              idx_t& n);
+  template<typename OP>
+  static void VisitPartitions(const ValidityMask& mask, idx_t begin,
+                              const idx_t end, OP&& operation) {
+    static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+    if (begin >= end) {
+      return;
+    }
+    for (auto entry = begin / BITS; entry * BITS < end; ++entry) {
+      irs::ForEachSetBit(mask.GetValidityEntry(entry), [&](const uint32_t bit) {
+        const auto start = entry * BITS + bit;
+        if (start > begin && start < end) {
+          operation(begin, start);
+          begin = start;
+        }
+      });
+    }
+    operation(begin, end);
+  }
   static void ClampFrame(const idx_t count, idx_t* values, const idx_t* begin,
                          const idx_t* end) {
     for (idx_t i = 0; i < count; ++i) {

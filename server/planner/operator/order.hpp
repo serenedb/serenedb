@@ -51,7 +51,9 @@ class LogicalOrder : public LogicalOperator {
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
  protected:
-  void ResolveTypes() override;
+  void ResolveTypes() override {
+    types = MapTypes(children[0]->types, projection_map);
+  }
   optional_ptr<LogicalOperator> GetBindingChild() override {
     return children[0].get();
   }

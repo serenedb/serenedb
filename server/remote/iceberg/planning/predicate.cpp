@@ -28,6 +28,7 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/visitor.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
 
 namespace duckdb {
 namespace {
@@ -54,17 +55,6 @@ struct BoundExpressionReplacer : public LogicalOperatorVisitor {
 
 }  // namespace
 
-static bool IsNaN(const Value& value) {
-  switch (value.type().id()) {
-    case LogicalTypeId::FLOAT:
-      return Value::IsNan(value.GetValue<float>());
-    case LogicalTypeId::DOUBLE:
-      return Value::IsNan(value.GetValue<double>());
-    default:
-      return false;
-  }
-}
-
 static bool NaNMayMatch(const Value& constant, ExpressionType comparison_type,
                         const IcebergPredicateStats& stats) {
   auto type_id = constant.type().id();
@@ -77,7 +67,7 @@ static bool NaNMayMatch(const Value& constant, ExpressionType comparison_type,
     case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
       return true;
     case ExpressionType::COMPARE_EQUAL:
-      return IsNaN(constant);
+      return IcebergValue::IsNaN(constant);
     default:
       return false;
   }
@@ -100,7 +90,7 @@ static bool MatchBoundsConstantTemplated(const Value& constant,
     }
   }
 
-  auto constant_value = TRANSFORM::ApplyTransform(constant, transform);
+  const Value& constant_value = TRANSFORM::ApplyTransform(constant, transform);
   if (constant_value.IsNull()) {
     //! Comparison with NULL is never true here
     return false;

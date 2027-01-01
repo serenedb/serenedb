@@ -640,10 +640,14 @@ void IResearchSetScanOrder(
   duckdb::ClientContext& context,
   std::unique_ptr<duckdb::RowGroupOrderOptions> options,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
-  if (!bind_data || !options) {
+  if (!bind_data) {
     return;
   }
   auto& bd = irs::utils::downCast<ScanBindData>(*bind_data);
+  if (!options) {
+    bd.scan_order.reset();
+    return;
+  }
   const auto order_col =
     ScanColumnOfStorage(bd, options->column_idx.GetPrimaryIndex());
   const auto order = [&] {

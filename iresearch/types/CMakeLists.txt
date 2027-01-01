@@ -24,7 +24,6 @@ sdb_unity_sources(
     cast/string.cpp
     cast/struct.cpp
     cast/time.cpp
-    cast/tuple.cpp
     cast/type.cpp
     cast/union.cpp
     cast/union_from_struct.cpp

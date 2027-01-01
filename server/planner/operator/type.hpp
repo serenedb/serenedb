@@ -53,6 +53,7 @@ enum class LogicalOperatorType : uint8_t {
   LOGICAL_ASOF_JOIN = 56,
   LOGICAL_DEPENDENT_JOIN = 57,
   LOGICAL_LOOKUP_JOIN = 58,
+  LOGICAL_SPATIAL_JOIN = 59,
   // -----------------------------
   // SetOps
   // -----------------------------

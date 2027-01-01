@@ -26,7 +26,7 @@
 namespace duckdb::cache_test {
 namespace {
 
-class ExternalCacheSpillTest : public TestBase {};
+class ExternalCacheSpillTest : public FileCacheTest {};
 
 TEST_F(ExternalCacheSpillTest, RemoteBlocksReloadFromSwap) {
   const auto directory = irs::Runtime::Get().Buffers().GetTemporaryDirectory();
@@ -37,14 +37,15 @@ TEST_F(ExternalCacheSpillTest, RemoteBlocksReloadFromSwap) {
   ExternalFileCache cache;
   TestFile file(test_dir() / "external_file_cache_remote_copies.bin",
                 32 * BLOCK);
+  const auto before = cache.GetStatistics();
   auto cached = file.Open(cache, fs);
 
   for (idx_t block = 0; block < 32; block++) {
     cache.Pin(*cached, block);
   }
   ASSERT_EQ(fs.ReadCount(), 32);
-  ASSERT_GT(cache.GetStatistics().spilled, 0);
-  ASSERT_GT(cache.GetStatistics().evictions, 0);
+  ASSERT_GT(cache.GetStatistics().spilled, before.spilled);
+  ASSERT_GT(cache.GetStatistics().evictions, before.evictions);
   ASSERT_EQ(CountFiles(directory, ".block"), 0);
   for (idx_t round = 0; round < 3; round++) {
     for (idx_t block = 0; block < 32; block++) {
@@ -53,8 +54,8 @@ TEST_F(ExternalCacheSpillTest, RemoteBlocksReloadFromSwap) {
     }
   }
   ASSERT_EQ(fs.ReadCount(), 32);
-  ASSERT_GT(cache.GetStatistics().spill_reads, 0);
-  ASSERT_LE(cache.GetStatistics().spilled, 32);
+  ASSERT_GT(cache.GetStatistics().spill_reads, before.spill_reads);
+  ASSERT_LE(cache.GetStatistics().spilled - before.spilled, 32);
 
   cached.reset();
   cache.ForgetFile(file.path);
@@ -114,6 +115,7 @@ TEST_F(ExternalCacheSpillTest, ZeroSpillSizeDropsBlocks) {
   CountingSourceFileSystem fs;
   ExternalFileCache cache;
   TestFile file(test_dir() / "external_file_cache_no_copies.bin", 32 * BLOCK);
+  const auto before = cache.GetStatistics().spilled;
   auto cached = file.Open(cache, fs);
   for (idx_t round = 0; round < 2; round++) {
     for (idx_t block = 0; block < 32; block++) {
@@ -121,7 +123,7 @@ TEST_F(ExternalCacheSpillTest, ZeroSpillSizeDropsBlocks) {
     }
   }
   ASSERT_GT(fs.ReadCount(), 32);
-  ASSERT_EQ(cache.GetStatistics().spilled, 0);
+  ASSERT_EQ(cache.GetStatistics().spilled, before);
   ASSERT_EQ(irs::Runtime::Get().Buffers().GetUsedSwap(), 0);
 }
 
@@ -133,6 +135,7 @@ TEST_F(ExternalCacheSpillTest, DisabledSpillDropsBlocks) {
   CountingSourceFileSystem fs;
   ExternalFileCache cache;
   TestFile file(test_dir() / "external_file_cache_spill_off.bin", 32 * BLOCK);
+  const auto before = cache.GetStatistics().spilled;
   auto cached = file.Open(cache, fs);
   for (idx_t round = 0; round < 2; round++) {
     for (idx_t block = 0; block < 32; block++) {
@@ -140,7 +143,7 @@ TEST_F(ExternalCacheSpillTest, DisabledSpillDropsBlocks) {
     }
   }
   ASSERT_GT(fs.ReadCount(), 32);
-  ASSERT_EQ(cache.GetStatistics().spilled, 0);
+  ASSERT_EQ(cache.GetStatistics().spilled, before);
   ASSERT_EQ(irs::Runtime::Get().Buffers().GetUsedSwap(), 0);
 }
 
@@ -177,9 +180,10 @@ TEST_F(ExternalCacheSpillTest, UnbackedBlocksReloadWithoutFetching) {
   const tests::MemoryLimit limit_memory{8 * BLOCK};
 
   ExternalFileCache cache;
+  const auto before = cache.GetStatistics().spilled;
   auto file = cache.CreateUnbackedFile("memory://unbacked.bin");
   AppendBlocks(file, 32, [](idx_t block) { return block + 1; });
-  ASSERT_GT(cache.GetStatistics().spilled, 0);
+  ASSERT_GT(cache.GetStatistics().spilled, before);
   ASSERT_EQ(CountFiles(directory, ".block"), 0);
   const auto fetches = cache.GetStatistics().fetches;
   ASSERT_EQ(file->ReadAhead(0, 32 * BLOCK, BLOCK), 32 * BLOCK);

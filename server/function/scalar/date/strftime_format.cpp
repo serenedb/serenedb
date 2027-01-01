@@ -548,8 +548,8 @@ std::string StrfTimeFormat::Format(timestamp_t timestamp,
   return result;
 }
 
-std::string StrTimeFormat::ParseFormatSpecifier(
-  const std::string& format_string, StrTimeFormat& format) {
+std::string StrTimeFormat::ParseFormatSpecifier(std::string_view format_string,
+                                                StrTimeFormat& format) {
   if (format_string.empty()) {
     return "Empty format string";
   }
@@ -1693,12 +1693,8 @@ int64_t StrpTimeFormat::ParseResult::ToTimeNS() {
 
 timestamp_t StrpTimeFormat::ParseResult::ToTimestamp() {
   if (is_special) {
-    if (special == date_t::infinity()) {
-      return timestamp_t::infinity();
-    } else if (special == date_t::ninfinity()) {
-      return timestamp_t::ninfinity();
-    }
-    return Timestamp::FromDatetime(special, dtime_t(0));
+    return special.IsFinite() ? Timestamp::FromDatetime(special, dtime_t(0))
+                              : Timestamp::FromInfinity(special);
   }
 
   date_t date = ToDate();
@@ -1788,8 +1784,10 @@ template<typename T>
 bool StrpTimeFormat::TryParseAs(std::string_view text, T& result,
                                 std::string_view type,
                                 std::string* error_message) const {
-  if (plans.Read(text, result)) {
-    return true;
+  if constexpr (requires { plans.Read(text, result); }) {
+    if (plans.Read(text, result)) {
+      return true;
+    }
   }
   ParseResult parsed;
   const bool matches = Parse(text.data(), text.size(), parsed);
@@ -1812,6 +1810,11 @@ bool StrpTimeFormat::TryParse(std::string_view text, date_t& result,
 }
 
 bool StrpTimeFormat::TryParse(std::string_view text, timestamp_t& result,
+                              std::string* error_message) const {
+  return TryParseAs(text, result, "timestamp", error_message);
+}
+
+bool StrpTimeFormat::TryParse(std::string_view text, timestamp_ns_t& result,
                               std::string* error_message) const {
   return TryParseAs(text, result, "timestamp", error_message);
 }

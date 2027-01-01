@@ -28,6 +28,7 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/row_appender.hpp"
 #include "server/session/result/box_renderer_context.hpp"
 
 namespace duckdb {
@@ -899,43 +900,25 @@ std::vector<RenderDataCollection> BoxRendererImplementation::PivotCollections(
   }
   std::vector<RenderDataCollection> result;
   result.emplace_back(context, new_names.size());
-  DataChunk row_chunk;
-  result.front().InitializeChunk(row_chunk);
-  auto& res_coll = *result.front().render_values;
-  ColumnDataAppendState append_state;
-  res_coll.InitializeAppend(append_state);
-  for (idx_t c = 0; c < column_names.size(); c++) {
+  RowAppender rows{*result.front().render_values};
+  for (idx_t c = 0; c < column_names.size() && !context.IsInterrupted(); c++) {
     std::vector<column_t> column_ids{c * 2, c * 2 + 1};
-    idx_t current_index = 0;
     auto& column_name = column_names[c];
     auto type_name = RenderType(result_types[c]);
-    row_chunk.data[current_index++].Append(Value(column_name));
-    row_chunk.data[current_index++].Append(
-      Value::UBIGINT(irs::utf8_utils::RenderWidth(column_name)));
-    row_chunk.data[current_index++].Append(type_name);
-    row_chunk.data[current_index++].Append(
-      Value::UBIGINT(irs::utf8_utils::RenderWidth(type_name)));
+    rows.Append(Value{column_name});
+    rows.Append(Value::UBIGINT(irs::utf8_utils::RenderWidth(column_name)));
+    rows.Append(Value{type_name});
+    rows.Append(Value::UBIGINT(irs::utf8_utils::RenderWidth(type_name)));
     for (auto& collection : input) {
       for (auto& chunk : collection.render_values->Chunks(column_ids)) {
-        if (context.IsInterrupted()) {
-          break;
-        }
         for (idx_t r = 0; r < chunk.size(); r++) {
-          auto val = chunk.GetValue(0, r);
-          auto length = chunk.GetValue(1, r);
-          row_chunk.data[current_index++].Append(val);
-          row_chunk.data[current_index++].Append(length);
+          rows.Append(chunk.GetValue(0, r));
+          rows.Append(chunk.GetValue(1, r));
         }
       }
     }
-    // the appends above add exactly one row (per column) to the child vectors,
-    // growing row_chunk.size()
-    if (row_chunk.size() == STANDARD_VECTOR_SIZE ||
-        c + 1 == column_names.size()) {
-      res_coll.Append(append_state, row_chunk);
-      row_chunk.Reset();
-    }
   }
+  rows.Finish();
   column_names = std::move(new_names);
   result_types = std::move(new_types);
   return result;

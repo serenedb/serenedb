@@ -18,9 +18,7 @@
 #include <span>
 
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/binder.hpp"
-#include "server/function/builtin/lookup.hpp"
 #include "server/optimizer/aggregate_rewrite.hpp"
 #include "server/optimizer/aggregate_rewrite_helper.hpp"
 #include "server/optimizer/optimizer.hpp"
@@ -226,16 +224,9 @@ BranchResult CreateDistinctBranch(
     } else {
       values.emplace_back(distinct_aggregate_index,
                           ProjectionIndex(representatives.size()));
-      auto& context = optimizer.GetContext();
-      std::vector<std::unique_ptr<Expression>> arguments;
-      arguments.push_back(
-        AggregateRewriteHelper::CopyAndRebind(*child, input_replacements));
-      auto representative = FunctionBinder{context}.BindAggregateFunction(
-        GetBuiltinAggregateFunction(context, FirstFun::Name,
-                                    {child->GetReturnType()}),
-        std::move(arguments));
-      representative->FunctionMutable().SetNeedsOrder(false);
-      representatives.push_back(std::move(representative));
+      representatives.push_back(
+        FunctionBinder{optimizer.GetContext()}.BindFirst(
+          AggregateRewriteHelper::CopyAndRebind(*child, input_replacements)));
     }
     distinct_groups.push_back(
       AggregateRewriteHelper::CopyAndRebind(*set.keys[i], input_replacements));

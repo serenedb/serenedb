@@ -14,7 +14,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/binder.hpp"
-#include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/generic/common.hpp"
 #include "server/function/scalar/system/functions.hpp"
 #include "server/planner/binder.hpp"
@@ -118,16 +117,13 @@ bool Binder::DebugAggregateStateExportVerify(
       "finalize", std::move(finalize_children));
 
     // create the "first" expression
-    std::vector<std::unique_ptr<Expression>> first_children;
-    first_children.push_back(std::make_unique<BoundColumnRefExpression>(
-      result->GetReturnType(),
-      ColumnBinding(intermediate_proj_index,
-                    ProjectionIndex(finalize_expressions.size()))));
-    auto first_fun =
-      BindBuiltinAggregate(context, "first", std::move(first_children));
+    final_aggregates.push_back(
+      function_binder.BindFirst(std::make_unique<BoundColumnRefExpression>(
+        result->GetReturnType(),
+        ColumnBinding(intermediate_proj_index,
+                      ProjectionIndex(finalize_expressions.size())))));
 
     finalize_expressions.push_back(std::move(result));
-    final_aggregates.push_back(std::move(first_fun));
   }
 
   // create the initial aggregate that performs the aggregate state export

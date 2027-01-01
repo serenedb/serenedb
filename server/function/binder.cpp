@@ -1445,11 +1445,13 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
 
 std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindFirst(
   std::unique_ptr<Expression> value) const {
-  auto first = GetBuiltinAggregateFunction(_context, FirstFun::Name,
-                                           {value->GetReturnType()});
+  auto function = GetBuiltinAggregateFunction(_context, FirstFun::Name,
+                                              {value->GetReturnType()});
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(value));
-  return BindAggregateFunction(std::move(first), std::move(children));
+  auto first = BindAggregateFunction(std::move(function), std::move(children));
+  first->FunctionMutable().SetNeedsOrder(false);
+  return first;
 }
 
 std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(

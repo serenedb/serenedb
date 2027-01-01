@@ -150,10 +150,9 @@ BindResult BaseSelectBinder::BindColumnRef(
     [](BoundColumnRefExpression& column, std::unique_ptr<Expression>&) {
       column.DepthMutable() = 0;
     });
-  auto value = FunctionBinder{binder}.BindFirst(std::move(result.expression));
-  value->FunctionMutable().SetNeedsOrder(false);
-  const auto place =
-    ColumnBinding::PushExpression(node.aggregates, std::move(value));
+  const auto place = ColumnBinding::PushExpression(
+    node.aggregates,
+    FunctionBinder{binder}.BindFirst(std::move(result.expression)));
   return BindResult(std::make_unique<BoundColumnRefExpression>(
     std::move(name), std::move(type),
     ColumnBinding(node.aggregate_index, place), depth));

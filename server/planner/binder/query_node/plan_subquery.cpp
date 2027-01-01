@@ -384,20 +384,10 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
 
       // we push an aggregate that returns the FIRST element
       std::vector<std::unique_ptr<Expression>> expressions;
-      auto bound = std::make_unique<BoundColumnRefExpression>(
-        expr.GetReturnType(), ColumnBinding(table_idx, ProjectionIndex(0)));
-      std::vector<std::unique_ptr<Expression>> first_children;
-      first_children.push_back(std::move(bound));
-
       FunctionBinder function_binder(binder);
-      auto first_fun = GetBuiltinAggregateFunction(
-        binder.context, FirstFun::Name, {expr.GetReturnType()});
-      auto first_agg = function_binder.BindAggregateFunction(
-        std::move(first_fun), std::move(first_children), nullptr,
-        AggregateType::NON_DISTINCT);
-      first_agg->FunctionMutable().SetNeedsOrder(false);
-
-      expressions.push_back(std::move(first_agg));
+      expressions.push_back(
+        function_binder.BindFirst(std::make_unique<BoundColumnRefExpression>(
+          expr.GetReturnType(), ColumnBinding(table_idx, ProjectionIndex(0)))));
       std::vector<std::unique_ptr<Expression>> count_children;
       auto count_agg = function_binder.BindAggregateFunction(
         GetBuiltinAggregateFunction(binder.context, CountStarFun::Name, {}),

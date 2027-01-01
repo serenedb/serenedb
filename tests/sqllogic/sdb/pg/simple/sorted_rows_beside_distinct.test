@@ -185,10 +185,16 @@ EXPLAIN (ANALYZE) WITH sorted AS MATERIALIZED (SELECT * FROM srd ORDER BY i LIMI
 explain_key	explain_value
 analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
 
-# Of texts that a collation calls equal any may stand for the others in a DISTINCT.
+# Of texts that a collation calls equal any may stand for the others, in a DISTINCT and in a GROUP BY.
 
 query
 EXPLAIN (ANALYZE) SELECT string_agg(DISTINCT (k || 'a') COLLATE nocase, ','), count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+query
+EXPLAIN (ANALYZE) SELECT (k || 'a') COLLATE nocase AS name, count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s GROUP BY name;
 ----
 explain_key	explain_value
 analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*

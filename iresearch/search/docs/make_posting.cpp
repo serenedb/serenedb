@@ -21,7 +21,6 @@
 #include <memory>
 
 #include "iresearch/search/docs/family.hpp"
-#include "iresearch/search/docs/plan.hpp"
 #include "iresearch/search/docs/posting.hpp"
 #include "iresearch/search/docs/single_posting.hpp"
 #include "iresearch/search/lead/plan.hpp"

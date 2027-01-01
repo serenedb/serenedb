@@ -1,0 +1,25 @@
+query
+WITH items AS (
+    SELECT i, CASE WHEN i = 3 THEN NULL
+                   WHEN i = 7 THEN []
+                   ELSE [{k: i}, {k: i}, NULL, {k: i + 1}] END AS vals
+    FROM range(10) r(i)
+)
+SELECT i,
+       CASE WHEN i IN (0, 3, 7, 9) THEN list_unique(vals) END AS sparse,
+       CASE WHEN i <> 6 THEN len(list_distinct(vals)) END AS dense,
+       CASE WHEN i IN (0, 3, 7, 9) THEN list_intersect(vals, [{k: i + 1}])[1].k END AS common_key
+FROM items
+ORDER BY i;
+----
+i	sparse	dense	common_key
+0	2	2	1
+1	NULL	2	NULL
+2	NULL	2	NULL
+3	NULL	NULL	NULL
+4	NULL	2	NULL
+5	NULL	2	NULL
+6	NULL	NULL	NULL
+7	0	0	NULL
+8	NULL	2	NULL
+9	2	2	10

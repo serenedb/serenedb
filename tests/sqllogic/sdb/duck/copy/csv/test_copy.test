@@ -193,11 +193,10 @@ db error: ERROR: argument to option "encoding" must be a valid encoding name
 
 
 # don't allow for non-existant copy options
-# serened words this error its own way
 statement error
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (MAGIC '42');
 ----
-db error: ERROR: Unsupported option for COPY FROM: "magic"
+db error: ERROR: COPY option "magic" not recognized
 
 
 # Try new_line option
@@ -290,7 +289,7 @@ CREATE TABLE unterminated (a VARCHAR);
 statement error
 COPY unterminated FROM '${TEST_RESOURCES}/duckdb/data/csv/test/unterminated.csv' (HEADER 0, AUTO_DETECT FALSE, strict_mode TRUE);
 ----
-<slt:ignore>Value with unterminated quote found.<slt:ignore>
+db error: ERROR: unterminated CSV quoted field
 
 
 # 1024 rows (vector size)

@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 

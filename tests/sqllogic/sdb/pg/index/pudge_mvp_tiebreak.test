@@ -1,0 +1,93 @@
+statement ok
+CREATE TABLE rosters(hero TEXT PRIMARY KEY, seed INTEGER);
+
+statement count 3
+INSERT INTO rosters VALUES ('Pudge', 1), ('Chinchopa', 2), ('Riki', 3);
+
+statement ok
+CREATE TABLE credits(hero TEXT, lane TEXT, vote INTEGER, amount DECIMAL(8,2));
+
+statement count 8
+INSERT INTO credits VALUES
+    ('Pudge', 'mid', 1, 3.22), ('Pudge', 'off', 2, 1.00),
+    ('Pudge', 'mid', 3, 2.00), ('Pudge', 'off', 4, 3.22),
+    ('Chinchopa', 'safe', 5, NULL), ('Chinchopa', 'safe', 6, 1.22),
+    ('Chinchopa', 'mid', 7, 2.00), ('Riki', NULL, 8, 2.50);
+
+statement ok
+CREATE INDEX lane_stats ON credits USING inverted (hero, lane) INCLUDE (vote, amount);
+
+statement ok
+CREATE SEQUENCE roll;
+
+query
+SELECT r.hero, r.seed FROM rosters r JOIN (
+    SELECT DISTINCT hero FROM lane_stats WHERE nextval('roll') > 0
+) AS ballots USING (hero)
+ORDER BY r.seed;
+----
+hero	seed
+Pudge	1
+Chinchopa	2
+Riki	3
+
+query
+SELECT currval('roll') AS ballots;
+----
+ballots
+8
+
+query
+SELECT r.hero, mode(lane ORDER BY vote) AS first_lane,
+       mode(lane ORDER BY vote DESC) AS last_lane, mode(DISTINCT lane ORDER BY lane) AS alphabetical,
+       map_keys(histogram(lane)) AS lanes, map_values(histogram(lane)) AS votes,
+       round(entropy(lane), 3) AS uncertainty,
+       count(DISTINCT lane) FILTER (WHERE amount > 1) AS tipped,
+       sum(amount) AS tip
+FROM lane_stats JOIN rosters r USING (hero)
+GROUP BY r.hero ORDER BY r.hero;
+----
+hero	first_lane	last_lane	alphabetical	lanes	votes	uncertainty	tipped	tip
+Chinchopa	safe	safe	mid	{mid,safe}	{1,2}	0.918	2	3.22
+Pudge	mid	off	mid	{mid,off}	{2,2}	1	2	9.44
+Riki	NULL	NULL	NULL	NULL	NULL	0	0	2.50
+
+query
+SELECT hero, vote, sum(amount) OVER by_match AS tips, max(amount) OVER by_match AS high,
+       sum(amount) OVER peers AS own, median(amount) OVER peers AS middle
+FROM lane_stats
+WINDOW by_match AS (PARTITION BY hero ORDER BY vote ROWS BETWEEN 1 PRECEDING AND CURRENT ROW),
+       peers AS (PARTITION BY hero ORDER BY lane GROUPS BETWEEN CURRENT ROW AND CURRENT ROW EXCLUDE TIES)
+ORDER BY vote;
+----
+hero	vote	tips	high	own	middle
+Pudge	1	3.22	3.22	3.22	3.22
+Pudge	2	4.22	3.22	1.00	1.00
+Pudge	3	3.00	2.00	2.00	2.00
+Pudge	4	5.22	3.22	3.22	3.22
+Chinchopa	5	NULL	NULL	NULL	NULL
+Chinchopa	6	1.22	1.22	1.22	1.22
+Chinchopa	7	3.22	2.00	2.00	2.00
+Riki	8	2.50	2.50	2.50	2.50
+
+query
+WITH ballot_box AS MATERIALIZED (
+    SELECT r.hero, r.seed, c.vote, c.amount
+    FROM rosters r JOIN credits c ON c.hero = r.hero
+    WHERE r.seed <= 2 AND c.amount > 1
+), finals AS (
+    SELECT c.hero, min(c.amount) AS baseline, max(c.amount) AS winning,
+           count(DISTINCT c.vote) AS votes
+    FROM credits c
+    WHERE EXISTS (SELECT 1 FROM ballot_box b WHERE b.hero IS NOT DISTINCT FROM c.hero)
+      AND c.amount > 1
+    GROUP BY c.hero
+)
+SELECT b.hero, b.vote, f.baseline, f.winning, f.votes
+FROM ballot_box b JOIN finals f ON b.hero = f.hero AND b.amount = f.winning
+ORDER BY b.seed, b.vote;
+----
+hero	vote	baseline	winning	votes
+Pudge	1	2.00	3.22	3
+Pudge	4	2.00	3.22	3
+Chinchopa	7	1.22	2.00	2

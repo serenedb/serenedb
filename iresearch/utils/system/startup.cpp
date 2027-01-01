@@ -163,6 +163,7 @@ CpuFeatures DetectCpuFeatures(const long* startup_stack) noexcept {
   features.avx512_vpopcntdq = extends(bit_AVX512VPOPCNTDQ);
   features.avx512_bitalg = extends(bit_AVX512BITALG);
   features.avx512_vnni = extends(bit_AVX512VNNI);
+  features.avx512_vaes = extends(bit_VAES);
   features.avx512_ifma =
     features.avx512 && has(7, CpuidRegister::kEbx, bit_AVX512IFMA);
 #else

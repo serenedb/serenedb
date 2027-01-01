@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/types/logical_type.hpp"
 
 namespace duckdb {
@@ -30,10 +32,10 @@ class LogicalTypeResolver {
   optional_ptr<ClientContext> context;
 };
 
-typedef bool (*combine_types_rule_function_t)(LogicalTypeResolver& resolver,
-                                              const LogicalType& left,
-                                              const LogicalType& right,
-                                              LogicalType& result);
+using combine_types_rule_function_t = bool (*)(LogicalTypeResolver& resolver,
+                                               const LogicalType& left,
+                                               const LogicalType& right,
+                                               LogicalType& result);
 
 struct CombineTypesRule {
   bool (*matches)(
@@ -42,8 +44,10 @@ struct CombineTypesRule {
   combine_types_rule_function_t function;
 };
 
-//! The built-in combine rules, used to seed CastFunctionSet and as the fallback
-//! when no context is available
-const std::vector<CombineTypesRule>& DefaultCombineTypesRules();
+//! Combines two types by the built-in rules; nothing when none covers them
+std::optional<bool> CombineDefaultTypes(LogicalTypeResolver& resolver,
+                                        const LogicalType& left,
+                                        const LogicalType& right,
+                                        LogicalType& result);
 
 }  // namespace duckdb

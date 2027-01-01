@@ -20,8 +20,16 @@
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/between.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/parameter.hpp"
+#include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/set.hpp"
@@ -38,27 +46,15 @@ struct ExpressionCosts {
   bool operator<(const ExpressionCosts& p) const { return cost < p.cost; }
 };
 
-std::vector<ExpressionCosts> ReorderAlways(
-  std::span<std::unique_ptr<Expression>> expressions) {
-  std::vector<ExpressionCosts> expression_costs;
-  expression_costs.reserve(expressions.size());
-  for (auto& expr : expressions) {
-    expression_costs.push_back({nullptr, ExpressionHeuristics::Cost(*expr)});
-    expression_costs.back().expr = std::move(expr);
-  }
-  sort(expression_costs.begin(), expression_costs.end());
-  return expression_costs;
-}
-
-std::vector<ExpressionCosts> ReorderSafe(
-  std::span<std::unique_ptr<Expression>> expressions) {
+std::vector<ExpressionCosts> Reorder(
+  std::span<std::unique_ptr<Expression>> expressions, bool failing_stay) {
   std::vector<ExpressionCosts> expression_costs;
   expression_costs.reserve(expressions.size());
   idx_t block = 0;
   for (auto& expr : expressions) {
     expression_costs.push_back({nullptr, ExpressionHeuristics::Cost(*expr)});
     expression_costs.back().expr = std::move(expr);
-    if (expression_costs.back().expr->CanThrow()) {
+    if (failing_stay && expression_costs.back().expr->CanThrow()) {
       if (expression_costs.size() - 1 - block > 1) {
         sort(expression_costs.begin() + NumericCast<int64_t>(block),
              expression_costs.end() - 1);
@@ -159,13 +155,13 @@ void ExpressionHeuristics::ReorderExpressions(
     case FilterReorder::NEVER:
       return;
     case FilterReorder::SAFE:
-      expression_costs = ReorderSafe(expressions);
+      expression_costs = Reorder(expressions, true);
       break;
     case FilterReorder::FAST:
       expression_costs = ReorderFast(expressions);
       break;
     case FilterReorder::ALWAYS:
-      expression_costs = ReorderAlways(expressions);
+      expression_costs = Reorder(expressions, false);
       break;
   }
   for (idx_t i = 0; i < expression_costs.size(); i++) {
@@ -373,6 +369,9 @@ idx_t ExpressionHeuristics::Cost(const TableFilter& filter) {
     // another filter removes
     return std::numeric_limits<idx_t>::max();
   }
+  if (expr.CanThrow()) {
+    return NumericLimits<idx_t>::Maximum() - 1;
+  }
   if (ExpressionFilter::ContainsInternalFunction(
         expr, DynamicFilterScalarFun::NAME)) {
     return 0;
@@ -415,8 +414,8 @@ std::vector<idx_t> ExpressionHeuristics::GetInitialOrder(
   // sort by cost and put back in place
   sort(filter_costs.begin(), filter_costs.end());
   std::vector<idx_t> initial_permutation;
-  for (idx_t i = 0; i < filter_costs.size(); i++) {
-    initial_permutation.push_back(filter_costs[i].index);
+  for (const auto& filter_cost : filter_costs) {
+    initial_permutation.push_back(filter_cost.index);
   }
   return initial_permutation;
 }

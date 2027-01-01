@@ -25,7 +25,10 @@ class PhysicalProjection : public PhysicalOperator {
   PhysicalProjection(PhysicalPlan& physical_plan,
                      std::vector<LogicalType> types,
                      std::vector<std::unique_ptr<Expression>> select_list,
-                     idx_t estimated_cardinality);
+                     idx_t estimated_cardinality)
+    : PhysicalOperator(physical_plan, PhysicalOperatorType::PROJECTION,
+                       std::move(types), estimated_cardinality),
+      select_list(std::move(select_list)) {}
 
   std::vector<std::unique_ptr<Expression>> select_list;
 

@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "iresearch/analysis/tokenizers/keyword.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "server/catalog/column_id.hpp"
@@ -100,7 +101,7 @@ irs::ColumnOptions IndexConfig::GetColumnOptions(irs::field_id id) const {
       it != declared_compression.end()) {
     declared = it->second;
   }
-  if (const auto* entry = FindEntry(id)) {
+  if (const auto* entry = FindEntry(id); entry && entry->IsStored()) {
     auto options = entry->column_options;
     if (options.compression == duckdb::CompressionType::COMPRESSION_AUTO) {
       options.compression = declared.type;
@@ -156,11 +157,6 @@ const irs::AnnInfo* IndexConfig::FindAnn(
     }
   }
   return nullptr;
-}
-
-const FormField* IndexConfig::FindEntry(irs::field_id field) const noexcept {
-  const auto it = fields.find(field);
-  return it == fields.end() ? nullptr : &it->second;
 }
 
 irs::field_id IndexConfig::TermField(irs::field_id column) const noexcept {

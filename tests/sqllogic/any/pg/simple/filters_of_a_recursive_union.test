@@ -1,0 +1,44 @@
+# a condition on the result of a recursive UNION only drops rows of it, also where equal values are written differently
+statement ok
+CREATE TABLE fru_seeds (v INTERVAL, f DOUBLE PRECISION, d INT);
+
+statement ok
+INSERT INTO fru_seeds VALUES (INTERVAL '30 days', 0, 1), (INTERVAL '1 month', '-0', 0);
+
+query
+WITH RECURSIVE r(v, d) AS (SELECT v, d FROM fru_seeds UNION SELECT v, d + 1 FROM r WHERE d < 1)
+SELECT v::text AS v, d FROM r WHERE v::text LIKE '%mon%' ORDER BY d;
+----
+v	d
+1 mon	0
+
+
+query
+WITH RECURSIVE r(f, d) AS (SELECT f, d FROM fru_seeds UNION SELECT f, d + 1 FROM r WHERE d < 3)
+SELECT f::text AS f, d FROM r WHERE f::text = '-0' ORDER BY d;
+----
+f	d
+-0	0
+
+
+query
+WITH RECURSIVE r(v, d) AS (SELECT v, d FROM fru_seeds UNION ALL SELECT v, d + 1 FROM r WHERE d < 1)
+SELECT v::text AS v, d FROM r WHERE v::text LIKE '%mon%' ORDER BY d;
+----
+v	d
+1 mon	0
+1 mon	1
+
+
+query
+WITH RECURSIVE r(v, d) AS (SELECT v, d FROM fru_seeds UNION SELECT v, d + 1 FROM r WHERE d < 2)
+SELECT v::text AS v, d FROM r WHERE v = INTERVAL '30 days' ORDER BY d;
+----
+v	d
+1 mon	0
+30 days	1
+30 days	2
+
+
+statement ok
+DROP TABLE fru_seeds;

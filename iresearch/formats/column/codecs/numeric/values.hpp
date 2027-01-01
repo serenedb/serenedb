@@ -38,7 +38,9 @@
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/writer.hpp"
+#include "iresearch/utils/bits/min_max.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/validity_range.hpp"
@@ -283,7 +285,7 @@ class Values final : public State {
     for (size_t row = 0; row < count;) {
       const size_t stop =
         std::min(count, row + kBlockValues - (at + row) % kBlockValues);
-      if (duckdb::CountValid(validity, row, stop) != stop - row) {
+      if (!validity.CheckAllValid(stop, row)) {
         MarkNulls(at + row, at + stop);
       }
       row = stop;
@@ -403,31 +405,13 @@ class Values final : public State {
   }
 
   void MeasureFloats(const U* values, size_t count) {
-    constexpr size_t kLanes = 8;
     constexpr auto kSign = static_cast<U>(U{1} << (8 * sizeof(U) - 1));
     constexpr auto kInfinity =
       std::bit_cast<U>(std::numeric_limits<T>::infinity());
-    T lo[kLanes];
-    T hi[kLanes];
-    std::fill_n(lo, kLanes, std::numeric_limits<T>::infinity());
-    std::fill_n(hi, kLanes, -std::numeric_limits<T>::infinity());
-    size_t i = 0;
-    for (; i + kLanes <= count; i += kLanes) {
-      for (size_t k = 0; k < kLanes; ++k) {
-        const auto v = std::bit_cast<T>(values[i + k]);
-        lo[k] = v < lo[k] ? v : lo[k];
-        hi[k] = v > hi[k] ? v : hi[k];
-      }
-    }
-    for (; i < count; ++i) {
-      const auto v = std::bit_cast<T>(values[i]);
-      lo[0] = v < lo[0] ? v : lo[0];
-      hi[0] = v > hi[0] ? v : hi[0];
-    }
-    for (size_t k = 1; k < kLanes; ++k) {
-      lo[0] = lo[k] < lo[0] ? lo[k] : lo[0];
-      hi[0] = hi[k] > hi[0] ? hi[k] : hi[0];
-    }
+    auto lo = std::numeric_limits<T>::infinity();
+    auto hi = -lo;
+    ExtendMinMax(lo, hi, count,
+                 [&](size_t i) { return std::bit_cast<T>(values[i]); });
     bool nan = false;
     bool negative_zero = false;
     bool positive_zero = false;
@@ -437,9 +421,9 @@ class Values final : public State {
       negative_zero |= bits == kSign;
       positive_zero |= bits == 0;
     }
-    if (lo[0] <= hi[0]) {
-      _stats.UpdateMinMax(lo[0]);
-      _stats.UpdateMinMax(hi[0]);
+    if (lo <= hi) {
+      _stats.UpdateMinMax(lo);
+      _stats.UpdateMinMax(hi);
     }
     if (negative_zero) {
       _stats.UpdateMinMax(std::bit_cast<T>(kSign));

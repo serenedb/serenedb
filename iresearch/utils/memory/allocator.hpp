@@ -32,7 +32,10 @@ class AllocatedData {
   AllocatedData(const AllocatedData& other) = delete;
   AllocatedData& operator=(const AllocatedData&) = delete;
   //! enable move constructors
-  AllocatedData(AllocatedData&& other) noexcept;
+  AllocatedData(AllocatedData&& other) noexcept
+    : budget(std::exchange(other.budget, nullptr)),
+      pointer(std::exchange(other.pointer, nullptr)),
+      size(std::exchange(other.size, {})) {}
   AllocatedData& operator=(AllocatedData&&) noexcept;
 
   data_ptr_t get() {  // NOLINT: matching std style

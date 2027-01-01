@@ -15,13 +15,18 @@
 #include <absl/container/fixed_array.h>
 #include <absl/container/inlined_vector.h>
 
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
@@ -127,7 +132,7 @@ struct SortKeyConstantOperator {
   template<bool FLIP_BYTES>
   static idx_t Encode(data_ptr_t result, TYPE input) {
     Radix::EncodeData<T>(result, input);
-    if (FLIP_BYTES) {
+    if constexpr (FLIP_BYTES) {
       // flip word-at-a-time - the encoded size is a compile-time constant, so
       // this fully unrolls
       idx_t b = 0;
@@ -145,7 +150,7 @@ struct SortKeyConstantOperator {
   static idx_t Decode(const_data_ptr_t input, idx_t input_size, Vector& result,
                       TYPE& result_value) {
     D_ASSERT(input_size >= sizeof(T));
-    if (FLIP_BYTES) {
+    if constexpr (FLIP_BYTES) {
       // descending order - so flip bytes
       data_t flipped_bytes[sizeof(T)];
       for (idx_t b = 0; b < sizeof(T); b++) {
@@ -174,6 +179,31 @@ struct SortKeyIntervalOperator : SortKeyConstantOperator<interval_t> {
                                                        input.Normalize());
   }
 };
+
+template<typename VISIT, typename OTHERWISE>
+auto VisitSortKeyOperator(const LogicalType& type, VISIT&& visit,
+                          OTHERWISE&& otherwise) {
+  return irs::ResolveOr<PrimitiveTypes>(
+    type.InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      if constexpr (std::is_same_v<T, interval_t>) {
+        return visit.template operator()<SortKeyIntervalOperator>();
+      } else if constexpr (!std::is_same_v<T, string_t>) {
+        return visit.template operator()<SortKeyConstantOperator<T>>();
+      } else if (type.id() == LogicalTypeId::VARCHAR) {
+        return visit.template operator()<SortKeyVarcharOperator>();
+      } else {
+        return visit.template operator()<SortKeyBlobOperator>();
+      }
+    },
+    otherwise);
+}
+
+template<typename VISIT>
+auto VisitSortKeyOperator(const LogicalType& type, VISIT&& visit) {
+  return VisitSortKeyOperator(
+    type, visit, [&] { ThrowUnsupportedPhysicalType(type.InternalType()); });
+}
 
 struct SortKeyListEntry {
   static bool IsArray() { return false; }
@@ -207,7 +237,7 @@ struct SortKeyChunk {
   idx_t result_index;
   bool has_result_index;
 
-  inline idx_t GetResultIndex(idx_t r) const {
+  idx_t GetResultIndex(idx_t r) const {
     return has_result_index ? result_index : r;
   }
 };
@@ -216,7 +246,7 @@ struct SortKeyChunk {
 // Get Sort Key Length
 //===--------------------------------------------------------------------===//
 struct SortKeyLengthInfo {
-  idx_t constant_length = 0;
+  idx_t constant_length{0};
   std::span<idx_t> variable_lengths;
 };
 
@@ -291,85 +321,29 @@ void GetSortKeyLengthRecursive(SortKeyVectorData& vector_data,
                                SortKeyChunk chunk, SortKeyLengthInfo& result) {
   auto physical_type = vector_data.GetPhysicalType();
   // handle variable lengths
-  switch (physical_type) {
-    case PhysicalType::BOOL:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<bool>>(vector_data,
-                                                               chunk, result);
-      break;
-    case PhysicalType::UINT8:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<uint8_t>>(
-        vector_data, chunk, result);
-      break;
-    case PhysicalType::INT8:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<int8_t>>(vector_data,
-                                                                 chunk, result);
-      break;
-    case PhysicalType::UINT16:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<uint16_t>>(
-        vector_data, chunk, result);
-      break;
-    case PhysicalType::INT16:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<int16_t>>(
-        vector_data, chunk, result);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<uint32_t>>(
-        vector_data, chunk, result);
-      break;
-    case PhysicalType::INT32:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<int32_t>>(
-        vector_data, chunk, result);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<uint64_t>>(
-        vector_data, chunk, result);
-      break;
-    case PhysicalType::INT64:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<int64_t>>(
-        vector_data, chunk, result);
-      break;
-    case PhysicalType::FLOAT:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<float>>(vector_data,
-                                                                chunk, result);
-      break;
-    case PhysicalType::DOUBLE:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<double>>(vector_data,
-                                                                 chunk, result);
-      break;
-    case PhysicalType::INTERVAL:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<interval_t>>(
-        vector_data, chunk, result);
-      break;
-    case PhysicalType::UINT128:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<uhugeint_t>>(
-        vector_data, chunk, result);
-      break;
-    case PhysicalType::INT128:
-      TemplatedGetSortKeyLength<SortKeyConstantOperator<hugeint_t>>(
-        vector_data, chunk, result);
-      break;
-    case PhysicalType::VARCHAR:
-      if (vector_data.vec.GetType().id() == LogicalTypeId::VARCHAR) {
-        TemplatedGetSortKeyLength<SortKeyVarcharOperator>(vector_data, chunk,
-                                                          result);
-      } else {
-        TemplatedGetSortKeyLength<SortKeyBlobOperator>(vector_data, chunk,
-                                                       result);
+  VisitSortKeyOperator(
+    vector_data.vec.GetType(),
+    [&]<typename OP> IRS_FORCE_INLINE {
+      TemplatedGetSortKeyLength<OP>(vector_data, chunk, result);
+    },
+    [&] {
+      switch (physical_type) {
+        case PhysicalType::STRUCT:
+          GetSortKeyLengthStruct(vector_data, chunk, result);
+          break;
+        case PhysicalType::LIST:
+          GetSortKeyLengthList<SortKeyListEntry>(vector_data, chunk, result);
+          break;
+        case PhysicalType::ARRAY:
+          GetSortKeyLengthList<SortKeyArrayEntry>(vector_data, chunk, result);
+          break;
+        default:
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unsupported physical type ",
+                                  magic_enum::enum_name(physical_type),
+                                  " in GetSortKeyLength"));
       }
-      break;
-    case PhysicalType::STRUCT:
-      GetSortKeyLengthStruct(vector_data, chunk, result);
-      break;
-    case PhysicalType::LIST:
-      GetSortKeyLengthList<SortKeyListEntry>(vector_data, chunk, result);
-      break;
-    case PhysicalType::ARRAY:
-      GetSortKeyLengthList<SortKeyArrayEntry>(vector_data, chunk, result);
-      break;
-    default:
-      throw NotImplementedException(
-        "Unsupported physical type %s in GetSortKeyLength", physical_type);
-  }
+    });
 }
 
 //===--------------------------------------------------------------------===//
@@ -405,18 +379,21 @@ void TemplatedConstructSortKeyInternal(const SortKeyVectorData& vector_data,
                                        const SortKeyConstructInfo& info) {
   auto data =
     UnifiedVectorFormat::GetData<typename OP::TYPE>(vector_data.format);
+  const auto cursors = info.cursors;
+  const auto null_byte = vector_data.null_byte;
+  const auto valid_byte = vector_data.valid_byte;
   for (idx_t r = chunk.start; r < chunk.end; r++) {
     const auto result_index = NO_SELS ? r : chunk.GetResultIndex(r);
     const auto idx = NO_SELS ? r : vector_data.format.sel->get_index(r);
-    auto cursor = info.cursors[result_index];
+    auto cursor = cursors[result_index];
     if (!ALL_VALID && !vector_data.format.validity.RowIsValidUnsafe(idx)) {
       // NULL value - write the null byte and skip
-      *cursor++ = vector_data.null_byte;
+      *cursor++ = null_byte;
     } else {
-      *cursor++ = vector_data.valid_byte;
+      *cursor++ = valid_byte;
       cursor += OP::template Encode<FLIP_BYTES>(cursor, data[idx]);
     }
-    info.cursors[result_index] = cursor;
+    cursors[result_index] = cursor;
   }
 }
 
@@ -473,22 +450,14 @@ void TemplatedConstructSortKey(SortKeyVectorData& vector_data,
         info.decodes_exactly && DecodeExactly<OP>(vector_data, chunk);
     }
   }
-  const auto all_valid = vector_data.format.validity.CannotHaveNull();
-  const auto no_sels =
+  const bool no_sels =
     !chunk.has_result_index && !vector_data.format.sel->IsSet();
-  if (all_valid && no_sels) {
-    TemplatedConstructSortKeyDispatchFlip<OP, true, true>(vector_data, chunk,
-                                                          info);
-  } else if (all_valid) {
-    TemplatedConstructSortKeyDispatchFlip<OP, true, false>(vector_data, chunk,
-                                                           info);
-  } else if (no_sels) {
-    TemplatedConstructSortKeyDispatchFlip<OP, false, true>(vector_data, chunk,
-                                                           info);
-  } else {
-    TemplatedConstructSortKeyDispatchFlip<OP, false, false>(vector_data, chunk,
-                                                            info);
-  }
+  irs::ResolveFlags(
+    {vector_data.format.validity.CannotHaveNull(), no_sels},
+    [&]<bool ALL_VALID, bool NO_SELS> IRS_FORCE_INLINE {
+      TemplatedConstructSortKeyDispatchFlip<OP, ALL_VALID, NO_SELS>(
+        vector_data, chunk, info);
+    });
 }
 
 void ConstructSortKeyStruct(SortKeyVectorData& vector_data, SortKeyChunk chunk,
@@ -556,89 +525,37 @@ void ConstructSortKeyList(SortKeyVectorData& vector_data, SortKeyChunk chunk,
 
 void ConstructSortKeyRecursive(SortKeyVectorData& vector_data,
                                SortKeyChunk chunk, SortKeyConstructInfo& info) {
-  switch (vector_data.GetPhysicalType()) {
-    case PhysicalType::BOOL:
-      TemplatedConstructSortKey<SortKeyConstantOperator<bool>>(vector_data,
-                                                               chunk, info);
-      break;
-    case PhysicalType::UINT8:
-      TemplatedConstructSortKey<SortKeyConstantOperator<uint8_t>>(vector_data,
-                                                                  chunk, info);
-      break;
-    case PhysicalType::INT8:
-      TemplatedConstructSortKey<SortKeyConstantOperator<int8_t>>(vector_data,
-                                                                 chunk, info);
-      break;
-    case PhysicalType::UINT16:
-      TemplatedConstructSortKey<SortKeyConstantOperator<uint16_t>>(vector_data,
-                                                                   chunk, info);
-      break;
-    case PhysicalType::INT16:
-      TemplatedConstructSortKey<SortKeyConstantOperator<int16_t>>(vector_data,
-                                                                  chunk, info);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedConstructSortKey<SortKeyConstantOperator<uint32_t>>(vector_data,
-                                                                   chunk, info);
-      break;
-    case PhysicalType::INT32:
-      TemplatedConstructSortKey<SortKeyConstantOperator<int32_t>>(vector_data,
-                                                                  chunk, info);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedConstructSortKey<SortKeyConstantOperator<uint64_t>>(vector_data,
-                                                                   chunk, info);
-      break;
-    case PhysicalType::INT64:
-      TemplatedConstructSortKey<SortKeyConstantOperator<int64_t>>(vector_data,
-                                                                  chunk, info);
-      break;
-    case PhysicalType::FLOAT:
-      TemplatedConstructSortKey<SortKeyConstantOperator<float>>(vector_data,
-                                                                chunk, info);
-      break;
-    case PhysicalType::DOUBLE:
-      TemplatedConstructSortKey<SortKeyConstantOperator<double>>(vector_data,
-                                                                 chunk, info);
-      break;
-    case PhysicalType::INTERVAL:
-      irs::Resolve(info.values == SortKeyValues::Exact, [&]<bool EXACT> {
-        using OP =
-          std::conditional_t<EXACT, SortKeyConstantOperator<interval_t>,
-                             SortKeyIntervalOperator>;
-        TemplatedConstructSortKey<OP>(vector_data, chunk, info);
-      });
-      break;
-    case PhysicalType::UINT128:
-      TemplatedConstructSortKey<SortKeyConstantOperator<uhugeint_t>>(
-        vector_data, chunk, info);
-      break;
-    case PhysicalType::INT128:
-      TemplatedConstructSortKey<SortKeyConstantOperator<hugeint_t>>(
-        vector_data, chunk, info);
-      break;
-    case PhysicalType::VARCHAR:
-      if (vector_data.vec.GetType().id() == LogicalTypeId::VARCHAR) {
-        TemplatedConstructSortKey<SortKeyVarcharOperator>(vector_data, chunk,
-                                                          info);
-      } else {
-        TemplatedConstructSortKey<SortKeyBlobOperator>(vector_data, chunk,
-                                                       info);
+  const auto& type = vector_data.vec.GetType();
+  VisitSortKeyOperator(
+    type,
+    [&]<typename OP> IRS_FORCE_INLINE {
+      if constexpr (std::is_same_v<OP, SortKeyIntervalOperator>) {
+        if (info.values == SortKeyValues::Exact) {
+          TemplatedConstructSortKey<SortKeyConstantOperator<interval_t>>(
+            vector_data, chunk, info);
+          return;
+        }
       }
-      break;
-    case PhysicalType::STRUCT:
-      ConstructSortKeyStruct(vector_data, chunk, info);
-      break;
-    case PhysicalType::LIST:
-      ConstructSortKeyList<SortKeyListEntry>(vector_data, chunk, info);
-      break;
-    case PhysicalType::ARRAY:
-      ConstructSortKeyList<SortKeyArrayEntry>(vector_data, chunk, info);
-      break;
-    default:
-      throw NotImplementedException("Unsupported type %s in ConstructSortKey",
-                                    vector_data.vec.GetType());
-  }
+      TemplatedConstructSortKey<OP>(vector_data, chunk, info);
+    },
+    [&] {
+      switch (type.InternalType()) {
+        case PhysicalType::STRUCT:
+          ConstructSortKeyStruct(vector_data, chunk, info);
+          break;
+        case PhysicalType::LIST:
+          ConstructSortKeyList<SortKeyListEntry>(vector_data, chunk, info);
+          break;
+        case PhysicalType::ARRAY:
+          ConstructSortKeyList<SortKeyArrayEntry>(vector_data, chunk, info);
+          break;
+        default:
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unsupported type ", vector_data.vec.GetType().ToString(),
+                    " in ConstructSortKey"));
+      }
+    });
 }
 
 void ConstructSortKey(SortKeyVectorData& vector_data,
@@ -687,7 +604,8 @@ void PrepareSortData(Vector& result, const SortKeyLengthInfo& key_lengths,
       break;
     }
     default:
-      throw InternalException("Unsupported key type for CreateSortKey");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported key type for CreateSortKey"));
   }
 }
 
@@ -713,7 +631,8 @@ void FinalizeSortData(Vector& result, std::span<const data_ptr_t> cursors) {
       break;
     }
     default:
-      throw InternalException("Unsupported key type for CreateSortKey");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported key type for CreateSortKey"));
   }
 }
 
@@ -782,11 +701,10 @@ void CreateSortKeyInternal(DataChunk& input,
   CreateSortKeyInternal(sort_key_data, modifiers, result, input.size(), values);
 }
 
-#ifdef D_ASSERT_IS_ENABLED
-static void AssertSortKeyRoundTrip(
-  std::span<const SortKeyVectorData> sort_key_data,
-  std::span<const OrderModifiers> modifiers, const Vector& result,
-  idx_t row_count) {
+#ifdef DEBUG
+void AssertSortKeyRoundTrip(std::span<const SortKeyVectorData> sort_key_data,
+                            std::span<const OrderModifiers> modifiers,
+                            const Vector& result, idx_t row_count) {
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(sort_key_data.size() == modifiers.size());
   UnifiedVectorFormat result_format;
@@ -864,21 +782,6 @@ idx_t CreateSortKeyHelpers::FixedWidth(PhysicalType type) {
   return TypeIsConstantSize(type) ? 1 + GetTypeIdSize(type) : 0;
 }
 
-template<typename VISIT>
-static auto VisitSortKeyOperator(const LogicalType& type, VISIT&& visit) {
-  return VisitPhysicalType<true>(type.InternalType(), [&]<typename T>() {
-    if constexpr (std::is_same_v<T, interval_t>) {
-      return visit.template operator()<SortKeyIntervalOperator>();
-    } else if constexpr (!std::is_same_v<T, string_t>) {
-      return visit.template operator()<SortKeyConstantOperator<T>>();
-    } else if (type.id() == LogicalTypeId::VARCHAR) {
-      return visit.template operator()<SortKeyVarcharOperator>();
-    } else {
-      return visit.template operator()<SortKeyBlobOperator>();
-    }
-  });
-}
-
 idx_t CreateSortKeyHelpers::CreateSortKey(const LogicalType& type,
                                           const_data_ptr_t value,
                                           OrderModifiers modifiers,
@@ -888,7 +791,7 @@ idx_t CreateSortKeyHelpers::CreateSortKey(const LogicalType& type,
     return 1;
   }
   result[0] = SortKeyVectorData::ValidByte(modifiers.null_type);
-  return 1 + VisitSortKeyOperator(type, [&]<typename OP>() {
+  return 1 + VisitSortKeyOperator(type, [&]<typename OP> {
            const auto input = Load<typename OP::TYPE>(value);
            return modifiers.order_type == OrderType::DESCENDING
                     ? OP::template Encode<true>(result + 1, input)
@@ -903,7 +806,7 @@ void CreateSortKeyHelpers::AppendSortKey(const LogicalType& type,
   const auto begin = key.size();
   auto end = begin + 1;
   if (value) {
-    end += VisitSortKeyOperator(type, [&]<typename OP>() {
+    end += VisitSortKeyOperator(type, [&]<typename OP> {
       return OP::GetEncodeLength(Load<typename OP::TYPE>(value));
     });
   }
@@ -911,12 +814,6 @@ void CreateSortKeyHelpers::AppendSortKey(const LogicalType& type,
     CreateSortKey(type, value, modifiers, data_ptr_cast(data) + begin);
     return end;
   });
-}
-
-void CreateSortKeyHelpers::CreateSortKey(const Vector& input,
-                                         OrderModifiers modifiers,
-                                         Vector& result) {
-  CreateSortKey(input, input.size(), modifiers, result);
 }
 
 void CreateSortKeyHelpers::CreateSortKey(const Vector& input, idx_t count,
@@ -971,7 +868,7 @@ void CreateSortKeyHelpers::CreateSortKeyOfArguments(
   auto sort_key_data = SortKeyColumns(arguments, modifiers, 2);
   CreateSortKeyInternal(sort_key_data, modifiers, result, arguments.size(),
                         SortKeyValues::Ordered);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   AssertSortKeyRoundTrip(sort_key_data, modifiers, result, arguments.size());
 #endif
 }
@@ -1024,16 +921,13 @@ struct DecodeSortKeyVectorData {
 
 struct DecodeSortKeyData {
   explicit DecodeSortKeyData(const string_t& sort_key)
-    : data(const_data_ptr_cast(sort_key.GetData())),
-      size(sort_key.GetSize()),
-      position(0) {}
+    : data(const_data_ptr_cast(sort_key.GetData())), size(sort_key.GetSize()) {}
 
   const_data_ptr_t data;
   idx_t size;
-  idx_t position;
+  idx_t position{0};
 
-  inline void RequireRemaining(idx_t required, const char* context) const {
-    (void)context;
+  void RequireRemaining(idx_t required, const char* context) const {
     D_ASSERT(position <= size);
     D_ASSERT(required <= size - position);
   }
@@ -1127,7 +1021,7 @@ idx_t DecodeSortKeyElements(DecodeSortKeyData& decode_data,
                             const idx_t most, const data_t list_delimiter) {
   const auto& type = result.GetType();
   if (!type.IsNested() && result.GetVectorType() == VectorType::FLAT_VECTOR) {
-    return VisitSortKeyOperator(type, [&]<typename OP>() {
+    return VisitSortKeyOperator(type, [&]<typename OP> {
       return irs::Resolve(vector_data.flip_bytes, [&]<bool FLIP_BYTES> {
         return TemplatedDecodeSortKeyElements<OP, FLIP_BYTES>(
           decode_data, vector_data, result, result_offset, most,
@@ -1254,9 +1148,9 @@ void DecodeSortKeyArray(DecodeSortKeyData decode_data_arr[],
       array_size * result_idx, array_size, list_delimiter);
     if (decode_data.ReadByte("consuming array delimiter") != list_delimiter ||
         found_elements != array_size) {
-      throw InvalidInputException(
-        "Failed to decode array - found %d elements but expected %d",
-        found_elements, array_size);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to decode array - found ", found_elements,
+                              " elements but expected ", array_size));
     }
   }
 }
@@ -1278,7 +1172,7 @@ void DecodeSortKeyRecursive(DecodeSortKeyData decode_data[],
                          count);
       break;
     default:
-      VisitSortKeyOperator(result.GetType(), [&]<typename OP>() {
+      VisitSortKeyOperator(result.GetType(), [&]<typename OP> {
         TemplatedDecodeSortKey<OP>(decode_data, vector_data, result,
                                    result_offset, count);
       });

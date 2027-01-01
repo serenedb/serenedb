@@ -1,0 +1,16 @@
+query
+SELECT id, pg_size_pretty(a::numeric(4,1)) AS tiny,
+       pg_size_pretty(b::numeric(9,1)) AS medium,
+       pg_size_pretty(c::numeric(16,2)) AS large,
+       pg_size_pretty(d::numeric(32,2)) AS huge
+FROM (VALUES
+    (1, 12.5, 10239.9, 10737418240.75, 11258999068426240.75),
+    (2, -10.0, -10240.4, -10737418240.75, -11258999068426240.75),
+    (3, NULL, NULL, NULL, NULL)
+) AS v(id, a, b, c, d)
+ORDER BY id;
+----
+id	tiny	medium	large	huge
+1	12.5 bytes	10239.9 bytes	10 GB	10 PB
+2	-10.0 bytes	-10 kB	-10 GB	-10 PB
+3	NULL	NULL	NULL	NULL

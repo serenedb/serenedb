@@ -1,0 +1,89 @@
+statement ok
+CREATE SCHEMA "append schema";
+
+statement ok
+CREATE SEQUENCE append_ids;
+
+statement ok
+CREATE TABLE "append schema"."quoted table" (
+    id INTEGER PRIMARY KEY,
+    seq INTEGER DEFAULT nextval('append_ids'),
+    label VARCHAR DEFAULT 'default',
+    amount DECIMAL(9,2) DEFAULT 5,
+    sample DOUBLE DEFAULT random(),
+    created TIMESTAMPTZ DEFAULT now()
+);
+
+statement ok
+INSERT INTO "append schema"."quoted table" (amount, id)
+VALUES (3.25, 1), (DEFAULT, 2);
+
+statement ok
+INSERT INTO "append schema"."quoted table" (label, id, amount, seq)
+VALUES ('can''t', 3, NULL, 42), ('', 4, -2.25, DEFAULT);
+
+statement ok
+INSERT INTO "append schema"."quoted table" (id, label)
+VALUES (5, NULL);
+
+query
+SELECT id, seq, label, amount, sample >= 0 AND sample < 1 AS in_range,
+       created IS NOT NULL AS stamped
+FROM "append schema"."quoted table" ORDER BY id;
+----
+id	seq	label	amount	in_range	stamped
+1	1	default	3.25	t	t
+2	2	default	5.00	t	t
+3	42	can't	NULL	t	t
+4	3	(empty)	-2.25	t	t
+5	4	NULL	5.00	t	t
+
+statement ok
+CREATE TABLE nested_batch(id INTEGER, items INTEGER[], groups_ INTEGER[][]);
+
+statement ok
+INSERT INTO nested_batch VALUES (1, [3], [[1], [2,3]]), (2, [], []), (3, NULL, NULL);
+
+query
+SELECT id, items, length(groups_) AS size_, groups_[1] AS first_, groups_[2] AS second_ FROM nested_batch ORDER BY id;
+----
+id	items	size_	first_	second_
+1	{3}	2	{1}	{2,3}
+2	{}	0	NULL	NULL
+3	NULL	NULL	NULL	NULL
+
+statement ok
+CREATE TABLE append_types(t TINYINT, s SMALLINT, b BIGINT, f REAL, d DOUBLE,
+                          day_ DATE, clock_ TIME, stamp TIMESTAMP, text_ VARCHAR);
+
+statement ok
+INSERT INTO append_types VALUES
+    (-128, 32767, 9223372036854775807, 'NaN', 'Infinity',
+     DATE '2024-02-29', TIME '23:59:58', TIMESTAMP '2024-02-29 23:59:58', repeat('x', 8193)),
+    (NULL, NULL, NULL, '-Infinity', 'NaN', NULL, NULL, NULL, '');
+
+query
+SELECT t, s, b, isnan(f) AS nan_f, isinf(d) AS inf_d, day_, clock_, stamp, length(text_) AS bytes_
+FROM append_types ORDER BY t NULLS LAST;
+----
+t	s	b	nan_f	inf_d	day_	clock_	stamp	bytes_
+-128	32767	9223372036854775807	t	t	2024-02-29	23:59:58	2024-02-29 23:59:58	8193
+NULL	NULL	NULL	f	f	NULL	NULL	NULL	0
+
+statement ok
+CREATE TABLE generated_batch(i INTEGER DEFAULT 4, j INTEGER, k INTEGER DEFAULT 30,
+                             l INTEGER GENERATED ALWAYS AS (2 * j), m INTEGER);
+
+statement ok
+INSERT INTO generated_batch(m, j) VALUES (10, 5), (11, 6);
+
+statement ok
+INSERT INTO generated_batch(k, j, i) VALUES (1, 7, 9);
+
+query
+SELECT * FROM generated_batch ORDER BY j;
+----
+i	j	k	l	m
+4	5	30	10	10
+4	6	30	12	11
+9	7	1	14	NULL

@@ -31,7 +31,7 @@ struct DecimalParquetValueConversion {
   static DUCKDB_PHYSICAL_TYPE PlainRead(ByteBuffer& plain_data,
                                         ColumnReader& reader) {
     idx_t byte_len;
-    if (FIXED_LENGTH) {
+    if constexpr (FIXED_LENGTH) {
       byte_len = reader.Schema().type_length;
     } else {
       byte_len = plain_data.read<uint32_t>();

@@ -1,0 +1,23 @@
+statement ok
+CREATE TABLE ammc_words (w TEXT, i INT, d NUMERIC(3, 1), h NUMERIC(38, 2));
+
+statement ok
+INSERT INTO ammc_words VALUES ('apple', 1, 1.5, 1.25), ('Banana', 2, 2.5, 2.25), ('cherry', 3, 3.5, 3.25), ('Date', 4, 4.5, 4.25);
+
+query
+SELECT arg_max(i, w COLLATE nocase) AS i, arg_max(d, w COLLATE nocase) AS d, arg_max(h, w COLLATE nocase) AS h FROM ammc_words;
+----
+i	d	h
+4	4.5	4.25
+
+query
+SELECT arg_min(i, w COLLATE nocase) AS i, arg_min(d, w COLLATE nocase) AS d, arg_min(h, w COLLATE nocase) AS h FROM ammc_words;
+----
+i	d	h
+1	1.5	1.25
+
+query
+SELECT arg_max(i, w) AS i, arg_max(d, w) AS d, arg_min(i, w) AS i2, arg_min(d, w) AS d2 FROM ammc_words;
+----
+i	d	i2	d2
+3	3.5	2	2.5

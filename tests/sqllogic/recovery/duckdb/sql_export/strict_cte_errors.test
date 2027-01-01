@@ -1,0 +1,48 @@
+statement ok
+SET threads = 1;
+
+statement ok
+SET max_streaming_buffer_size = '1b';
+
+statement ok
+SET preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE cte_stream AS
+SELECT CASE WHEN i = 4096 THEN 'bad' ELSE i::VARCHAR END AS s FROM range(4097) t(i);
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+statement error
+WITH c AS MATERIALIZED (SELECT CAST(s AS INTEGER) AS x FROM cte_stream) SELECT x FROM c;
+----
+db error: ERROR: Could not convert string 'bad' to INT32 when casting from source column column0
+
+
+statement error
+WITH c AS MATERIALIZED (SELECT CAST(s AS INTEGER) AS x FROM cte_stream ORDER BY x) SELECT x FROM c;
+----
+db error: ERROR: Could not convert string 'bad' to INT32 when casting from source column column0
+
+
+statement error
+WITH c AS MATERIALIZED (SELECT s FROM cte_stream) SELECT CAST(s AS INTEGER) FROM c;
+----
+db error: ERROR: Could not convert string 'bad' to INT32 when casting from source column c0
+
+
+query
+WITH c AS MATERIALIZED (SELECT s FROM cte_stream) SELECT CAST(s AS INTEGER) AS x FROM c LIMIT 1;
+----
+x
+0
+
+query
+SELECT 42 AS answer;
+----
+answer
+42
+
+statement ok
+RESET sdb_faults;

@@ -343,8 +343,17 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
 
   {"pg_relation_is_publishable", {{"a"}}, "false"},
   {.name = "pg_partition_ancestors",
-   .parameters = {{"relid"}},
-   .query = "SELECT CAST(relid AS regclass) AS relid"},
+   .parameters = {{"partitionid"}},
+   .query = "SELECT CAST(partitionid AS regclass) AS relid WHERE false"},
+  {"pg_partition_root", {{"relation"}}, "CAST(NULL AS regclass)"},
+  {.name = "pg_partition_tree",
+   .parameters = {{"rootrelid"}},
+   .query =
+   R"(SELECT CAST(rootrelid AS regclass) AS relid,
+             CAST(NULL AS regclass) AS parentrelid,
+             CAST(NULL AS BOOLEAN) AS isleaf,
+             CAST(NULL AS INTEGER) AS level
+      WHERE false)"},
   {"pg_indexam_progress_phasename", {{"a"}, {"b"}}, "CAST(NULL AS TEXT)"},
   {"pg_statistics_obj_is_visible", {{"a"}}, "CAST(NULL AS BOOLEAN)"},
   {"pg_conversion_is_visible", {{"a"}},
@@ -411,8 +420,8 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
     {"secs", "double", "0.0"}},
    R"(to_months(years::BIGINT * 12 + months) +
       to_days(weeks::BIGINT * 7 + days) +
-      to_microseconds(hours::BIGINT * 3600000000 + mins::BIGINT * 60000000 +
-                      round_even(secs * 1000000, 0)::BIGINT))"},
+      (to_microseconds(hours::BIGINT * 3600000000 + mins::BIGINT * 60000000) +
+       to_seconds(secs)))"},
   {"sdb_json_value", {{"v"}},
    R"(CASE WHEN v IS NULL THEN 'null'
            WHEN typeof(v) = 'JSON' THEN CAST(v AS VARCHAR)
@@ -429,7 +438,9 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
              THEN chr(10) || ' ' ELSE '' END || sdb_json_value(e)), ', ') ||
            ']' AS JSON))"},
   {"sdb_json_member", {{"key"}, {"value"}},
-   R"(CASE WHEN key IS NULL THEN error('null value not allowed for object key')
+   R"(CASE WHEN key IS NULL
+           THEN __internal_error('null value not allowed for object key',
+                                 '22004')
            ELSE CAST(to_json(CAST(key AS VARCHAR)) AS VARCHAR) END ||
       ' : ' || sdb_json_value(value))"},
   {"sdb_json_strict_member", {{"key"}, {"value"}},
@@ -449,9 +460,11 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
   {"sdb_json_unique_object", {{"pairs"}},
    R"(CASE WHEN len(pairs) <>
                 list_unique(list_transform(pairs, lambda p: p.key))
-             THEN error('duplicate JSON object key value: ' ||
-                        CAST(to_json(sdb_json_repeated(
-                          list_transform(pairs, lambda p: p.key))) AS VARCHAR))
+             THEN __internal_error(
+                    'duplicate JSON object key value: ' ||
+                      CAST(to_json(sdb_json_repeated(
+                        list_transform(pairs, lambda p: p.key))) AS VARCHAR),
+                    '22030')
            ELSE sdb_json_object(list_transform(pairs, lambda p: p.member))
       END)"},
   {"json_agg", {{"x"}}, "sdb_json_array(list(x))"},

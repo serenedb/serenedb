@@ -63,6 +63,24 @@ A statement that fails inside a transaction aborts the whole transaction: every 
 
 Outside a transaction they fail. `AND NO CHAIN` is the default.
 
+### Deferred Constraints
+
+`SET CONSTRAINTS` says when the transaction checks the keys and foreign keys declared [`DEFERRABLE`](../constraints.md#deferred-checking): `DEFERRED` at its commit, `IMMEDIATE` after each statement.
+
+```sql
+SET CONSTRAINTS { ALL | name [, ...] } { DEFERRED | IMMEDIATE }
+```
+
+<SqlLogicTest id="reference/sql/statements/transactions/set_constraints" />
+
+`IMMEDIATE` also checks at once what the transaction has changed so far, which shows an error before the commit:
+
+<SqlLogicTest id="reference/sql/statements/transactions/set_constraints_immediate" />
+
+`ALL` stands for every deferrable constraint. A name stands for the constraints of that name in the first schema of the `search_path` that has one, and can have its schema in front. `DEFERRED` with the name of a constraint that isn't deferrable is an error.
+
+The statement holds until the transaction ends. Outside of a transaction it does nothing and warns `SET CONSTRAINTS can only be used in transaction blocks`.
+
 ## Multi-Statement Transactions
 
 When multiple SQL statements are submitted together (e.g., separated by semicolons), they are executed within a single implicit transaction. If any statement fails, all preceding statements in the batch are rolled back. This also applies to a single statement that does the work of many, such as `COPY FROM DATABASE` or `IMPORT DATABASE`.

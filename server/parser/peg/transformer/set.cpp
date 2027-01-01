@@ -17,14 +17,17 @@
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/quoting.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/timezone.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/default.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/statement/set_constraints.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -53,8 +56,9 @@ std::unique_ptr<SetStatement> TransformSetSearchPath(
       }
       return literal.ToValue().ToString();
     }
-    throw ParserException(
-      "SET search_path: expected identifier or string literal");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("SET search_path: expected identifier or string literal"));
   };
   if (values.empty()) {
     return make_set("");
@@ -156,7 +160,7 @@ Identifier PEGTransformerFactory::TransformSettingPath(
     return setting_name;
   }
   std::vector<Identifier> path{setting_name};
-  path.insert(path.end(), dot_identifier->begin(), dot_identifier->end());
+  path.append_range(*dot_identifier);
   return sdb::SessionSettings::PathName(path);
 }
 
@@ -170,6 +174,21 @@ SettingInfo PEGTransformerFactory::TransformSetSetting(
     result.scope = *setting_scope;
   }
   return result;
+}
+
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformSetConstraintsStatement(
+  PEGTransformer& transformer, const std::vector<QualifiedName>& names,
+  const ConstraintCheckMode& time) {
+  auto statement = std::make_unique<SetConstraintsStatement>();
+  statement->names = names;
+  statement->deferred = time == ConstraintCheckMode::DEFERRED;
+  return statement;
+}
+
+std::vector<QualifiedName> PEGTransformerFactory::TransformAllConstraints(
+  PEGTransformer& transformer) {
+  return {};
 }
 
 // SetStatement <- 'SET' SetAssignmentOrTimeZone
@@ -287,8 +306,10 @@ PEGTransformerFactory::TransformStandardAssignment(
                                   std::move(set_assignment));
   }
   if (set_assignment.size() > 1) {
-    throw ParserException("SET %s takes only one argument",
-                          set_variable_or_setting.name.GetIdentifierName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("SET ", set_variable_or_setting.name.GetIdentifierName(),
+              " takes only one argument"));
   }
   auto value = std::move(set_assignment[0]);
   if (value->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
@@ -355,20 +376,21 @@ static std::unique_ptr<ParsedExpression> TimeZoneFromInterval(
   const std::string& literal) {
   interval_t offset;
   if (!Interval::FromString(literal, offset)) {
-    throw InvalidInputException(
-      "invalid input syntax for type interval: \"%s\"", literal);
+    irs::ThrowSqlError(irs::pg::InvalidSyntax("interval", literal,
+                                              ERRCODE_INVALID_DATETIME_FORMAT));
   }
   if (offset.months != 0 || offset.days != 0) {
-    throw InvalidInputException(
-      "invalid interval value for time zone: %s not allowed",
-      offset.months != 0 ? "month" : "day");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid interval value for time zone: ",
+              offset.months != 0 ? "month" : "day", " not allowed"));
   }
   const auto minutes = offset.micros / Interval::MICROS_PER_MINUTE;
   if (minutes <= -Interval::HOURS_PER_DAY * Interval::MINS_PER_HOUR ||
       minutes >= Interval::HOURS_PER_DAY * Interval::MINS_PER_HOUR) {
-    throw InvalidInputException(
-      "invalid interval value for time zone: UTC timezone offset is out of "
-      "range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("invalid interval value for time zone: UTC "
+                            "timezone offset is out of range"));
   }
   return ConstantExpression::String(datetime::TimeZone::FixedOffsetId(
     static_cast<int32_t>(minutes * Interval::SECS_PER_MINUTE)));

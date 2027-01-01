@@ -1,0 +1,43 @@
+control substitution on
+
+statement ok
+COPY (SELECT [row('Pudge', 322), row('Chinchopa', 420)]) TO '${__TEST_DIR__}/tips.bin' (FORMAT binary);
+
+query
+SELECT map_extract_value(tips, 'Pudge') AS hook, map_extract_value(tips, 'Chinchopa') AS smoke
+FROM read_binary('${__TEST_DIR__}/tips.bin', columns = {tips: 'MAP(TEXT, INTEGER)'});
+----
+hook	smoke
+322	420
+
+statement ok
+COPY (SELECT [NULL, row('Pudge tipped himself again', 322)]) TO '${__TEST_DIR__}/missing_tip.bin' (FORMAT binary);
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/missing_tip.bin', columns = {tips: 'MAP(TEXT, INTEGER)'});
+----
+db error: ERROR: incorrect binary data format
+
+
+statement ok
+COPY (SELECT [[row('Pudge', 322)], [row('Chinchopa', 420)]]) TO '${__TEST_DIR__}/double_tip.bin' (FORMAT binary);
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/double_tip.bin', columns = {tips: 'MAP(TEXT, INTEGER)'});
+----
+db error: ERROR: incorrect binary data format
+
+
+statement ok
+COPY (SELECT 322::SMALLINT) TO '${__TEST_DIR__}/loose_change.bin' (FORMAT binary);
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/loose_change.bin', columns = {tips: 'MAP(TEXT, INTEGER)'});
+----
+db error: ERROR: incorrect binary data format
+
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/loose_change.bin', columns = {tip: 'STRUCT(hero TEXT, gold INTEGER)'});
+----
+db error: ERROR: incorrect binary data format

@@ -1,0 +1,211 @@
+# A check that calls set_config() runs row after row, wherever the check is: of a domain, of a table, or behind a cast of an index
+
+onlyif postgres
+statement ok
+CREATE TABLE ccs_rows AS SELECT i AS a FROM generate_series(1, 40000) i;
+
+
+skipif postgres
+statement ok
+CREATE TABLE ccs_rows WITH (row_group_size = 2048) AS SELECT i AS a FROM generate_series(1, 40000) i;
+
+
+statement ok
+CREATE DOMAIN ccs_d AS BIGINT CHECK (set_config('ccs.d' || VALUE % 100, VALUE::text, false) IS NOT NULL);
+
+
+query
+SELECT count(i::ccs_d) AS rows FROM generate_series(1, 200000) i;
+----
+rows
+200000
+
+
+query
+SELECT current_setting('ccs.d0') AS of_the_last_row, current_setting('ccs.d1') AS of_an_earlier_one, current_setting('ccs.d99') AS of_the_one_before;
+----
+of_the_last_row	of_an_earlier_one	of_the_one_before
+200000	199901	199999
+
+
+query
+SELECT count(*) AS rows FROM ccs_rows WHERE a::ccs_d > 0;
+----
+rows
+40000
+
+
+query
+SELECT count(ARRAY[a]::ccs_d[]) AS rows FROM ccs_rows;
+----
+rows
+40000
+
+
+statement ok
+CREATE FUNCTION ccs_f(x BIGINT) RETURNS ccs_d LANGUAGE sql AS 'SELECT x';
+
+
+query
+SELECT count(ccs_f(a)) AS rows FROM ccs_rows;
+----
+rows
+40000
+
+
+statement ok
+CREATE VIEW ccs_v AS SELECT a::ccs_d AS a FROM ccs_rows;
+
+
+query
+SELECT count(a) AS rows FROM ccs_v;
+----
+rows
+40000
+
+
+statement ok
+PREPARE ccs_p AS SELECT count(a::ccs_d) AS rows FROM ccs_rows WHERE a > $1;
+
+
+query
+EXECUTE ccs_p(0);
+----
+rows
+40000
+
+
+query
+EXECUTE ccs_p(1);
+----
+rows
+39999
+
+
+statement ok
+CREATE TABLE ccs_t (a BIGINT CHECK (set_config('ccs.t' || a % 100, a::text, false) IS NOT NULL));
+
+
+statement count 40000
+INSERT INTO ccs_t SELECT i FROM generate_series(1, 40000) i;
+
+
+query
+SELECT current_setting('ccs.t0') AS of_the_last_row, current_setting('ccs.t1') AS of_an_earlier_one, current_setting('ccs.t99') AS of_the_one_before;
+----
+of_the_last_row	of_an_earlier_one	of_the_one_before
+40000	39901	39999
+
+
+statement count 40000
+UPDATE ccs_t SET a = a + 1;
+
+
+statement ok
+PREPARE ccs_i AS INSERT INTO ccs_t SELECT a FROM ccs_rows WHERE a > $1;
+
+
+statement count 40000
+EXECUTE ccs_i(0);
+
+
+statement count 39999
+EXECUTE ccs_i(1);
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT a) AS values FROM ccs_t;
+----
+rows	values
+119999	40001
+
+
+statement ok
+CREATE TABLE ccs_c (a BIGINT PRIMARY KEY, b ccs_d);
+
+
+statement count 40000
+INSERT INTO ccs_c SELECT a, a FROM ccs_rows;
+
+
+statement count 40000
+MERGE INTO ccs_c USING ccs_rows ON ccs_c.a = ccs_rows.a WHEN MATCHED THEN UPDATE SET b = ccs_rows.a + 1;
+
+
+statement count 40000
+INSERT INTO ccs_c SELECT a, a FROM ccs_rows ON CONFLICT (a) DO UPDATE SET b = excluded.b + 2;
+
+
+query
+SELECT count(*) AS rows, sum(b - a) AS added FROM ccs_c;
+----
+rows	added
+40000	80000
+
+
+onlyif postgres
+statement ok
+CREATE TABLE ccs_x AS SELECT a FROM ccs_rows;
+
+
+skipif postgres
+statement ok
+CREATE TABLE ccs_x WITH (row_group_size = 2048) AS SELECT a FROM ccs_rows;
+
+
+statement ok
+ALTER TABLE ccs_x ADD CONSTRAINT ccs_added CHECK (set_config('ccs.x' || a % 100, a::text, false) IS NOT NULL);
+
+
+query
+SELECT (current_setting('ccs.x7')::BIGINT - 7) % 100 AS rest;
+----
+rest
+0
+
+
+statement ok
+ALTER TABLE ccs_x DROP CONSTRAINT ccs_added;
+
+
+statement ok
+ALTER TABLE ccs_x ALTER COLUMN a TYPE ccs_d;
+
+
+statement ok
+CREATE TABLE ccs_i (a BIGINT);
+
+
+statement ok
+CREATE UNIQUE INDEX ccs_unique ON ccs_i ((a::ccs_d));
+
+
+statement count 40000
+INSERT INTO ccs_i SELECT a FROM ccs_rows;
+
+
+statement ok
+CREATE INDEX ccs_index ON ccs_rows ((a::ccs_d));
+
+
+query
+SELECT count(*) AS rows FROM ccs_i;
+----
+rows
+40000
+
+
+statement ok
+DROP VIEW ccs_v;
+
+
+statement ok
+DROP TABLE ccs_i, ccs_x, ccs_c, ccs_t, ccs_rows;
+
+
+statement ok
+DROP FUNCTION ccs_f;
+
+
+statement ok
+DROP DOMAIN ccs_d;

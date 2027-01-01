@@ -1,0 +1,75 @@
+# a window over all rows keeps the insertion order of the table, also when the plan computes it as an aggregate beside the rows
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE siw (i BIGINT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO siw SELECT i FROM range(0, 100000) t(i);
+
+statement ok
+INSERT INTO siw SELECT i FROM range(100000, 400000) t(i);
+
+statement ok
+INSERT INTO siw SELECT i FROM range(400000, 1000000) t(i);
+
+statement ok
+SET threads = 8;
+
+query
+SELECT i FROM siw LIMIT 3 OFFSET 200000;
+----
+i
+200000
+200001
+200002
+
+
+query
+SELECT i FROM (SELECT i, count(*) OVER () AS n FROM siw) LIMIT 3 OFFSET 200000;
+----
+i
+200000
+200001
+200002
+
+
+query
+SELECT DISTINCT f FROM (SELECT first_value(i) OVER () AS f FROM (SELECT i, max(i) OVER () AS m FROM siw));
+----
+f
+0
+
+
+query
+SELECT count(*) AS breaks FROM (SELECT i, lag(i) OVER () AS before FROM (SELECT i, sum(i) OVER () AS s FROM siw)) WHERE before IS NOT NULL AND before <> i - 1;
+----
+breaks
+0
+
+
+query
+SELECT count(*) AS breaks FROM (SELECT i, lag(i) OVER () AS before FROM (SELECT i, count(*) OVER () AS n FROM siw WHERE i % 20000 < 10 OR i % 20000 > 10000)) WHERE before > i;
+----
+breaks
+0
+
+
+statement ok
+CREATE TABLE siw_copy AS SELECT i, i::DOUBLE / sum(i) OVER () AS share FROM siw WHERE i % 3 = 0;
+
+query
+SELECT i FROM siw_copy LIMIT 3 OFFSET 100000;
+----
+i
+300000
+300003
+300006
+
+
+statement ok
+DROP TABLE siw, siw_copy;

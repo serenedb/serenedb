@@ -28,6 +28,7 @@
 #include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/attribute_provider.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 

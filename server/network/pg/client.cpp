@@ -41,6 +41,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/system/posix.hpp"
+#include "iresearch/utils/system/user.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/network/pg/protocol.hpp"
 #include "server/network/pg/wire.hpp"
@@ -129,16 +130,15 @@ class CopyRows {
   bool _row;
 };
 
+std::string UserName(uint32_t uid) {
+  auto name = UserNameOf(uid);
+  return name.empty() ? absl::StrCat(uid) : name;
+}
+
 bool IsNumericHost(std::string_view host) {
   asio_ns::error_code ec;
   asio_ns::ip::make_address(host, ec);
   return !ec;
-}
-
-std::string UserName(uint32_t uid) {
-  const auto* entry = ::getpwuid(uid);
-  return entry && entry->pw_name ? std::string{entry->pw_name}
-                                 : absl::StrCat(uid);
 }
 
 std::string RemoteAddress(network::Stream::Socket& socket) {
@@ -152,25 +152,6 @@ std::string RemoteAddress(network::Stream::Socket& socket) {
   std::memcpy(address.data(), endpoint.data(), endpoint.size());
   address.resize(endpoint.size());
   return address.address().to_string();
-}
-
-std::optional<uint32_t> PeerUid(network::Stream::Socket& socket) {
-#ifdef SO_PEERCRED
-  ucred credentials{};
-  socklen_t size = sizeof(credentials);
-  if (::getsockopt(socket.native_handle(), SOL_SOCKET, SO_PEERCRED,
-                   &credentials, &size) != 0) {
-    return std::nullopt;
-  }
-  return credentials.uid;
-#else
-  uid_t uid = 0;
-  gid_t gid = 0;
-  if (::getpeereid(socket.native_handle(), &uid, &gid) != 0) {
-    return std::nullopt;
-  }
-  return uid;
-#endif
 }
 
 bool IsResolveError(const asio_ns::error_code& ec) {
@@ -217,69 +198,51 @@ void Result::ClearRows() noexcept {
   _described = false;
 }
 
-void Result::Describe(std::string_view payload) {
+bool Result::Describe(std::string_view payload) {
   ClearRows();
   _described = true;
-  if (payload.size() < 2) {
-    return;
-  }
-  const auto count = absl::big_endian::Load16(payload.data());
-  payload.remove_prefix(2);
+  WireReader message{payload};
+  const auto count = message.Read<uint16_t>();
   _fields.reserve(count);
   for (uint16_t i = 0; i != count; ++i) {
-    const auto end = payload.find('\0');
-    if (end == std::string_view::npos || payload.size() < end + 1 + 18) {
-      return;
-    }
     auto& field = _fields.emplace_back();
-    field.name = payload.substr(0, end);
-    const char* at = payload.data() + end + 1;
-    field.table = absl::big_endian::Load32(at);
-    field.column = static_cast<int16_t>(absl::big_endian::Load16(at + 4));
-    field.type = absl::big_endian::Load32(at + 6);
-    field.size = static_cast<int16_t>(absl::big_endian::Load16(at + 10));
-    field.modifier = static_cast<int32_t>(absl::big_endian::Load32(at + 12));
-    field.format = static_cast<int16_t>(absl::big_endian::Load16(at + 16));
-    payload.remove_prefix(end + 1 + 18);
+    field.name = message.Text();
+    if (!message.Read(field.table, field.column, field.type, field.size,
+                      field.modifier, field.format)) {
+      return false;
+    }
   }
+  return message.Ok();
 }
 
 bool Result::AddRow(std::string_view payload) {
-  if (payload.size() < 2 ||
-      absl::big_endian::Load16(payload.data()) != _fields.size()) {
+  WireReader message{payload};
+  const auto count = message.Read<uint16_t>();
+  if (count != _fields.size()) {
     return false;
   }
   _row_starts.push_back(_data.size());
   _data.append(payload);
-  size_t at = 2;
-  for (size_t i = 0; i != _fields.size(); ++i) {
-    if (payload.size() - at < 4) {
-      return false;
-    }
-    const auto size =
-      static_cast<int32_t>(absl::big_endian::Load32(payload.data() + at));
-    at += 4;
+  for (uint16_t i = 0; i != count; ++i) {
+    const auto size = message.Read<int32_t>();
     if (size < 0) {
       _cells.push_back({0, -1});
       continue;
     }
-    if (payload.size() - at < static_cast<size_t>(size)) {
+    const auto value = message.Take(static_cast<size_t>(size));
+    if (!message.Ok()) {
       return false;
     }
-    _cells.push_back({static_cast<uint32_t>(at), size});
-    at += static_cast<size_t>(size);
+    _cells.push_back(
+      {static_cast<uint32_t>(value.data() - payload.data()), size});
   }
   ++_rows;
-  return true;
+  return message.Ok();
 }
 
 Connection::Connection() : _stream{AsyncRuntime::Get().IoPool().Next()} {}
 
 Connection::~Connection() { Close(); }
-
-bool Connection::IsOpen() const noexcept {
-  return _stream.IsOpen() && !_broken;
-}
 
 void Connection::Interrupt() noexcept {
   _interrupted.store(true, std::memory_order_release);
@@ -290,19 +253,14 @@ void Connection::Interrupt() noexcept {
   }
 }
 
-void Connection::Interrupted() noexcept { Interrupt(); }
-
-void Connection::Wake() noexcept { _stream.Wake(); }
-
 void Connection::ResetError() noexcept {
   _error = {};
   _text.clear();
 }
 
-void Connection::ClientError(int errcode, std::string message) {
+void Connection::ClientError(int errcode, std::string_view message) {
   if (_error.errmsg.empty()) {
-    _error.errcode = errcode;
-    _error.errmsg = message;
+    _error = {.errcode = errcode, .errmsg = std::string{message}};
   }
   absl::StrAppend(&_text, message, "\n");
 }
@@ -314,8 +272,8 @@ void Connection::ServerError(std::string_view body, std::string_view query) {
   _text += FormatDiagnostic(body, query);
 }
 
-void Connection::ConnectFailed(std::string_view identity, std::string message,
-                               int errcode) {
+void Connection::ConnectFailed(std::string_view identity,
+                               std::string_view message, int errcode) {
   _error = {};
   _error.errcode = errcode;
   _error.errmsg = absl::StrCat(identity, ": ", message);
@@ -327,7 +285,7 @@ bool Connection::Lost(bool sending) {
   _transaction = 0;
   const auto& ec = _stream.ErrorCode();
   if (!ec || IsClosedError(ec)) {
-    ClientError(ERRCODE_CONNECTION_FAILURE, std::string{kServerClosed});
+    ClientError(ERRCODE_CONNECTION_FAILURE, kServerClosed);
   } else {
     ClientError(ERRCODE_CONNECTION_FAILURE,
                 absl::StrCat(sending ? "could not send data to server: "
@@ -576,8 +534,8 @@ bool Connection::NegotiateTls(const ConnInfo& conninfo, const ConnHost& host,
   TlsSettings settings;
   try {
     settings = MakeTlsSettings(conninfo);
-  } catch (const SqlException& ex) {
-    ConnectFailed(identity, ex.message(), ERRCODE_CONNECTION_FAILURE);
+  } catch (const irs::SqlError& ex) {
+    ConnectFailed(identity, ex.Message(), ERRCODE_CONNECTION_FAILURE);
     return false;
   }
   if (conninfo.sslnegotiation == SslNegotiation::Postgres) {
@@ -761,7 +719,7 @@ Outcome Connection::Reach(const ConnInfo& conninfo, const ConnHost& host,
   if (!host.IsUnixSocket()) {
     Configure(conninfo);
   } else if (!conninfo.requirepeer.empty()) {
-    const auto uid = PeerUid(_stream.Lowest());
+    const auto uid = PeerUid(_stream.Lowest().native_handle());
     const auto peer = uid ? UserName(*uid) : std::string{};
     if (peer != conninfo.requirepeer) {
       ConnectFailed(
@@ -810,7 +768,7 @@ bool Connection::Connect(const ConnInfo& conninfo,
     _conninfo->user = UserName(::geteuid());
   }
   if (const auto problem = CheckConnInfo(*_conninfo); !problem.empty()) {
-    ClientError(ERRCODE_CONNECTION_FAILURE, std::string{problem});
+    ClientError(ERRCODE_CONNECTION_FAILURE, problem);
     return false;
   }
   const auto account = _watched ? _watched->GetSchedulerAccount() : nullptr;
@@ -872,6 +830,11 @@ bool Connection::Begin() {
 
 bool Connection::Collect(std::string_view query, Result* result,
                          std::vector<Result>* results, char* copy) {
+  const auto broken = [&](std::string_view problem) {
+    _broken = true;
+    ClientError(ERRCODE_PROTOCOL_VIOLATION, problem);
+    return false;
+  };
   bool statement_rows = false;
   for (;;) {
     char type = 0;
@@ -884,17 +847,14 @@ bool Connection::Collect(std::string_view query, Result* result,
         if (results) {
           result = &results->emplace_back();
         }
-        if (result) {
-          result->Describe(payload);
+        if (result && !result->Describe(payload)) {
+          return broken("insufficient data in \"T\" message");
         }
         statement_rows = true;
         break;
       case PQ_MSG_DATA_ROW:
         if (result && !result->AddRow(payload)) {
-          _broken = true;
-          ClientError(ERRCODE_PROTOCOL_VIOLATION,
-                      "unexpected field count in \"D\" message");
-          return false;
+          return broken("unexpected field count in \"D\" message");
         }
         break;
       case PQ_MSG_COMMAND_COMPLETE:
@@ -907,13 +867,12 @@ bool Connection::Collect(std::string_view query, Result* result,
         statement_rows = false;
         break;
       case PQ_MSG_PARAMETER_DESCRIPTION:
-        if (result && payload.size() >= 2) {
-          const auto count = absl::big_endian::Load16(payload.data());
-          result->_parameter_types.clear();
-          for (size_t i = 0; i != count && 2 + (i + 1) * 4 <= payload.size();
-               ++i) {
-            result->_parameter_types.push_back(
-              absl::big_endian::Load32(payload.data() + 2 + i * 4));
+        if (result) {
+          WireReader message{payload};
+          result->_parameter_types =
+            message.ReadList<uint32_t>(message.Read<uint16_t>());
+          if (!message.Ok()) {
+            return broken("insufficient data in \"t\" message");
           }
         }
         break;

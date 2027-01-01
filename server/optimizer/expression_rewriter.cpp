@@ -24,22 +24,45 @@
 #include <tuple>
 #include <utility>
 
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/lambda_functions.hpp"
 #include "server/function/scalar/generic/common.hpp"
 #include "server/function/scalar/generic/functions.hpp"
+#include "server/optimizer/rule/arithmetic_simplification.hpp"
+#include "server/optimizer/rule/case_simplification.hpp"
+#include "server/optimizer/rule/comparison_simplification.hpp"
+#include "server/optimizer/rule/concat_flattening.hpp"
+#include "server/optimizer/rule/conjunction_simplification.hpp"
+#include "server/optimizer/rule/constant_folding.hpp"
 #include "server/optimizer/rule/contains_to_in_clause.hpp"
+#include "server/optimizer/rule/date_part_simplification.hpp"
 #include "server/optimizer/rule/distinct_aggregate.hpp"
+#include "server/optimizer/rule/distributivity.hpp"
 #include "server/optimizer/rule/empty_needle_removal.hpp"
+#include "server/optimizer/rule/enum_comparison.hpp"
 #include "server/optimizer/rule/equal_or_null_simplification.hpp"
 #include "server/optimizer/rule/in_clause_simplification.hpp"
+#include "server/optimizer/rule/invoke_inlining.hpp"
 #include "server/optimizer/rule/join_dependent_filter.hpp"
-#include "server/optimizer/rule/list.hpp"
+#include "server/optimizer/rule/least_greatest_simplification.hpp"
+#include "server/optimizer/rule/like_optimizations.hpp"
+#include "server/optimizer/rule/list_comprehension_rewrite.hpp"
+#include "server/optimizer/rule/list_extract_list_value_folding.hpp"
+#include "server/optimizer/rule/list_transform_unrolling.hpp"
+#include "server/optimizer/rule/monotone_predicate.hpp"
 #include "server/optimizer/rule/monotone_preimage.hpp"
+#include "server/optimizer/rule/move_constants.hpp"
+#include "server/optimizer/rule/not_comparison_simplification.hpp"
+#include "server/optimizer/rule/not_conjunction_simplification.hpp"
+#include "server/optimizer/rule/ordered_aggregate.hpp"
 #include "server/optimizer/rule/predicate_factoring.hpp"
+#include "server/optimizer/rule/regex_optimizations.hpp"
+#include "server/optimizer/rule/string_prefix.hpp"
+#include "server/optimizer/rule/struct_extract_struct_pack_folding.hpp"
+#include "server/optimizer/rule/timestamp_comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -174,7 +197,7 @@ bool ExpressionRewriter::ApplyRule(LogicalOperator& op,
     }
     // the rule matches! try to apply it
     bool rule_made_change = false;
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     auto return_type = expr->GetReturnType();
 #endif
     auto result = rule.Apply(*this, op, _bindings, rule_made_change, is_root);

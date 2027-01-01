@@ -62,6 +62,10 @@ struct ColumnDataScanState {
   idx_t next_row_index;
   ColumnDataScanProperties properties;
   std::vector<column_t> column_ids;
+
+  bool Contains(idx_t row_idx) const {
+    return current_row_index <= row_idx && row_idx < next_row_index;
+  }
 };
 
 struct ColumnDataParallelScanState {
@@ -77,7 +81,8 @@ struct ColumnDataLocalScanState {
 
 class ColumnDataRow {
  public:
-  ColumnDataRow(DataChunk& chunk, idx_t row_index, idx_t base_index);
+  ColumnDataRow(DataChunk& chunk_p, idx_t row_index, idx_t base_index)
+    : chunk(chunk_p), row_index(row_index), base_index(base_index) {}
 
   DataChunk& chunk;
   idx_t row_index;

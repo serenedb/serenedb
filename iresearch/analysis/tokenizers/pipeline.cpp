@@ -28,6 +28,7 @@
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -159,7 +160,7 @@ void PipelineTokenizer::ChainSink::Consume(TokenBatch& batch, DocRuns runs) {
 void PipelineTokenizer::ChainSink::PassThrough(TokenBatch& batch, DocRuns runs,
                                                const uint64_t* valid) {
   const bool splits_row =
-    runs.tail_open || (runs.size() != 0 && runs[0].doc == _open_doc);
+    runs.tail_open || (!runs.empty() && runs[0].doc == _open_doc);
   const bool moves_positions =
     splits_row && !_in_dense && _out_layout != TokenLayout::Terms;
   if (!valid && !moves_positions) {
@@ -268,7 +269,7 @@ void PipelineTokenizer::ChainSink::DriveTerminal(TokenBatch& batch,
 
 void PipelineTokenizer::ChainSink::RebaseConsume(TokenBatch& batch,
                                                  DocRuns runs) {
-  Resolve(_out_layout, [&]<TokenLayout L>() IRS_FORCE_INLINE {
+  Resolve(_out_layout, [&]<TokenLayout L> IRS_FORCE_INLINE {
     uint32_t base = 0;
     for (size_t r = 0, n = runs.size(); r < n; ++r) {
       const auto run = runs[r];

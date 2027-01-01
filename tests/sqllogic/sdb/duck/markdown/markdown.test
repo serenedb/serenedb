@@ -22,3 +22,16 @@ query
 SELECT len(md_extract_links('[Link](http://example.com)'));
 ----
 1
+
+# The text of a link or an image has everything nested in it, without the
+# formatting
+query
+SELECT link.text, link.url FROM (SELECT unnest(md_extract_links(E'[**bold** and `code`](http://a) [one\ntwo](http://b)')) AS link);
+----
+bold and code	http://a
+one two	http://b
+
+query
+SELECT image.alt_text, image.url FROM (SELECT unnest(md_extract_images('![a **b** and [c](http://d)](e.png)')) AS image);
+----
+a b and c	e.png

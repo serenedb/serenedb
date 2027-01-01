@@ -43,8 +43,9 @@ class ArenaAllocator final : public AllocatorBase {
  public:
   explicit ArenaAllocator(
     Allocator& allocator,
-    idx_t initial_capacity = ARENA_ALLOCATOR_INITIAL_CAPACITY);
-  ArenaAllocator(ArenaAllocator&& other);
+    idx_t initial_capacity = ARENA_ALLOCATOR_INITIAL_CAPACITY)
+    : allocator(allocator), initial_capacity(initial_capacity) {}
+  ArenaAllocator(ArenaAllocator&& other) noexcept;
   ~ArenaAllocator();
   ArenaAllocator(const ArenaAllocator&) = delete;
   ArenaAllocator& operator=(const ArenaAllocator&) = delete;
@@ -68,7 +69,9 @@ class ArenaAllocator final : public AllocatorBase {
   data_ptr_t AllocateAligned(idx_t size) {
     return Allocate(AlignAllocation(size));
   }
-  data_ptr_t ReallocateAligned(data_ptr_t pointer, idx_t old_size, idx_t size);
+  data_ptr_t ReallocateAligned(data_ptr_t pointer, idx_t old_size, idx_t size) {
+    return Reallocate(pointer, old_size, AlignAllocation(size));
+  }
 
   //! Increment the internal cursor (if required) so the next allocation is
   //! guaranteed to be aligned to 8 bytes

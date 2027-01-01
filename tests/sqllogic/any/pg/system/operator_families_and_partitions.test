@@ -1,0 +1,49 @@
+# What psql asks for \dAc+, \dAf+, \dP+ and \dPn+.
+query
+SELECT count(*) AS without_family FROM pg_opclass c LEFT JOIN pg_opfamily f ON f.oid = c.opcfamily AND f.opfmethod = c.opcmethod WHERE f.oid IS NULL;
+----
+without_family
+0
+
+query
+SELECT count(*) > 0 AS classes, count(*) FILTER (WHERE q.name IS NULL OR q.family IS NULL) AS unnamed FROM (
+SELECT CASE WHEN pg_catalog.pg_opclass_is_visible(c.oid) THEN pg_catalog.format('%I', c.opcname) ELSE pg_catalog.format('%I.%I', n.nspname, c.opcname) END AS name,
+       CASE WHEN pg_catalog.pg_opfamily_is_visible(of.oid) THEN pg_catalog.format('%I', of.opfname) ELSE pg_catalog.format('%I.%I', ofn.nspname, of.opfname) END AS family
+FROM pg_catalog.pg_opclass c
+LEFT JOIN pg_catalog.pg_am am ON am.oid = c.opcmethod
+LEFT JOIN pg_catalog.pg_namespace n ON n.oid = c.opcnamespace
+LEFT JOIN pg_catalog.pg_type t ON t.oid = c.opcintype
+LEFT JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace
+LEFT JOIN pg_catalog.pg_opfamily of ON of.oid = c.opcfamily
+LEFT JOIN pg_catalog.pg_namespace ofn ON ofn.oid = of.opfnamespace
+) q;
+----
+classes	unnamed
+t	0
+
+statement ok
+CREATE TABLE ofp_plain (id INTEGER PRIMARY KEY);
+
+# An ordinary table is in no partition tree.
+query
+SELECT (SELECT count(*) FROM pg_partition_tree('ofp_plain')) AS tree, (SELECT count(*) FROM pg_partition_ancestors('ofp_plain')) AS ancestors, pg_partition_root('ofp_plain') IS NULL AS no_root;
+----
+tree	ancestors	no_root
+0	0	t
+
+query
+SELECT relid, parentrelid, isleaf, level FROM pg_partition_tree('ofp_plain'::regclass);
+----
+relid	parentrelid	isleaf	level
+
+query
+SELECT n.nspname AS "Schema", c.relname AS "Name", s.dps
+FROM pg_catalog.pg_class c
+LEFT JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace,
+LATERAL (SELECT pg_catalog.pg_size_pretty(sum(CASE WHEN ppt.isleaf AND ppt.level = 1 THEN pg_catalog.pg_table_size(ppt.relid) ELSE 0 END)) AS dps,
+                pg_catalog.pg_size_pretty(sum(pg_catalog.pg_table_size(ppt.relid))) AS tps
+         FROM pg_catalog.pg_partition_tree(c.oid) ppt) s
+WHERE c.relkind IN ('p', '') AND n.nspname = 'ofp_missing' AND NOT c.relispartition
+ORDER BY 1, 2;
+----
+Schema	Name	dps

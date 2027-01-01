@@ -30,6 +30,7 @@
 #include <utility>
 
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/ascii.hpp"
 #include "iresearch/utils/icu/segment/word_tables.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -71,7 +72,7 @@ struct WbTransition {
   WbState state;
 };
 
-inline constexpr bool IsDeferredState(WbState s) noexcept {
+constexpr bool IsDeferredState(WbState s) noexcept {
   return s >= WbState::ALetterMid;
 }
 

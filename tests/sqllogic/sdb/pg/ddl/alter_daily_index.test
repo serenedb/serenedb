@@ -1,0 +1,85 @@
+statement ok
+CREATE TABLE daily_report(id int CONSTRAINT daily_pk PRIMARY KEY, posted date, label text);
+
+statement ok
+INSERT INTO daily_report VALUES (1, DATE '2024-02-29', 'closed');
+
+statement error
+ALTER INDEX daily_pk SET (reindex_interval = 0);
+----
+db error: ERROR: the index of a constraint has no options
+
+
+statement error
+CREATE INDEX daily_lookup ON daily_report USING inverted(posted) INCLUDE (label words);
+----
+db error: ERROR: INCLUDE takes only the opclass 'included (...)', not 'words'
+
+
+statement error
+CREATE INDEX daily_lookup ON daily_report USING inverted(posted) INCLUDE (label plain());
+----
+db error: ERROR: INCLUDE takes only the opclass 'included (...)', not 'plain'
+
+
+statement ok
+CREATE INDEX daily_lookup ON daily_report USING inverted(posted) INCLUDE (label included());
+
+statement error
+ALTER TABLE daily_lookup OWNER TO CURRENT_USER;
+----
+db error: ERROR: cannot change owner of index "daily_lookup"
+HINT: Change the ownership of the index's table instead.
+
+
+statement error
+COMMENT ON COLUMN daily_lookup.posted IS 'wrong relation';
+----
+db error: ERROR: "daily_lookup" is not a table or view
+
+
+statement error
+ALTER TABLE daily_lookup ALTER COLUMN posted SET DEFAULT DATE '2024-03-01';
+----
+db error: ERROR: ALTER action ALTER COLUMN ... SET DEFAULT cannot be performed on relation "daily_lookup"
+DETAIL: This operation is not supported for indexes.
+
+
+statement error
+ALTER TABLE daily_lookup DISABLE TRIGGER ALL;
+----
+db error: ERROR: ALTER action DISABLE TRIGGER cannot be performed on relation "daily_lookup"
+DETAIL: This operation is not supported for indexes.
+
+
+statement error
+ALTER TABLE daily_lookup ENABLE TRIGGER ALL;
+----
+db error: ERROR: ALTER action ENABLE TRIGGER cannot be performed on relation "daily_lookup"
+DETAIL: This operation is not supported for indexes.
+
+
+statement ok
+COMMENT ON INDEX daily_lookup IS 'by posting date';
+
+statement ok
+ALTER INDEX daily_lookup RENAME TO by_day;
+
+query
+SELECT c.relname, i.indisprimary, obj_description(c.oid, 'pg_class') AS description
+FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+WHERE i.indrelid = 'daily_report'::regclass ORDER BY c.relname;
+----
+relname	indisprimary	description
+by_day	f	by posting date
+daily_pk	t	NULL
+
+statement ok
+INSERT INTO daily_report(id, label) VALUES (2, 'pending');
+
+query
+SELECT id, posted, label FROM daily_report ORDER BY id;
+----
+id	posted	label
+1	2024-02-29	closed
+2	NULL	pending

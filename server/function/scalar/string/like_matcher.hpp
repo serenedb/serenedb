@@ -31,8 +31,9 @@ struct LikeSegment {
     if constexpr (IGNORE_CASE) {
       return re2::LiteralFinder::EqualIgnoreCase(
         const_char_ptr_cast(str), pattern.c_str(), pattern.size());
+    } else {
+      return memcmp(str, pattern.c_str(), pattern.size()) == 0;
     }
-    return memcmp(str, pattern.c_str(), pattern.size()) == 0;
   }
 
   template<bool IGNORE_CASE>
@@ -42,9 +43,10 @@ struct LikeSegment {
       auto found = finder.FindIgnoreCase(pattern, begin, begin + str_len);
       return found ? UnsafeNumericCast<idx_t>(found - begin)
                    : DConstants::INVALID_INDEX;
+    } else {
+      return FindStrInStr(str, str_len, const_uchar_ptr_cast(pattern.c_str()),
+                          pattern.size(), finder);
     }
-    return FindStrInStr(str, str_len, const_uchar_ptr_cast(pattern.c_str()),
-                        pattern.size(), finder);
   }
 
   std::string pattern;

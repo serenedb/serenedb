@@ -34,11 +34,6 @@ struct ColumnDescriptor {
   duckdb::LogicalType type;
 };
 
-struct ExpressionDescriptor {
-  duckdb::LogicalType type;
-  irs::field_id field_id = irs::field_limits::invalid();
-};
-
 // Index sink used by CREATE INDEX and store-index maintenance sessions:
 // one virtual dispatch per column batch.
 class DuckDBSinkIndexWriter {
@@ -54,12 +49,6 @@ class DuckDBSinkIndexWriter {
   virtual bool SwitchColumn(const ColumnDescriptor& col,
                             const duckdb::Vector& vec, duckdb::idx_t count) {
     THROW_SQL_ERROR(ERR_MSG("SwitchColumn call not implemented"));
-  }
-
-  virtual bool SwitchExpression(const ExpressionDescriptor& expr_desc,
-                                const duckdb::Vector& /*vec*/,
-                                duckdb::idx_t /*count*/) {
-    return false;
   }
 };
 

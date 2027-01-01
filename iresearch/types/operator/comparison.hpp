@@ -26,7 +26,7 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 struct Equals {
   template<typename T>
-  static inline bool Operation(const T& left, const T& right) {
+  static bool Operation(const T& left, const T& right) {
     return left == right;
   }
 };
@@ -39,7 +39,7 @@ struct NotEquals {
 
 struct GreaterThan {
   template<typename T>
-  static inline bool Operation(const T& left, const T& right) {
+  static bool Operation(const T& left, const T& right) {
     return left > right;
   }
 };
@@ -141,14 +141,6 @@ struct DistinctGreaterThan {
   }
 };
 
-struct DistinctGreaterThanNullsFirst {
-  template<typename T>
-  static inline bool Operation(const T& left, const T& right, bool left_null,
-                               bool right_null) {
-    return DistinctGreaterThan::Operation(left, right, right_null, left_null);
-  }
-};
-
 struct DistinctGreaterThanEquals {
   template<typename T>
   static inline bool Operation(const T& left, const T& right, bool left_null,
@@ -162,14 +154,6 @@ struct DistinctLessThan {
   static inline bool Operation(const T& left, const T& right, bool left_null,
                                bool right_null) {
     return DistinctGreaterThan::Operation(right, left, right_null, left_null);
-  }
-};
-
-struct DistinctLessThanNullsFirst {
-  template<typename T>
-  static inline bool Operation(const T& left, const T& right, bool left_null,
-                               bool right_null) {
-    return DistinctGreaterThan::Operation(right, left, left_null, right_null);
   }
 };
 

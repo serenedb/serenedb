@@ -34,7 +34,6 @@
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -96,8 +95,8 @@ void FailAfterPlace(Tick commit) noexcept {
   try {
     throw;
   } catch (const std::exception& e) {
-    SDB_FATAL(GENERAL, "commit ", commit, " failed after taking its place: ",
-              duckdb::ErrorData{e}.RawMessage());
+    SDB_FATAL(GENERAL, "commit ", commit,
+              " failed after taking its place: ", e.what());
   } catch (...) {
     SDB_FATAL(GENERAL, "commit ", commit, " failed after taking its place");
   }
@@ -151,8 +150,6 @@ Transactions::Transactions() {
   _catalog.emplace(std::make_shared<const CatalogVersion>());
 }
 
-Transactions::~Transactions() = default;
-
 Tick Transactions::LastPlaced() const {
   absl::MutexLock sequence{&_sequence_mutex};
   return _reserved_commit;
@@ -187,17 +184,14 @@ Oid Transactions::NextOid() {
 }
 
 void Transactions::LogOids() {
-  auto logged = _logged_oid.load(std::memory_order_acquire);
+  const auto logged = _logged_oid.load(std::memory_order_acquire);
   const auto used = _next_oid.load(std::memory_order_acquire);
   if (!_log || used <= logged) {
     return;
   }
   const auto next = std::min<uint64_t>(used + kOidsAhead, kFirstSessionOid);
   _log->Append(OidsRecord(next));
-  while (logged < next && !_logged_oid.compare_exchange_weak(
-                            logged, next, std::memory_order_release,
-                            std::memory_order_relaxed)) {
-  }
+  _logged_oid.fetch_max(next, std::memory_order_release);
 }
 
 Oid Transactions::TakeSessionOids() {
@@ -299,11 +293,7 @@ void Transactions::Publish(Tick commit, bool catalog, bool wait) {
       break;
     }
     if (mark & 1) {
-      auto version = _catalog_commit.load(std::memory_order_relaxed);
-      while (version < next && !_catalog_commit.compare_exchange_weak(
-                                 version, next, std::memory_order_release,
-                                 std::memory_order_relaxed)) {
-      }
+      _catalog_commit.fetch_max(next, std::memory_order_release);
       SDB_PARK_ONCE_ON_FAILURE("pause_publish_after_catalog_version");
     }
     if (_last_commit.compare_exchange_weak(published, next,
@@ -347,10 +337,6 @@ SessionSlot& Transactions::Link(std::unique_ptr<SessionSlot> owned) noexcept {
   }
   _live_slots.fetch_add(1, std::memory_order_relaxed);
   return *slot;
-}
-
-SessionSlot& Transactions::Join() {
-  return Link(std::make_unique<SessionSlot>());
 }
 
 SessionSlot& Transactions::JoinSession(const Login& login) {
@@ -611,11 +597,7 @@ Tick Transactions::RefreshOldest() {
     oldest = std::min({oldest, slot.snapshot.load(std::memory_order_seq_cst),
                        slot.held.load(std::memory_order_seq_cst)});
   });
-  auto cached = _oldest.load(std::memory_order_relaxed);
-  while (cached < oldest && !_oldest.compare_exchange_weak(
-                              cached, oldest, std::memory_order_seq_cst)) {
-  }
-  return std::max(cached, oldest);
+  return std::max(_oldest.fetch_max(oldest, std::memory_order_seq_cst), oldest);
 }
 
 void Transactions::AfterCommit() noexcept {
@@ -657,8 +639,7 @@ void Transactions::RunCollector() noexcept {
     try {
       CollectGarbage();
     } catch (const std::exception& e) {
-      SDB_WARN(GENERAL, "collecting garbage failed: ",
-               duckdb::ErrorData{e}.RawMessage());
+      SDB_WARN(GENERAL, "collecting garbage failed: ", e.what());
     }
     auto state = CollectState::Running;
     if (_collect_state.compare_exchange_strong(state, CollectState::Idle,
@@ -737,8 +718,7 @@ void Transactions::MaintainLog(Lsn end) {
         try {
           _log->PrepareNext();
         } catch (const std::exception& e) {
-          SDB_WARN(GENERAL, "preparing the next WAL file failed: ",
-                   duckdb::ErrorData{e}.RawMessage());
+          SDB_WARN(GENERAL, "preparing the next WAL file failed: ", e.what());
         }
       })
       .Detach();
@@ -780,8 +760,7 @@ void Transactions::TruncateInBackground() {
           SDB_WARN(GENERAL, "WAL truncation failed: ", status.message());
         }
       } catch (const std::exception& e) {
-        SDB_WARN(GENERAL,
-                 "WAL truncation failed: ", duckdb::ErrorData{e}.RawMessage());
+        SDB_WARN(GENERAL, "WAL truncation failed: ", e.what());
       }
     })
     .Detach();

@@ -75,7 +75,7 @@ inline bool PrepareInnerFilter(const std::shared_ptr<const Filter>& inner,
   inner_ctx.collector = nullptr;
   if (inner) {
     out = PrepareFilter(*inner, segment, inner_ctx);
-    if (out == nullptr || QueryBuilder::IsEmpty(*out)) {
+    if (!out || QueryBuilder::IsEmpty(*out)) {
       return false;
     }
   } else if (segment.HasDeletes()) {

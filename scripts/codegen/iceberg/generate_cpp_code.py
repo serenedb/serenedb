@@ -64,6 +64,7 @@ HEADER_FORMAT = """
 
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include <optional>
 #include <string>
 #include <vector>
@@ -84,10 +85,11 @@ SOURCE_FORMAT = """
 #include "server/remote/iceberg/rest/{HEADER_NAME}.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <string>
 #include <string_view>
 #include <vector>
-#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/rest/json_utils.hpp"
 #include "server/remote/iceberg/rest/list.hpp"
 
@@ -104,6 +106,7 @@ JSON_UTILS_HEADER_FORMAT = """
 #pragma once
 
 #include "iresearch/utils/json/document.hpp"
+#include <absl/strings/str_cat.h>
 #include <string>
 #include <utility>
 
@@ -172,7 +175,7 @@ inline double GetNumber(const JSONValue &value) {{
 }}
 
 inline std::string GetTypeDescription(const JSONValue &value) {{
-	return StringUtil::Format("JSON type %d", static_cast<int>(value.GetType()));
+	return absl::StrCat("JSON type ", static_cast<int>(value.GetType()));
 }}
 
 }} // namespace json_utils
@@ -580,7 +583,7 @@ class CPPClass:
             res.extend(
                 [
                     'else {',
-                    f'''return StringUtil::Format("{self.name} has unknown discriminator value '%s'", discriminator);''',
+                    f'''return absl::StrCat("{self.name} has unknown discriminator value '", discriminator, "'");''',
                     '}',
                 ]
             )
@@ -865,11 +868,11 @@ class CPPClass:
         res.extend(
             [
                 '',
-                f'{qualified_name} {qualified_name}::FromJSON(JSONValue obj) {{',
+                f'{qualified_name} {qualified_name}::FromJSON(JSONValue obj, int errcode) {{',
                 f'{self.name} res;',
                 'auto error = res.TryFromJSON(obj);',
                 'if (!error.empty()) {',
-                'throw InvalidInputException(error);',
+                'THROW_SQL_ERROR(ERR_CODE(errcode), ERR_MSG(error));',
                 '}',
                 'return res;',
                 '}',
@@ -916,7 +919,7 @@ class CPPClass:
             [
                 'public:',
                 '// Deserialization',
-                f'static {self.name} FromJSON(JSONValue obj);',
+                f'static {self.name} FromJSON(JSONValue obj, int errcode = ERRCODE_FDW_ERROR);',
                 'std::string TryFromJSON(JSONValue obj);',
                 '',
                 '// Copy',
@@ -1094,7 +1097,7 @@ class CPPClass:
         res.extend(
             [
                 '} else {',
-                f"""return StringUtil::Format("{self.name} property '{destination_name}' is not of type 'array', found %s instead", json_utils::GetTypeDescription({array_name}).c_str());""",
+                f"""return absl::StrCat("{self.name} property '{destination_name}' is not of type 'array', found ", json_utils::GetTypeDescription({array_name}), " instead");""",
                 '}',
             ]
         )
@@ -1150,7 +1153,7 @@ class CPPClass:
                     f'{prefix}if ({type_check}({source})) {{',
                     f'{target} = {type_mapping.conversion}({source});',
                     '} else {',
-                    f"""return StringUtil::Format("{self.name} property '{target}' is not of type '{item_type}', found %s instead", json_utils::GetTypeDescription({source}).c_str());""",
+                    f"""return absl::StrCat("{self.name} property '{target}' is not of type '{item_type}', found ", json_utils::GetTypeDescription({source}), " instead");""",
                     '}',
                 ]
             )
@@ -1466,7 +1469,8 @@ class CPPClass:
     def generate_json_object_merge(source_expr: str) -> List[str]:
         return [
             f"(void){source_expr};",
-            'throw InternalException("PopulateJSON requires an object-like JSON value");',
+            'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), '
+            'ERR_MSG("PopulateJSON requires an object-like JSON value"));',
         ]
 
     def generate_populate_json_method(self, qualified_name: str) -> List[str]:
@@ -1567,7 +1571,8 @@ class CPPClass:
 
         lines.extend(
             [
-                'throw InternalException("ToJSON should use PopulateJSON for object-like schemas");',
+                'THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), '
+                'ERR_MSG("ToJSON should use PopulateJSON for object-like schemas"));',
                 "}",
             ]
         )

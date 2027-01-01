@@ -40,7 +40,9 @@ class HashBinTracker {
  public:
   void Update(const Vector& hashes, idx_t count, idx_t radix_bits);
   void Combine(const HashBinTracker& other, idx_t radix_bits);
-  bool HasSingleHash(idx_t bin) const;
+  bool HasSingleHash(const idx_t bin) const {
+    return is_active && bin < bins.size() && bins[bin].all == bins[bin].any;
+  }
 
  private:
   struct Bin {
@@ -111,7 +113,9 @@ class HashGrouping {
     bool IsUnordered() const { return std::min(rises, falls) * 8 > pairs; }
   };
 
-  bool HasOrder() const;
+  bool HasOrder() const {
+    return hashed_sort.orders.size() > hashed_sort.partition_key_count;
+  }
   bool TryGroup();
   void AllocateLocations();
   void AllocateGroups();
@@ -128,7 +132,9 @@ class HashGrouping {
 
   template<typename Visit>
   void ForEachRow(idx_t unit, Visit&& visit) const;
-  hash_t GetHash(idx_t row) const;
+  hash_t GetHash(const idx_t row) const {
+    return Load<hash_t>(locations[row] + hash_offset);
+  }
   void Gather(TupleDataScanState& state, data_ptr_t* row_locations, idx_t count,
               DataChunk& chunk) const;
   template<typename Visit>

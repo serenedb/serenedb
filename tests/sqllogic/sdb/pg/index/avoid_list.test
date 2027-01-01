@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE bans(hero TEXT, mmr INTEGER, toxic BOOLEAN);
+
+statement ok
+CREATE INDEX low_pool ON bans USING inverted (mmr, toxic) INCLUDE (hero);
+
+statement ok
+INSERT INTO bans VALUES ('Pudge',322,true), ('Chinchopa',1337,false), ('Riki',NULL,false), ('Chen',2300,true), ('Storm',2200,NULL);
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter,in_clause';
+
+query
+SELECT hero, bm25(low_pool.tableoid) AS bonus
+FROM low_pool
+WHERE (mmr <> ALL (ARRAY[322, 1337, 9000]))::score('constant(3)')
+   OR (toxic = FALSE)::score('constant(2)')
+ORDER BY hero;
+----
+hero	bonus
+Chen	3
+Chinchopa	2
+Riki	2
+Storm	3
+
+query
+SELECT count(*) AS eligible FROM low_pool WHERE mmr <> ALL (ARRAY[322, NULL, 9000]);
+----
+eligible
+0
+
+query
+SELECT hero FROM low_pool WHERE NOT (mmr <> ALL (ARRAY[322, NULL, 9000]));
+----
+hero
+Pudge
+
+statement ok
+RESET disabled_optimizers;

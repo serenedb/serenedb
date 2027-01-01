@@ -12,8 +12,9 @@
 #include "server/function/lambda_functions.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -45,7 +46,7 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
     // get the input types for the input chunk
     std::vector<LogicalType> input_types;
     if (has_index) {
-      input_types.push_back(LogicalType::BIGINT);
+      input_types.emplace_back(LogicalType::BIGINT);
     }
     auto& children = expr.GetChildren();
     input_types.push_back(ListType::GetChildType(children[0]->GetReturnType()));
@@ -286,19 +287,6 @@ struct ListQuantifierFunctor {
   }
 };
 
-std::unique_ptr<FunctionLocalState> LambdaFunctions::ListLambdaInitLocalState(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  if (!bind_data) {
-    return nullptr;
-  }
-  if (expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
-    return nullptr;
-  }
-  return std::make_unique<LambdaExecuteInfo>(
-    state, downCast<ListLambdaBindData>(*bind_data), expr);
-}
-
 static void SliceBatchInput(Vector& target, Vector& source,
                             const bool consecutive, const idx_t first,
                             const SelectionVector& sel, const idx_t count,
@@ -400,16 +388,18 @@ LogicalType LambdaFunctions::DetermineListChildType(
     } else if (child_type.id() == LogicalTypeId::LIST) {
       return ListType::GetChildType(child_type);
     }
-    throw InternalException("The first argument must be a list or array type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("The first argument must be a list or array type"));
   }
 
   return child_type;
 }
 
-LogicalType LambdaFunctions::BindBinaryChildren(
-  std::span<const LogicalType> function_child_types,
-  const idx_t parameter_idx) {
-  auto list_type = DetermineListChildType(function_child_types[0]);
+static LogicalType BindElementAndPosition(
+  ClientContext&, std::span<const LogicalType> function_child_types,
+  idx_t parameter_idx, optional_ptr<BindLambdaContext>) {
+  auto list_type =
+    LambdaFunctions::DetermineListChildType(function_child_types[0]);
 
   switch (parameter_idx) {
     case 0:
@@ -417,9 +407,28 @@ LogicalType LambdaFunctions::BindBinaryChildren(
     case 1:
       return LogicalType::BIGINT;
     default:
-      throw BinderException(
-        "This lambda function only supports up to two lambda parameters!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "This lambda function only supports up to two lambda parameters!"));
   }
+}
+
+ScalarFunction LambdaFunctions::ForElements(LogicalType return_type,
+                                            scalar_function_t execute,
+                                            bind_scalar_function_t bind) {
+  ScalarFunction function({}, std::move(return_type), std::move(execute), bind,
+                          nullptr, InitLocalState<LambdaExecuteInfo>);
+  function.GetSignature()
+    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
+    .AddParameter("lambda", LogicalType::LAMBDA);
+  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  function.SetSerializeCallback(ListLambdaBindData::Serialize);
+  function.SetDeserializeCallback(ListLambdaBindData::Deserialize);
+  function.SetBindLambdaCallback(BindElementAndPosition);
+  // the lambda expression that is executed for every element can throw
+  function.SetFallible();
+  return function;
 }
 
 static bool IsSingleElementRun(const LambdaFunctions::LambdaInfo& info) {
@@ -465,10 +474,6 @@ void LambdaCaptures::Reset(idx_t rows_p) {
     capture.constant = false;
     capture.owned = false;
   }
-}
-
-bool LambdaCaptures::AllConstant(const Vector& list) const {
-  return all_constant && list.GetVectorType() == VectorType::CONSTANT_VECTOR;
 }
 
 void LambdaCaptures::SetRows(const SelectionVector& rows_p, idx_t count,
@@ -694,10 +699,12 @@ static void ExecuteLambda(DataChunk& args, ExpressionState& state,
 
 void LambdaFunctions::RequireLambda(const Expression& argument) {
   if (argument.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (argument.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-    throw BinderException("Invalid lambda expression!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("Invalid lambda expression!"),
+                    CURSOR_POS(argument));
   }
 }
 
@@ -714,7 +721,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(
   }
   // prepared statements
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   arguments[0] =

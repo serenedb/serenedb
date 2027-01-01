@@ -1,0 +1,26 @@
+query
+SELECT upper(int4range(1, 2)) AS named_arg, upper('x') AS base_arg, upper(NULL) AS null_arg,
+       typeof(upper(NULL)) AS null_type;
+----
+named_arg	base_arg	null_arg	null_type
+2	X	NULL	VARCHAR
+
+statement error
+SELECT upper(1);
+----
+db error: ERROR: No function matches the given name and argument types 'upper(INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	upper(string VARCHAR) -> VARCHAR
+
+
+statement ok
+CREATE FUNCTION upper(i INTEGER) RETURNS VARCHAR LANGUAGE SQL RETURN 'integer';
+
+statement ok
+SET search_path = public, pg_catalog;
+
+query
+SELECT upper(1) AS added, upper(int4range(1, 2)) AS named_arg, upper('x') AS base_arg;
+----
+added	named_arg	base_arg
+integer	2	X

@@ -37,7 +37,7 @@ VACUUM (FLUSH_TABLE) melstroi.public.pudge;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_checkpoint';
+SET GLOBAL sdb_faults = 'pause_checkpoint';
 
 
 connection donsimon
@@ -47,7 +47,7 @@ CHECKPOINT melstroi;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_checkpoint:parked';
+SET GLOBAL sdb_faults = '-pause_checkpoint:parked';
 
 
 connection goshandr
@@ -77,7 +77,7 @@ INSERT INTO melstroi.public.pudge VALUES (4, 'during');
 
 connection default
 statement ok
-SET sdb_faults = 'pause_checkpoint:release';
+SET GLOBAL sdb_faults = 'pause_checkpoint:release';
 
 
 connection default
@@ -91,7 +91,7 @@ ROLLBACK;
 
 connection default
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection default
@@ -101,12 +101,12 @@ CREATE TABLE melstroi_trigger (x INTEGER);
 
 connection default
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

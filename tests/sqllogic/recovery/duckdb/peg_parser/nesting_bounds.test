@@ -24,7 +24,7 @@ FROM query('SELECT (NULL::' || repeat('STRUCT(a ', 100) || 'INTEGER' || repeat('
 t
 
 statement ok
-SET sdb_faults = 'small_stack';
+SET GLOBAL sdb_faults = 'small_stack';
 
 statement error
 FROM query('SELECT ' || repeat('abs(', 10000) || '1' || repeat(')', 10000))
@@ -111,4 +111,4 @@ FROM query('SELECT (' || repeat('[', 10000) || '1' || repeat(']', 10000) || ') I
 
 
 statement ok
-SET sdb_faults = '-small_stack';
+SET GLOBAL sdb_faults = '-small_stack';

@@ -1,0 +1,105 @@
+control substitution on
+
+statement ok
+CREATE TABLE history (id INTEGER, v INTEGER) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO history SELECT i, 0 FROM range(16) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) history;
+
+statement ok
+INSERT INTO history SELECT i, 0 FROM range(16, 32) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) history;
+
+connection stale
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection stale
+statement ok
+DELETE FROM history WHERE id = 1;
+
+loop i 0 5
+
+connection default
+statement ok
+UPDATE history SET v = v + 1 WHERE id = ${i};
+
+endloop
+
+connection recent
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection recent
+statement ok
+DELETE FROM history WHERE id = 3;
+
+loop i 5 13
+
+connection default
+statement ok
+UPDATE history SET v = v + 1 WHERE id = ${i};
+
+endloop
+
+connection default
+statement ok
+VACUUM (COMPACT_TABLE) history;
+
+connection stale
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update
+
+
+connection recent
+statement ok
+COMMIT;
+
+connection default
+query
+SELECT count(*) AS n, sum(v) AS updates FROM history;
+----
+n	updates
+31	12
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO history SELECT i, 0 FROM range(32, 48) r(i);
+
+loop i 0 11
+
+statement ok
+DELETE FROM history WHERE id % 16 = ${i};
+
+endloop
+
+query
+SELECT count(*) AS n, sum(v) AS updates FROM history;
+----
+n	updates
+15	2
+
+statement ok
+COMMIT;
+
+query
+SELECT id, v FROM history WHERE v <> 0 ORDER BY id;
+----
+id	v
+11	1
+12	1
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM history;
+----
+n	ids
+15	435

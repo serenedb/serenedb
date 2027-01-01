@@ -77,8 +77,12 @@ std::optional<uint64_t> RelationSize(const Session& session, uint64_t oid) {
     return 0;
   }
   const auto& object = *relation.object;
-  return (Data ? RelationBytes(object) : 0) +
-         (Indexes ? IndexesBytes(session.View(), object.header.oid) : 0);
+  if constexpr (Indexes) {
+    if (object.header.kind == Kind::View) {
+      return IndexesBytes(session.View(), object.header.oid);
+    }
+  }
+  return Data ? RelationBytes(object) : 0;
 }
 
 constexpr std::string_view kForkNames[] = {"main", "fsm", "vm", "init"};
@@ -277,10 +281,10 @@ std::optional<uint64_t> RoundedMagnitude(const SizeNumber& number,
     if (place == -1) {
       round = digit;
     } else if (place >= 0 && digit != 0) {
-      if (place >= std::ssize(duckdb::kPowersOfTen<uint64_t>)) {
+      if (place >= std::ssize(duckdb::kPowersOfTen<int64_t>)) {
         overflow = true;
       } else {
-        magnitude += digit * duckdb::kPowersOfTen<uint64_t>[place];
+        magnitude += digit * duckdb::kPowersOfTen<int64_t>[place];
       }
     }
     ++place;

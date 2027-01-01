@@ -1,0 +1,30 @@
+control substitution on
+
+statement count 1
+COPY (SELECT 'Pudge' AS hero, 322 AS gold)
+TO '${__TEST_DIR__}/round_one.csv' (FORMAT csv, HEADER true);
+
+statement count 1
+COPY (SELECT 'Riki' AS hero, 7 AS gold, 'Smoke' AS item)
+TO '${__TEST_DIR__}/round_two.csv' (FORMAT csv, HEADER true);
+
+query
+SELECT column_name, column_type FROM (
+    DESCRIBE SELECT * FROM read_csv(['${__TEST_DIR__}/round_one.csv', '${__TEST_DIR__}/round_two.csv'],
+                                    header = true, null_padding = true, files_to_sniff = -1)
+) ORDER BY column_name;
+----
+column_name	column_type
+gold	BIGINT
+hero	VARCHAR
+item	VARCHAR
+
+query
+SELECT hero, gold, item
+FROM read_csv(['${__TEST_DIR__}/round_one.csv', '${__TEST_DIR__}/round_two.csv'],
+              header = true, union_by_name = true)
+ORDER BY hero;
+----
+hero	gold	item
+Pudge	322	NULL
+Riki	7	Smoke

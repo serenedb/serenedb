@@ -36,7 +36,7 @@ statement ok
 UPDATE past_t SET value2 = 'updated' || value1 WHERE value1 >= 500 AND value1 < 600;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

@@ -13,8 +13,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <ranges>
-
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -26,9 +24,9 @@
 #include "server/parser/expression/function.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/column_qualifier.hpp"
 #include "server/planner/expression/case.hpp"
-#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -60,8 +58,7 @@ LogicalType ExpressionBinder::ResolveNotType(
   OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children) {
   // NOT expression, cast child to BOOLEAN
   D_ASSERT(children.size() == 1);
-  children[0] = BoundCastExpression::AddCastToType(
-    binder, std::move(children[0]), LogicalType::BOOLEAN);
+  CastToResolvedType(binder, children[0], LogicalType::BOOLEAN);
   return LogicalType(LogicalTypeId::BOOLEAN);
 }
 
@@ -90,8 +87,7 @@ LogicalType ExpressionBinder::ResolveCoalesceType(
 
   // cast all children to the same type
   for (auto& child : children) {
-    child =
-      BoundCastExpression::AddCastToType(binder, std::move(child), max_type);
+    CastToResolvedType(binder, child, max_type);
   }
   return max_type;
 }
@@ -204,6 +200,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
   // expressions. Only those children that trigger an error are not yet bound.
   std::unique_ptr<irs::pg::SqlErrorData> error;
   std::vector<std::unique_ptr<Expression>> children;
+  children.reserve(op.GetChildren().size());
   if (operator_type == ExpressionType::OPERATOR_TRY) {
     D_ASSERT(op.GetChildrenMutable().size() == 1);
     inside_try = true;
@@ -358,8 +355,8 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
   }
 
   auto result = std::make_unique<BoundOperatorExpression>(
-    op.GetExpressionType(), result_type);
-  result->GetChildrenMutable().append_range(std::views::as_rvalue(children));
+    operator_type, std::move(result_type));
+  result->GetChildrenMutable() = std::move(children);
   return BindResult(std::move(result));
 }
 

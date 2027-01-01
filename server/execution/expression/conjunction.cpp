@@ -153,9 +153,6 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
     if (false_sel) {
       temp_false = &state.TempFalse();
     }
-    if (!true_sel) {
-      true_sel = &state.TempTrue();
-    }
     for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
       idx_t tcount =
         Select(*expr.GetChildren()[permutation[i]],
@@ -191,33 +188,25 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
     idx_t current_count = count;
     idx_t result_count = 0;
 
-    optional_ptr<SelectionVector> temp_true;
-    if (true_sel) {
-      temp_true = &state.TempTrue();
-    }
+    auto& temp_true = state.TempTrue();
     if (!false_sel) {
       false_sel = &state.TempFalse();
     }
     for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
-      idx_t tcount =
-        Select(*expr.GetChildren()[permutation[i]],
-               state.child_states[permutation[i]].get(), current_sel,
-               current_count, temp_true.get(), false_sel);
+      idx_t tcount = Select(*expr.GetChildren()[permutation[i]],
+                            state.child_states[permutation[i]].get(),
+                            current_sel, current_count, &temp_true, false_sel);
       if (tcount > 0) {
-        if (true_sel) {
-          // tuples passed, move them into the actual result vector
-          for (idx_t i = 0; i < tcount; i++) {
-            true_sel->set_index(result_count++, temp_true->get_index(i));
-          }
+        // tuples passed, move them into the actual result vector
+        for (idx_t i = 0; i < tcount; i++) {
+          true_sel->set_index(result_count++, temp_true.get_index(i));
         }
         // now move on to check only the non-passing tuples
         current_count -= tcount;
         current_sel = false_sel;
       }
     }
-    if (true_sel) {
-      true_sel->Sort(result_count);
-    }
+    true_sel->Sort(result_count);
 
     // adapt runtime statistics
     state.adaptive_filter->EndFilter(filter_state);

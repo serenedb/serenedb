@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE radiant(slot INT, hero TEXT, gold INT);
+
+statement ok
+INSERT INTO radiant VALUES (1, 'Pudge', 322), (2, 'Riki', NULL), (3, 'Axe', 10);
+
+statement ok
+CREATE TABLE dire(slot INT, hero TEXT, gold INT);
+
+statement ok
+INSERT INTO dire VALUES (1, 'Rubick', 322), (2, 'Chinchopa', NULL), (4, 'Chen', 14);
+
+query
+SELECT r.hero AS radiant, d.hero AS dire
+FROM radiant r FULL JOIN dire d ON r.slot = d.slot
+WHERE (r.gold < 0 AND d.gold IS NULL) OR d.gold > 300
+ORDER BY r.hero;
+----
+radiant	dire
+Pudge	Rubick
+
+query
+SELECT count(*) AS rich
+FROM radiant r FULL JOIN dire d ON r.slot = d.slot
+WHERE r.gold > 1000 OR d.gold > 1000;
+----
+rich
+0
+
+query
+SELECT r.hero AS radiant, d.hero AS dire
+FROM radiant r FULL JOIN dire d ON r.slot = d.slot
+WHERE r.gold = d.gold OR (r.gold IS NULL AND d.gold IS NULL)
+ORDER BY r.hero;
+----
+radiant	dire
+Pudge	Rubick
+Riki	Chinchopa

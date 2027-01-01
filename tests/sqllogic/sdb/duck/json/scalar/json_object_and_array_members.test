@@ -1,0 +1,56 @@
+statement ok
+CREATE TABLE json_members AS
+SELECT * FROM (VALUES (1, 'a', 'x'), (2, 'b"', NULL), (3, repeat('k', 40), 'two words')) t(i, k, v);
+
+query
+SELECT json_object('id', i, k, v) AS constant_first, json_object(k, v, 'id', i) AS constant_last FROM json_members ORDER BY i;
+----
+constant_first	constant_last
+{"id":1,"a":"x"}	{"a":"x","id":1}
+{"id":2,"b\\"":null}	{"b\\"":null,"id":2}
+{"id":3,"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk":"two words"}	{"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk":"two words","id":3}
+
+query
+SELECT json_object('s', {'v': v, 'l': [i, NULL]}, 'l', [{'i': i}, NULL], 't', row(i, v), 'm', map(['n'], [i]), 'e', [[i], []]) AS o FROM json_members ORDER BY i;
+----
+o
+{"s":{"v":"x","l":[1,null]},"l":[{"i":1},null],"t":[1,"x"],"m":{"n":1},"e":[[1],[]]}
+{"s":{"v":null,"l":[2,null]},"l":[{"i":2},null],"t":[2,null],"m":{"n":2},"e":[[2],[]]}
+{"s":{"v":"two words","l":[3,null]},"l":[{"i":3},null],"t":[3,"two words"],"m":{"n":3},"e":[[3],[]]}
+
+query
+SELECT json_object('i', i, 'l', [7, NULL], 's', {'g': 'h'}, 'j', '{"x": [1, 2]}'::JSON, 'n', NULL, k, 1.5::DOUBLE) AS o, to_json({'i': i, 'l': [[7]], 's': {'g': 'h', 'i': i}, 'd': DATE '2024-01-02'}) AS s FROM json_members ORDER BY i;
+----
+o	s
+{"i":1,"l":[7,null],"s":{"g":"h"},"j":{"x":[1,2]},"n":null,"a":1.5}	{"i":1,"l":[[7]],"s":{"g":"h","i":1},"d":"2024-01-02"}
+{"i":2,"l":[7,null],"s":{"g":"h"},"j":{"x":[1,2]},"n":null,"b\\"":1.5}	{"i":2,"l":[[7]],"s":{"g":"h","i":2},"d":"2024-01-02"}
+{"i":3,"l":[7,null],"s":{"g":"h"},"j":{"x":[1,2]},"n":null,"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk":1.5}	{"i":3,"l":[[7]],"s":{"g":"h","i":3},"d":"2024-01-02"}
+
+query
+SELECT json_array(i, 'c', v, {'v': v, 'l': [i, NULL]}, [{'i': i}, NULL], row(i, v), map(['n'], [i]), '{"x": [1, 2]}'::JSON, NULL, [[i], []]) AS a FROM json_members ORDER BY i;
+----
+a
+[1,"c","x",{"v":"x","l":[1,null]},[{"i":1},null],[1,"x"],{"n":1},{"x":[1,2]},null,[[1],[]]]
+[2,"c",null,{"v":null,"l":[2,null]},[{"i":2},null],[2,null],{"n":2},{"x":[1,2]},null,[[2],[]]]
+[3,"c","two words",{"v":"two words","l":[3,null]},[{"i":3},null],[3,"two words"],{"n":3},{"x":[1,2]},null,[[3],[]]]
+
+query
+SELECT count(*) AS total,
+       count(*) FILTER (WHERE json_object('id', i, 's', s, 'n', n)::TEXT <> to_json({'id': i, 's': s, 'n': n})::TEXT) AS objects,
+       count(*) FILTER (WHERE json_array(i, s, n)::TEXT <> to_json(row(i, s, n))::TEXT) AS arrays,
+       count(*) FILTER (WHERE json_object(k, i, 'id', s)::TEXT <> '{"' || k || '":' || i || ',"id":' || coalesce(to_json(s)::TEXT, 'null') || '}') AS keys_of_rows
+FROM (SELECT i, 'k' || i % 7 AS k, CASE WHEN i % 5 <> 0 THEN repeat('s', (i % 40)::INTEGER) END AS s, CASE WHEN i % 3 <> 0 THEN {'x': i} END AS n FROM range(5000) r(i)) t;
+----
+total	objects	arrays	keys_of_rows
+5000	0	0	0
+
+statement error
+SELECT json_object(k, 1) AS o FROM (VALUES ('a'), (NULL)) t(k);
+----
+db error: ERROR: JSON key cannot be NULL
+
+
+statement error
+SELECT json_object('a', 1, k, 2) AS o FROM (VALUES ('b'), (NULL)) t(k);
+----
+db error: ERROR: JSON key cannot be NULL

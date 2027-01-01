@@ -118,25 +118,12 @@ static bool ArrayToListCast(Vector& source, Vector& result, idx_t count,
   return all_ok;
 }
 
-//------------------------------------------------------------------------------
-// ARRAY -> VARCHAR
-//------------------------------------------------------------------------------
-static bool ArrayToVarcharCast(Vector& source, Vector& result, idx_t count,
-                               CastParameters& parameters) {
-  Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
-  ArrayToListCast(source, varchar_list, count, parameters);
-  ListCast::WriteText(
-    varchar_list, downCast<ChildCastData>(*parameters.cast_data).child_texts[0],
-    result, count);
-  return true;
-}
-
 BoundCastInfo DefaultCasts::ArrayCastSwitch(BindCastInput& input,
                                             const LogicalType& source,
                                             const LogicalType& target) {
   switch (target.id()) {
     case LogicalTypeId::VARCHAR:
-      return BoundCastInfo(ArrayToVarcharCast,
+      return BoundCastInfo(ListCast::ToVarcharCast<ArrayToListCast>,
                            ChildCastData::BindText(input, source),
                            ChildCastData::InitLocalState);
     case LogicalTypeId::ARRAY:

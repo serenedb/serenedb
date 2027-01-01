@@ -42,7 +42,7 @@ INSERT INTO mironov_t
 SELECT x, 'post truncate row ' || x::TEXT FROM generate_series(1, 500) AS t(x);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

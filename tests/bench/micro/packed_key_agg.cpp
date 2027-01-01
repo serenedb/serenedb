@@ -79,7 +79,6 @@ void DuckDBTable(benchmark::State& state, const Dataset& data) {
   duckdb::DataChunk groups;
   groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
   duckdb::DataChunk payload;
-  const std::vector<duckdb::idx_t> filter;
   size_t total = 0;
   for (auto _ : state) {
     duckdb::GroupedAggregateHashTable ht(context, allocator,
@@ -90,7 +89,7 @@ void DuckDBTable(benchmark::State& state, const Dataset& data) {
       std::memcpy(duckdb::FlatVector::GetDataMutable<int64_t>(groups.data[0]),
                   data.keys.data() + row, count * sizeof(int64_t));
       groups.SetChildCardinality(count);
-      ht.AddChunk(groups, payload, filter);
+      ht.AddChunk(groups, payload);
     }
     total = ht.Count();
     benchmark::DoNotOptimize(total);
@@ -107,7 +106,6 @@ void DuckDBSplitTable(benchmark::State& state, const Dataset& data,
   duckdb::DataChunk groups;
   groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
   duckdb::DataChunk payload;
-  const std::vector<duckdb::idx_t> filter;
   const size_t splits = size_t{1} << split_bits;
   std::vector<std::vector<int64_t>> slices(splits);
   size_t total = 0;
@@ -129,7 +127,7 @@ void DuckDBSplitTable(benchmark::State& state, const Dataset& data,
         std::memcpy(duckdb::FlatVector::GetDataMutable<int64_t>(groups.data[0]),
                     slice.data() + row, count * sizeof(int64_t));
         groups.SetChildCardinality(count);
-        ht.AddChunk(groups, payload, filter);
+        ht.AddChunk(groups, payload);
       }
       total += ht.Count();
     }

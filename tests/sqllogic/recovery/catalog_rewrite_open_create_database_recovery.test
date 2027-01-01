@@ -20,7 +20,7 @@ CREATE DATABASE rocd_db;
 
 connection default
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection default
@@ -30,7 +30,7 @@ CREATE TABLE rocd_trigger (x INTEGER);
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

@@ -322,17 +322,13 @@ void Vector::AddHeapReference(const Vector& other) {
   AddAuxiliaryData(std::make_unique<AuxiliaryDataSetHolder>(auxiliary_data));
 }
 
-void Vector::Reserve(idx_t to_reserve_p) {
-  auto reserve_size = VectorBuffer::GetReserveSize(to_reserve_p);
+void Vector::Reserve(idx_t to_reserve) {
   if (!buffer) {
-    Initialize(VectorDataInitialization::UNINITIALIZED, reserve_size);
+    Initialize(VectorDataInitialization::UNINITIALIZED,
+               VectorBuffer::GetReserveSize(to_reserve));
     return;
   }
-  auto capacity = buffer->Capacity();
-  if (reserve_size <= capacity) {
-    return;
-  }
-  buffer->Reserve(reserve_size, VectorAppendMode::ALLOW_RESIZE);
+  buffer->Reserve(to_reserve, VectorAppendMode::ALLOW_RESIZE);
 }
 
 void Vector::Append(const Vector& source, idx_t count,
@@ -366,7 +362,6 @@ Value Vector::GetValue(const Vector& v_p, idx_t index_p) {
   return value;
 }
 
-// LCOV_EXCL_START
 std::string_view VectorTypeToString(VectorType type) {
   return absl::StripSuffix(magic_enum::enum_name(type), "_VECTOR");
 }
@@ -393,8 +388,6 @@ std::string Vector::ToString() const {
                       GetType().ToString(), ": ", count, " = [ ",
                       Buffer().ToString(GetType(), count), "]");
 }
-
-// LCOV_EXCL_STOP
 
 void Vector::Flatten() const {
   StackDepth::Check();

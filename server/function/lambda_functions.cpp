@@ -13,7 +13,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -560,7 +559,7 @@ void LambdaCaptures::LoadRows(idx_t index, const SelectionVector& missing,
     store.Reference(owned);
     capture.owned = true;
   }
-  Vector values(store.GetType(), count);
+  Vector values(store.GetType());
   executor.ExecuteArgument(state, child, &missing, count, values);
   VectorOperations::Copy(values, store, count, 0, capture.stored);
   for (idx_t i = 0; i < count; i++) {
@@ -698,9 +697,7 @@ static void ExecuteLambda(DataChunk& args, ExpressionState& state,
 }
 
 void LambdaFunctions::RequireLambda(const Expression& argument) {
-  if (argument.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(argument.GetReturnType());
   if (argument.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("Invalid lambda expression!"),
@@ -719,10 +716,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(
       bound_function.GetReturnType(),
       downCast<BoundLambdaExpression>(*arguments[1]).SharedLambdaExpr());
   }
-  // prepared statements
-  if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(arguments[0]->GetReturnType());
 
   arguments[0] =
     BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));

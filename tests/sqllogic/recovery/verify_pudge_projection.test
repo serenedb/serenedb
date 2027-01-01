@@ -22,7 +22,7 @@ statement ok
 SET debug_verification_mode = 'verify_vectors';
 
 statement ok
-SET sdb_faults = 'verification_projection';
+SET GLOBAL sdb_faults = 'verification_projection';
 
 statement ok
 SET asof_loop_join_threshold = 0;
@@ -66,7 +66,7 @@ statement ok
 RESET disabled_optimizers;
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET debug_verification_mode;

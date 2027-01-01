@@ -121,11 +121,6 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformPivotStatement(
   return std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(pivot)));
 }
 
-std::vector<Identifier> PEGTransformerFactory::TransformUnpivotHeaderSingle(
-  PEGTransformer& transformer, const Identifier& name) {
-  return {name};
-}
-
 std::unique_ptr<SelectStatement>
 PEGTransformerFactory::TransformUnpivotStatement(
   PEGTransformer& transformer, std::unique_ptr<TableRef> source,

@@ -7,7 +7,7 @@ CREATE DATABASE dbgen_b;
 
 
 statement ok
-SET sdb_faults = 'dbgen_after_load';
+SET GLOBAL sdb_faults = 'dbgen_after_load';
 
 
 connection a
@@ -16,7 +16,7 @@ CALL dbgen(sf = 0.01, catalog = 'dbgen_a');
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-dbgen_after_load:parked';
+SET GLOBAL sdb_faults = '-dbgen_after_load:parked';
 
 
 connection b
@@ -25,7 +25,7 @@ CALL dbgen(sf = 0.01, catalog = 'dbgen_b');
 
 
 statement ok
-SET sdb_faults = 'dbgen_after_load:release';
+SET GLOBAL sdb_faults = 'dbgen_after_load:release';
 
 
 wait

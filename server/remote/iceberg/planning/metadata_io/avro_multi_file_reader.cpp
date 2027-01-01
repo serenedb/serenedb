@@ -110,18 +110,11 @@ static std::optional<int32_t> TryParseSchemaIdFromSchemaJson(
   if (!doc) {
     return std::nullopt;
   }
-  auto root = doc->GetRoot();
-  if (!root.IsValid()) {
+  const auto* schema_id = doc->GetRoot().Get("schema-id");
+  if (!schema_id || !schema_id->IsInteger()) {
     return std::nullopt;
   }
-  auto schema_id_val = root.GetMember("schema-id");
-  if (!schema_id_val.IsInteger()) {
-    return std::nullopt;
-  }
-  return static_cast<int32_t>(schema_id_val.GetType() ==
-                                  JSONValueType::SIGNED_INTEGER
-                                ? schema_id_val.GetSignedInteger()
-                                : schema_id_val.GetUnsignedInteger());
+  return static_cast<int32_t>(schema_id->GetInteger());
 }
 
 static IcebergManifestMetadata ParseManifestMetadata(
@@ -377,7 +370,7 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
 
       absl::MutexLock manifest_guard(
         manifest_scan_info.GetManifestLock(manifest_file_idx));
-      auto& manifest_entries = manifest_file.GetManifestEntries();
+      auto& manifest_entries = manifest_file.GetOrCreateManifestEntries();
       idx_t start_index = manifest_entries.size();
       if (manifest_scan_info.read_state) {
         //! Streaming consumers retain references into this vector after

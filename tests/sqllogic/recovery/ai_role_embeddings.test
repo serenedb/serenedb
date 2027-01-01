@@ -1,0 +1,159 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+CREATE SECRET draft_embedding (TYPE openai, base_url '${url}', model 'chinchopa');
+
+statement ok
+SET sdb_ai_embedding_default_secret = 'draft_embedding';
+
+statement ok
+SET sdb_ai_max_retries = 0;
+
+statement ok
+PREPARE reply AS COPY (
+    SELECT encode(json_object('/v1/embeddings', $1::JSON)::VARCHAR)
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE reply('{"data":[{"index":1,"embedding":[0,1]},{"index":0,"embedding":[1,0]}]}');
+
+query
+SELECT pick, hero, skills[1] AS hook, skills[2] AS steal
+FROM (
+    SELECT pick, hero, ai_embed(hero, 'draft', dimensions := 2) AS skills
+    FROM (VALUES (1, 'Pudge'), (2, 'Rubick'), (3, NULL), (4, 'Pudge')) draft(pick, hero)
+) ranked ORDER BY pick;
+----
+pick	hero	hook	steal
+1	Pudge	1	0
+2	Rubick	0	1
+3	NULL	NULL	NULL
+4	Pudge	1	0
+
+statement ok
+EXECUTE reply('{"data":[{"embedding":[1,0]},{"embedding":[0,0]}]}');
+
+query
+SELECT ai_similarity('Pudge', 'Riki', 'draft') IS NULL AS hidden;
+----
+hidden
+t
+
+statement ok
+EXECUTE reply('[400, {"error":{"message":"Pudge\nmissed"}}]');
+
+statement error
+SELECT ai_embed('Pudge', 'draft');
+----
+db error: ERROR: ai_embed: 'http://127.0.0.1:<slt:ignore>/v1/embeddings' returned HTTP 400: Pudge missed
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('[400, {"error":{"type":"offlane"}}]');
+
+statement error
+SELECT ai_embed('Pudge', 'draft');
+----
+db error: ERROR: ai_embed: 'http://127.0.0.1:<slt:ignore>/v1/embeddings' returned HTTP 400: {"error": {"type": "offlane"}}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{}');
+
+statement error
+SELECT ai_embed('Pudge', 'draft');
+----
+db error: ERROR: ai_embed: response has no 'data' array: {}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"data": []}');
+
+statement error
+SELECT ai_embed('Pudge', 'draft');
+----
+db error: ERROR: ai_embed: response has 0 embeddings, expected 1: {"data": []}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"data": [{"index": 1, "embedding": [1]}]}');
+
+statement error
+SELECT ai_embed('Pudge', 'draft');
+----
+db error: ERROR: ai_embed: response 'data[0].index' 1 is out of range or repeated: {"data": [{"index": 1, "embedding": [1]}]}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"data": [{"embedding": null}]}');
+
+statement error
+SELECT ai_embed('Pudge', 'draft');
+----
+db error: ERROR: ai_embed: response 'data[0].embedding' is not an array: {"data": [{"embedding": null}]}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"data": [{"embedding": []}]}');
+
+statement error
+SELECT ai_embed('Pudge', 'draft');
+----
+db error: ERROR: ai_embed: response 'data[0].embedding' has 0 values, expected at least 1: {"data": [{"embedding": []}]}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"data": [{"embedding": [322]}]}');
+
+statement error
+SELECT ai_embed('Pudge', 'draft', dimensions := 2);
+----
+db error: ERROR: ai_embed: response 'data[0].embedding' has 1 values, expected 2: {"data": [{"embedding": [322]}]}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+EXECUTE reply('{"data": [{"embedding": ["mid"]}]}');
+
+statement error
+SELECT ai_embed('Pudge', 'draft');
+----
+db error: ERROR: ai_embed: embedding contains a non-numeric value: {"data": [{"embedding": ["mid"]}]}
+HINT: SET sdb_ai_throw_on_error = false to return NULL for rows that fail.
+
+
+statement ok
+SET sdb_ai_throw_on_error = false;
+
+query
+SELECT ai_embed('Pudge', 'draft') IS NULL AS bad_role;
+----
+bad_role
+t
+
+statement ok
+RESET sdb_ai_embedding_default_secret;
+
+statement ok
+DROP SECRET draft_embedding;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

@@ -113,13 +113,7 @@ gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressOffs3/memo
 gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressPos0/memory	slow	takes 4 min under tsan; dev runs it
 gtest:iresearch-tests:TokenizerChainFuzz.NestedPipelineEqualsFlatPipeline	slow	takes 3 min under tsan; dev runs it
 gtest:iresearch-tests:TokenizerChainFuzz.PipelineEqualsSequentialApplication	slow	takes 7 min under tsan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.BlockFillMatchesPerValue	slow	takes 8 min under tsan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.EdgeCases	slow	takes 14 min under tsan; dev runs it
 gtest:iresearch-tests:TokenizerFuzz.HugeValues	slow	takes 6 min under tsan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.Mutation	slow	takes 8 min under tsan; dev runs it
-gtest:iresearch-tests:TokenizerInversion.MultiValueDocuments	slow	takes 5 min under tsan; dev runs it
-gtest:iresearch-tests:TokenizerInversion.PostingsMatchEmittedTokens	slow	takes 9 min under tsan; dev runs it
-gtest:iresearch-tests:TokenizerInversion.StoredBlobsReachTheSink	slow	takes 4 min under tsan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.conjunction_walk_is_the_intersection/memory	slow	takes 5 min under tsan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.union_walk_is_the_union_of_its_parts/memory	slow	takes 13 min under tsan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.walks_match_re2_perl0/memory	slow	takes 23 min under tsan; dev runs it

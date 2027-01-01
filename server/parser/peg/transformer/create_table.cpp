@@ -676,11 +676,6 @@ bool PEGTransformerFactory::TransformUpdateFirstKeyActions(
   return true;
 }
 
-bool PEGTransformerFactory::TransformDeleteFirstKeyActions(
-  PEGTransformer&, const bool&, const std::optional<bool>&) {
-  return true;
-}
-
 bool PEGTransformerFactory::TransformUnsupportedKeyAction(PEGTransformer&) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("FOREIGN KEY constraints cannot use CASCADE, SET "

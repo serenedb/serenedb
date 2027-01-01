@@ -33,13 +33,13 @@ statement ok
 VACUUM (FLUSH_TABLE) replays;
 
 statement ok
-SET sdb_faults = 'irs::PostingsStepBudget';
+SET GLOBAL sdb_faults = 'irs::PostingsStepBudget';
 
 statement ok
 VACUUM (COMPACT_TABLE) replays;
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT count(*) AS landed, sum(tick) AS ticks FROM commentary

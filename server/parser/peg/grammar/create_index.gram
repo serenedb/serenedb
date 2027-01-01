@@ -1,4 +1,4 @@
-CreateIndexStmt <- UniqueIndex? 'INDEX' IndexConcurrently? IfNotExists? IndexName? 'ON' BaseTableName IndexType? IndexColumns WithList? TablespaceClause? WhereClause?
+CreateIndexStmt <- UniqueIndex? 'INDEX' IndexConcurrently? IfNotExists? Identifier? 'ON' BaseTableName IndexType? IndexColumns WithList? TablespaceClause? WhereClause?
 
 IndexColumns <- IndexKeyColumns / IncludeClause
 IndexKeyColumns <- Parens(List(IndexElement)) IncludeClause?
@@ -8,10 +8,7 @@ IncludedColumn <- ColId IndexOpclass?
 WithList <- 'WITH' RelOptionOrOids
 RelOptionOrOids <- RelOptionList / Oids
 RelOptionList <- Parens(List(RelOption))
-Oids <- WithOrWithoutOids 'OIDS'
-WithOrWithoutOids <- WithOids / WithoutOids
-WithOids <- 'WITH'
-WithoutOids <- 'WITHOUT'
+Oids <- WithOrWithout 'OIDS'
 IndexElement <- Expression IndexOpclass? DescOrAsc? NullsFirstOrLast?
 IndexOpclass <- DottedIdentifier IndexOpclassOptions?
 IndexOpclassOptions <- Parens(List(IndexOpclassOption)?)
@@ -23,8 +20,7 @@ RelOption <- RelOptionName RelOptionArgumentOpt?
 RelOptionName <- DottedColLabel / StringLiteral
 DottedColLabel <- ColLabel DotColLabel*
 RelOptionArgumentOpt <- '=' DefArg
-DefArg <- DefArgNull / DefArgStringLiteral / NumberLiteral / NoneLiteral / Expression / DefArgKeyword
+DefArg <- DefArgNull / StringConstant / NumberLiteral / NoneLiteral / Expression / DefArgKeyword
 DefArgNull <- NullLiteral
 DefArgKeyword <- ReservedKeyword
-DefArgStringLiteral <- StringLiteral
 NoneLiteral <- 'NONE'

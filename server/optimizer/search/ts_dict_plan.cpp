@@ -2490,7 +2490,7 @@ class TsDictFilterClaim {
     }
     irs::Filter::ptr doc = std::move(_where_and);
     Optimize(doc);
-    _bind_data.search.filter = std::move(doc);
+    _bind_data.SetFilter(std::move(doc));
   }
 
   void RewritePostFilters() {

@@ -14,7 +14,7 @@ statement ok
 ALTER TABLE pudge ALTER COLUMN b SET NOT NULL;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -51,7 +51,7 @@ ALTER TABLE pudge ALTER COLUMN b DROP NOT NULL;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_crash
 statement error connection closed

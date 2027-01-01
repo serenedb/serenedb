@@ -122,7 +122,7 @@ DataChunk& GroupRuns::Reduce(DataChunk& chunk) {
     return chunk;
   }
   if (groups.ColumnCount() == 0) {
-    groups.InitializeEmpty(chunk.GetTypes());
+    groups.InitializeEmpty(chunk);
   }
   groups.Slice(chunk, starts, count);
   return groups;

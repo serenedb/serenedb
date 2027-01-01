@@ -980,8 +980,8 @@ void SelectedGroups::Slice(duckdb::DataChunk& groups,
     return;
   }
   if (_groups.ColumnCount() == 0) {
-    _groups.InitializeEmpty(groups.GetTypes());
-    _payload.InitializeEmpty(payload.GetTypes());
+    _groups.InitializeEmpty(groups);
+    _payload.InitializeEmpty(payload);
   }
   _groups.Slice(groups, sel, count);
   _payload.Slice(payload, sel, count);
@@ -1076,7 +1076,7 @@ void SelectedGroups::TakeRuns(duckdb::DataChunk& groups,
     _first_rows.Initialize(STANDARD_VECTOR_SIZE);
   }
   if (_runs.groups.ColumnCount() == 0) {
-    _runs.groups.InitializeEmpty(groups.GetTypes());
+    _runs.groups.InitializeEmpty(groups);
   }
   size_t rows = 0;
   for (size_t i = 0; i < count; ++i) {
@@ -1795,7 +1795,7 @@ duckdb::DataChunk& ChunkPart::Of(duckdb::DataChunk& chunk, size_t begin,
     return chunk;
   }
   if (_part.ColumnCount() == 0) {
-    _part.InitializeEmpty(chunk.GetTypes());
+    _part.InitializeEmpty(chunk);
   }
   _part.Slice(chunk, begin, end);
   return _part;

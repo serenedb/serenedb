@@ -15,12 +15,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import generate_collation_data as gen  # noqa: E402
-from generator import ICU_CMAKE, from_root  # noqa: E402
-from generated_from import Stamp  # noqa: E402
+from generator import from_root  # noqa: E402
+import generated_from  # noqa: E402
 
 DEFAULT_SERENEDB = from_root("build", "bin", "serenedb")
 TEST_PATH = from_root("tests", "sqllogic", "any", "duck", "collate", "collation_tailorings.test_slow")
-STAMP = Stamp(ICU_CMAKE, __file__, sources=[gen.OUTPUT], outputs=[TEST_PATH])
 
 #! the tailored strings to order per collation, the longest ones first so that the contractions
 #! and the characters the rules are really about are always included
@@ -101,7 +100,7 @@ def main():
     with open(TEST_PATH, "w") as f:
         f.write("\n".join(out))
     sys.stderr.write("wrote %s\n" % TEST_PATH)
-    STAMP.write()
+    generated_from.record(__file__)
     return 0
 
 

@@ -1,0 +1,79 @@
+# description: Keys whose hashes agree in everything the table of a GROUP BY looks at first are still groups of their own
+
+statement ok
+CREATE TABLE keys (k BIGINT);
+
+statement ok
+INSERT INTO keys VALUES
+  (-7275917612914417114), (5318513880020102686), (2963896646822824618), (-2893199742318554979),
+  (-1578293620970775365), (-9145958198554659180), (-1303742241768022158), (-3839867703055946407),
+  (-1005520102976027761), (-184123809863683291), (8912349110007043497), (7098493085201952218),
+  (-2765073314191045894), (-9165740705656083494), (1321443167569653124), (-4840428814503322467),
+  (-2409099068633941191), (8287400948486223158), (-5725514676505543179), (2855087733952517693),
+  (1105139891897011502), (4459717222991193242), (3716018556365502519), (-1475809610761182161),
+  (-3803808775988849890), (-6063356254739254206), (-4109208682964436420), (-2533128661014856572),
+  (-5925370167549350032), (6732107192650379342), (2215579513993772039), (4244209871054915525),
+  (9215996950975113278), (-5357638776067841231), (9140479060059606743), (6855693136900225994),
+  (-4121982669575392088), (-6777879554117093348), (1907852470436180700), (-2467669100121520998);
+
+query
+SELECT count(*), count(DISTINCT (hash(k) >> 48, hash(k) & 1048575)) FROM keys;
+----
+count	count
+40	1
+
+query
+SELECT count(*), sum(c)
+FROM (SELECT k, count(*) AS c FROM (SELECT k FROM keys UNION ALL SELECT k FROM keys) GROUP BY k);
+----
+count	sum
+40	80
+
+query
+SELECT count(*), min(c), max(c), min(s), max(s)
+FROM (SELECT k, count(*) AS c, sum(i) AS s FROM range(100) r(i), keys GROUP BY k);
+----
+count	min	max	min	max
+40	100	100	4950	4950
+
+query
+SELECT count(DISTINCT k) FROM range(100) r(i), keys;
+----
+count
+40
+
+query
+SELECT count(*), count(*) FILTER (WHERE c = 3), sum(k)
+FROM (SELECT k, count(*) AS c FROM (SELECT k FROM keys UNION ALL SELECT i FROM range(100000) r(i)) t, range(3) GROUP BY k);
+----
+count	count	sum
+100040	100040	-8418353420427631548
+
+query
+WITH RECURSIVE walk(k, steps) USING KEY (k) AS (
+  SELECT k, 0 FROM keys
+  UNION ALL
+  SELECT walk.k, walk.steps + 1 FROM walk WHERE walk.steps < 3
+)
+SELECT count(*), min(steps), max(steps) FROM walk;
+----
+count	min	max
+40	3	3
+
+query
+SELECT count(*), min(c), max(c)
+FROM (SELECT k, count(*) AS c FROM (SELECT i AS k, unnest(range(3)) FROM range(20000000) t(i) WHERE hash(i) % 8192 = 0) GROUP BY k);
+----
+count	min	max
+2411	3	3
+
+query
+WITH RECURSIVE rounds(n, k) AS (
+  SELECT 0, k FROM (SELECT i AS k FROM range(100000) t(i) WHERE hash(i) % 4096 = 4095 LIMIT 2)
+  UNION ALL
+  SELECT max(n) + 1, k FROM rounds WHERE n < 100 GROUP BY k
+)
+SELECT count(*), count(DISTINCT k), max(n) FROM rounds;
+----
+count	count	max
+202	2	100

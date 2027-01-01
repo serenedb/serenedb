@@ -392,5 +392,33 @@ TEST(PgWire, ReaderReadsSeveralValuesOrNone) {
   EXPECT_FALSE(cut.Ok());
 }
 
+TEST(PgWire, ReaderTakesFieldsBehindTheirLength) {
+  const std::string message{
+    "\0\0\0\3abc\xff\xff\xff\xff\0\0\0\0\1\2\3\4\0\0\0\1x", 24};
+  WireReader reader{message};
+  std::string_view field;
+  EXPECT_EQ(reader.Field(field), WireField::Value);
+  EXPECT_EQ(field, "abc");
+  EXPECT_EQ(reader.Field(field), WireField::Null);
+  EXPECT_EQ(reader.Field(field), WireField::Value);
+  EXPECT_EQ(field, "");
+  EXPECT_EQ(reader.Field<4>(field), WireField::Value);
+  EXPECT_EQ(field, "x");
+  EXPECT_EQ(reader.Left(), 0u);
+  EXPECT_TRUE(reader.Ok());
+
+  for (const std::string_view malformed : {
+         std::string_view{""},
+         std::string_view{"\0\0\0", 3},
+         std::string_view{"\0\0\0\2x", 5},
+         std::string_view{"\x7f\xff\xff\xffx", 5},
+         std::string_view{"\xff\xff\xff\xfex", 5},
+       }) {
+    WireReader cut{malformed};
+    EXPECT_EQ(cut.Field(field), WireField::Malformed);
+    EXPECT_FALSE(cut.Ok());
+  }
+}
+
 }  // namespace
 }  // namespace irs::pg

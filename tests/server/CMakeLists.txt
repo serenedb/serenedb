@@ -190,6 +190,7 @@ add_library(
     planner/expression_test.cpp
     planner/filter/codec_filter_test.cpp
     planner/filter/optional_filter_test.cpp
+    planner/filter/runtime_filter_test.cpp
     planner/filter/selection_test.cpp
     planner/filter/table_filter_test.cpp
     planner/filter/text_filter_test.cpp

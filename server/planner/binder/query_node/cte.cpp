@@ -295,12 +295,13 @@ void Binder::OrderWrites(std::span<const BoundCTEData> ctes, size_t first_write,
     table.reaching_rows += ReachesRows(*write);
     table.free_keys |= FreesKeys(*write);
   }
-  std::erase_if(writes, [&](LogicalWrite* write) {
-    const auto& table = writers[table_of(*write)];
-    if (table.free_keys && !ReachesRows(*write)) {
+  for (auto* write : writes) {
+    if (writers[table_of(*write)].free_keys && !ReachesRows(*write)) {
       write->row_id_handling = RowIdHandling::KEEP_FIRST_OF_STATEMENT;
     }
-    return table.reaching_rows < 2;
+  }
+  std::erase_if(writes, [&](const LogicalWrite* write) {
+    return writers[table_of(*write)].reaching_rows < 2;
   });
   if (writes.empty()) {
     return;

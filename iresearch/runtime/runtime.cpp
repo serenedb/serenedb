@@ -31,7 +31,6 @@
 
 #include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/runtime/settings.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 
 ABSL_DECLARE_FLAG(std::string, log_storage);
@@ -84,8 +83,7 @@ void OpenLog(duckdb::LogManager& logs) {
   try {
     logs.SetConfig(std::move(config), options);
   } catch (const std::exception& ex) {
-    SDB_FATAL(STARTUP,
-              "cannot set up the log: ", duckdb::ErrorData{ex}.RawMessage());
+    SDB_FATAL(STARTUP, "cannot set up the log: ", ex.what());
   }
   log::SetLogger(&logs.GlobalLogger());
 }

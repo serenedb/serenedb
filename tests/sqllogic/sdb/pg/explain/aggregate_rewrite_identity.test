@@ -1,0 +1,51 @@
+statement ok
+SET explain_output = 'optimized_only';
+
+statement ok
+CREATE TEMP TABLE integers(g INTEGER, i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1, 1), (1, NULL), (2, 3);
+
+query
+EXPLAIN (FORMAT compact) SELECT g, avg(i) FROM integers GROUP BY g;
+----
+QUERY PLAN
+PROJECTION (est=1) Expressions: "CAST(#0 AS INTEGER), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE))"
+  AGGREGATE (est=1) Groups: CAST(g AS TINYINT); Expressions: sum_no_overflow(i), count(i)
+    IRESEARCH_SCAN (est=3) Table: pg_temp.integers
+
+query
+EXPLAIN (FORMAT compact) SELECT g, avg(g) FROM integers GROUP BY g;
+----
+QUERY PLAN
+PROJECTION (est=1) Expressions: "g, \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE))"
+  AGGREGATE (est=1) Groups: g; Expressions: sum_no_overflow(g), count_star()
+    IRESEARCH_SCAN (est=3) Table: pg_temp.integers
+
+query
+SELECT g, avg(i) AS by_value, avg(g) AS by_group FROM integers GROUP BY g ORDER BY g;
+----
+g	by_value	by_group
+1	1	1
+2	3	2
+
+statement ok
+CREATE TEMP TABLE pruning_input AS SELECT i::INTEGER AS i FROM range(100) t(i);
+
+query
+EXPLAIN (FORMAT compact)
+SELECT 1 FROM (SELECT sum(i) FROM pruning_input WHERE random() > 0.5) t;
+----
+QUERY PLAN
+PROJECTION (est=1) Expressions: 1
+  PROJECTION (est=1) Expressions: 42
+    AGGREGATE (est=1) Expressions: count_star()
+      FILTER (est=20) Expressions: (random() > 0.5)
+        IRESEARCH_SCAN (est=100) Table: pg_temp.pruning_input
+
+query
+SELECT 1 AS n FROM (SELECT sum(i) FROM pruning_input WHERE random() > 0.5) t;
+----
+n
+1

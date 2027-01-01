@@ -159,8 +159,8 @@ class Encoder {
   }
 
  private:
-  typename Impl::EncoderPtr _encoder;
-  typename Impl::Exported _table;
+  Impl::EncoderPtr _encoder;
+  Impl::Exported _table;
   size_t _table_size = 0;
   std::vector<size_t> _in_lengths;
   std::vector<const unsigned char*> _in_ptrs;
@@ -302,7 +302,7 @@ class Decoder {
   }
 
  private:
-  typename Impl::Imported _imported{};
+  Impl::Imported _imported{};
 };
 
 }  // namespace irs::codecs::text::fsst

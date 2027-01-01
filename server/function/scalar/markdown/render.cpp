@@ -38,6 +38,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/io/files/path.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_grapheme.hpp"
@@ -58,25 +59,19 @@ std::string ResolveHref(std::string_view base_path, std::string_view href) {
   if (!target.ends_with(".md") && !target.ends_with(".mdx")) {
     return {};
   }
-  const auto page = base_path.substr(0, base_path.find('#'));
-  const auto slash = page.find_last_of('/');
-  const auto dir = slash == std::string_view::npos ? std::string_view{}
-                                                   : page.substr(0, slash);
-  const auto combined = dir.empty() || target.starts_with('/')
-                          ? std::string{target}
-                          : absl::StrCat(dir, "/", target);
-  std::vector<std::string_view> stack;
-  for (const std::string_view part :
-       absl::StrSplit(combined, '/', absl::SkipEmpty())) {
-    if (part == "..") {
-      if (!stack.empty()) {
-        stack.pop_back();
-      }
-    } else if (part != ".") {
-      stack.push_back(part);
+  std::vector<std::string_view> segments;
+  const auto append = [&](std::string_view path) {
+    for (const std::string_view segment : absl::StrSplit(path, '/')) {
+      duckdb::Path::AppendSegment(segments, segment, true);
     }
+  };
+  const auto page = base_path.substr(0, base_path.find('#'));
+  if (const auto slash = page.find_last_of('/');
+      slash != std::string_view::npos && !target.starts_with('/')) {
+    append(page.substr(0, slash));
   }
-  return absl::StrJoin(stack, "/");
+  append(target);
+  return absl::StrJoin(segments, "/");
 }
 
 bool IsExternal(std::string_view href) {
@@ -193,7 +188,7 @@ struct Run {
 size_t Width(std::string_view text) {
   try {
     return irs::utf8_utils::RenderWidth(text);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return text.size();
   }
 }
@@ -373,7 +368,7 @@ std::string HighlightSql(const std::string& code, const Style& s) {
   std::vector<duckdb::SimplifiedToken> tokens;
   try {
     tokens = duckdb::Parser::Tokenize(code);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return code;
   }
   if (tokens.empty()) {

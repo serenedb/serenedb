@@ -23,7 +23,7 @@ class PipeFileSystem : public FileSystem {
   int64_t Read(FileHandle& handle, void* buffer, int64_t nr_bytes) override;
   int64_t Write(FileHandle& handle, void* buffer, int64_t nr_bytes) override;
 
-  int64_t GetFileSize(FileHandle& handle) override;
+  int64_t GetFileSize(FileHandle& handle) override { return 0; }
   timestamp_t GetLastModifiedTime(FileHandle& handle) override;
 
   void Reset(FileHandle& handle) override;
@@ -34,7 +34,7 @@ class PipeFileSystem : public FileSystem {
               optional_ptr<FileOpener> opener) override {
     return true;
   }
-  void FileSync(FileHandle& handle) override;
+  void FileSync(FileHandle& handle) override {}
 
   std::string GetName() const override { return "PipeFileSystem"; }
 };

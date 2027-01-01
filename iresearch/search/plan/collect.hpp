@@ -45,23 +45,22 @@ namespace irs::detail {
 inline LeadNode::ptr LeadOf(const PostingClause& posting,
                             const QueryBuilder* child,
                             const SegmentView& segment) {
-  return child == nullptr ? lead::MakePostingDocs(posting, segment)
-                          : child->PlanLead({});
+  return !child ? lead::MakePostingDocs(posting, segment) : child->PlanLead({});
 }
 
 inline ProbeNode::ptr ProbeOf(const PostingClause& posting,
                               const QueryBuilder* child,
                               const SegmentView& segment,
                               uint64_t interrogations) {
-  return child == nullptr ? probe::MakePostingDocs(posting, segment)
-                          : child->PlanProbe({}, interrogations);
+  return !child ? probe::MakePostingDocs(posting, segment)
+                : child->PlanProbe({}, interrogations);
 }
 
 inline FillNode::ptr FillOf(const PostingClause& posting,
                             const QueryBuilder* child,
                             const SegmentView& segment) {
-  return child == nullptr ? fill::MakePostingDocs(posting, segment)
-                          : child->PlanFill({}, ScoreMergeType::Noop);
+  return !child ? fill::MakePostingDocs(posting, segment)
+                : child->PlanFill({}, ScoreMergeType::Noop);
 }
 
 inline auto ProbeClauseOf(const SegmentView& segment) noexcept {

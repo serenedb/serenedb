@@ -13,8 +13,11 @@
 
 #include <absl/algorithm/container.h>
 
+#include <utility>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
 
 namespace duckdb {
@@ -41,9 +44,6 @@ AggregateObject::AggregateObject(BoundAggregateExpression& aggr)
       aggr.GetAggregateType(), aggr.GetReturnType().InternalType(),
       aggr.GetFilter().get()) {}
 
-AggregateObject::AggregateObject(BoundAggregateExpression* aggr)
-  : AggregateObject(*aggr) {}
-
 AggregateObject::AggregateObject(const BoundWindowExpression& window)
   : AggregateObject(
       *window.AggregateFunction(), window.BindInfo().get(),
@@ -61,6 +61,26 @@ bool AggregateObject::AnyDependsOnOrder(
                .Function()
                .GetOrderDependent() == AggregateOrderDependent::ORDER_DEPENDENT;
     });
+}
+
+std::vector<column_t> AggregateObject::BindPayload(
+  std::span<const std::unique_ptr<Expression>> aggregates) {
+  std::vector<column_t> columns;
+  for (const auto& aggregate : aggregates) {
+    for (const auto& child :
+         downCast<BoundAggregateExpression>(*aggregate).GetChildren()) {
+      columns.push_back(downCast<BoundReferenceExpression>(*child).Index());
+    }
+  }
+  for (const auto& aggregate : aggregates) {
+    const auto& filter =
+      downCast<BoundAggregateExpression>(*aggregate).GetFilter();
+    if (filter) {
+      auto& column = downCast<BoundReferenceExpression>(*filter).IndexMutable();
+      columns.push_back(std::exchange(column, columns.size()));
+    }
+  }
+  return columns;
 }
 
 std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(
@@ -90,8 +110,6 @@ idx_t AggregateFilterData::ApplyFilter(DataChunk& payload) {
   filtered_payload.Slice(payload, true_sel, count);
   return count;
 }
-
-AggregateFilterDataSet::AggregateFilterDataSet() {}
 
 void AggregateFilterDataSet::Initialize(
   ClientContext& context, std::span<const AggregateObject> aggregates,

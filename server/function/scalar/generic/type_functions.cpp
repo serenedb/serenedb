@@ -9,6 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -69,7 +72,7 @@ static std::unique_ptr<FunctionData> BindGetTypeFunction(
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   if (arguments[0]->HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
   return nullptr;
@@ -101,8 +104,9 @@ ScalarFunction GetTypeFun::GetFunction() {
 //----------------------------------------------------------------------------------------------------------------------
 static void MakeTypeFunction(DataChunk& args, ExpressionState& state,
                              Vector& result) {
-  throw InvalidInputException(
-    "make_type function can only be used in constant expressions");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("make_type function can only be used in constant expressions"));
 }
 
 static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(
@@ -113,24 +117,29 @@ static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(
   for (auto& child : input.children) {
     std::string name = child->GetAlias().GetIdentifierName();
     if (child->HasParameter()) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     if (!child->IsFoldable()) {
-      throw BinderException(
-        "make_type function arguments must be constant expressions");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+        ERR_MSG("make_type function arguments must be constant expressions"));
     }
     auto val = ExpressionExecutor::EvaluateScalar(input.context, *child);
     args.emplace_back(name, val);
   }
 
   if (args.empty()) {
-    throw BinderException("make_type function requires at least one argument");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("make_type function requires at least one argument"));
   }
 
   if (args.front().second.type() != LogicalType::VARCHAR ||
       args.front().second.IsNull()) {
-    throw BinderException(
-      "make_type function first argument must be the type name as VARCHAR");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(
+        "make_type function first argument must be the type name as VARCHAR"));
   }
   const auto& type_name = StringValue::Get(args.front().second);
   const auto session_binder =

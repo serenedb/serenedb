@@ -1,0 +1,77 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+query
+SELECT kind, hex(ST_AsMVT({'shape': ST_GeomFromText(wkt)}, 'g', 256, 'shape')) AS tile
+FROM (VALUES
+  ('line', 'LINESTRING Z (3 4 9, 7 1 8, 2 1 7)'),
+  ('lines', 'MULTILINESTRING ((0 0, 3 2), (1 4, 5 5, 6 1))'),
+  ('points', 'MULTIPOINT ((2 3), (6 1), (1 2))'),
+  ('polygon', 'POLYGON ((0 0, 8 0, 8 8, 0 8, 0 0), (1 1, 1 3, 3 3, 3 1, 1 1))'),
+  ('polygons', 'MULTIPOLYGON (((1 1, 3 1, 2 2, 1 1)), ((5 1, 7 1, 6 2, 5 1)))')
+) AS shapes(kind, wkt)
+GROUP BY kind ORDER BY kind
+----
+kind	tile
+line	1A1678020A0167120C180222080906081208050900288002
+lines	1A1C78020A016712121802220E0900000A06040903041208020207288002
+points	1A1578020A0167120B1801220719040608030902288002
+polygon	1A2478020A0167121A180322160900001A100000100F000F09020D1A0004040000030F288002
+polygons	1A2078020A016712161803221209020212040001020F09060112040001020F288002
+
+query
+SELECT hex(ST_AsMVT({'geom': ST_Point(i, i), 'fid': fid, 'name': label,
+                     'f': 1.5::FLOAT, 'd': 1.5::DOUBLE, 'active': active,
+                     'n': 42::BIGINT, 'm': 42::INTEGER},
+                    'tags', 512, 'geom', 'fid' ORDER BY i)) AS tile
+FROM (VALUES (1, 7, 'Pudge missed the hook on Roshan!', true),
+             (2, NULL, NULL, false),
+             (3, 8, 'Pudge missed the hook on Roshan!', true)) t(i, fid, label, active)
+----
+tile
+1AAE0178020A047461677312170807120C000001010202030304040504180122030902021213120A010102020305040405041801220309040412170808120C000001010202030304040504180122030906061A046E616D651A01661A01641A066163746976651A016E1A016D22220A205075646765206D69737365642074686520686F6F6B206F6E20526F7368616E212205150000C03F220919000000000000F83F220238012202202A22023800288004
+
+query
+SELECT hex(ST_AsMVT({'geom': geom, 'id': id}, 'ids', 4096, NULL, 'id' ORDER BY id)) AS tile
+FROM (VALUES (1::BIGINT, NULL::GEOMETRY), (128, ST_Point(1, 2))) t(id, geom)
+----
+tile
+1A1678020A03696473120A08800118012203090204288020
+
+query
+WITH stacked AS (
+    SELECT {'geom': ST_Point(1, 2), 'id': 128} AS feature FROM range(2)
+)
+SELECT hex(ST_AsMVT(feature, 'ids', 4096, 'geom', 'id')) AS both,
+       ST_AsMVT(feature, 'ids', 4096, 'geom', 'id') <> ST_AsMVT(feature, 'ids', 256, 'geom', 'id') AS different_extent,
+       ST_AsMVT(feature, 'ids', 4096, 'geom', 'id') <> ST_AsMVT(feature, 'mid', 4096, 'geom', 'id') AS different_layer
+FROM stacked
+----
+both	different_extent	different_layer
+1A2278020A03696473120A08800118012203090204120A08800118012203090204288020	t	t
+
+query
+WITH hooks AS (
+    SELECT i, {'geom': ST_Point(i % 64, i // 64), 'id': i,
+               'hero': CASE WHEN i % 2 = 0 THEN 'Pudge' ELSE 'Chinchopa' END} AS feature
+    FROM range(513) r(i)
+), recent AS (
+    SELECT i, ST_AsMVT(feature, 'hooks', 256, 'geom', 'id')
+        OVER (ORDER BY i ROWS BETWEEN 31 PRECEDING AND CURRENT ROW) AS tile
+    FROM hooks
+), expected AS (
+    SELECT tick, ST_AsMVT(feature, 'hooks', 256, 'geom', 'id' ORDER BY i) AS tile
+    FROM hooks JOIN (VALUES (0), (31), (32), (255), (256), (512)) t(tick) ON i BETWEEN tick - 31 AND tick
+    GROUP BY tick
+)
+SELECT i, recent.tile = expected.tile AS same_tile
+FROM recent JOIN expected ON i = tick ORDER BY i
+----
+i	same_tile
+0	t
+31	t
+32	t
+255	t
+256	t
+512	t

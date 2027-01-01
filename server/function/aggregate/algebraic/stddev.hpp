@@ -14,6 +14,9 @@
 #include <cmath>
 #include <complex>
 
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "server/function/aggregate/algebraic/pair_moments.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -46,14 +49,6 @@ struct STDDevBaseOperation {
     state.dsquared = new_dsquared;
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
-  }
-
   template<typename INPUT_TYPE, typename STATE_TYPE, bool ALL_VALID,
            bool DIRECT>
   static void ClusteredOpInternal(STATE_TYPE& state, const INPUT_TYPE* vals,
@@ -63,19 +58,23 @@ struct STDDevBaseOperation {
     auto index = [&](idx_t k) {
       return DIRECT ? k : isel.get_index(sel ? sel[k] : k);
     };
-    double sum = 0;
+    while (pos < end && !ALL_VALID && !validity.RowIsValidUnsafe(index(pos))) {
+      pos++;
+    }
+    if (pos == end) {
+      return;
+    }
+    const auto first = static_cast<double>(vals[index(pos)]);
+    double offsets = 0;
     uint64_t count = 0;
     for (idx_t k = pos; k < end; k++) {
       auto idx = index(k);
       if (ALL_VALID || validity.RowIsValidUnsafe(idx)) {
-        sum += static_cast<double>(vals[idx]);
+        offsets += static_cast<double>(vals[idx]) - first;
         count++;
       }
     }
-    if (count == 0) {
-      return;
-    }
-    const double mean = sum / static_cast<double>(count);
+    const double mean = first + offsets / static_cast<double>(count);
     double dsquared = 0;
     for (idx_t k = pos; k < end; k++) {
       auto idx = index(k);
@@ -96,43 +95,25 @@ struct STDDevBaseOperation {
                           AggregateUnaryInput&, const sel_t* sel,
                           const SelectionVector& isel,
                           const ValidityMask& validity, idx_t pos, idx_t end) {
-    const bool direct = !sel && !isel.IsSet();
-    if (validity.CanHaveNull()) {
-      if (direct) {
-        ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, false, true>(
+    irs::ResolveFlags(
+      {validity.CannotHaveNull(), !sel && !isel.IsSet()},
+      [&]<bool ALL_VALID, bool DIRECT> IRS_FORCE_INLINE {
+        ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, ALL_VALID, DIRECT>(
           state, vals, sel, isel, validity, pos, end);
-      } else {
-        ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, false, false>(
-          state, vals, sel, isel, validity, pos, end);
-      }
-    } else if (direct) {
-      ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, true, true>(
-        state, vals, sel, isel, validity, pos, end);
-    } else {
-      ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, true, false>(
-        state, vals, sel, isel, validity, pos, end);
-    }
+      });
+  }
+
+  template<typename STATE>
+  static PairMoments Moments(const STATE& state) {
+    return {
+      .count = state.count, .mean_x = state.mean, .squares_x = state.dsquared};
   }
 
   template<typename STATE>
   static void CombineStates(const STATE& source, STATE& target) {
-    if (target.count == 0) {
-      target = source;
-    } else if (source.count > 0) {
-      const auto count = target.count + source.count;
-      D_ASSERT(count >= target.count);
-      const double target_count = static_cast<double>(target.count);
-      const double source_count = static_cast<double>(source.count);
-      const double total_count = static_cast<double>(count);
-      const auto delta = source.mean - target.mean;
-      const auto mean =
-        std::fma(source_count / total_count, delta, target.mean);
-      target.dsquared =
-        source.dsquared + target.dsquared +
-        delta * delta * source_count * target_count / total_count;
-      target.mean = mean;
-      target.count = count;
-    }
+    auto moments = Moments(target);
+    moments.Merge(Moments(source));
+    target = {moments.count, moments.mean_x, moments.squares_x};
   }
 
   template<typename STATE, typename OP>

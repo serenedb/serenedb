@@ -1,0 +1,54 @@
+statement ok
+CREATE TABLE calls (hero TEXT, called_day DATE, called_slot INT, spawn_day DATE, spawn_slot INT);
+
+statement ok
+INSERT INTO calls VALUES
+    ('Chinchopa', '2024-02-28', 9, '2024-02-28', 9),
+    ('Pudge', '2024-02-29', 10, '2024-02-29', 11),
+    ('Riki', NULL, 11, NULL, 11),
+    ('Techies', '2024-03-01', NULL, '2024-03-01', NULL);
+
+statement ok
+CREATE MACRO same_slot(predicted, actual) AS predicted = actual;
+
+query
+SELECT hero FROM calls
+WHERE same_slot(ROW(called_day, called_slot), ROW(spawn_day, spawn_slot))
+ORDER BY hero;
+----
+hero
+Chinchopa
+Riki
+Techies
+
+query
+SELECT hero FROM calls
+WHERE ROW(called_day, called_slot) = ROW(spawn_day, spawn_slot)
+ORDER BY hero;
+----
+hero
+Chinchopa
+
+query
+SELECT hero FROM calls
+WHERE same_slot(ROW(called_day, called_slot + 1), ROW(spawn_day, spawn_slot))
+ORDER BY hero;
+----
+hero
+Pudge
+Techies
+
+query
+SELECT hero,
+       spawn_day <> TIMESTAMP '2024-02-29 12:00:00' AS misses_noon,
+       spawn_day < TIMESTAMP '2024-02-29 12:00:00' AS before_noon,
+       spawn_day <= TIMESTAMP '2024-02-29 12:00:00' AS by_noon,
+       TIMESTAMP '2024-02-29 12:00:00' < spawn_day AS after_noon,
+       TIMESTAMP '2024-02-29 12:00:00' >= spawn_day AS noon_or_earlier
+FROM calls ORDER BY hero;
+----
+hero	misses_noon	before_noon	by_noon	after_noon	noon_or_earlier
+Chinchopa	t	t	t	f	t
+Pudge	t	t	t	f	t
+Riki	NULL	NULL	NULL	NULL	NULL
+Techies	t	f	f	t	f

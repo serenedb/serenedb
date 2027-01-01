@@ -40,7 +40,7 @@ class LogicalExplain : public LogicalOperator {
   std::unique_ptr<LogicalOperator> CreateSQLResult(ClientContext& context,
                                                    TableIndex table_index);
 
-  idx_t EstimateCardinality(ClientContext& context) override;
+  idx_t EstimateCardinality(ClientContext& context) override { return 3; }
   bool SupportSerialization() const final { return false; }
 
  protected:

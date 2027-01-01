@@ -19,16 +19,6 @@
 
 namespace duckdb {
 
-static bool CombineBases(LogicalTypeResolver& logical_type_resolver,
-                         const LogicalType& left, const LogicalType& right,
-                         LogicalType& result) {
-  return logical_type_resolver.Operation(left.Base(), right.Base(), result);
-}
-
-static bool MatchesBase(const LogicalType& left, const LogicalType& right) {
-  return (left.HasBase() || right.HasBase()) && left != right;
-}
-
 static bool IsUserDefined(const LogicalType& type) {
   return type.IsNamed() &&
          (type.Oid() == 0 || !sdb::catalog::IsBuiltin(type.Oid()));
@@ -91,13 +81,6 @@ static bool CombineNamedTypes(LogicalTypeResolver& logical_type_resolver,
   return true;
 }
 
-static bool MatchesNamed(const LogicalType& left, const LogicalType& right) {
-  return left.IsNamed() || right.IsNamed();
-}
-
-// ===========================================
-// ================== EQUAL ==================
-// ===========================================
 static bool CombineStructTypes(LogicalTypeResolver& logical_type_resolver,
                                const LogicalType& left,
                                const LogicalType& right, LogicalType& result) {
@@ -160,40 +143,8 @@ static bool CombineStructTypes(LogicalTypeResolver& logical_type_resolver,
   return true;
 }
 
-static bool CombineEqualStringLiteral(
-  LogicalTypeResolver& logical_type_resolver, const LogicalType& left,
-  const LogicalType& right, LogicalType& result) {
-  result = LogicalType::VARCHAR;
-  return true;
-}
-static bool CombineEqualIntegerLiteral(
-  LogicalTypeResolver& logical_type_resolver, const LogicalType& left,
-  const LogicalType& right, LogicalType& result) {
-  // for two integer literals we unify the underlying types
-  return logical_type_resolver.Operation(
-    IntegerLiteral::GetType(left), IntegerLiteral::GetType(right), result);
-}
-static bool CombineEqualEnum(LogicalTypeResolver& logical_type_resolver,
-                             const LogicalType& left, const LogicalType& right,
-                             LogicalType& result) {
-  // If both types are different ENUMs we do a string comparison.
-  result = left == right ? left : LogicalType::VARCHAR;
-  return true;
-}
-static bool CombineEqualVarchar(LogicalTypeResolver& logical_type_resolver,
-                                const LogicalType& left,
-                                const LogicalType& right, LogicalType& result) {
-  // varchar: use type that has collation (if any)
-  if (StringType::GetCollation(right).empty()) {
-    result = left;
-  } else {
-    result = right;
-  }
-  return true;
-}
-static bool CombineEqualDecimal(LogicalTypeResolver& logical_type_resolver,
-                                const LogicalType& left,
-                                const LogicalType& right, LogicalType& result) {
+static LogicalType CombineDecimals(const LogicalType& left,
+                                   const LogicalType& right) {
   // unify the width/scale so that the resulting decimal always fits
   // "width - scale" gives us the number of digits on the left side of the
   // decimal point "scale" gives us the number of digits allowed on the right of
@@ -213,22 +164,9 @@ static bool CombineEqualDecimal(LogicalTypeResolver& logical_type_resolver,
     width = DecimalType::MaxWidth();
     scale = NumericCast<uint8_t>(width - extra_width);
   }
-  result = LogicalType::DECIMAL(width, scale);
-  return true;
+  return LogicalType::DECIMAL(width, scale);
 }
-static bool CombineEqualList(LogicalTypeResolver& logical_type_resolver,
-                             const LogicalType& left, const LogicalType& right,
-                             LogicalType& result) {
-  // list: perform max recursively on child type
-  LogicalType new_child;
-  if (!logical_type_resolver.Operation(ListType::GetChildType(left),
-                                       ListType::GetChildType(right),
-                                       new_child)) {
-    return false;
-  }
-  result = LogicalType::LIST(new_child);
-  return true;
-}
+
 static bool CombineEqualArray(LogicalTypeResolver& logical_type_resolver,
                               const LogicalType& left, const LogicalType& right,
                               LogicalType& result) {
@@ -240,19 +178,6 @@ static bool CombineEqualArray(LogicalTypeResolver& logical_type_resolver,
   }
   auto new_size = std::max(ArrayType::GetSize(left), ArrayType::GetSize(right));
   result = LogicalType::ARRAY(new_child, new_size);
-  return true;
-}
-static bool CombineEqualMap(LogicalTypeResolver& logical_type_resolver,
-                            const LogicalType& left, const LogicalType& right,
-                            LogicalType& result) {
-  // map: perform max recursively on child type
-  LogicalType new_child;
-  if (!logical_type_resolver.Operation(ListType::GetChildType(left),
-                                       ListType::GetChildType(right),
-                                       new_child)) {
-    return false;
-  }
-  result = LogicalType::MAP(new_child);
   return true;
 }
 static bool CombineEqualUnion(LogicalTypeResolver& logical_type_resolver,
@@ -292,213 +217,93 @@ static bool CombineEqualUnion(LogicalTypeResolver& logical_type_resolver,
   return true;
 }
 
-static bool EqualMatchesStringLiteral(const LogicalType& left,
-                                      const LogicalType& right) {
-  if (left.id() != right.id()) {
-    // rule only applies to equal types
-    return false;
+static std::optional<bool> CombineEqualTypes(LogicalTypeResolver& resolver,
+                                             const LogicalType& left,
+                                             const LogicalType& right,
+                                             LogicalType& result) {
+  switch (left.id()) {
+    case LogicalTypeId::STRING_LITERAL:
+      result = LogicalType::VARCHAR;
+      return true;
+    case LogicalTypeId::INTEGER_LITERAL:
+      // for two integer literals we unify the underlying types
+      return resolver.Operation(IntegerLiteral::GetType(left),
+                                IntegerLiteral::GetType(right), result);
+    case LogicalTypeId::ENUM:
+      // If both types are different ENUMs we do a string comparison.
+      result = left == right ? left : LogicalType::VARCHAR;
+      return true;
+    case LogicalTypeId::VARCHAR:
+      // varchar: use type that has collation (if any)
+      result = StringType::GetCollation(right).empty() ? left : right;
+      return true;
+    case LogicalTypeId::DECIMAL:
+      result = CombineDecimals(left, right);
+      return true;
+    case LogicalTypeId::LIST:
+    case LogicalTypeId::MAP: {
+      LogicalType child;
+      if (!resolver.Operation(ListType::GetChildType(left),
+                              ListType::GetChildType(right), child)) {
+        return false;
+      }
+      result = left.id() == LogicalTypeId::LIST ? LogicalType::LIST(child)
+                                                : LogicalType::MAP(child);
+      return true;
+    }
+    case LogicalTypeId::ARRAY:
+      return CombineEqualArray(resolver, left, right, result);
+    case LogicalTypeId::UNION:
+      return CombineEqualUnion(resolver, left, right, result);
+    default:
+      return std::nullopt;
   }
-  return left.id() == LogicalTypeId::STRING_LITERAL;
 }
 
-static bool EqualMatchesIntegerLiteral(const LogicalType& left,
-                                       const LogicalType& right) {
-  if (left.id() != right.id()) {
-    // rule only applies to equal types
-    return false;
+std::optional<bool> CombineDefaultTypes(LogicalTypeResolver& resolver,
+                                        const LogicalType& left,
+                                        const LogicalType& right,
+                                        LogicalType& result) {
+  if ((left.HasBase() || right.HasBase()) && left != right) {
+    return resolver.Operation(left.Base(), right.Base(), result);
   }
-  return left.id() == LogicalTypeId::INTEGER_LITERAL;
-}
-
-static bool EqualMatchesEnum(const LogicalType& left,
-                             const LogicalType& right) {
-  if (left.id() != right.id()) {
-    // rule only applies to equal types
-    return false;
+  if (left.IsNamed() || right.IsNamed()) {
+    return CombineNamedTypes(resolver, left, right, result);
   }
-  return left.id() == LogicalTypeId::ENUM;
-}
-
-static bool EqualMatchesVarchar(const LogicalType& left,
-                                const LogicalType& right) {
-  if (left.id() != right.id()) {
-    // rule only applies to equal types
-    return false;
+  if (left.id() == right.id() && !HaveFields(left, right)) {
+    return CombineEqualTypes(resolver, left, right, result);
   }
-  return left.id() == LogicalTypeId::VARCHAR;
-}
-
-static bool EqualMatchesDecimal(const LogicalType& left,
-                                const LogicalType& right) {
-  if (left.id() != right.id()) {
-    // rule only applies to equal types
-    return false;
+  const auto either = [&](LogicalTypeId id) {
+    return left.id() == id || right.id() == id;
+  };
+  if (either(LogicalTypeId::VARIANT)) {
+    result = right.id() == LogicalTypeId::VARIANT ? right : left;
+    return true;
   }
-  return left.id() == LogicalTypeId::DECIMAL;
-}
-
-static bool EqualMatchesList(const LogicalType& left,
-                             const LogicalType& right) {
-  if (left.id() != right.id()) {
-    // rule only applies to equal types
-    return false;
-  }
-  return left.id() == LogicalTypeId::LIST;
-}
-
-static bool EqualMatchesArray(const LogicalType& left,
-                              const LogicalType& right) {
-  if (left.id() != right.id()) {
-    // rule only applies to equal types
-    return false;
-  }
-  return left.id() == LogicalTypeId::ARRAY;
-}
-
-static bool EqualMatchesMap(const LogicalType& left, const LogicalType& right) {
-  if (left.id() != right.id()) {
-    // rule only applies to equal types
-    return false;
-  }
-  return left.id() == LogicalTypeId::MAP;
-}
-
-static bool EqualMatchesStruct(const LogicalType& left,
-                               const LogicalType& right) {
-  if (left.id() != right.id()) {
-    // rule only applies to equal types
-    return false;
-  }
-  return StructType::IsStruct(left.id());
-}
-
-// STRUCT and TUPLE are structurally compatible - combine them positionally
-static bool UnequalMatchesStruct(const LogicalType& left,
-                                 const LogicalType& right) {
-  if (left.id() == right.id()) {
-    // rule only applies to unequal types
-    return false;
-  }
-  return StructType::IsStruct(left.id()) && StructType::IsStruct(right.id());
-}
-
-static bool EqualMatchesUnion(const LogicalType& left,
-                              const LogicalType& right) {
-  if (left.id() != right.id()) {
-    // rule only applies to equal types
-    return false;
-  }
-  return left.id() == LogicalTypeId::UNION;
-}
-
-// ===========================================
-// ================== UNEQUAL ================
-// ===========================================
-
-static bool CombineNullOrUnknown(LogicalTypeResolver&, const LogicalType& left,
-                                 const LogicalType& right,
-                                 LogicalType& result) {
   // NULL/unknown (parameter) types always take the other type
-  if (left.id() == LogicalTypeId::SQLNULL ||
-      right.id() == LogicalTypeId::SQLNULL) {
-    result = LogicalType::NormalizeType(
-      left.id() == LogicalTypeId::SQLNULL ? right : left);
-  } else {
-    result = LogicalType::NormalizeType(
-      left.id() == LogicalTypeId::UNKNOWN ? right : left);
+  for (const auto id : {LogicalTypeId::SQLNULL, LogicalTypeId::UNKNOWN}) {
+    if (either(id)) {
+      result = LogicalType::NormalizeType(left.id() == id ? right : left);
+      return true;
+    }
   }
-  return true;
-}
-
-static bool CombineEnum(LogicalTypeResolver& logical_type_resolver,
-                        const LogicalType& left, const LogicalType& right,
-                        LogicalType& result) {
-  // for enums, match the varchar rules
-  if (left.id() == LogicalTypeId::ENUM) {
-    return logical_type_resolver.Operation(LogicalType::VARCHAR, right, result);
+  if (either(LogicalTypeId::ENUM)) {
+    // for enums, match the varchar rules
+    return left.id() == LogicalTypeId::ENUM
+             ? resolver.Operation(LogicalType::VARCHAR, right, result)
+             : resolver.Operation(left, LogicalType::VARCHAR, result);
   }
-  return logical_type_resolver.Operation(left, LogicalType::VARCHAR, result);
-}
-
-static bool CombineVariant(LogicalTypeResolver&, const LogicalType& left,
-                           const LogicalType& right, LogicalType& result) {
-  result = right.id() == LogicalTypeId::VARIANT ? right : left;
-  return true;
-}
-
-// for everything but enums - string literals also take the other type
-static bool CombineStringLiteral(LogicalTypeResolver&, const LogicalType& left,
-                                 const LogicalType& right,
-                                 LogicalType& result) {
-  result = TypeVisitor::NullsAsText(LogicalType::NormalizeType(
-    left.id() == LogicalTypeId::STRING_LITERAL ? right : left));
-  return true;
-}
-
-static bool UnequalMatchesVariant(const LogicalType& left,
-                                  const LogicalType& right) {
-  if (left.id() == right.id()) {
-    // rule only applies to unequal types
-    return false;
+  // STRUCT and TUPLE are structurally compatible - combine them positionally
+  if (HaveFields(left, right)) {
+    return CombineStructTypes(resolver, left, right, result);
   }
-  return left.id() == LogicalTypeId::VARIANT ||
-         right.id() == LogicalTypeId::VARIANT;
-}
-
-static bool UnequalMatchesNullOrUnknown(const LogicalType& left,
-                                        const LogicalType& right) {
-  if (left.id() == right.id()) {
-    // rule only applies to unequal types
-    return false;
+  // for everything but enums - string literals also take the other type
+  if (either(LogicalTypeId::STRING_LITERAL)) {
+    result = TypeVisitor::NullsAsText(LogicalType::NormalizeType(
+      left.id() == LogicalTypeId::STRING_LITERAL ? right : left));
+    return true;
   }
-  auto null_or_unknown = [](const LogicalType& type) {
-    return type.id() == LogicalTypeId::SQLNULL ||
-           type.id() == LogicalTypeId::UNKNOWN;
-  };
-  return null_or_unknown(left) || null_or_unknown(right);
-}
-
-static bool UnequalMatchesEnum(const LogicalType& left,
-                               const LogicalType& right) {
-  if (left.id() == right.id()) {
-    // rule only applies to unequal types
-    return false;
-  }
-  return left.id() == LogicalTypeId::ENUM || right.id() == LogicalTypeId::ENUM;
-}
-
-static bool UnequalMatchesStringLiteral(const LogicalType& left,
-                                        const LogicalType& right) {
-  if (left.id() == right.id()) {
-    // rule only applies to unequal types
-    return false;
-  }
-  return left.id() == LogicalTypeId::STRING_LITERAL ||
-         right.id() == LogicalTypeId::STRING_LITERAL;
-}
-
-// Rules are matched in order, so the first matching rule wins
-const std::vector<CombineTypesRule>& DefaultCombineTypesRules() {
-  static const std::vector<CombineTypesRule> rules = {
-    {MatchesBase, CombineBases},
-    {MatchesNamed, CombineNamedTypes},
-    {UnequalMatchesVariant, CombineVariant},
-    {UnequalMatchesNullOrUnknown, CombineNullOrUnknown},
-    {UnequalMatchesEnum, CombineEnum},
-    {UnequalMatchesStruct, CombineStructTypes},
-    {UnequalMatchesStringLiteral, CombineStringLiteral},
-    {EqualMatchesStringLiteral, CombineEqualStringLiteral},
-    {EqualMatchesIntegerLiteral, CombineEqualIntegerLiteral},
-    {EqualMatchesEnum, CombineEqualEnum},
-    {EqualMatchesVarchar, CombineEqualVarchar},
-    {EqualMatchesDecimal, CombineEqualDecimal},
-    {EqualMatchesList, CombineEqualList},
-    {EqualMatchesArray, CombineEqualArray},
-    {EqualMatchesMap, CombineEqualMap},
-    {EqualMatchesStruct, CombineStructTypes},
-    {EqualMatchesUnion, CombineEqualUnion},
-  };
-  return rules;
+  return std::nullopt;
 }
 
 }  // namespace duckdb

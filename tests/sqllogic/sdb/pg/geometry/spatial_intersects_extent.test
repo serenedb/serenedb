@@ -33,9 +33,6 @@ operator	same	one
 t	t	t
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-statement ok
 SET threads = 1;
 
 statement ok
@@ -52,16 +49,15 @@ count
 
 # the box around both envelopes covers the rows 100 to 399: the join reads the start of the table and skips the rest
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM probe JOIN (VALUES (ST_MakeEnvelope(100, 0, 199, 1000)), (ST_MakeEnvelope(300, 0, 399, 1000))) b(box) ON ST_Intersects(probe.geom, b.box);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM probe JOIN (VALUES (ST_MakeEnvelope(100, 0, 199, 1000)), (ST_MakeEnvelope(300, 0, 399, 1000))) b(box) ON ST_Intersects(probe.geom, b.box);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
-      EXTENSION (est=300000, rows=200, time=0.000000s) Join Type: INNER; Conditions: st_intersects(geom, box)
-        TABLE_SCAN (est=300000, rows=38912, time=0.000000s) Table: probe; Projections: geom
-          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      SPATIAL_JOIN (est=300000, rows=200) Join Type: INNER; Conditions: st_intersects(geom, box)
+        TABLE_SCAN (est=300000, rows=38912) Table: probe; Projections: geom
+          Index Filter Prepare: Segments: 1 of 1
           Column Filter:
             Column {Field: geom; Check: optional: st_intersects_extent(geom, 'POLYGON ((100 0, 100 1000, 399 1000, 399 0, 100 0))'::GEOMETRY)}
-        COLUMN_DATA_SCAN (est=2, rows=2, time=0.000000s)
+        COLUMN_DATA_SCAN (est=2, rows=2)

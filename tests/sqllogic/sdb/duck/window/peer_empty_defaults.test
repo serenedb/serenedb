@@ -1,0 +1,27 @@
+control substitution on
+
+foreach optimizer true false
+
+statement ok
+SET SESSION enable_optimizer = ${optimizer};
+
+query
+SELECT id, count(*) OVER g AS rows_left, count(v) OVER g AS values_left,
+       sum(v) OVER g AS total, rank() OVER g AS pos,
+       count(v) OVER t AS kept, sum(v) OVER t AS own_value
+FROM (VALUES (1, NULL, 4), (2, NULL, NULL), (3, 1, 10), (4, 1, 11), (5, 2, NULL)) t(id, k, v)
+WINDOW g AS (ORDER BY k NULLS FIRST GROUPS CURRENT ROW EXCLUDE GROUP),
+       t AS (ORDER BY k NULLS FIRST GROUPS CURRENT ROW EXCLUDE TIES)
+ORDER BY id;
+----
+id	rows_left	values_left	total	pos	kept	own_value
+1	0	0	NULL	1	1	4
+2	0	0	NULL	1	0	NULL
+3	0	0	NULL	3	1	10
+4	0	0	NULL	3	1	11
+5	0	0	NULL	5	0	NULL
+
+endloop
+
+statement ok
+RESET SESSION enable_optimizer;

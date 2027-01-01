@@ -13,6 +13,8 @@
 
 #include <vector>
 
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "server/parser/tree_delete.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/operator/visitor.hpp"
@@ -24,9 +26,13 @@ namespace duckdb {
 //! are used within the execution engine
 class ColumnBindingResolver : public LogicalOperatorVisitor {
  public:
-  explicit ColumnBindingResolver(bool verify_only = false);
-  ColumnBindingResolver(std::vector<ColumnBinding> bindings,
-                        std::vector<LogicalType> types);
+  explicit ColumnBindingResolver(bool verify_only = false)
+    : verify_only(verify_only) {}
+  ColumnBindingResolver(std::vector<ColumnBinding> bindings_p,
+                        std::vector<LogicalType> types_p)
+    : bindings(std::move(bindings_p)),
+      types(std::move(types_p)),
+      verify_only(false) {}
 
   void VisitOperator(LogicalOperator& op) override;
 
@@ -48,7 +54,6 @@ class ColumnBindingResolver : public LogicalOperatorVisitor {
 
   std::vector<ColumnBinding> bindings;
   std::vector<LogicalType> types;
-  idx_t external_binding_updates = 0;
   bool verify_only;
   bool binding_positions_valid = false;
   column_binding_map_t<idx_t> binding_positions;

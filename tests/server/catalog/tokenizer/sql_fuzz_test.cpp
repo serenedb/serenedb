@@ -662,11 +662,10 @@ std::optional<std::string> Compare(const Verdict& got, const SqlVerdict& want,
   return std::nullopt;
 }
 
-bool BindClassError(std::string_view error) {
-  return error.starts_with("Binder Error") ||
-         error.starts_with("Parser Error") ||
-         error.starts_with("Catalog Error") ||
-         error.starts_with("Not implemented Error");
+bool BindClassError(const irs::pg::SqlErrorData& error) {
+  const auto category = ERRCODE_TO_CATEGORY(error.errcode);
+  return category == ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION ||
+         category == ERRCODE_FEATURE_NOT_SUPPORTED;
 }
 
 struct Stats {
@@ -786,10 +785,10 @@ std::optional<std::string> CheckBound(const std::string& expression,
     return std::format("bound tokenizer declares term type {}",
                        static_cast<int>(terms));
   }
-  if (auto err = SqlOracle::Shared().Prepare(expression);
-      err && BindClassError(*err)) {
+  if (const auto error = SqlOracle::Shared().Prepare(expression);
+      BindClassError(error)) {
     return std::format("tokenizer bound it but duckdb cannot prepare it: {}",
-                       *err);
+                       irs::pg::FullMessage(error));
   }
   const auto inputs = Inputs(expression, seed, value_count);
   bool saw_error = false;

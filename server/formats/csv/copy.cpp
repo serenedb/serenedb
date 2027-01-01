@@ -23,7 +23,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -53,7 +52,7 @@ irs::pg::SerializationContext TextCopyContext(
   return ctx;
 }
 
-class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
+class PgTextCopyBindData final : public duckdb::CopyRowsBindData {
  public:
   PgTextCopyBindData(std::vector<duckdb::LogicalType> types,
                      duckdb::CopyFormatOptions options,
@@ -62,7 +61,15 @@ class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
     : _sql_types{std::move(types)},
       _options{std::move(options)},
       _names{std::move(names)},
-      _formats{std::move(formats)} {}
+      _formats{std::move(formats)} {
+    encoding = duckdb::CopyOutputEncoding(_options.encoding);
+    compression = _options.compression;
+    compression_level = _options.compression_level;
+    if (!_options.suffix.empty()) {
+      row_separator = _options.new_line;
+    }
+    desired_batch_size = kPgCopyBatchSize;
+  }
 
   std::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
     duckdb::ClientContext& context) const final {
@@ -84,25 +91,7 @@ class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
   }
 
   void WriteTrailer(bool, message::Buffer& out) const final {
-    message::Writer writer{out};
-    writer.Write(_options.suffix);
-    writer.Commit(false);
-  }
-
-  duckdb::FileCompressionType Compression() const final {
-    return _options.compression;
-  }
-
-  std::optional<int64_t> CompressionLevel() const final {
-    return _options.compression_level;
-  }
-
-  std::string_view RowSeparator() const final {
-    return _options.suffix.empty() ? std::string_view{} : _options.new_line;
-  }
-
-  std::optional<duckdb::TextEncoding> Encoding() const final {
-    return duckdb::CopyOutputEncoding(_options.encoding);
+    message::Append(out, _options.suffix);
   }
 
  private:
@@ -168,10 +157,11 @@ void SetCopyFormat(irs::pg::SerializationContext& context,
                    const duckdb::CopyFormatOptions& options, size_t columns) {
   if (options.format == duckdb::CopyFormat::CSV) {
     irs::pg::SetCopyCsv(context, options.delimiter, options.quote,
-                        options.escape, options.null_str, options.new_line,
-                        columns == 1);
+                        options.escape, options.nulls[0], options.new_line,
+                        columns == 1, options.comment);
   } else {
-    irs::pg::SetCopyText(context, options.delimiter, options.null_str);
+    irs::pg::SetCopyText(context, options.delimiter, options.nulls[0],
+                         options.new_line, options.comment);
   }
 }
 

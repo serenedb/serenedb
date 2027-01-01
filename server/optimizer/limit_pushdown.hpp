@@ -17,7 +17,6 @@
 namespace duckdb {
 
 class LogicalOperator;
-class Optimizer;
 
 class LimitPushdown {
  public:

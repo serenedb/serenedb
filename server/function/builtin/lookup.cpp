@@ -25,7 +25,8 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
@@ -125,11 +126,11 @@ std::unique_ptr<BoundAggregateExpression> BindBuiltinAggregate(
   for (const auto& child : children) {
     types.push_back({.name = {}, .type = &child->GetReturnType()});
   }
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen =
     ChooseOverload(context, functions.name, functions, types, error);
   if (!chosen.IsValid()) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   return FunctionBinder{context}.BindAggregateFunction(
     functions.GetFunctionByOffset(chosen.GetIndex()), std::move(children),

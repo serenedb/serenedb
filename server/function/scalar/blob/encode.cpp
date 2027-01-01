@@ -9,12 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/match.h>
-
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
-#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/meta/enum_util.hpp"
 #include "server/function/scalar/blob/functions.hpp"
 
 namespace duckdb {
@@ -26,96 +26,50 @@ void EncodeFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   result.Reinterpret(args.data[0]);
 }
 
-enum class DecodeErrorBehavior : uint8_t {
-  STRICT = 1,   // raise an error
-  REPLACE = 2,  // replace invalid characters with '?'
-  IGNORE = 3,   // ignore invalid characters (remove from string)
-};
-
-DecodeErrorBehavior GetDecodeErrorBehavior(const string_t& specifier_p) {
-  auto size = specifier_p.GetSize();
-  auto data = specifier_p.GetData();
-  if (absl::EqualsIgnoreCase(std::string_view(data, size), "strict")) {
-    return DecodeErrorBehavior::STRICT;
-  } else if (absl::EqualsIgnoreCase(std::string_view(data, size), "replace")) {
-    return DecodeErrorBehavior::REPLACE;
-  } else if (absl::EqualsIgnoreCase(std::string_view(data, size), "ignore")) {
-    return DecodeErrorBehavior::IGNORE;
-  } else {
-    throw ConversionException(
-      "decode error behavior specifier \"%s\" not recognized",
-      specifier_p.AsView());
-  }
+[[noreturn]] IRS_NO_INLINE void ThrowInvalidUtf8() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+    ERR_MSG(
+      "Failure in decode: could not convert blob to UTF8 string, the blob "
+      "contained invalid UTF8 characters. \nUse try(decode(BLOB)) to return "
+      "NULL and continue instead of returning an error. Specify decode(BLOB, "
+      "'replace') to replace invalid characters with '?'. Specify decode(BLOB, "
+      "'ignore') to remove invalid characters when encountered."));
 }
 
-struct UnaryBlobDecodeOperator {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(const INPUT_TYPE& input) {
-    auto input_data = input.GetData();
-    auto input_length = input.GetSize();
-    if (!irs::utf8_utils::IsValid(input_data, input_length)) {
-      throw ConversionException(
-        "Failure in decode: could not convert blob to UTF8 string, the blob "
-        "contained invalid UTF8 characters. \n"
-        "Use try(decode(BLOB)) to return NULL and continue instead of "
-        "returning an error. "
-        "Specify decode(BLOB, 'replace') to replace invalid characters with "
-        "'?'. "
-        "Specify decode(BLOB, 'ignore') to remove invalid characters when "
-        "encountered.");
-    }
-    return input;
+Utf8Validation ParseMode(std::string_view text) {
+  if (const auto mode = TryEnumFromString<Utf8Validation>(text)) {
+    return *mode;
   }
-};
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("decode error behavior specifier \"", text, "\" not recognized"));
+}
 
 void UnaryDecodeFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
-  // decode is also a nop cast, but requires verification if the provided string
-  // is actually
-  UnaryExecutor::Execute<string_t, string_t, UnaryBlobDecodeOperator>(
-    args.data[0], result);
+  UnaryExecutor::Execute<string_t, string_t>(
+    args.data[0], result, [](string_t input) {
+      if (!irs::utf8_utils::IsValid(input.GetData(), input.GetSize())) {
+        ThrowInvalidUtf8();
+      }
+      return input;
+    });
   StringVector::AddHeapReference(result, args.data[0]);
 }
 
 void BinaryDecodeFunction(DataChunk& args, ExpressionState& state,
                           Vector& result) {
-  // decode is also a nop cast, but requires verification if the provided string
-  // is actually
   BinaryExecutor::Execute<string_t, string_t, string_t>(
-    args.data[0], args.data[1], result,
-    [&](const string_t& input, const string_t& error_option) {
-      auto input_data = input.GetData();
-      auto input_length = input.GetSize();
-
-      if (irs::utf8_utils::IsValid(input_data, input_length)) {
+    args.data[0], args.data[1], result, [&](string_t input, string_t mode) {
+      if (irs::utf8_utils::IsValid(input.GetData(), input.GetSize())) {
         return input;
       }
-      const auto error_behavior = GetDecodeErrorBehavior(error_option);
-
-      switch (error_behavior) {
-        case DecodeErrorBehavior::REPLACE:
-          return RepairUtf8(Utf8Validation::REPLACE_UTF8, result, input_data,
-                            input_length);
-
-        case DecodeErrorBehavior::IGNORE:
-          return RepairUtf8(Utf8Validation::IGNORE_UTF8, result, input_data,
-                            input_length);
-
-        case DecodeErrorBehavior::STRICT:
-          throw ConversionException(
-            "Failure in decode: could not convert blob to UTF8 string, the "
-            "blob "
-            "contained invalid UTF8 characters. \n"
-            "Use try(decode(BLOB)) to return NULL and continue instead of "
-            "returning an error. "
-            "Specify decode(BLOB, 'replace') to replace invalid characters "
-            "with '?'. "
-            "Specify decode(BLOB, 'ignore') to remove invalid characters when "
-            "encountered.");
-
-        default:
-          throw InternalException("Unimplemented decode error behavior");
+      const auto repair = ParseMode(mode.AsView());
+      if (repair == Utf8Validation::STRICT_UTF8) {
+        ThrowInvalidUtf8();
       }
+      return RepairUtf8(repair, result, input.GetData(), input.GetSize());
     });
   StringVector::AddHeapReference(result, args.data[0]);
 }

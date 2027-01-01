@@ -76,10 +76,10 @@ class AsyncFileWriter : public WriteStream,
   void WriteData(std::unique_ptr<AsyncWriteBuffer> buffer);
 
   //! Delay async task scheduling while the returned guard is alive.
-  BatchGuard StartBatch();
+  BatchGuard StartBatch() { return BatchGuard(*this); }
   //! Wait until all registered writes have reached the file handle, and rethrow
   //! any async write error.
-  void WaitAll();
+  void WaitAll() { WaitAllInternal(BatchDrainMode::PRESERVE_BATCH); }
   //! Help drain async writes when pending bytes exceed the current memory
   //! budget. No-op while a batch is open.
   void ApplyBackpressure();
@@ -126,7 +126,9 @@ class AsyncFileWriter : public WriteStream,
   //! Add a buffer with its assigned file offset to the configured sync/async
   //! write path.
   void RegisterWriteInternal(std::unique_ptr<AsyncWriteBuffer> buffer,
-                             idx_t offset, ScheduleMode schedule_mode);
+                             idx_t offset, ScheduleMode schedule_mode) {
+    write_queue->RegisterWrite(std::move(buffer), offset, schedule_mode);
+  }
   //! Write caller-owned bytes through the local staging buffer when async
   //! draining is disabled.
   void WriteDataSynchronously(data_ptr_t buffer, idx_t write_size);
@@ -139,17 +141,19 @@ class AsyncFileWriter : public WriteStream,
   void SealCopiedBuffer(ScheduleMode schedule_mode = ScheduleMode::ALLOW);
   //! Enter a registration batch, delaying async draining until the batch is
   //! left.
-  void BeginBatch();
+  void BeginBatch() { write_queue->BeginBatch(); }
   //! Leave a registration batch without scheduling, blocking, or throwing.
-  void LeaveBatch() noexcept;
+  void LeaveBatch() noexcept { write_queue->LeaveBatch(); }
   //! Rethrow the first terminal stream error.
   void RethrowError() const;
 
   //! Return the file handle's write ordering contract.
-  FileWriteMode GetWriteMode() override;
+  FileWriteMode GetWriteMode() override { return handle->GetWriteMode(); }
   //! Return whether this writer targets a local file-like handle.
   bool IsLocalFile() override;
-  bool WritesMayBlock() override;
+  bool WritesMayBlock() override {
+    return !(local_in_place && IsLocalFile()) && handle->WritesMayBlock();
+  }
   //! Write bytes to the underlying file handle at the assigned logical stream
   //! offset.
   void Write(data_ptr_t buffer, idx_t size, idx_t offset) override;

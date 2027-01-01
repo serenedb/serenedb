@@ -33,8 +33,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/icu/data.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 namespace {
 
 constexpr size_t MAX_LANGUAGE_LENGTH = 11;
@@ -79,7 +78,7 @@ bool IsBcp47Extension(std::string_view id) {
 }
 
 bool LooksLikeBcp47(std::string_view id) {
-  if (id.find('@') != std::string_view::npos) {
+  if (id.contains('@')) {
     return false;
   }
   size_t shortest = id.size();
@@ -522,8 +521,6 @@ std::string Locale::GetKeyword(std::string_view key) const {
   return std::string();
 }
 
-CaseLocale Locale::GetCaseLocale() const { return CaseLocaleOf(GetBaseName()); }
-
 CaseLocale Locale::CaseLocaleOf(std::string_view id) {
   auto at = [&](size_t i) {
     auto c = i < id.size() ? id[i] : '\0';
@@ -619,5 +616,4 @@ bool Locale::Truncate(std::string& base_name) {
   return true;
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

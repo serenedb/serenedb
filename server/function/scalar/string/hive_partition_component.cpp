@@ -9,13 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 
-#include <cstring>
 #include <optional>
+#include <string_view>
 
-#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -27,6 +26,9 @@ namespace {
 
 void HivePartitionComponentFunction(DataChunk& args, ExpressionState& state,
                                     Vector& result) {
+  using irs::url::kUnreserved;
+  constexpr std::string_view kNullName =
+    HivePartitioning::DEFAULT_PARTITION_NAME;
   const auto count = args.size();
   auto& input = args.data[1];
   std::optional<Vector> cast;
@@ -34,43 +36,32 @@ void HivePartitionComponentFunction(DataChunk& args, ExpressionState& state,
     cast.emplace(LogicalType::VARCHAR, count);
     VectorOperations::DefaultCast(input, *cast, count);
   }
-  auto names = args.data[0].Values<string_t>();
-  auto values = (cast ? *cast : input).Values<string_t>();
+  const auto names = args.data[0].Values<string_t>();
+  const auto values = (cast ? *cast : input).Values<string_t>();
   auto writer = FlatVector::Writer<string_t>(result, count);
-  constexpr std::string_view null_name =
-    HivePartitioning::DEFAULT_PARTITION_NAME;
   for (idx_t row = 0; row < count; row++) {
-    auto name = names[row];
+    const auto name = names[row];
     if (!name.IsValid()) {
       writer.WriteNull();
       continue;
     }
     const auto key = name.GetValue().AsView();
-    const auto key_size = StringUtil::URLEncodeSize(key.data(), key.size());
     const auto value = values[row];
-    const auto text = value.IsValid() ? value.GetValue().AsView() : null_name;
-    const bool escape_first =
+    auto text = value.IsValid() ? value.GetValue().AsView() : kNullName;
+    const bool reserved =
       value.IsValid() && (HivePartitioning::IsNull(text) ||
-                          absl::EqualsIgnoreCase(text, null_name));
-    const auto value_size =
-      !value.IsValid() ? null_name.size()
-      : escape_first   ? text.size() + 2
-                       : StringUtil::URLEncodeSize(text.data(), text.size());
-    auto& component = writer.WriteEmptyString(key_size + 1 + value_size);
-    auto* out = component.GetDataWriteable();
-    StringUtil::URLEncodeBuffer(key.data(), key.size(), out);
-    out[key_size] = '=';
-    out += key_size + 1;
-    if (!value.IsValid()) {
-      std::memcpy(out, null_name.data(), null_name.size());
-    } else if (escape_first) {
-      *out = '%';
-      const auto first = static_cast<unsigned char>(text.front());
-      absl::BytesToHexStringInternal<true>(&first, out + 1, 1);
-      std::memcpy(out + 3, text.data() + 1, text.size() - 1);
-    } else {
-      StringUtil::URLEncodeBuffer(text.data(), text.size(), out);
+                          absl::EqualsIgnoreCase(text, kNullName));
+    auto& component = writer.WriteEmptyString(
+      irs::url::EncodedSize(key, kUnreserved) + 1 +
+      irs::url::EncodedSize(text, kUnreserved) + (reserved ? 2 : 0));
+    auto* out =
+      irs::url::Encode(key, kUnreserved, component.GetDataWriteable());
+    *out++ = '=';
+    if (reserved) {
+      out = irs::url::Encode(text.substr(0, 1), {}, out);
+      text.remove_prefix(1);
     }
+    irs::url::Encode(text, kUnreserved, out);
     component.Finalize();
   }
 }

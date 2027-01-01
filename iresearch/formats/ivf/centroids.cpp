@@ -38,6 +38,7 @@
 #include "iresearch/formats/segment_file.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/blas.hpp"
 #include "iresearch/utils/math/shuffle.hpp"
@@ -53,21 +54,7 @@ constexpr size_t kTileWork = size_t{1} << 16;
 void SquaredNorms(std::span<const float> rows, size_t d,
                   std::vector<float>& out) {
   out.resize(rows.size() / d);
-  for (size_t i = 0; i < out.size(); ++i) {
-    const float* row = rows.data() + i * d;
-    out[i] = duckdb::InnerProductOp::Operation(row, row, d);
-  }
-}
-
-void Dots(const float* queries, size_t nq, const float* centroids, size_t nc,
-          size_t d, float* out) {
-  const auto m = static_cast<int>(nc);
-  const auto n = static_cast<int>(nq);
-  const auto k = static_cast<int>(d);
-  const float one = 1.f;
-  const float zero = 0.f;
-  sgemm_("T", "N", &m, &n, &k, &one, centroids, &k, queries, &k, &zero, out,
-         &m);
+  NormsL2Sqr(rows.data(), out.size(), d, out.data());
 }
 
 template<VectorMetric Metric>
@@ -577,7 +564,7 @@ void CentroidsTree::SearchBatch(std::span<const float> queries,
   if (_meta.metric != VectorMetric::L1 && count >= kTileQueries) {
     SquaredNorms(queries, d, query_norms);
   }
-  Resolve(_meta.metric, [&]<VectorMetric Metric>() {
+  Resolve(_meta.metric, [&]<VectorMetric Metric> {
     for (size_t level = root.level;; --level) {
       for (size_t n = 0; n < nodes.size(); ++n) {
         const auto& node = nodes[n];
@@ -604,8 +591,8 @@ void CentroidsTree::SearchBatch(std::span<const float> queries,
               norms = centroid_norms.data();
             }
             dots.resize(own.size() * node.size);
-            Dots(tile_queries, own.size(), node.centroids.data(), node.size, d,
-                 dots.data());
+            Gemm("T", "N", node.size, own.size(), d, 1.f, node.centroids.data(),
+                 d, tile_queries, d, 0.f, dots.data(), node.size);
           }
         }
         for (size_t j = 0; j < own.size(); ++j) {

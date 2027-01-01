@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/hnsw/graph.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {

@@ -15,7 +15,6 @@
 
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "server/execution/collection/partitioned_column_data.hpp"
 #include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
@@ -50,7 +49,9 @@ class HivePartitioning {
   static Value GetValue(ClientContext& context, std::string_view key,
                         std::string_view value, const LogicalType& type);
   //! Unescape a hive partition key or value encoded using URL encoding
-  static std::string Unescape(std::string_view input);
+  static std::string Unescape(std::string_view input) {
+    return StringUtil::URLDecode(input);
+  }
   //! Whether the value is a null marker when detecting Hive partition types
   static bool IsNull(std::string_view input);
 };

@@ -66,7 +66,7 @@ static std::unique_ptr<FunctionData> StructPackBind(
   auto& bound_function = input.GetBoundFunction();
   auto& args = input.GetArguments();
 
-  if (IS_STRUCT_PACK) {
+  if constexpr (IS_STRUCT_PACK) {
     child_list_t<LogicalType> fields;
     for (idx_t i = 0; i < args.size(); i++) {
       fields.emplace_back(input.GetArgumentName(i), args[i]->GetReturnType());
@@ -74,8 +74,8 @@ static std::unique_ptr<FunctionData> StructPackBind(
     bound_function.SetReturnType(LogicalType::STRUCT(std::move(fields)));
   } else {
     std::vector<LogicalType> fields;
-    for (idx_t i = 0; i < args.size(); i++) {
-      fields.push_back(args[i]->GetReturnType());
+    for (const auto& arg : args) {
+      fields.push_back(arg->GetReturnType());
     }
     bound_function.SetReturnType(LogicalType::TUPLE(std::move(fields)));
   }
@@ -117,7 +117,7 @@ static ScalarFunction GetStructPackFunction() {
     IS_STRUCT_PACK ? LogicalTypeId::STRUCT : LogicalTypeId::TUPLE,
     StructPackFunction, StructPackBind<IS_STRUCT_PACK>, StructPackStats);
 
-  if (IS_STRUCT_PACK) {
+  if constexpr (IS_STRUCT_PACK) {
     // struct_pack derives its field names from argument aliases, so the binder
     // must capture argument expression aliases as named-argument names. This
     // also preserves the legacy behavior of allowing positional arguments after

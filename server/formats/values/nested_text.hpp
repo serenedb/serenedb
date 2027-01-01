@@ -24,27 +24,33 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "server/formats/rows/writer.hpp"
 
 namespace duckdb {
 
 class TextEscaping {
  public:
-  TextEscaping();
+  TextEscaping() : TextEscaping("\"", 1, '\0', false) {}
   TextEscaping(std::string quote, uint32_t backslashes, char delimiter,
-               bool controls);
+               bool controls, char comment = '\0');
 
   TextEscaping InArray() const;
-  TextEscaping InRecord() const;
+  TextEscaping InRecord() const {
+    return TextEscaping(quote + quote, backslashes * 2, delimiter, controls,
+                        comment);
+  }
 
   const std::string& Quote() const { return quote; }
   char Delimiter() const { return delimiter; }
   bool Identity() const { return identity; }
 
-  idx_t Size(std::string_view raw) const;
+  idx_t Size(std::string_view raw) const {
+    return identity ? raw.size() : EscapedLength(raw);
+  }
   char* Write(char* out, std::string_view raw) const;
   idx_t EscapedLength(std::string_view raw) const;
   char* EscapeTo(char* out, std::string_view raw) const;
@@ -54,6 +60,7 @@ class TextEscaping {
   std::string quote;
   uint32_t backslashes;
   char delimiter;
+  char comment;
   bool controls;
   bool identity;
   ByteSet specials;

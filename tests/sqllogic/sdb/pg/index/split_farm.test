@@ -1,0 +1,39 @@
+control substitution on
+
+statement count 4
+COPY (
+    SELECT * FROM (VALUES
+        (1, 'Pudge', 'mid', 1), (2, 'Chen', 'mid', 322),
+        (3, 'Riki', 'mid', 3), (4, 'Rubick', 'mid', 12)
+    ) t(tick, hero, lane, gold)
+) TO '${__TEST_DIR__}/gold1.avro' (FORMAT avro);
+
+statement count 3
+COPY (
+    SELECT * FROM (VALUES
+        (5, 'mid', 'Chinchopa', 4.5::DOUBLE), (6, 'mid', 'Lion', 11.5), (7, 'safe', 'Wisp', 42.0)
+    ) t(tick, lane, hero, gold)
+) TO '${__TEST_DIR__}/gold2.avro' (FORMAT avro);
+
+statement ok
+CREATE VIEW farm AS SELECT * FROM read_avro('${__TEST_DIR__}/gold*.avro', union_by_name = true);
+
+statement ok
+CREATE INDEX farm_idx ON farm USING inverted(tick, lane);
+
+query
+SELECT tick, hero, gold FROM farm_idx WHERE lane = 'mid' AND gold > 4.25 ORDER BY tick;
+----
+tick	hero	gold
+2	Chen	322
+4	Rubick	12
+5	Chinchopa	4.5
+6	Lion	11.5
+
+query
+SELECT tick, hero, gold FROM farm_idx WHERE lane = 'mid' AND gold IN (3, 11.5, 322) ORDER BY tick;
+----
+tick	hero	gold
+2	Chen	322
+3	Riki	3
+6	Lion	11.5

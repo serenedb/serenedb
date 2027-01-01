@@ -25,10 +25,12 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <ranges>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/random.hpp"
 #include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/math/shuffle.hpp"
 
@@ -192,10 +194,10 @@ class TurboQuantRotation {
                   std::vector<float>& scratch) const {
     if (!_rounds[0].perm.empty()) {
       scratch.resize(_rd);
-      for (auto round = _rounds.rbegin(); round != _rounds.rend(); ++round) {
+      for (const auto& round : std::views::reverse(_rounds)) {
         WhtChunks(v);
         for (uint32_t k = 0; k < _rd; ++k) {
-          scratch[round->perm[k]] = v[k] * round->signs[k];
+          scratch[round.perm[k]] = v[k] * round.signs[k];
         }
         std::copy_n(scratch.data(), _rd, v);
       }
@@ -497,10 +499,10 @@ int32_t TurboQuantDot8(const uint8_t* code, const TurboQuantInt8Seg& seg,
 }
 
 #if defined(__x86_64__)
-template<uint32_t Bits>
-IRS_TARGET_AVX512_VNNI int32_t TurboQuantDot8Vnni(const uint8_t* code,
-                                                  const TurboQuantInt8Seg& seg,
-                                                  const int8_t* q) noexcept {
+template<uint32_t Bits, size_t Rows>
+IRS_TARGET_AVX512_VNNI IRS_FORCE_INLINE void TurboQuantDot8VnniRows(
+  const uint8_t* const* codes, const TurboQuantInt8Seg& seg, const int8_t* q,
+  int32_t* out) noexcept {
   constexpr uint32_t kPlanes = 8 / Bits;
   constexpr auto kMask = static_cast<uint8_t>((1U << Bits) - 1);
   const uint32_t bytes = seg.bytes;
@@ -508,52 +510,22 @@ IRS_TARGET_AVX512_VNNI int32_t TurboQuantDot8Vnni(const uint8_t* code,
     _mm_load_si128(reinterpret_cast<const __m128i*>(seg.c8.data())));
   const __m512i mask = _mm512_set1_epi8(static_cast<char>(kMask));
   const __m512i zero = _mm512_setzero_si512();
-  __m512i acc = zero;
-  uint32_t p = 0;
-  for (; p < bytes; p += 64) {
-    const __mmask64 live =
-      bytes - p >= 64 ? ~__mmask64{0} : (__mmask64{1} << (bytes - p)) - 1;
-    const __m512i v = _mm512_maskz_loadu_epi8(live, code + p);
-    for (uint32_t t = 0; t < kPlanes; ++t) {
-      const __m512i idx = _mm512_and_si512(
-        _mm512_srli_epi16(v, static_cast<unsigned>(t * Bits)), mask);
-      const __m512i c = _mm512_shuffle_epi8(tc, idx);
-      const __m512i qv =
-        _mm512_maskz_loadu_epi8(live, q + size_t{t} * bytes + p);
-      acc = _mm512_dpbusd_epi32(
-        acc, _mm512_abs_epi8(c),
-        _mm512_mask_sub_epi8(qv, _mm512_movepi8_mask(c), zero, qv));
-    }
+  __m512i acc[Rows];
+  for (size_t k = 0; k < Rows; ++k) {
+    acc[k] = zero;
   }
-  return _mm512_reduce_add_epi32(acc);
-}
-
-template<uint32_t Bits>
-IRS_TARGET_AVX512_VNNI void TurboQuantDot8Vnni4(const uint8_t* const* codes,
-                                                const TurboQuantInt8Seg& seg,
-                                                const int8_t* q,
-                                                int32_t* out) noexcept {
-  constexpr uint32_t kPlanes = 8 / Bits;
-  constexpr auto kMask = static_cast<uint8_t>((1U << Bits) - 1);
-  constexpr size_t kRows = 4;
-  const uint32_t bytes = seg.bytes;
-  const __m512i tc = _mm512_broadcast_i32x4(
-    _mm_load_si128(reinterpret_cast<const __m128i*>(seg.c8.data())));
-  const __m512i mask = _mm512_set1_epi8(static_cast<char>(kMask));
-  const __m512i zero = _mm512_setzero_si512();
-  __m512i acc[kRows] = {zero, zero, zero, zero};
   uint32_t p = 0;
   for (; p < bytes; p += 64) {
     const __mmask64 live =
       bytes - p >= 64 ? ~__mmask64{0} : (__mmask64{1} << (bytes - p)) - 1;
-    __m512i v[kRows];
-    for (size_t k = 0; k < kRows; ++k) {
+    __m512i v[Rows];
+    for (size_t k = 0; k < Rows; ++k) {
       v[k] = _mm512_maskz_loadu_epi8(live, codes[k] + p);
     }
     for (uint32_t t = 0; t < kPlanes; ++t) {
       const __m512i qv =
         _mm512_maskz_loadu_epi8(live, q + size_t{t} * bytes + p);
-      for (size_t k = 0; k < kRows; ++k) {
+      for (size_t k = 0; k < Rows; ++k) {
         const __m512i idx = _mm512_and_si512(
           _mm512_srli_epi16(v[k], static_cast<unsigned>(t * Bits)), mask);
         const __m512i c = _mm512_shuffle_epi8(tc, idx);
@@ -563,9 +535,26 @@ IRS_TARGET_AVX512_VNNI void TurboQuantDot8Vnni4(const uint8_t* const* codes,
       }
     }
   }
-  for (size_t k = 0; k < kRows; ++k) {
+  for (size_t k = 0; k < Rows; ++k) {
     out[k] = _mm512_reduce_add_epi32(acc[k]);
   }
+}
+
+template<uint32_t Bits>
+IRS_TARGET_AVX512_VNNI int32_t TurboQuantDot8Vnni(const uint8_t* code,
+                                                  const TurboQuantInt8Seg& seg,
+                                                  const int8_t* q) noexcept {
+  int32_t dot;
+  TurboQuantDot8VnniRows<Bits, 1>(&code, seg, q, &dot);
+  return dot;
+}
+
+template<uint32_t Bits>
+IRS_TARGET_AVX512_VNNI void TurboQuantDot8Vnni4(const uint8_t* const* codes,
+                                                const TurboQuantInt8Seg& seg,
+                                                const int8_t* q,
+                                                int32_t* out) noexcept {
+  TurboQuantDot8VnniRows<Bits, 4>(codes, seg, q, out);
 }
 #endif
 
@@ -818,11 +807,11 @@ class TurboQuantizerWriter final : public QuantizerWriter {
     if (_lay.full) {
       std::memcpy(dst + _lay.RowCode2Offset(), _code2.data(), _lay.code2_bytes);
     }
-    std::memcpy(dst + _lay.RowNormOffset(), &_norms[0], sizeof(float));
+    std::memcpy(dst + _lay.RowNormOffset(), _norms.data(), sizeof(float));
     if (_lay.full) {
-      std::memcpy(dst + _lay.RowGammaOffset(), &_gammas[0], sizeof(float));
+      std::memcpy(dst + _lay.RowGammaOffset(), _gammas.data(), sizeof(float));
     }
-    std::memcpy(dst + _lay.RowBiasOffset(), &_bias[0], sizeof(float));
+    std::memcpy(dst + _lay.RowBiasOffset(), _bias.data(), sizeof(float));
   }
 
   void WriteRecord(duckdb::WriteStream& out, const float* vec) {

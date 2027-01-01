@@ -30,9 +30,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
@@ -54,10 +55,6 @@ class Serializer;
 
 struct ScalarFunctionInfo : Castable {
   virtual ~ScalarFunctionInfo() = default;
-};
-
-struct BindLambdaContext : Castable {
-  virtual ~BindLambdaContext() = default;
 };
 
 struct FunctionStatisticsPruneInput {
@@ -122,7 +119,7 @@ using function_statistics_t = std::unique_ptr<BaseStatistics> (*)(
   ClientContext& context, FunctionStatisticsInput& input);
 using bind_lambda_function_t = LogicalType (*)(
   ClientContext& context, std::span<const LogicalType> child_types,
-  idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context);
+  idx_t parameter_idx);
 using function_serialize_t =
   void (*)(Serializer& serializer, const optional_ptr<FunctionData> bind_data,
            const BoundScalarFunction& function);
@@ -179,7 +176,9 @@ class BucketRewrite {
 
   virtual int64_t GranularityMicros() const { return 0; }
   virtual std::unique_ptr<Expression> UnbucketCore(
-    std::unique_ptr<Expression> bucket) const;
+    std::unique_ptr<Expression> bucket) const {
+    return Unbucket(std::move(bucket));
+  }
   virtual BucketGrid Grid() const { return {}; }
   virtual bool Contains(const BucketGrid& finer) const { return false; }
   virtual std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext& context,
@@ -216,8 +215,10 @@ struct ScalarFunctionCallbacks {
   execution_rewrite_t execution_rewrite = nullptr;
 };
 
+#ifdef SDB_DEV
 [[noreturn]] IRS_NO_INLINE void ThrowNonFallibleFunctionError(
-  const Identifier& name, const std::exception& ex);
+  const Identifier& name, const irs::DataException& error);
+#endif
 
 class BaseScalarFunction : public WithProperties<FunctionProperties>,
                            public WithFunctionInfo<ScalarFunctionInfo> {
@@ -390,14 +391,16 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
   BaseScalarFunction() = default;
 
   auto Guarded(this const auto& self, auto&& run) {
-    if (self.properties.errors != FunctionErrors::CANNOT_ERROR) {
-      return run();
+#ifdef SDB_DEV
+    if (self.properties.errors == FunctionErrors::CANNOT_ERROR) {
+      try {
+        return run();
+      } catch (const irs::DataException& error) {
+        ThrowNonFallibleFunctionError(self.GetName(), error);
+      }
     }
-    try {
-      return run();
-    } catch (const std::exception& ex) {
-      ThrowNonFallibleFunctionError(self.GetName(), ex);
-    }
+#endif
+    return run();
   }
 
   ScalarFunctionCallbacks callbacks;
@@ -426,7 +429,18 @@ class ScalarFunction : public BaseScalarFunction, public SimpleFunction {
                  FunctionStability stability = FunctionStability::CONSISTENT,
                  FunctionNullHandling null_handling =
                    FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                 bind_lambda_function_t bind_lambda = nullptr);
+                 bind_lambda_function_t bind_lambda = nullptr)
+    : ScalarFunction{Identifier{},
+                     std::move(arguments),
+                     std::move(return_type),
+                     std::move(function),
+                     bind,
+                     statistics,
+                     init_local_state,
+                     std::move(varargs),
+                     stability,
+                     null_handling,
+                     bind_lambda} {}
   ScalarFunction(Identifier name,
                  std::initializer_list<FunctionParameter> parameters,
                  LogicalType return_type, scalar_function_t function,
@@ -447,7 +461,18 @@ class ScalarFunction : public BaseScalarFunction, public SimpleFunction {
                  FunctionStability stability = FunctionStability::CONSISTENT,
                  FunctionNullHandling null_handling =
                    FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                 bind_lambda_function_t bind_lambda = nullptr);
+                 bind_lambda_function_t bind_lambda = nullptr)
+    : ScalarFunction{Identifier{},
+                     parameters,
+                     std::move(return_type),
+                     std::move(function),
+                     bind,
+                     statistics,
+                     init_local_state,
+                     std::move(varargs),
+                     stability,
+                     null_handling,
+                     bind_lambda} {}
 
   std::unique_ptr<BoundFunctionExpression> Bind(
     ClientContext& context, std::vector<std::unique_ptr<Expression>> arguments,
@@ -490,16 +515,16 @@ class ScalarFunction : public BaseScalarFunction, public SimpleFunction {
 
   template<typename Op>
   static scalar_function_t GetScalarUnaryFunction(const LogicalType& type) {
-    return irs::Resolve<irs::codecs::NumericAxis>(
-      type.InternalType(),
-      []<typename T> { return scalar_function_t{UnaryFunction<T, T, Op>}; });
+    return irs::Resolve<NumericTypes>(type.InternalType(), []<typename T> {
+      return scalar_function_t{UnaryFunction<T, T, Op>};
+    });
   }
   template<typename R, typename Op>
   static scalar_function_t GetScalarUnaryFunctionFixedReturn(
     const LogicalType& type) {
-    return irs::Resolve<irs::codecs::NumericAxis>(
-      type.InternalType(),
-      []<typename T> { return scalar_function_t{UnaryFunction<T, R, Op>}; });
+    return irs::Resolve<NumericTypes>(type.InternalType(), []<typename T> {
+      return scalar_function_t{UnaryFunction<T, R, Op>};
+    });
   }
 
  private:
@@ -513,6 +538,12 @@ class BoundScalarFunction : public BaseScalarFunction,
   explicit BoundScalarFunction(std::shared_ptr<const ScalarFunction> function);
 
   bool operator==(const BoundScalarFunction& other) const;
+  template<typename H>
+  friend H AbslHashValue(H state, const BoundScalarFunction& function) {
+    return H::combine(std::move(state),
+                      static_cast<const BoundSimpleFunction&>(function),
+                      function.GetName());
+  }
 
   const std::shared_ptr<const ScalarFunction>& GetDefinition() const noexcept {
     return _definition;

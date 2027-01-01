@@ -11,7 +11,11 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
 
 #include "server/optimizer/relation_statistics/relation_statistics.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -29,11 +33,30 @@ class LogicalGet;
 class LogicalProjection;
 class LogicalWindow;
 
+//! The column an operator adds to the ones of its children
+struct AddedColumn {
+  TableIndex table_index;
+  idx_t distinct_count = 0;
+  std::string_view name;
+};
+
 class RelationStatisticsHelper {
  public:
   static constexpr double DEFAULT_SELECTIVITY = 0.2;
 
  public:
+  //! `cardinality` rows of columns of the children and of the added column, or
+  //! nothing if a column is neither
+  static std::optional<RelationStats> OutputStats(
+    Identifier table_name, idx_t cardinality,
+    const std::vector<ColumnBinding>& bindings,
+    std::span<const std::reference_wrapper<const RelationStats>> children,
+    const AddedColumn& added = {});
+  //! `cardinality` rows of columns nothing is known about
+  static RelationStats SourceStats(Identifier table_name, idx_t cardinality,
+                                   LogicalOperator& op,
+                                   std::string_view column_name);
+
   static idx_t InspectTableFilter(idx_t cardinality, const TableFilter& filter,
                                   BaseStatistics& base_stats);
   static RelationStats ExtractGetStats(LogicalGet& get, ClientContext& context);
@@ -43,7 +66,9 @@ class RelationStatisticsHelper {
     LogicalExpressionGet& expression_get, ClientContext& context);
   static RelationStats ExtractColumnDataGetStats(
     LogicalColumnDataGet& column_data_get, ClientContext& context);
-  static RelationStats ExtractExplainStats(LogicalOperator& op);
+  static RelationStats ExtractExplainStats(LogicalOperator& op) {
+    return SourceStats(Identifier(op.GetName()), 3, op, "explain");
+  }
   static std::optional<RelationStats> ExtractOperatorStats(
     LogicalOperator& op, ClientContext& context,
     const std::vector<std::reference_wrapper<const RelationStats>>&

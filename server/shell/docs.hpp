@@ -21,10 +21,12 @@
 #pragma once
 
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "iresearch/utils/typedefs.hpp"
+#include "server/shell/state.hpp"
 
 namespace duckdb_shell {
 
@@ -49,6 +51,9 @@ struct DocsBackend {
 };
 
 void RegisterDocsBackend(DocsBackend backend);
+
+MetadataResult ShowDocumentation(ShellState& state,
+                                 std::span<const std::string> args);
 
 bool DocsCompletions(const char* line, duckdb::idx_t length,
                      duckdb::idx_t& argument_start,

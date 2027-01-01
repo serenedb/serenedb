@@ -58,8 +58,9 @@ pk	v
 3002	3002
 
 
-# Two segments merge into one with a block for each: the rows of one vector come
-# from blocks of different compressions, some of which size the vector they fill.
+# An index that names a codec writes all rows anew, so two segments merge into one
+# with a block for each: the rows of one vector come from blocks of different
+# compressions, some of which size the vector they fill.
 
 statement ok
 CREATE TABLE blocks (id INTEGER, dict TEXT, few TEXT, same TEXT, nothing TEXT, number BIGINT) WITH (compaction_interval = 0);
@@ -74,7 +75,8 @@ statement ok
 INSERT INTO blocks SELECT i, 'w' || (i % 5), 'w', 'w', NULL, 7 FROM generate_series(60, 419) i;
 
 statement ok
-CREATE INDEX blocks_idx ON blocks USING inverted (id) INCLUDE (dict, few, same, nothing, number);
+CREATE INDEX blocks_idx ON blocks USING inverted (id)
+  INCLUDE (id included (compression = 'bitpacking'), dict, few, same, nothing, number);
 
 query
 SELECT row_group_id, column_name, start, count, compression FROM pragma_storage_info('blocks_idx')

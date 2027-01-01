@@ -14,7 +14,7 @@ CREATE VIEW my_schema.X (a) AS SELECT 'x' as x, 'y' as y;
 query
 select trim(sql, chr(10)) from sdb_views() where internal = false;
 ----
-CREATE VIEW my_schema.x (a) AS SELECT 'x' AS x, 'y' AS y;
+CREATE VIEW my_schema.x AS SELECT 'x' AS a, 'y' AS y;
 
 statement ok
 alter view my_schema.X rename to Y;
@@ -24,7 +24,7 @@ alter view my_schema.X rename to Y;
 query
 select trim(sql, chr(10)) from sdb_views() where internal = false;
 ----
-CREATE VIEW my_schema.y (a) AS SELECT 'x' AS x, 'y' AS y;
+CREATE VIEW my_schema.y AS SELECT 'x' AS a, 'y' AS y;
 
 statement ok
 drop schema my_schema cascade;

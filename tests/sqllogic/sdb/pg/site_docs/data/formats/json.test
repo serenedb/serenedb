@@ -104,6 +104,29 @@ db error: ERROR: JSON transform error in file "<slt:ignore>", in line 3: Could n
 Try increasing 'sample_size', reducing 'maximum_depth', specifying 'columns', 'format' or 'records' manually, setting 'ignore_errors' to true, or setting 'union_by_name' to true when reading multiple files with a different structure.
 
 
+# DOCS_TEST: month_first
+
+statement ok
+COPY (
+    SELECT E'{"id": 1, "day": "01-02-2024"}\n{"id": 2, "day": "01-31-2024"}' AS line
+) TO '${__TEST_DIR__}/shifts.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM '/data/shifts.json'
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM '${__TEST_DIR__}/shifts.json'
+ORDER BY id;
+----
+id	day
+1	2024-01-02
+2	2024-01-31
+
 # DOCS_TEST: columns
 
 # DOCS_TEST_RAW

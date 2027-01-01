@@ -1,0 +1,71 @@
+control substitution on
+
+statement count 1
+COPY (
+    SELECT 'POINT (3 2)'::GEOMETRY('OGC:CRS84') AS mirana,
+           'POINT (5 6)'::GEOMETRY('GEOGCRS["Pord weather"]') AS pudge,
+           'POINT (7 8)'::GEOMETRY('{"type":"GeographicCRS","name":"Chinchopa"}') AS riki,
+           ST_Point(1, 2) AS roshan
+) TO '${__TEST_DIR__}/lanes.arrow' (FORMAT ARROW);
+
+query
+SELECT ST_CRS(mirana) AS radiant, ST_CRS(pudge) AS dire, ST_CRS(riki) AS fog,
+       ST_CRS(roshan) AS pit, ST_AsText(mirana) AS shot, ST_AsText(roshan) AS target
+FROM read_arrow('${__TEST_DIR__}/lanes.arrow');
+----
+radiant	dire	fog	pit	shot	target
+OGC:CRS84	GEOGCRS["Pord weather"]	{"type":"GeographicCRS","name":"Chinchopa"}	NULL	POINT (3 2)	POINT (1 2)
+
+statement count 1
+COPY (
+    SELECT ST_AsBinary(ST_Point(3, 2)) AS hook,
+           ST_AsBinary(ST_Point(5, 6)) AS arrow
+) TO '${__TEST_DIR__}/wards.arrows'
+(FORMAT ARROWS, FIELD_METADATA {
+    'hook': {'ARROW:extension:name': 'geoarrow.wkb'},
+    'arrow': {'ARROW:extension:name': 'geoarrow.wkb',
+              'ARROW:extension:metadata': '{"edges":"planar","crs":"OGC:CRS84"}'}
+});
+
+query
+SELECT ST_CRS(hook) AS hook_map, ST_CRS(arrow) AS arrow_map,
+       ST_AsText(hook) AS hooked, ST_AsText(arrow) AS stunned
+FROM read_arrow('${__TEST_DIR__}/wards.arrows');
+----
+hook_map	arrow_map	hooked	stunned
+NULL	OGC:CRS84	POINT (3 2)	POINT (5 6)
+
+statement count 1
+COPY (SELECT ST_AsBinary(ST_Point(3, 2)) AS ward) TO '${__TEST_DIR__}/bad.arrows'
+(FORMAT ARROWS, FIELD_METADATA {
+    'ward': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{'}
+});
+
+statement error
+SELECT ward FROM read_arrow('${__TEST_DIR__}/bad.arrows');
+----
+db error: ERROR: Invalid JSON in GeoArrow metadata
+
+
+statement count 1
+COPY (SELECT ST_AsBinary(ST_Point(3, 2)) AS ward) TO '${__TEST_DIR__}/list.arrows'
+(FORMAT ARROWS, FIELD_METADATA {
+    'ward': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '[]'}
+});
+
+statement error
+SELECT ward FROM read_arrow('${__TEST_DIR__}/list.arrows');
+----
+db error: ERROR: Invalid GeoArrow metadata: not a JSON object
+
+
+statement count 1
+COPY (SELECT ST_AsBinary(ST_Point(3, 2)) AS ward) TO '${__TEST_DIR__}/globe.arrows'
+(FORMAT ARROWS, FIELD_METADATA {
+    'ward': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{"edges":"spherical"}'}
+});
+
+statement error
+SELECT ward FROM read_arrow('${__TEST_DIR__}/globe.arrows');
+----
+db error: ERROR: Can't import non-planar edges

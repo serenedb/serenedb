@@ -11,10 +11,11 @@
 
 #include "server/function/scalar/markdown/extraction_functions.hpp"
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/iterator.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/markdown/document.hpp"
 #include "server/formats/markdown/types.hpp"
@@ -38,14 +39,8 @@ static void CodeBlockExtractionFunction(DataChunk& args, ExpressionState& state,
       return std::optional(markdown_utils::ExtractCodeBlocks(markdown, ""));
     },
     [](Vector& block, idx_t row, const markdown_utils::CodeBlock& code_block) {
-      markdown_writer::WriteString(StructVector::GetEntries(block)[0], row,
-                                   code_block.language);
-      markdown_writer::WriteString(StructVector::GetEntries(block)[1], row,
-                                   code_block.code);
-      markdown_writer::WriteNumber(
-        StructVector::GetEntries(block)[2], row,
-        static_cast<int64_t>(code_block.line_number));
-      markdown_writer::WriteString(StructVector::GetEntries(block)[3], row,
+      markdown_writer::WriteFields(block, row, code_block.language,
+                                   code_block.code, code_block.line_number,
                                    code_block.info_string);
     });
 }
@@ -62,16 +57,9 @@ static void LinkExtractionFunction(DataChunk& args, ExpressionState& state,
       return std::optional(markdown_utils::ExtractLinks(markdown));
     },
     [](Vector& entry, idx_t row, const markdown_utils::MarkdownLink& link) {
-      markdown_writer::WriteString(StructVector::GetEntries(entry)[0], row,
-                                   link.text);
-      markdown_writer::WriteString(StructVector::GetEntries(entry)[1], row,
-                                   link.url);
-      markdown_writer::WriteOptionalString(StructVector::GetEntries(entry)[2],
-                                           row, link.title);
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[3], row,
-                                   link.is_reference);
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[4], row,
-                                   static_cast<int64_t>(link.line_number));
+      markdown_writer::WriteFields(entry, row, link.text, link.url,
+                                   markdown_writer::OptionalText{link.title},
+                                   link.is_reference, link.line_number);
     });
 }
 
@@ -87,14 +75,9 @@ static void ImageExtractionFunction(DataChunk& args, ExpressionState& state,
       return std::optional(markdown_utils::ExtractImages(markdown));
     },
     [](Vector& entry, idx_t row, const markdown_utils::MarkdownImage& image) {
-      markdown_writer::WriteString(StructVector::GetEntries(entry)[0], row,
-                                   image.alt_text);
-      markdown_writer::WriteString(StructVector::GetEntries(entry)[1], row,
-                                   image.url);
-      markdown_writer::WriteOptionalString(StructVector::GetEntries(entry)[2],
-                                           row, image.title);
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[3], row,
-                                   static_cast<int64_t>(image.line_number));
+      markdown_writer::WriteFields(entry, row, image.alt_text, image.url,
+                                   markdown_writer::OptionalText{image.title},
+                                   image.line_number);
     });
 }
 
@@ -167,26 +150,12 @@ static void TableRowExtractionFunction(DataChunk& args, ExpressionState& state,
       return std::optional(std::move(cells));
     },
     [](Vector& entry, idx_t row, const TableCell& cell) {
-      static const std::string header_type = "header";
-      static const std::string data_type = "data";
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[0], row,
-                                   static_cast<int64_t>(cell.table_index));
-      markdown_writer::WriteString(StructVector::GetEntries(entry)[1], row,
-                                   cell.header ? header_type : data_type);
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[2], row,
-                                   static_cast<int64_t>(cell.row_index));
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[3], row,
-                                   static_cast<int64_t>(cell.column_index));
-      markdown_writer::WriteString(StructVector::GetEntries(entry)[4], row,
-                                   *cell.value);
-      markdown_writer::WriteNumber(
-        StructVector::GetEntries(entry)[5], row,
-        static_cast<int64_t>(cell.table->line_number));
-      markdown_writer::WriteNumber(
-        StructVector::GetEntries(entry)[6], row,
-        static_cast<int64_t>(cell.table->num_columns));
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[7], row,
-                                   static_cast<int64_t>(cell.table->num_rows));
+      const auto& table = *cell.table;
+      markdown_writer::WriteFields(
+        entry, row, cell.table_index,
+        cell.header ? std::string_view("header") : std::string_view("data"),
+        cell.row_index, cell.column_index, *cell.value, table.line_number,
+        table.num_columns, table.num_rows);
     });
 }
 
@@ -196,89 +165,49 @@ static void TableRowExtractionFunction(DataChunk& args, ExpressionState& state,
 
 static void WriteSection(Vector& entry, idx_t row,
                          const markdown_utils::MarkdownSection& section) {
-  markdown_writer::WriteString(StructVector::GetEntries(entry)[0], row,
-                               section.id);
-  markdown_writer::WriteString(StructVector::GetEntries(entry)[1], row,
-                               section.section_path);
-  markdown_writer::WriteNumber(StructVector::GetEntries(entry)[2], row,
-                               static_cast<int32_t>(section.level));
-  markdown_writer::WriteString(StructVector::GetEntries(entry)[3], row,
-                               section.title);
-  markdown_writer::WriteString(StructVector::GetEntries(entry)[4], row,
-                               section.content);
-  markdown_writer::WriteOptionalString(StructVector::GetEntries(entry)[5], row,
-                                       section.parent_id);
-  markdown_writer::WriteNumber(StructVector::GetEntries(entry)[6], row,
-                               static_cast<int64_t>(section.start_line));
-  markdown_writer::WriteNumber(StructVector::GetEntries(entry)[7], row,
-                               static_cast<int64_t>(section.end_line));
+  markdown_writer::WriteFields(entry, row, section.id, section.section_path,
+                               section.level, section.title, section.content,
+                               markdown_writer::OptionalText{section.parent_id},
+                               section.start_line, section.end_line);
 }
 
 static void SectionExtractionFunction(DataChunk& args, ExpressionState& state,
                                       Vector& result) {
-  markdown_writer::ExecuteListExtraction(
-    args, result,
-    [](std::string_view markdown, idx_t) {
-      return std::optional(
-        markdown_utils::ExtractSections(markdown, 1, 6, true));
-    },
-    WriteSection);
-}
-
-static void SectionExtractionFunctionWithLevels(DataChunk& args,
-                                                ExpressionState& state,
-                                                Vector& result) {
-  UnifiedVectorFormat min_levels;
-  UnifiedVectorFormat max_levels;
-  args.data[1].ToUnifiedFormat(min_levels);
-  args.data[2].ToUnifiedFormat(max_levels);
+  std::optional<VectorIterator<int32_t>> min_levels;
+  std::optional<VectorIterator<int32_t>> max_levels;
+  std::optional<VectorIterator<string_t>> content_modes;
+  if (args.ColumnCount() > 1) {
+    min_levels = args.data[1].Values<int32_t>();
+    max_levels = args.data[2].Values<int32_t>();
+  }
+  if (args.ColumnCount() > 3) {
+    content_modes = args.data[3].Values<string_t>();
+  }
   markdown_writer::ExecuteListExtraction(
     args, result,
     [&](std::string_view markdown, idx_t row)
       -> std::optional<std::vector<markdown_utils::MarkdownSection>> {
-      const auto min_idx = min_levels.sel->get_index(row);
-      const auto max_idx = max_levels.sel->get_index(row);
-      if (!min_levels.validity.RowIsValid(min_idx) ||
-          !max_levels.validity.RowIsValid(max_idx)) {
-        return std::nullopt;
+      int32_t min_level = 1;
+      int32_t max_level = 6;
+      std::string_view content_mode = "minimal";
+      if (min_levels) {
+        const auto min_entry = (*min_levels)[row];
+        const auto max_entry = (*max_levels)[row];
+        if (!min_entry.IsValid() || !max_entry.IsValid()) {
+          return std::nullopt;
+        }
+        min_level = min_entry.GetValue();
+        max_level = max_entry.GetValue();
       }
-      return markdown_utils::ExtractSections(
-        markdown, UnifiedVectorFormat::GetData<int32_t>(min_levels)[min_idx],
-        UnifiedVectorFormat::GetData<int32_t>(max_levels)[max_idx], true);
-    },
-    WriteSection);
-}
-
-static void SectionExtractionFunctionWithContentMode(DataChunk& args,
-                                                     ExpressionState& state,
-                                                     Vector& result) {
-  UnifiedVectorFormat min_levels;
-  UnifiedVectorFormat max_levels;
-  UnifiedVectorFormat content_modes;
-  args.data[1].ToUnifiedFormat(min_levels);
-  args.data[2].ToUnifiedFormat(max_levels);
-  args.data[3].ToUnifiedFormat(content_modes);
-  markdown_writer::ExecuteListExtraction(
-    args, result,
-    [&](std::string_view markdown, idx_t row)
-      -> std::optional<std::vector<markdown_utils::MarkdownSection>> {
-      const auto min_idx = min_levels.sel->get_index(row);
-      const auto max_idx = max_levels.sel->get_index(row);
-      if (!min_levels.validity.RowIsValid(min_idx) ||
-          !max_levels.validity.RowIsValid(max_idx)) {
-        return std::nullopt;
+      if (content_modes) {
+        const auto mode_entry = (*content_modes)[row];
+        if (!mode_entry.IsValid()) {
+          return std::nullopt;
+        }
+        content_mode = mode_entry.GetValue().AsView();
       }
-      const auto mode_idx = content_modes.sel->get_index(row);
-      if (!content_modes.validity.RowIsValid(mode_idx)) {
-        return std::nullopt;
-      }
-      const auto content_mode =
-        UnifiedVectorFormat::GetData<string_t>(content_modes)[mode_idx]
-          .AsView();
-      return markdown_utils::ExtractSections(
-        markdown, UnifiedVectorFormat::GetData<int32_t>(min_levels)[min_idx],
-        UnifiedVectorFormat::GetData<int32_t>(max_levels)[max_idx], true,
-        content_mode);
+      return markdown_utils::ExtractSections(markdown, min_level, max_level,
+                                             true, content_mode);
     },
     WriteSection);
 }
@@ -294,27 +223,17 @@ static void TableJSONExtractionFunction(DataChunk& args, ExpressionState& state,
     args, result,
     [&](std::string_view markdown, idx_t) {
       tables = markdown_utils::ExtractTables(markdown);
-      std::vector<idx_t> indexes(tables.size());
-      for (idx_t table_idx = 0; table_idx < tables.size(); table_idx++) {
-        indexes[table_idx] = table_idx;
-      }
-      return std::optional(std::move(indexes));
+      return std::optional(irs::Indexes<idx_t>(tables.size()));
     },
     [&](Vector& entry, idx_t row, idx_t table_idx) {
       const auto& table = tables[table_idx];
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[0], row,
-                                   static_cast<int64_t>(table_idx));
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[1], row,
-                                   static_cast<int64_t>(table.line_number));
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[2], row,
-                                   static_cast<int64_t>(table.headers.size()));
-      markdown_writer::WriteNumber(StructVector::GetEntries(entry)[3], row,
-                                   static_cast<int64_t>(table.rows.size()));
+      markdown_writer::WriteFields(entry, row, table_idx, table.line_number,
+                                   table.headers.size(), table.rows.size());
       markdown_writer::WriteStringList(StructVector::GetEntries(entry)[4], row,
                                        table.headers);
       auto& table_data = StructVector::GetEntries(entry)[5];
       const auto offset =
-        markdown_writer::WriteList(table_data, row, table.rows.size());
+        ListVector::AppendList(table_data, row, table.rows.size());
       auto& cells = ListVector::GetChildMutable(table_data);
       for (idx_t row_idx = 0; row_idx < table.rows.size(); row_idx++) {
         markdown_writer::WriteStringList(cells, offset + row_idx,
@@ -416,17 +335,6 @@ void MarkdownExtractionFunctions::Register(BuiltinFunctions& loader) {
     "md_extract_tables_json", {MarkdownTypes::MarkdownType()},
     LogicalType::LIST(table_json_struct_type), TableJSONExtractionFunction);
 
-  // Both extract through ExtractTables, which calls GetInlineText on every
-  // cell, and GetInlineText throws InvalidInputException past MAX_INLINE_DEPTH.
-  // On v2.0 an unmarked scalar function that throws an execution error has the
-  // throw rewritten into an InternalException, which defeats the depth cap's
-  // readable message (measured on v2.0-cyanoptera). The other extractors here
-  // reach no such throw.
-  //
-  // As with md_to_html/md_to_text, this is not inert on v1.5: it makes the
-  // planner more conservative around these two functions.
-  // See
-  // tests/sqllogic/any/duck/markdown/markdown_table_extraction_fallible.test.
   table_rows_func.SetFallible();
   tables_json_func.SetFallible();
 
@@ -457,16 +365,14 @@ void MarkdownExtractionFunctions::Register(BuiltinFunctions& loader) {
   ScalarFunction sections_levels_func(
     "md_extract_sections",
     {LogicalType::VARCHAR, LogicalType::INTEGER, LogicalType::INTEGER},
-    LogicalType::LIST(section_struct_type),
-    SectionExtractionFunctionWithLevels);
+    LogicalType::LIST(section_struct_type), SectionExtractionFunction);
 
   // Register overload for VARCHAR with level filtering and content_mode
   ScalarFunction sections_content_mode_func(
     "md_extract_sections",
     {LogicalType::VARCHAR, LogicalType::INTEGER, LogicalType::INTEGER,
      LogicalType::VARCHAR},
-    LogicalType::LIST(section_struct_type),
-    SectionExtractionFunctionWithContentMode);
+    LogicalType::LIST(section_struct_type), SectionExtractionFunction);
 
   sections_content_mode_func.SetFallible();
 

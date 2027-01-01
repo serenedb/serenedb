@@ -26,34 +26,33 @@
 
 namespace duckdb {
 
-static bool ExpressionIsRepeatable(std::unique_ptr<Expression>& expression) {
-  if (expression->IsVolatile()) {
+static bool ExpressionIsRepeatable(const Expression& expression) {
+  if (expression.IsVolatile()) {
     return false;
   }
-  bool repeatable = true;
-  ExpressionIterator::VisitExpression<BoundAggregateExpression>(
-    *expression, [&](const auto& aggregate) {
-      repeatable = repeatable && aggregate.Function().GetStability() !=
-                                   FunctionStability::VOLATILE;
-    });
-  ExpressionIterator::VisitExpression<BoundWindowExpression>(
-    *expression, [&](const auto& window) {
-      repeatable =
-        repeatable &&
-        (!window.AggregateFunction() ||
-         window.AggregateFunction()->GetStability() !=
-           FunctionStability::VOLATILE) &&
-        (!window.WindowFunction() || window.WindowFunction()->GetStability() !=
-                                       FunctionStability::VOLATILE);
-    });
-  return repeatable;
+  return ExpressionIterator::AllExpression<BoundAggregateExpression>(
+           expression,
+           [](const auto& aggregate) {
+             return aggregate.Function().GetStability() !=
+                    FunctionStability::VOLATILE;
+           }) &&
+         ExpressionIterator::AllExpression<BoundWindowExpression>(
+           expression, [](const auto& window) {
+             return (!window.AggregateFunction() ||
+                     window.AggregateFunction()->GetStability() !=
+                       FunctionStability::VOLATILE) &&
+                    (!window.WindowFunction() ||
+                     window.WindowFunction()->GetStability() !=
+                       FunctionStability::VOLATILE);
+           });
 }
 
 static bool SampleIsRepeatable(const optional_ptr<SampleOptions> sample) {
   return !sample || sample->repeatable;
 }
 
-static LogicalOperatorRepeatability ClassifyOperatorType(LogicalOperator& op) {
+static LogicalOperatorRepeatability ClassifyOperatorType(
+  const LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_PROJECTION:
     case LogicalOperatorType::LOGICAL_FILTER:
@@ -107,52 +106,42 @@ static LogicalOperatorRepeatability ClassifyOperatorType(LogicalOperator& op) {
 }
 
 LogicalOperatorRepeatability ClassifyLogicalOperatorRepeatability(
-  LogicalOperator& op) {
+  const LogicalOperator& op) {
   auto classification = ClassifyOperatorType(op);
   if (classification != LogicalOperatorRepeatability::REPEATABLE) {
     return classification;
   }
-  bool expressions_repeatable = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](std::unique_ptr<Expression>* expression) {
-      expressions_repeatable =
-        expressions_repeatable && ExpressionIsRepeatable(*expression);
-    });
-  return expressions_repeatable ? LogicalOperatorRepeatability::REPEATABLE
-                                : LogicalOperatorRepeatability::NON_REPEATABLE;
+  return LogicalOperatorVisitor::AllExpressions(op, ExpressionIsRepeatable)
+           ? LogicalOperatorRepeatability::REPEATABLE
+           : LogicalOperatorRepeatability::NON_REPEATABLE;
 }
 
-bool LogicalSubtreeIsRepeatable(LogicalOperator& op) {
-  if (ClassifyLogicalOperatorRepeatability(op) !=
-      LogicalOperatorRepeatability::REPEATABLE) {
-    return false;
-  }
-  for (auto& child : op.children) {
-    if (!LogicalSubtreeIsRepeatable(*child)) {
-      return false;
-    }
-  }
-  return true;
+bool LogicalSubtreeIsRepeatable(const LogicalOperator& op) {
+  return LogicalOperatorVisitor::AllOperators(
+    op, [](const LogicalOperator& op) {
+      return ClassifyLogicalOperatorRepeatability(op) ==
+             LogicalOperatorRepeatability::REPEATABLE;
+    });
 }
 
 static void GatherLocalCTEInfo(
-  const LogicalOperator& op,
+  const LogicalOperator& plan,
   irs::containers::FlatHashSet<TableIndex>& definitions,
   irs::containers::FlatHashSet<TableIndex>& references) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-    case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
-      definitions.insert(downCast<LogicalCTE>(op).table_index);
-      break;
-    case LogicalOperatorType::LOGICAL_CTE_REF:
-      references.insert(downCast<LogicalCTERef>(op).cte_index);
-      break;
-    default:
-      break;
-  }
-  for (const auto& child : op.children) {
-    GatherLocalCTEInfo(*child, definitions, references);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      switch (op.type) {
+        case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+        case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+          definitions.insert(downCast<LogicalCTE>(op).table_index);
+          break;
+        case LogicalOperatorType::LOGICAL_CTE_REF:
+          references.insert(downCast<LogicalCTERef>(op).cte_index);
+          break;
+        default:
+          break;
+      }
+    });
 }
 
 bool HasExternalCTEReferences(const LogicalOperator& op) {

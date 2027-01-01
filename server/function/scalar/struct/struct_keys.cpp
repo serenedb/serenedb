@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/expression/state.hpp"
@@ -79,7 +81,8 @@ static std::unique_ptr<FunctionData> StructKeysBind(
   auto& arguments = input.GetArguments();
   const auto& return_type = arguments[0]->GetReturnType();
   if (return_type.id() != LogicalTypeId::STRUCT) {
-    throw InvalidInputException("struct_keys() expects a STRUCT argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("struct_keys() expects a STRUCT argument"));
   }
   return std::make_unique<StructKeysBindData>(arguments[0]->GetReturnType());
 }

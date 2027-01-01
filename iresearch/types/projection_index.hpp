@@ -12,10 +12,11 @@
 #pragma once
 
 #include <compare>
-#include <functional>
+#include <utility>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -30,12 +31,17 @@ struct ProjectionIndex {
   }
   idx_t GetIndex() const {
     if (!IsValid()) {
-      throw InternalException(
-        "ProjectionIndex::GetIndex called on invalid index");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ProjectionIndex::GetIndex called on invalid index"));
     }
     return index;
   }
   auto operator<=>(const ProjectionIndex& rhs) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const ProjectionIndex& value) {
+    return H::combine(std::move(state), value.index);
+  }
   ProjectionIndex& operator++() {
     index++;
     return *this;
@@ -75,13 +81,3 @@ struct ProjectionIndex {
 };
 
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::ProjectionIndex> {
-  size_t operator()(const duckdb::ProjectionIndex& tbl_index) const {
-    return std::hash<uint64_t>{}(tbl_index.GetIndexUnsafe());
-  }
-};
-
-}  // namespace std

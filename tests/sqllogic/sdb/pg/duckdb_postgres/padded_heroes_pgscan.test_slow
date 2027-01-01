@@ -1,0 +1,60 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pad_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pad_${__DATABASE__}', 'CREATE SCHEMA pad_${__DATABASE__}');
+
+statement ok
+CALL postgres_execute('pad_${__DATABASE__}',
+    'CREATE TYPE pad_${__DATABASE__}.ban AS (hero char(10), reason text, reports int)');
+
+statement ok
+CALL postgres_execute('pad_${__DATABASE__}',
+    'CREATE TABLE pad_${__DATABASE__}.picks (
+        id int PRIMARY KEY, captain char(5), teammates char(10)[], grid char(6)[][],
+        banned pad_${__DATABASE__}.ban
+    )');
+
+statement ok
+CALL postgres_execute('pad_${__DATABASE__}', $$
+    INSERT INTO pad_${__DATABASE__}.picks VALUES
+    (1, NULL, NULL, NULL, NULL),
+    (2, 'Pudge', ARRAY['Chinchopa', NULL, '  Axe'], ARRAY[['Hook', '  '], [NULL, 'Blink!']],
+        ROW('Techies', 'pord weather  ', 322)),
+    (3, '  ', ARRAY[]::char(10)[], ARRAY[['GG', 'WP']], ROW(NULL, 'AFK', 0))
+$$);
+
+statement ok
+CREATE TEMP VIEW picks AS
+SELECT * FROM pad_${__DATABASE__}.pad_${__DATABASE__}.picks;
+
+query
+SELECT id, length(captain) AS chars, teammates[1] AS mid, teammates[2] IS NULL AS missing,
+       length(teammates[3]) AS offlane, length(teammates) AS players
+FROM picks ORDER BY id;
+----
+id	chars	mid	missing	offlane	players
+1	NULL	NULL	t	NULL	NULL
+2	5	Chinchopa	t	5	3
+3	0	NULL	t	NULL	0
+
+query
+SELECT id, grid[1][1] AS ping, length(grid[1][2]) AS reply, grid[2][2] AS item,
+       (banned).hero AS hero, length((banned).reason) AS chars, (banned).reports AS reports
+FROM picks ORDER BY id;
+----
+id	ping	reply	item	hero	chars	reports
+1	NULL	NULL	NULL	NULL	NULL	NULL
+2	Hook	0	Blink!	Techies	14	322
+3	GG	2	NULL	NULL	3	0
+
+statement ok
+DROP VIEW picks;
+
+statement ok
+CALL postgres_execute('pad_${__DATABASE__}', 'DROP SCHEMA pad_${__DATABASE__} CASCADE');
+
+statement ok
+DETACH pad_${__DATABASE__};

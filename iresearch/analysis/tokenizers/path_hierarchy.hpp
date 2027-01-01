@@ -47,7 +47,8 @@ class PathHierarchyTokenizer {
   static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
  protected:
-  explicit PathHierarchyTokenizer(Options&& options) noexcept;
+  explicit PathHierarchyTokenizer(Options&& options) noexcept
+    : _options{std::move(options)} {}
 
   const Options _options;
 

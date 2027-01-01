@@ -13,12 +13,13 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <fast_float/fast_float.h>
 
 #include <optional>
 
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -31,8 +32,6 @@ SuggestionType Matcher::AddSuggestion(MatchState& state) const {
   }
   return AddSuggestionInternal(state);
 }
-
-std::string Matcher::GetName() const { return rule ? rule->name : ToString(); }
 
 Matcher& MatcherAllocator::Allocate(std::unique_ptr<Matcher> matcher) {
   auto& result = *matcher;
@@ -81,7 +80,7 @@ idx_t ParseResultAllocator::CopyUnquoted(std::string_view body, char quote,
 
 std::string_view ParseResultAllocator::Unquote(std::string_view body,
                                                char quote) {
-  if (body.find(quote) == std::string_view::npos) {
+  if (!body.contains(quote)) {
     return body;
   }
   auto data = AllocateText(body.size());
@@ -105,33 +104,29 @@ static constexpr UnicodeEscapeForms UNICODE_STRING_FORMS{ERRCODE_SYNTAX_ERROR,
 
 static uint32_t ReadHexDigits(std::string_view text, idx_t& pos, idx_t digits,
                               const UnicodeEscapeForms& forms) {
-  if (pos + digits >= text.size()) {
+  const auto code_point = irs::ReadHexDigits(text.substr(pos + 1), digits);
+  if (!code_point) {
     forms.ThrowInvalid();
   }
-  uint32_t code_point = 0;
-  for (idx_t k = 1; k <= digits; k++) {
-    if (!absl::ascii_isxdigit(text[pos + k])) {
-      forms.ThrowInvalid();
-    }
-    code_point = (code_point << 4) | StringUtil::GetHexValue(text[pos + k]);
-  }
   pos += digits;
-  return code_point;
+  return *code_point;
 }
 
 template<typename NEXT>
 static idx_t CopyCodePoint(uint32_t code_point, NEXT&& next, char* target) {
-  if (code_point >= 0xD800 && code_point <= 0xDBFF) {
-    const std::optional<uint32_t> low = next();
-    if (!low || *low < 0xDC00 || *low > 0xDFFF) {
-      throw ParserException("invalid Unicode surrogate pair");
+  if (irs::utf8_utils::IsSurrogate(code_point)) {
+    const auto low = irs::utf8_utils::IsHighSurrogate(code_point)
+                       ? next()
+                       : std::optional<uint32_t>{};
+    if (!low || !irs::utf8_utils::IsLowSurrogate(*low)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("invalid Unicode surrogate pair"));
     }
-    code_point = 0x10000 + ((code_point - 0xD800) << 10) + (*low - 0xDC00);
-  } else if (code_point >= 0xDC00 && code_point <= 0xDFFF) {
-    throw ParserException("invalid Unicode surrogate pair");
+    code_point = irs::utf8_utils::JoinSurrogates(code_point, *low);
   }
   if (code_point == 0 || code_point > 0x10FFFF) {
-    throw ParserException("invalid Unicode escape value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("invalid Unicode escape value"));
   }
   int size = 0;
   irs::utf8_utils::CodepointToUtf8(static_cast<int>(code_point), size, target);
@@ -144,7 +139,7 @@ static idx_t CopyUnicodeEscape(std::string_view text, idx_t& pos,
     return ReadHexDigits(text, pos, text[pos] == 'u' ? 4 : 8,
                          ESCAPE_STRING_FORMS);
   };
-  const auto next = [&]() -> std::optional<uint32_t> {
+  const auto next = [&] -> std::optional<uint32_t> {
     if (pos + 2 >= text.size() || text[pos + 1] != '\\' ||
         (text[pos + 2] != 'u' && text[pos + 2] != 'U')) {
       return std::nullopt;
@@ -160,12 +155,12 @@ static char UnicodeEscapeCharacter(std::string_view clause) {
     return '\\';
   }
   const char escape = clause[clause.size() - 2];
-  if (absl::ascii_isxdigit(escape) || absl::ascii_isspace(escape) ||
+  if (absl::IsHexDigit(escape) || absl::ascii_isspace(escape) ||
       escape == '+' || escape == '\'' || escape == '"' ||
       !absl::ascii_isascii(escape)) {
-    throw ParserException(
-      "invalid Unicode escape character at or near \"'%s'\"",
-      std::string(1, escape));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("invalid Unicode escape character at or near \"'",
+                            std::string_view(&escape, 1), "'\""));
   }
   return escape;
 }
@@ -196,7 +191,7 @@ idx_t ParseResultAllocator::CopyUnicode(std::string_view token, char* target) {
       pos += six;
       return ReadHexDigits(text, pos, six ? 6 : 4, UNICODE_STRING_FORMS);
     };
-    const auto next = [&]() -> std::optional<uint32_t> {
+    const auto next = [&] -> std::optional<uint32_t> {
       if (pos + 2 >= text.size() || text[pos + 1] != escape ||
           text[pos + 2] == escape) {
         return std::nullopt;
@@ -268,7 +263,7 @@ idx_t ParseResultAllocator::CopyUnescaped(std::string_view body, char* target) {
         const idx_t hex_start = i + 1;
         idx_t hex_end = hex_start;
         while (hex_end < body.size() && hex_end - hex_start < 2 &&
-               absl::ascii_isxdigit(body[hex_end])) {
+               absl::IsHexDigit(body[hex_end])) {
           hex_end++;
         }
         if (hex_end == hex_start) {
@@ -297,9 +292,10 @@ idx_t ParseResultAllocator::CopyUnescaped(std::string_view body, char* target) {
 }
 
 void ParseResultAllocator::VerifyUnescaped(std::string_view text) {
-  if (text.find('\0') != std::string_view::npos) {
-    throw ParserException(
-      "Null character not permitted in escape string literal");
+  if (text.contains('\0')) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+      ERR_MSG("Null character not permitted in escape string literal"));
   }
   irs::utf8_utils::UnicodeInvalidReason reason;
   size_t pos;
@@ -309,9 +305,10 @@ void ParseResultAllocator::VerifyUnescaped(std::string_view text) {
       reason == irs::utf8_utils::UnicodeInvalidReason::ByteMismatch
         ? "byte mismatch"
         : "invalid unicode codepoint";
-    throw ParserException(
-      "Invalid UTF-8 in escape string literal at byte offset %d: %s", pos,
-      reason_str);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+      ERR_MSG("Invalid UTF-8 in escape string literal at byte offset ", pos,
+              ": ", reason_str));
   }
 }
 

@@ -56,8 +56,7 @@ std::unique_ptr<Expression> BindOfRow(FunctionBindExpressionInput& input) {
     return std::move(value);
   }
   auto is_there = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-  is_there->GetChildrenMutable().push_back(std::move(input.children[1]));
+    ExpressionType::OPERATOR_IS_NOT_NULL, std::move(input.children[1]));
   auto missing =
     std::make_unique<BoundConstantExpression>(Value{value->GetReturnType()});
   return std::make_unique<BoundCaseExpression>(

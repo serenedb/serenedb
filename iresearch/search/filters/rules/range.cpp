@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/field_target.hpp"
 #include "iresearch/search/filters/granular_range.hpp"
 #include "iresearch/search/filters/levenshtein.hpp"
 #include "iresearch/search/filters/prefix.hpp"
@@ -261,11 +262,11 @@ struct FieldKey {
 };
 
 FieldKey KeyOf(const Filter& child) noexcept {
-  if (AsPrefix(child) != nullptr) {
+  if (AsPrefix(child)) {
     const auto& prefix = irs::utils::downCast<ByPrefix>(child);
     return {.field = prefix.field_id(), .dict = prefix.dict()};
   }
-  if (AsRange(child) != nullptr) {
+  if (AsRange(child)) {
     const auto& range = irs::utils::downCast<ByRange>(child);
     return {.field = range.field_id(), .dict = range.dict()};
   }
@@ -287,7 +288,7 @@ bool CoversTerm(const Filter& child, const TermClause& clause) noexcept {
     return AtDistanceZero(*fuzzy, clause.term);
   }
   const auto* range = AsRange(child);
-  return range != nullptr && Accepts(*range, clause.term);
+  return range && Accepts(*range, clause.term);
 }
 
 bool Covers(const Filter& wider, const Filter& narrower) noexcept {
@@ -309,7 +310,7 @@ bool Covers(const Filter& wider, const Filter& narrower) noexcept {
            (fuzzy->starts_with || !other.starts_with);
   }
   const auto* prefix = AsPrefix(wider);
-  return prefix != nullptr && IsFuzzy(narrower) &&
+  return prefix && IsFuzzy(narrower) &&
          bytes_view{FuzzyOptions(narrower).prefix}.starts_with(prefix->term);
 }
 
@@ -380,7 +381,7 @@ class PrefixIndex {
 
   bool Subsumed(const Filter& child, bool required) const noexcept {
     const auto* prefix = AsPrefix(child);
-    if (prefix == nullptr) {
+    if (!prefix) {
       return false;
     }
     const auto [field, dict] = KeyOf(child);
@@ -393,7 +394,7 @@ class PrefixIndex {
 
   bool Covers(const Filter& child) const noexcept {
     const auto* prefix = AsPrefix(child);
-    if (prefix == nullptr) {
+    if (!prefix) {
       return false;
     }
     const bytes_view term{prefix->term};
@@ -503,13 +504,7 @@ bool Degenerate(Filter::ptr& slot) {
   }
   if (rng.min_type == BoundType::Inclusive &&
       rng.max_type == BoundType::Inclusive) {
-    auto by_term = std::make_unique<ByTerm>();
-    *by_term->mutable_field_id() = node.field_id();
-    *by_term->mutable_dict() = node.dict();
-    by_term->mutable_options()->term = rng.min;
-    by_term->SetBoost(node.GetBoost());
-    by_term->SetScorer(node.GetScorer());
-    slot = std::move(by_term);
+    slot = TargetOf(node).Term(rng.min);
     return true;
   }
   slot = std::make_unique<Empty>();

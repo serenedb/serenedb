@@ -78,20 +78,18 @@ bool TellsApart(const Expression& expr, IsOuterColumn is_outer) {
   });
 }
 
-bool TellsApart(const LogicalOperator& op, IsOuterColumn is_outer) {
-  const bool compares =
-    op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-    op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN;
-  bool tells_apart = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expression) {
-      tells_apart =
-        tells_apart || (!(compares && IsColumn(**expression, is_outer)) &&
-                        TellsApart(**expression, is_outer));
+bool TellsApart(const LogicalOperator& plan, IsOuterColumn is_outer) {
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [&](const LogicalOperator& op) {
+      const bool compares =
+        op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
+        op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN;
+      return LogicalOperatorVisitor::AnyExpression(
+        op, [&](const Expression& expression) {
+          return !(compares && IsColumn(expression, is_outer)) &&
+                 TellsApart(expression, is_outer);
+        });
     });
-  return tells_apart || absl::c_any_of(op.children, [&](const auto& child) {
-           return child && TellsApart(*child, is_outer);
-         });
 }
 
 }  // namespace

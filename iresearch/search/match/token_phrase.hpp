@@ -179,12 +179,19 @@ class PhraseCheck final : public TokenConsumer {
       uint64_t ways = 0;
     };
 
+    detail::MatchResult MatchOpen(const CompiledPhrase& phrase,
+                                  std::span<const size_t> first,
+                                  bool early_exit);
+    void Probe(State& state);
+
     std::vector<std::vector<PosAttr::value_t>> _slots;
+    std::vector<size_t> _first;
     std::vector<Way> _valid;
     std::vector<Way> _next;
     std::vector<detail::open_gap::Slot<false>> _chains;
     detail::slop::MatchScratch _scratch;
     uint64_t _stop = 0;
+    size_t _probed = 0;
     uint32_t _anchor_freq = 0;
   };
 

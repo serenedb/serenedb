@@ -11,9 +11,11 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
+#include "server/function/aggregate/algebraic/power_sums.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
@@ -33,69 +35,13 @@ struct KurtosisState {
   double sum_four;
 };
 
-struct KurtosisFlagBiasCorrection {};
-
-struct KurtosisFlagNoBiasCorrection {};
-
-template<typename KURTOSIS_FLAG>
-struct KurtosisOperation {
-  static constexpr bool PLAIN_STATE = true;
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
-  }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const INPUT_TYPE& input,
-                        AggregateUnaryInput& unary_input) {
-    if (state.n == 0) {
-      state.shift = static_cast<double>(input);
-    }
-    state.n++;
-    const double value = static_cast<double>(input) - state.shift;
-    state.sum += value;
-    const double square = value * value;
-    state.sum_sqr += square;
-    state.sum_cub += square * value;
-    state.sum_four += square * square;
-  }
-
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    if (source.n == 0) {
-      return;
-    }
-    if (target.n == 0) {
-      target = source;
-      return;
-    }
-    const double n = static_cast<double>(source.n);
-    const double d = source.shift - target.shift;
-    const double d2 = d * d;
-    target.n += source.n;
-    target.sum_four += source.sum_four + 4 * d * source.sum_cub +
-                       6 * d2 * source.sum_sqr + 4 * d2 * d * source.sum +
-                       n * d2 * d2;
-    target.sum_cub += source.sum_cub + 3 * d * source.sum_sqr +
-                      3 * d2 * source.sum + n * d2 * d;
-    target.sum_sqr += source.sum_sqr + 2 * d * source.sum + n * d2;
-    target.sum += source.sum + n * d;
-  }
-
+template<bool BIAS_CORRECTION>
+struct KurtosisOperation : PowerSumOperation {
   template<typename TARGET_TYPE, typename STATE>
   static void Finalize(STATE& state, TARGET_TYPE& target,
                        AggregateFinalizeData& finalize_data) {
     auto n = (double)state.n;
-    if (n <= 1) {
-      finalize_data.ReturnNull();
-      return;
-    }
-    if (std::is_same<KURTOSIS_FLAG, KurtosisFlagBiasCorrection>::value &&
-        n <= 3) {
+    if (n <= (BIAS_CORRECTION ? 3 : 1)) {
       finalize_data.ReturnNull();
       return;
     }
@@ -117,40 +63,35 @@ struct KurtosisOperation {
       finalize_data.ReturnNull();
       return;
     }
-    if (std::is_same<KURTOSIS_FLAG, KurtosisFlagNoBiasCorrection>::value) {
-      target = m4 / (m2 * m2) - 3;
-    } else {
+    if constexpr (BIAS_CORRECTION) {
       target = (n - 1) * ((n + 1) * m4 / (m2 * m2) - 3 * (n - 1)) /
                ((n - 2) * (n - 3));
+    } else {
+      target = m4 / (m2 * m2) - 3;
     }
     if (!std::isfinite(target)) {
-      throw OutOfRangeException("Kurtosis is out of range!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Kurtosis is out of range!"));
     }
   }
-
-  static bool IgnoreNull() { return true; }
 };
 
-}  // namespace
-
-AggregateFunction KurtosisFun::GetFunction() {
-  auto result = AggregateFunction::UnaryAggregate<
-    KurtosisState, double, double,
-    KurtosisOperation<KurtosisFlagBiasCorrection>>(LogicalType::DOUBLE,
-                                                   LogicalType::DOUBLE);
-  result.GetSignature().GetParameter(0).SetName("x");
+template<bool BIAS_CORRECTION>
+AggregateFunction MakeKurtosis() {
+  auto result =
+    AggregateFunction::UnaryAggregate<KurtosisState, double, double,
+                                      KurtosisOperation<BIAS_CORRECTION>>(
+      LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
   result.SetFallible();
   return result;
 }
 
+}  // namespace
+
+AggregateFunction KurtosisFun::GetFunction() { return MakeKurtosis<true>(); }
+
 AggregateFunction KurtosisPopFun::GetFunction() {
-  auto result = AggregateFunction::UnaryAggregate<
-    KurtosisState, double, double,
-    KurtosisOperation<KurtosisFlagNoBiasCorrection>>(LogicalType::DOUBLE,
-                                                     LogicalType::DOUBLE);
-  result.GetSignature().GetParameter(0).SetName("x");
-  result.SetFallible();
-  return result;
+  return MakeKurtosis<false>();
 }
 
 }  // namespace duckdb

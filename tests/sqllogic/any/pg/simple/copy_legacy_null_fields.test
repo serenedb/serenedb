@@ -1,0 +1,92 @@
+control substitution on
+
+statement count 3
+COPY (SELECT * FROM (VALUES (1, NULL::text, 'N', 'été;%déjà~'),
+                            (2, 'N', NULL, ''),
+                            (3, 'a', 'b', NULL)) AS src(id, a, b, c) ORDER BY id)
+TO '${__TEST_DIR__}/legacy.csv'
+    WITH DELIMITER AS ';' NULL AS 'N' CSV HEADER QUOTE AS '%' ESCAPE AS '~'
+    FORCE QUOTE c ENCODING 'LATIN1';
+
+
+statement ok
+CREATE TABLE raw_lines(line text);
+
+
+statement count 3
+COPY raw_lines FROM '${__TEST_DIR__}/legacy.csv'
+    (FORMAT csv, HEADER, DELIMITER E'\x01', QUOTE E'\x02', ENCODING 'LATIN1');
+
+
+query
+SELECT line FROM raw_lines ORDER BY line;
+----
+line
+1;N;%N%;%été;~%déjà~~%
+2;%N%;N;%%
+3;a;b;N
+
+
+statement ok
+CREATE TABLE dst(id integer, a text, b text, c text);
+
+
+statement count 3
+COPY dst FROM '${__TEST_DIR__}/legacy.csv'
+    WITH DELIMITER AS ';' NULL AS 'N' CSV HEADER QUOTE AS '%' ESCAPE AS '~'
+    FORCE NOT NULL a, b ENCODING 'LATIN1';
+
+
+query
+SELECT id, a, b, c, length(c) AS chars FROM dst ORDER BY id;
+----
+id	a	b	c	chars
+1	N	N	été;%déjà~	10
+2	N	N	(empty)	0
+3	a	b	NULL	NULL
+
+
+statement ok
+TRUNCATE dst;
+
+
+statement count 3
+COPY dst FROM '${__TEST_DIR__}/legacy.csv'
+    (FORMAT csv, DELIMITER ';', NULL 'N', HEADER, QUOTE '%', ESCAPE '~',
+     FORCE_NULL (a), ENCODING 'LATIN1');
+
+
+query
+SELECT id, a, b, c FROM dst ORDER BY id;
+----
+id	a	b	c
+1	NULL	N	été;%déjà~
+2	NULL	NULL	(empty)
+3	a	b	NULL
+
+
+statement count 3
+COPY dst TO '${__TEST_DIR__}/nulls.bin' WITH BINARY;
+
+
+statement ok
+TRUNCATE dst;
+
+
+statement count 3
+COPY dst FROM '${__TEST_DIR__}/nulls.bin' WITH BINARY;
+
+
+query
+SELECT id, a, b, c FROM dst ORDER BY id;
+----
+id	a	b	c
+1	NULL	N	été;%déjà~
+2	NULL	NULL	(empty)
+3	a	b	NULL
+
+
+statement error
+COPY dst TO '${__TEST_DIR__}/subset.csv' WITH CSV WHERE id = 1;
+----
+db error: ERROR: WHERE clause not allowed with COPY TO

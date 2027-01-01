@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/union.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -19,16 +21,6 @@
 
 namespace duckdb {
 namespace {
-
-struct UnionValueBindData : public FunctionData {
-  UnionValueBindData() {}
-
- public:
-  std::unique_ptr<FunctionData> Copy() const override {
-    return std::make_unique<UnionValueBindData>();
-  }
-  bool Equals(const FunctionData& other_p) const override { return true; }
-};
 
 void UnionValueFunction(DataChunk& args, ExpressionState& state,
                         Vector& result) {
@@ -45,7 +37,8 @@ std::unique_ptr<FunctionData> UnionValueBind(BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   if (arguments.size() != 1) {
-    throw BinderException("union_value takes exactly one argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("union_value takes exactly one argument"));
   }
   child_list_t<LogicalType> union_members;
   union_members.emplace_back(input.GetArgumentName(0),

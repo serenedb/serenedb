@@ -23,7 +23,6 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <limits>
 #include <span>
 #include <vector>
@@ -33,9 +32,9 @@
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 #include "iresearch/utils/sort/rearrange.hpp"
-#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs {
 
@@ -83,19 +82,22 @@ class MultiTermState {
   auto TermsSize() const { return _terms.size(); }
 
   void SortLongestFirst() {
-    SDB_ASSERT(_terms.size() <= std::numeric_limits<uint32_t>::max());
-    ScratchVector<uint64_t> order(_terms.size());
-    for (size_t at = 0; at != order.size(); ++at) {
-      order[at] = uint64_t{_terms[at].cookie.docs_count} << 32 | at;
+    const auto size = _terms.size();
+    SDB_ASSERT(size <= std::numeric_limits<uint32_t>::max());
+    ordering::SortBuffer<uint64_t> buffer;
+    auto* const keys = buffer.Start(size);
+    for (size_t at = 0; at != size; ++at) {
+      keys[at] = uint64_t{_terms[at].cookie.docs_count} << 32 | at;
     }
-    ordering::UnstableSort(std::span{order}, std::greater<>{});
+    const auto order = buffer.Sort(size, ordering::OneWord{[](uint64_t key) {
+                                     return ~static_cast<uint32_t>(key >> 32);
+                                   }});
     if (_positions.empty()) {
-      ordering::RearrangeInPlace(std::span{order}, TermPlaces{_terms.data()});
+      ordering::RearrangeInPlace(order, TermPlaces{_terms.data()});
       return;
     }
-    SDB_ASSERT(_positions.size() == _terms.size());
-    ordering::RearrangeInPlace(std::span{order},
-                               Places{_terms.data(), _positions.data()});
+    SDB_ASSERT(_positions.size() == size);
+    ordering::RearrangeInPlace(order, Places{_terms.data(), _positions.data()});
   }
 
   const PostingPositions* PositionsAt(size_t i) const noexcept {

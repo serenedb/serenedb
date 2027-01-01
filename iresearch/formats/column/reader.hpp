@@ -441,6 +441,7 @@ class ColumnReader {
       std::vector<doc_id_t> asked;
       std::vector<doc_id_t> ends;
       std::vector<doc_id_t> elems;
+      std::vector<doc_id_t> begins;
     };
 
     ListRows& RowsOf(const ColumnReader& part) { return PartOf(part).rows; }

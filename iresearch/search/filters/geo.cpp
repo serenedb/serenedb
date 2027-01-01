@@ -161,17 +161,16 @@ FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
   const size_t threads = ctx.client ? ctx.workers : 1;
   constexpr size_t kLeastAlone = 8;
   constexpr size_t kPartsPerThread = 4;
-  constexpr uint64_t kWorkPerPart = 16;
+  constexpr uint64_t kWorkPerThread = 64;
   cover.Refine(
     *first->region, count_rows(*first),
     threads > 1 ? std::max(kLeastAlone, threads) : geo::CellCover::kMostSplits);
-  const auto most_parts = threads > 1
-                            ? std::min<size_t>(kPartsPerThread * threads,
-                                               cover.WorkLeft() / kWorkPerPart)
-                            : 1;
+  const auto searchers =
+    threads > 1 ? std::min<size_t>(threads, cover.WorkLeft() / kWorkPerThread)
+                : 1;
   std::vector<geo::CellCover> parts;
-  if (most_parts > 1) {
-    parts = std::move(cover).Divide(most_parts);
+  if (searchers > 1) {
+    parts = std::move(cover).Divide(kPartsPerThread * searchers);
   } else {
     parts.push_back(std::move(cover));
   }
@@ -193,7 +192,9 @@ FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
   if (parts.size() == 1) {
     read(0, 0);
   } else {
-    ParallelFor(*ctx.client, parts.size(), read);
+    auto workers = QueryWorkers(*ctx.client);
+    workers.width = std::min(workers.width, searchers);
+    ParallelFor(workers, parts.size(), read);
   }
   auto all = begin();
   auto doubtful =
@@ -380,14 +381,16 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
     return QueryBuilder::Empty();
   }
   constexpr double kCostOfCorner = 16;
+  constexpr double kCostOfPoint = 64;
+  constexpr double kCostOfShape = 1024;
+  const auto corners = CornersPerShape(segment, own.store_field_id);
   DoubtfulDocs unsure{
     .filter = this,
     .docs = std::move(doubtful),
     .marked_in = are_marked ? all.get() : nullptr,
     .cost_to_open = cost_to_open,
-    .cost_of_check =
-      kCostOfCorner *
-      std::max(CornersPerShape(segment, own.store_field_id), 1.0),
+    .cost_of_fetch = corners > 1 ? kCostOfShape : kCostOfPoint,
+    .cost_of_check = kCostOfCorner * std::max(corners, 1.0),
   };
   const auto boost = ctx.boost * GetBoost();
   if (own.is_checked_later) {

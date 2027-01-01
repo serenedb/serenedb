@@ -108,3 +108,52 @@ t	t
 endloop
 
 endloop
+
+# So are they among the nearest vectors.
+
+statement ok
+CREATE TABLE plain_vectors AS
+SELECT
+  id,
+  place,
+  shape,
+  price,
+  [ST_X(place), ST_Y(place), (hash(id * 11) % 1000) / 1000.0]::FLOAT[3] AS vec
+FROM plain
+WHERE id < 120000 AND id % 7 = 0;
+
+statement ok
+CREATE TABLE vectors AS FROM plain_vectors;
+
+statement ok
+CREATE INDEX ON vectors USING inverted (place geo, shape geo, vec hnsw (metric = 'l2', quant = 'none')) INCLUDE (price);
+
+statement ok
+VACUUM (FLUSH_TABLE) vectors;
+
+foreach kind place shape
+
+query
+WITH expected AS (
+  SELECT id FROM plain_vectors
+  WHERE ST_DWithin(${kind}, 'POINT(10.5 50.5)', 0.3) AND price < 300
+),
+nearest AS (
+  SELECT id FROM vectors
+  WHERE ST_DWithin(${kind}, 'POINT(10.5 50.5)', 0.3) AND price < 300
+  ORDER BY vec <-> [10.5, 50.5, 0.5]::FLOAT[3] LIMIT 20
+),
+close AS (
+  SELECT id FROM vectors
+  WHERE ST_DWithin(${kind}, 'POINT(10.5 50.5)', 0.3) AND price < 300 AND vec <-> [10.5, 50.5, 0.5]::FLOAT[3] < 0.2
+)
+SELECT
+  (SELECT count(*) FROM nearest) AS nearest,
+  (SELECT count(*) FROM nearest WHERE id NOT IN (FROM expected)) AS nearest_wrong,
+  (SELECT count(*) > 20 FROM close) AS close,
+  (SELECT count(*) FROM close WHERE id NOT IN (FROM expected)) AS close_wrong;
+----
+nearest	nearest_wrong	close	close_wrong
+20	0	t	0
+
+endloop

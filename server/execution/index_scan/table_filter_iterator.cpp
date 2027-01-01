@@ -676,14 +676,11 @@ duckdb::idx_t ColFilterChain::CheckDoubtful(const uint64_t* doubtful,
                                             duckdb::idx_t count,
                                             const RowAt& row_at,
                                             Check&& check) {
-  std::array<uint64_t, STANDARD_VECTOR_SIZE / 64> failed{};
   duckdb::idx_t asked = 0;
   for (duckdb::idx_t k = 0; k != count; ++k) {
     const uint64_t row = row_at(k);
-    const bool is_doubtful = CheckBit(doubtful[row / 64], row % 64);
     _doubtful.set_index(asked, k);
-    asked += is_doubtful;
-    failed[k / 64] |= uint64_t{is_doubtful} << (k % 64);
+    asked += CheckBit(doubtful[row / 64], row % 64);
   }
   _certain_rows += count - asked;
   if (asked == 0) {
@@ -694,16 +691,23 @@ duckdb::idx_t ColFilterChain::CheckDoubtful(const uint64_t* doubtful,
   if (approved == asked) {
     return count;
   }
-  for (duckdb::idx_t k = 0; k != approved; ++k) {
-    const auto found = passed.get_index(k);
-    const auto at = Gathered ? _doubtful.get_index(found) : found;
-    UnsetBit(failed[at / 64], at % 64);
-  }
   duckdb::idx_t kept = 0;
-  for (duckdb::idx_t k = 0; k != count; ++k) {
-    _checked.set_index(kept, k);
-    kept += !CheckBit(failed[k / 64], k % 64);
+  duckdb::idx_t next = 0;
+  const auto keep_until = [&](duckdb::idx_t end) {
+    for (; next != end; ++next) {
+      _checked.set_index(kept++, next);
+    }
+  };
+  for (duckdb::idx_t i = 0, good = 0; i != asked; ++i) {
+    const duckdb::idx_t at = _doubtful.get_index(i);
+    if (good != approved && passed.get_index(good) == (Gathered ? i : at)) {
+      ++good;
+      continue;
+    }
+    keep_until(at);
+    ++next;
   }
+  keep_until(count);
   return kept;
 }
 
@@ -1462,6 +1466,10 @@ duckdb::idx_t ColFilterChain::CountMask(irs::doc_id_t base, uint64_t* mask,
   _certain_rows += sure;
   auto kept = sure;
   for (duckdb::idx_t window = 0; window != windows;) {
+    if (asked[window] == 0) {
+      ++window;
+      continue;
+    }
     auto* const own = mask + window * kVectorWords;
     const auto first = base + static_cast<uint32_t>(window * kVectorWords * 64);
     if (PicksWindow(asked[window], words_of(window))) {

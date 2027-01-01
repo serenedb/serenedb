@@ -33,6 +33,7 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/search/bitset/of.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/term.hpp"
@@ -669,52 +670,32 @@ struct ScanWork {
 };
 
 double ShareOfBusiest(const irs::QueryBuilder& found, size_t groups,
-                      double docs_count) {
+                      size_t group_rows) {
   constexpr double kLikelyShare = 1.0 / 8;
   const auto least = std::max(1.0 / static_cast<double>(groups), kLikelyShare);
   if (groups < 2 || found.Kind() != irs::QueryKind::Terms) {
     return least;
   }
-  std::vector<double> steps(groups + 1);
-  const auto groups_per_doc = static_cast<double>(groups) / docs_count;
-  const auto group_of = [&](irs::doc_id_t doc) {
-    return std::min(
-      static_cast<size_t>(static_cast<double>(doc) * groups_per_doc),
-      groups - 1);
-  };
-  double all = 0;
-  for (const auto& list :
-       irs::utils::downCast<irs::MultiTermQuery>(found).State().Terms()) {
-    const auto first = group_of(list.cookie.first);
-    const auto last = group_of(list.cookie.last);
-    const double rows = list.cookie.docs_count;
-    const auto each = rows / static_cast<double>(last - first + 1);
-    steps[first] += each;
-    steps[last + 1] -= each;
-    all += rows;
-  }
-  double rows = 0;
-  double most = 0;
-  for (const auto step : steps) {
-    rows += step;
-    most = std::max(most, rows);
-  }
-  return std::max(most / all, least);
+  const std::span<const irs::MultiTermState::Entry> lists{
+    irs::utils::downCast<irs::MultiTermQuery>(found).State().Terms()};
+  const auto rows = irs::detail::SpreadOverDocs(
+    lists, static_cast<irs::doc_id_t>(group_rows), groups, /*cost_of_list=*/0);
+  return std::max(*absl::c_max_element(rows) / absl::c_accumulate(rows, 0.0),
+                  least);
 }
 
 ScanWork WorkOfChecks(const ScanGlobalState& g, uint32_t seg) {
-  constexpr double kCostOfFetch = 64;
   constexpr double kBytesPerCost = 10;
   ScanWork work;
-  for (const auto& [_, docs, marked_in, cost_to_open, cost_of_check] :
-       g.segments[seg].doubtful) {
-    const auto& checked = docs ? *docs : *g.queries[seg];
-    const auto bytes = kBytesPerCost * (kCostOfFetch + cost_of_check) *
+  for (const auto& rows : g.segments[seg].doubtful) {
+    const auto& checked = rows.docs ? *rows.docs : *g.queries[seg];
+    const auto bytes = kBytesPerCost *
+                       (rows.cost_of_fetch + rows.cost_of_check) *
                        static_cast<double>(checked.EstimateMatches());
     work.bytes += bytes;
     work.of_busiest +=
-      bytes * ShareOfBusiest(checked, g.segments[seg].groups.Count(),
-                             static_cast<double>(g.reader[seg].Docs()));
+      bytes *
+      ShareOfBusiest(checked, g.segments[seg].groups.Count(), g.rg_size);
   }
   return work;
 }
@@ -722,7 +703,7 @@ ScanWork WorkOfChecks(const ScanGlobalState& g, uint32_t seg) {
 void DivideRowGroups(ScanGlobalState& g, duckdb::ClientContext& context,
                      uint64_t threads) {
   const bool checks_later = g.ChecksLater();
-  const double least_bytes = checks_later ? 1 << 18 : 1 << 20;
+  constexpr double kLeastBytes = 1 << 20;
   constexpr double kPartsPerThread = 4;
   constexpr double kCostOfPart = 1 << 13;
   std::vector<irs::field_id> fields;
@@ -747,7 +728,7 @@ void DivideRowGroups(ScanGlobalState& g, duckdb::ClientContext& context,
     set_bytes(seg, static_cast<double>(
                      CollectBlocks(g.reader[seg].Base().Reader(), fields,
                                    {.end = g.reader[seg].Docs()}, blocks)));
-    if (checks_later || work[seg].of_busiest >= 2 * least_bytes) {
+    if (checks_later || work[seg].of_busiest >= 2 * kLeastBytes) {
       large.push_back(seg);
     }
   }
@@ -765,7 +746,7 @@ void DivideRowGroups(ScanGlobalState& g, duckdb::ClientContext& context,
   const auto total = absl::c_accumulate(
     work, 0.0, [](double sum, const ScanWork& own) { return sum + own.bytes; });
   const auto part = std::max(
-    least_bytes, total / (kPartsPerThread * static_cast<double>(threads)));
+    kLeastBytes, total / (kPartsPerThread * static_cast<double>(threads)));
   for (const auto seg : large) {
     auto& groups = g.segments[seg].groups;
     const auto busiest = work[seg].of_busiest;

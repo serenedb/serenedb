@@ -225,6 +225,7 @@ struct DoubtfulDocs {
   QueryBuilder::ptr docs;
   const QueryBuilder* marked_in;
   double cost_to_open;
+  double cost_of_fetch;
   double cost_of_check;
 };
 

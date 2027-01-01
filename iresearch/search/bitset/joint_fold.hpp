@@ -55,6 +55,7 @@ struct FoldSplit {
   uint32_t ranges = 0;
   doc_id_t range_docs = 0;
   bool has_marks = false;
+  std::vector<doc_id_t> begins;
 };
 
 class JointFold {
@@ -94,7 +95,11 @@ class JointFold {
   };
 
   uint64_t BeginOf(uint32_t at) const noexcept {
-    return std::min<uint64_t>(uint64_t{at} * _range_docs, _set->End());
+    const uint64_t end = _set->End();
+    if (_begins.empty()) {
+      return std::min(uint64_t{at} * _range_docs, end);
+    }
+    return at < _begins.size() ? static_cast<uint64_t>(_begins[at]) : end;
   }
 
   void Add(uint32_t at, ChunkPtr chunk, Chunks& spare) {
@@ -171,6 +176,7 @@ class JointFold {
   BlockingOnce _begin;
   std::shared_ptr<BitsetStorage> _set;
   std::unique_ptr<Range[]> _ranges;
+  std::vector<doc_id_t> _begins;
   doc_id_t _range_docs = 0;
   std::atomic_uint32_t _flushes = 0;
   JointWork _parts;
@@ -274,6 +280,7 @@ void JointFold::Join(doc_id_t docs_count, const FoldSplit& split,
   SDB_ASSERT(split.ranges <= kMostRanges);
   _begin.Call([&] {
     _ranges = std::make_unique<Range[]>(split.ranges);
+    _begins = split.begins;
     _range_docs = split.range_docs;
     _set =
       BitsetStorage::Share(BitsetStorage{docs_count, memory::kAllocateOnly},

@@ -57,7 +57,11 @@ class BooleanBitset : public Root {
       const auto end_word = static_cast<uint32_t>((hi - 1) / kBits) + 1;
       uint64_t batch[kBatchWords];
       uint64_t total = 0;
-      for (auto at = first; at < end_word; at += kBatchWords) {
+      for (auto at = first; at < end_word;) {
+        if (!AnyBitSet(words + at, std::min(kWindowWords, end_word - at))) {
+          at += kWindowWords;
+          continue;
+        }
         const auto n = std::min(kBatchWords, end_word - at);
         std::copy_n(words + at, n, batch);
         if (at == first) {
@@ -67,6 +71,7 @@ class BooleanBitset : public Root {
           batch[n - 1] &= TailMask(hi);
         }
         total += _table.CountAndClear(at * kBits, batch, n);
+        at += n;
       }
       return total + _table.CountWaiting();
     } else {
@@ -76,7 +81,8 @@ class BooleanBitset : public Root {
 
  private:
   static constexpr bool kTable = !std::is_same_v<Table, utils::Empty>;
-  static constexpr uint32_t kBatchWords = 8 * detail::kWindowWords;
+  static constexpr uint32_t kWindowWords = detail::kWindowWords;
+  static constexpr uint32_t kBatchWords = 8 * kWindowWords;
 
   detail::FoldPtr _set;
   [[no_unique_address]] detail::Narrowing<Table> _table;

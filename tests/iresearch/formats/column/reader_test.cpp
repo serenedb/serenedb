@@ -7635,7 +7635,8 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveAsADictionaryKeepTheirValues) {
 
 TEST_F(ColumnReaderTest, ManyShapesAreFetchedAsTheyAreScanned) {
   constexpr irs::field_id kId = 50;
-  constexpr uint64_t kRows = 9000;
+  constexpr uint64_t kMany = 9000;
+  constexpr uint64_t kFew = 600;
   constexpr uint32_t kRowGroup = 4096;
   const auto type = duckdb::LogicalType::GEOMETRY();
   const auto line = [](uint64_t row, uint64_t corners) {
@@ -7650,52 +7651,81 @@ TEST_F(ColumnReaderTest, ManyShapesAreFetchedAsTheyAreScanned) {
     return absl::StrCat("(", x, " 0, ", x + size, " 0, ", x + size, " ", size,
                         ", ", x, " 0)");
   };
-  const std::pair<std::string_view, std::function<std::string(uint64_t)>>
-    kinds[]{
-      {"points",
-       [](uint64_t row) { return absl::StrCat("POINT(", row, ".25 2)"); }},
-      {"points with nulls",
-       [](uint64_t row) {
-         return row % 5 == 0    ? std::string{}
-                : row % 11 == 0 ? "POINT EMPTY"
-                                : absl::StrCat("POINT(", row, ".25 2)");
-       }},
-      {"lines",
-       [&](uint64_t row) {
-         return row % 13 == 0   ? std::string{}
-                : row % 17 == 0 ? "LINESTRING EMPTY"
-                                : "LINESTRING" + line(row, 2 + row % 90);
-       }},
-      {"repeated lines",
-       [&](uint64_t row) { return "LINESTRING" + line(row % 4, 5); }},
-      {"areas",
-       [&](uint64_t row) {
-         return absl::StrCat("POLYGON(", ring(row, 9),
-                             row % 3 == 0 ? ", " + ring(row + 2, 3) : "", ")");
-       }},
-      {"areas of several parts",
-       [&](uint64_t row) {
-         return absl::StrCat(
-           "MULTIPOLYGON((", ring(row, 9), ")",
-           row % 3 == 0 ? ", (" + ring(row + 20, 3) + ")" : "", ")");
-       }},
-      {"everything",
-       [&](uint64_t row) {
-         return row % 4 == 0   ? absl::StrCat("POINT(", row, " 2)")
-                : row % 4 == 1 ? "LINESTRING" + line(row, 3)
-                : row % 4 == 2
-                  ? absl::StrCat("GEOMETRYCOLLECTION(POINT(", row, " 1))")
-                  : absl::StrCat("POLYGON(", ring(row, 4), ")");
-       }},
-    };
+  struct Kind {
+    std::string_view name;
+    std::function<std::string(uint64_t)> text_of;
+    uint64_t rows = kMany;
+  };
+  const Kind kinds[]{
+    {"points",
+     [](uint64_t row) { return absl::StrCat("POINT(", row, ".25 2)"); }},
+    {"points with nulls",
+     [](uint64_t row) {
+       return row % 5 == 0    ? std::string{}
+              : row % 11 == 0 ? "POINT EMPTY"
+                              : absl::StrCat("POINT(", row, ".25 2)");
+     }},
+    {"lines",
+     [&](uint64_t row) {
+       return row % 13 == 0   ? std::string{}
+              : row % 17 == 0 ? "LINESTRING EMPTY"
+                              : "LINESTRING" + line(row, 2 + row % 90);
+     }},
+    {"repeated lines",
+     [&](uint64_t row) { return "LINESTRING" + line(row % 4, 5); }},
+    {"areas",
+     [&](uint64_t row) {
+       return absl::StrCat("POLYGON(", ring(row, 9),
+                           row % 3 == 0 ? ", " + ring(row + 2, 3) : "", ")");
+     }},
+    {"areas of several parts",
+     [&](uint64_t row) {
+       return absl::StrCat("MULTIPOLYGON((", ring(row, 9), ")",
+                           row % 3 == 0 ? ", (" + ring(row + 20, 3) + ")" : "",
+                           ")");
+     }},
+    {"everything",
+     [&](uint64_t row) {
+       return row % 4 == 0   ? absl::StrCat("POINT(", row, " 2)")
+              : row % 4 == 1 ? "LINESTRING" + line(row, 3)
+              : row % 4 == 2
+                ? absl::StrCat("GEOMETRYCOLLECTION(POINT(", row, " 1))")
+                : absl::StrCat("POLYGON(", ring(row, 4), ")");
+     }},
+    {"long lines",
+     [&](uint64_t row) {
+       return row % 13 == 0   ? std::string{}
+              : row % 17 == 0 ? "LINESTRING EMPTY"
+                              : "LINESTRING" + line(row, 100 + row % 2500);
+     },
+     kFew},
+    {"areas with many rings",
+     [&](uint64_t row) {
+       auto rings = ring(row, 99);
+       for (uint64_t at = 0; row % 3 == 0 && at != 30 + row % 20; ++at) {
+         absl::StrAppend(&rings, ", ", ring(row + 2 * at, 1));
+       }
+       return absl::StrCat("POLYGON(", rings, ")");
+     },
+     kFew},
+    {"areas with long rings",
+     [&](uint64_t row) {
+       auto long_ring = line(row, 400 + row % 300);
+       long_ring.pop_back();
+       absl::StrAppend(&long_ring, ", ", row, ".5 ", (row * 7) % 1000, ")");
+       return absl::StrCat("POLYGON(", long_ring,
+                           row % 3 == 0 ? ", " + long_ring : "", ")");
+     },
+     kFew},
+  };
   for (const int64_t least : {int64_t{0}, int64_t{-1}}) {
     const tests::ScopedSetting shredding{"geometry_minimum_shredding_size",
                                          duckdb::Value::BIGINT(least)};
-    for (const auto& [name, text_of] : kinds) {
+    for (const auto& [name, text_of, rows_stored] : kinds) {
       SCOPED_TRACE(absl::StrCat(name, " ", least));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       std::vector<duckdb::Value> expected;
-      WriteColumn(dir, kId, type, kRows, kRowGroup, [&](uint64_t row) {
+      WriteColumn(dir, kId, type, rows_stored, kRowGroup, [&](uint64_t row) {
         const auto text = text_of(row);
         auto& value = expected.emplace_back(type);
         if (!text.empty()) {
@@ -7714,9 +7744,10 @@ TEST_F(ColumnReaderTest, ManyShapesAreFetchedAsTheyAreScanned) {
       irs::ColumnReader::PointReader points{reader, column};
       std::mt19937 random{83};
       for (const uint32_t apart : {1, 2, 9, 70, 700}) {
-        for (uint64_t from = 0; from < kRows;) {
+        for (uint64_t from = 0; from < rows_stored;) {
           std::vector<irs::doc_id_t> rows;
-          while (rows.size() != STANDARD_VECTOR_SIZE / 2 && from < kRows) {
+          while (rows.size() != STANDARD_VECTOR_SIZE / 2 &&
+                 from < rows_stored) {
             rows.push_back(static_cast<irs::doc_id_t>(from));
             from += 1 + random() % apart;
           }

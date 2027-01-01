@@ -347,6 +347,15 @@ IRS_FORCE_INLINE constexpr uint64_t LowBits(size_t count) noexcept {
                                            : (uint64_t{1} << count) - 1;
 }
 
+inline IRS_FORCE_INLINE bool AnyBitSet(const uint64_t* IRS_RESTRICT words,
+                                       size_t count) noexcept {
+  uint64_t any = 0;
+  for (size_t w = 0; w != count; ++w) {
+    any |= words[w];
+  }
+  return any != 0;
+}
+
 inline IRS_FORCE_INLINE uint64_t
 LiveWordMask(const uint64_t* IRS_RESTRICT words, size_t count) noexcept {
   SDB_ASSERT(count <= BitsRequired<uint64_t>());

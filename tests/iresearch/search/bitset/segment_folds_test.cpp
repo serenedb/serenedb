@@ -615,10 +615,38 @@ TEST(SegmentFoldsTest, lists_are_split_between_the_threads_of_a_segment) {
     EXPECT_GE(each.ranges, 2);
     EXPECT_LE(each.ranges,
               std::min<double>(std::ceil(threads), JointFold::kMostRanges));
-    EXPECT_EQ(0, each.range_docs % irs::detail::kWindowDocs);
+    ASSERT_EQ(each.ranges, each.begins.size());
+    EXPECT_EQ(0, each.begins.front());
+    for (size_t at = 0; at != each.ranges; ++at) {
+      const auto end = at + 1 == each.ranges ? kSegment : each.begins[at + 1];
+      EXPECT_EQ(0, each.begins[at] % irs::detail::kWindowDocs);
+      EXPECT_NEAR(static_cast<double>(kSegment) / each.ranges,
+                  end - each.begins[at], 0.05 * kSegment);
+    }
   }
   EXPECT_EQ(0, split(10'000, 100, 4).parts);
   EXPECT_EQ(4, split(10'000, 100, 4).ranges);
+}
+
+TEST(SegmentFoldsTest, threads_share_lists_that_lie_close_to_each_other) {
+  constexpr irs::doc_id_t kAll = 8'000'000;
+  constexpr irs::doc_id_t kFrom = 7'000'000;
+  constexpr irs::doc_id_t kStep = 200;
+  std::vector<irs::MultiTermState::Entry> lists;
+  for (irs::doc_id_t at = 0; at != 1'000; ++at) {
+    lists.push_back({.cookie = {.docs_count = 150,
+                                .first = kFrom + at * kStep,
+                                .last = kFrom + (at + 1) * kStep - 1}});
+  }
+  const auto split = irs::detail::SplitFold(
+    std::span<const irs::MultiTermState::Entry>{lists}, 4, kAll);
+  ASSERT_EQ(4, split.ranges);
+  std::array<size_t, 4> own{};
+  for (const auto& list : lists) {
+    const auto next = absl::c_upper_bound(split.begins, list.cookie.first);
+    ++own[next - split.begins.begin() - 1];
+  }
+  EXPECT_LE(*absl::c_max_element(own), 400);
 }
 
 TEST(SegmentFoldsTest, ranges_keep_what_is_theirs_of_a_list) {

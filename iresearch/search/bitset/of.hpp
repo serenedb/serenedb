@@ -263,6 +263,31 @@ ListExtents SumExtents(Terms terms, doc_id_t docs_count) noexcept {
   return sum;
 }
 
+template<typename Terms>
+std::vector<double> SpreadOverDocs(Terms terms, doc_id_t part_docs,
+                                   size_t parts, double cost_of_list) {
+  std::vector<double> work(parts + 1);
+  const auto part_of = [&](uint32_t doc) {
+    return std::min<size_t>(doc / static_cast<uint32_t>(part_docs), parts - 1);
+  };
+  for (size_t i = 0; i != terms.size(); ++i) {
+    const PostingMeta& meta = CookieOf(terms[i]);
+    const auto first = part_of(meta.first);
+    const auto last = part_of(meta.last);
+    const auto each = (static_cast<double>(meta.docs_count) + cost_of_list) /
+                      static_cast<double>(last - first + 1);
+    work[first] += each;
+    work[last + 1] -= each;
+  }
+  double own = 0;
+  for (auto& part : work) {
+    own += part;
+    part = own;
+  }
+  work.pop_back();
+  return work;
+}
+
 inline bool FoldIsFaster(uint64_t per_window, size_t terms, uint64_t docs,
                          uint32_t docs_count) noexcept {
   return terms * docs >= per_window * SegmentWindows(docs_count);
@@ -492,8 +517,37 @@ BitsetStorage TermsBitset(std::span<const Term> terms, const TermReader* field,
 }
 
 template<typename Term>
+std::vector<doc_id_t> RangesOfEqualWork(std::span<const Term> terms,
+                                        uint32_t ranges, doc_id_t docs_count,
+                                        double read_of_words) {
+  constexpr uint32_t kMostParts = 1024;
+  constexpr uint32_t kWindow = kWindowDocs;
+  const uint32_t all = docs_count;
+  const auto windows = (all + kWindow - 1) / kWindow;
+  const auto part_docs = (windows + kMostParts - 1) / kMostParts * kWindow;
+  const auto parts = (all - 1) / part_docs + 1;
+  const auto work = SpreadOverDocs(terms, static_cast<doc_id_t>(part_docs),
+                                   parts, kPlanReadCost);
+  double left = absl::c_accumulate(work, read_of_words);
+  double own = 0;
+  std::vector<doc_id_t> begins;
+  begins.reserve(ranges);
+  begins.push_back(0);
+  for (uint32_t part = 0; part + 1 != parts && begins.size() != ranges;
+       ++part) {
+    own += work[part] + read_of_words / parts;
+    const auto rest = static_cast<double>(ranges - begins.size() + 1);
+    if (own * rest >= left) {
+      begins.push_back(static_cast<doc_id_t>((part + 1) * part_docs));
+      left -= std::exchange(own, 0);
+    }
+  }
+  return begins;
+}
+
+template<typename Term>
 FoldSplit SplitFold(std::span<const Term> terms, double threads,
-                    doc_id_t docs_count) noexcept {
+                    doc_id_t docs_count) {
   constexpr uint32_t kLeastRanges = 16;
   constexpr uint64_t kRangesPerThread = 4;
   constexpr uint64_t kPartsPerThread = 8;
@@ -506,24 +560,25 @@ FoldSplit SplitFold(std::span<const Term> terms, double threads,
   if (workers < 2 || read + words / kWordsPerRead < kLeastJointRead) {
     return {};
   }
-  const uint32_t all = docs_count;
-  constexpr uint32_t kWindow = kWindowDocs;
   FoldSplit split{.has_marks = has_marks};
   const bool reads_all = EachReadsAllLists(static_cast<double>(read), threads);
   if (reads_all) {
-    const auto windows = (all + kWindow - 1) / kWindow;
-    const auto ranges = std::min(
-      {static_cast<uint32_t>(workers), JointFold::kMostRanges, windows});
-    split.range_docs = (windows + ranges - 1) / ranges * kWindow;
+    split.begins =
+      RangesOfEqualWork(terms,
+                        static_cast<uint32_t>(
+                          std::min<uint64_t>(workers, JointFold::kMostRanges)),
+                        docs_count, static_cast<double>(words) / kWordsPerRead);
+    split.ranges = static_cast<uint32_t>(split.begins.size());
   } else {
     split.fillers =
       static_cast<uint32_t>(std::min(workers, read / kReadPerFiller));
     const auto ranges = std::bit_ceil(std::clamp<uint64_t>(
       kRangesPerThread * split.fillers, kLeastRanges, JointFold::kMostRanges));
+    const uint32_t all = docs_count;
     split.range_docs =
-      std::max(kWindow, std::bit_ceil(all) / static_cast<uint32_t>(ranges));
+      std::max<uint32_t>(kWindowDocs, std::bit_ceil(all) / ranges);
+    split.ranges = (all - 1) / static_cast<uint32_t>(split.range_docs) + 1;
   }
-  split.ranges = (all - 1) / static_cast<uint32_t>(split.range_docs) + 1;
   while (split.long_lists != terms.size() &&
          CookieOf(terms[split.long_lists]).docs_count >=
            kDocsPerRange * split.ranges) {

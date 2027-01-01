@@ -1415,7 +1415,7 @@ class ListColumnReader final : public ColumnReader {
                       duckdb::Vector& out, duckdb::idx_t at) const final {
     SDB_ASSERT(_parts.empty());
     const auto& valid = duckdb::FlatVector::Validity(out);
-    auto& [asked, ends_at, elems] = reader.RowsOf(*this);
+    auto& [asked, ends_at, elems, begins] = reader.RowsOf(*this);
     asked.clear();
     for (size_t i = 0; i != rows.size(); ++i) {
       if (valid.RowIsValid(at + i)) {
@@ -1450,10 +1450,11 @@ class ListColumnReader final : public ColumnReader {
     const uint64_t base = at != 0 ? duckdb::ListVector::GetListSize(out) : 0;
     auto* const entries =
       duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(out) + at;
-    elems.clear();
+    begins.clear();
     size_t list = 0;
     size_t next = 0;
     uint64_t end = 0;
+    auto size = base;
     for (size_t i = 0; i != rows.size(); ++i) {
       if (!valid.RowIsValid(at + i)) {
         continue;
@@ -1463,16 +1464,37 @@ class ListColumnReader final : public ColumnReader {
       }
       const auto begin = std::exchange(end, ends[next++]);
       const auto count = CountElems({begin, &end}, 1);
-      entries[i] = {base + elems.size(), count};
-      for (auto elem = begin; elem != end; ++elem) {
-        elems.push_back(static_cast<doc_id_t>(elem));
-      }
+      entries[i] = {size, count};
+      begins.push_back(static_cast<doc_id_t>(begin));
+      size += count;
       ++list;
     }
-    const auto size = base + elems.size();
     duckdb::ListVector::Reserve(out, size);
-    _children[0]->FetchScattered(
-      reader, elems, duckdb::ListVector::GetChildMutable(out), base);
+    auto& values = duckdb::ListVector::GetChildMutable(out);
+    elems.clear();
+    const auto fetch_short = [&](uint64_t end) {
+      if (!elems.empty()) {
+        _children[0]->FetchScattered(reader, elems, values, end - elems.size());
+        elems.clear();
+      }
+    };
+    list = 0;
+    for (size_t i = 0; i != rows.size(); ++i) {
+      if (!valid.RowIsValid(at + i)) {
+        continue;
+      }
+      const uint64_t begin = static_cast<uint32_t>(begins[list++]);
+      const auto [offset, count] = entries[i];
+      if (count >= kLongFetch) {
+        fetch_short(offset);
+        _children[0]->FetchValues(reader, begin, count, values, offset);
+        continue;
+      }
+      for (auto elem = begin; elem != begin + count; ++elem) {
+        elems.push_back(static_cast<doc_id_t>(elem));
+      }
+    }
+    fetch_short(size);
     duckdb::ListVector::SetListSize(out, size);
   }
 
@@ -1515,6 +1537,7 @@ class ListColumnReader final : public ColumnReader {
   static constexpr uint64_t kWholeBlockLists = 8192;
   static constexpr uint64_t kRunGapLists = 16;
   static constexpr uint64_t kLongList = 64;
+  static constexpr uint64_t kLongFetch = 32;
   static constexpr uint64_t kEndsPerSeek = 1024;
   static constexpr uint64_t kAnyElems = std::numeric_limits<uint64_t>::max();
 

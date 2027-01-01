@@ -44,7 +44,6 @@ class DoubtfulRows {
   template<typename CountRows>
   const uint64_t* IfWorthListing(doc_id_t begin, doc_id_t end,
                                  CountRows&& rows_to_check) {
-    constexpr double kCostOfFetch = 1024;
     constexpr double kCostOfMeeting = 1 << 17;
     if (!_set && !_marked) {
       _marked = FindMarked();
@@ -71,7 +70,7 @@ class DoubtfulRows {
     const doc_id_t passed = end - (begin < _asked_to ? begin : _asked_to);
     _asked_to = end;
     _saved += std::min(static_cast<double>(rows_to_check()) *
-                         (kCostOfFetch + _docs->cost_of_check),
+                         (_docs->cost_of_fetch + _docs->cost_of_check),
                        static_cast<double>(passed) * _docs->cost_of_check);
     if (cost > _saved) {
       return nullptr;

@@ -28,6 +28,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
@@ -76,24 +77,18 @@ class ColFilterVerify : public irs::detail::TableFilter {
   }
 
   irs::detail::PointRead PointReads() const noexcept final {
-    using enum irs::detail::PointRead;
+    SDB_ASSERT(_checks.Empty());
     if (_score_state || _chain.Empty()) {
-      return None;
+      return irs::detail::PointRead::None;
     }
-    const auto reads = _chain.PointReads();
-    if (_checks.Empty() || reads == None) {
-      return reads;
-    }
-    const auto checks = _checks.PointReads();
-    return checks == None ? None : std::max(reads, checks);
+    return _chain.PointReads();
   }
 
   bool Admits(irs::doc_id_t doc) final {
     if (PointReads() == irs::detail::PointRead::None) {
       return TableFilter::Admits(doc);
     }
-    const auto row = static_cast<uint32_t>(doc);
-    return _chain.AdmitRow(row) && (_checks.Empty() || _checks.AdmitRow(row));
+    return _chain.AdmitRow(static_cast<uint32_t>(doc));
   }
 
   double Share() const final;

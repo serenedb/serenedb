@@ -21,6 +21,8 @@
 #include <absl/hash/stable_hash.h>
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -330,9 +332,9 @@ std::vector<int64_t> KeysAt(size_t held, size_t rows, uint64_t known,
 }
 
 void LookUpGroups(benchmark::State& state) {
-  static constexpr size_t kLookUps = size_t{1} << 17;
+  static constexpr size_t kLookUps = size_t{1} << 19;
   const auto slots = size_t{1} << state.range(0);
-  const auto held = slots * state.range(1) / 100;
+  const auto held = std::max<size_t>(slots * state.range(1) / 100, 10);
   duckdb::Connection con;
   auto& allocator = duckdb::Allocator::DefaultAllocator();
   duckdb::DataChunk groups;
@@ -356,6 +358,83 @@ void LookUpGroups(benchmark::State& state) {
     });
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kLookUps));
+}
+
+// one chunk through FindOrCreateGroups of a table filled to one level, the table built anew each time; the fastest of three passes over 64 chunks
+void GroupChunk(benchmark::State& state) {
+  static constexpr size_t kChunks = 64;
+  const auto slots = size_t{1} << state.range(0);
+  const auto held = std::max<size_t>(slots * state.range(1) / 100, 10);
+  duckdb::Connection con;
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  duckdb::DataChunk groups;
+  groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
+  duckdb::Vector addresses(duckdb::LogicalType::POINTER);
+  std::vector<int64_t> stored(held);
+  for (size_t i = 0; i < held; i++) {
+    stored[i] = static_cast<int64_t>(Mix(i + 1));
+  }
+  const auto keys = KeysAt(held, kChunks * STANDARD_VECTOR_SIZE, state.range(2), state.range(3));
+  std::vector<double> best(kChunks, 1);
+  size_t chunk = 0;
+  for (auto _ : state) {
+    duckdb::GroupedAggregateHashTable table(*con.context, allocator, {duckdb::LogicalType::BIGINT});
+    table.Resize(slots);
+    ForEachChunk(stored, groups, [&] { table.FindOrCreateGroups(groups, addresses); });
+    groups.Reset();
+    std::memcpy(duckdb::FlatVector::GetDataMutable<int64_t>(groups.data[0]), keys.data() + chunk * STANDARD_VECTOR_SIZE, STANDARD_VECTOR_SIZE * sizeof(int64_t));
+    groups.SetChildCardinality(STANDARD_VECTOR_SIZE);
+    const auto start = std::chrono::steady_clock::now();
+    table.FindOrCreateGroups(groups, addresses);
+    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
+    if (table.Capacity() != slots) {
+      state.SkipWithError("the table has grown");
+      break;
+    }
+    state.SetIterationTime(took.count());
+    best[chunk] = std::min(best[chunk], took.count());
+    chunk = (chunk + 1) % kChunks;
+  }
+  double sum = 0;
+  for (const auto seconds : best) {
+    sum += seconds;
+  }
+  state.counters["best"] = sum * 1e9 / (kChunks * STANDARD_VECTOR_SIZE);
+}
+
+// an empty table filled to one level with keys that no iteration before had; the median over the iterations
+void FillTable(benchmark::State& state) {
+  const auto slots = size_t{1} << state.range(0);
+  const auto held = slots * state.range(1) / 100;
+  duckdb::Connection con;
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  duckdb::DataChunk groups;
+  groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
+  duckdb::Vector addresses(duckdb::LogicalType::POINTER);
+  std::vector<int64_t> keys(held);
+  std::vector<double> times;
+  uint64_t fresh = 0;
+  for (auto _ : state) {
+    for (auto& key : keys) {
+      key = static_cast<int64_t>(Mix(++fresh));
+    }
+    duckdb::GroupedAggregateHashTable table(*con.context, allocator, {duckdb::LogicalType::BIGINT});
+    table.Resize(slots);
+    double took = 0;
+    ForEachChunk(keys, groups, [&] {
+      const auto start = std::chrono::steady_clock::now();
+      table.FindOrCreateGroups(groups, addresses);
+      took += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    });
+    if (table.Capacity() != slots) {
+      state.SkipWithError("the table has grown");
+      break;
+    }
+    state.SetIterationTime(took);
+    times.push_back(took);
+  }
+  std::nth_element(times.begin(), times.begin() + times.size() / 2, times.end());
+  state.counters["best"] = times[times.size() / 2] * 1e9 / held;
 }
 
 int Main(int argc, char** argv) {
@@ -388,7 +467,32 @@ int Main(int argc, char** argv) {
   }
   benchmark::RegisterBenchmark("look_up", LookUpGroups)
     ->ArgNames({"slots", "full", "known", "run"})
-    ->ArgsProduct({{14, 17}, {10, 30, 40, 50, 60}, {0, 50, 90, 100}, {1, 10}});
+    ->ArgsProduct({{12, 14, 15, 17}, {0, 15, 25, 33, 45, 50, 60}, {0, 50, 100}, {1, 3, 10}});
+  auto* const group = benchmark::RegisterBenchmark("group", GroupChunk)
+    ->ArgNames({"slots", "full", "known", "run"})
+    ->UseManualTime()
+    ->Iterations(3 * 64);
+  auto* const fill = benchmark::RegisterBenchmark("fill", FillTable)
+    ->ArgNames({"slots", "full"})
+    ->UseManualTime()
+    ->Iterations(300);
+  for (const int64_t slots : {12, 13, 14, 15, 17}) {
+    for (const int64_t full : {0, 5, 15, 25, 33, 40, 50, 54, 60}) {
+      const auto held = (int64_t{1} << slots) * full / 100;
+      const auto limit = (int64_t{1} << slots) * 2 / 3;
+      if (full > 5 && held < limit) {
+        fill->Args({slots, full});
+      }
+      if (held + STANDARD_VECTOR_SIZE >= limit || slots == 17) {
+        continue;
+      }
+      for (const int64_t known : {0, 50, 100}) {
+        for (const int64_t run : {1, 3, 10}) {
+          group->Args({slots, full, known, run});
+        }
+      }
+    }
+  }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   sdb::bench::StopEngine();

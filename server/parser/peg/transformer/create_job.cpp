@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -121,10 +123,8 @@ PEGTransformerFactory::TransformJobIntervalShort(
   transformer.AddDepth(units.size() - 1);
   auto result = std::move(units.front());
   for (size_t i = 1; i != units.size(); ++i) {
-    std::vector<std::unique_ptr<ParsedExpression>> operands;
-    operands.push_back(std::move(result));
-    operands.push_back(std::move(units[i]));
-    result = FunctionExpression::OfOperator("+", std::move(operands));
+    std::array operands{std::move(result), std::move(units[i])};
+    result = FunctionExpression::OfOperator("+", operands);
   }
   return result;
 }
@@ -134,15 +134,6 @@ PEGTransformerFactory::TransformJobIntervalUnit(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> number,
   const DatePartSpecifier& interval) {
   return TransformIntervalLiteral(transformer, std::move(number), interval);
-}
-
-bool PEGTransformerFactory::TransformJobConcurrent(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformJobSuspended(PEGTransformer& transformer) {
-  return true;
 }
 
 }  // namespace duckdb

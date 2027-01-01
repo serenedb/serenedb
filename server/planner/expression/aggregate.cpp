@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/generic/common.hpp"
 #include "server/function/serialization.hpp"
@@ -107,19 +108,12 @@ bool BoundAggregateExpression::PropagatesNullValues() const {
 }
 
 std::unique_ptr<Expression> BoundAggregateExpression::Copy() const {
-  std::vector<std::unique_ptr<Expression>> new_children;
-  new_children.reserve(children.size());
-  for (auto& child : children) {
-    new_children.push_back(child->Copy());
-  }
-  auto new_bind_info = bind_info ? bind_info->Copy() : nullptr;
-  auto new_filter = filter ? filter->Copy() : nullptr;
   auto copy = std::make_unique<BoundAggregateExpression>(
-    function, std::move(new_children), std::move(new_filter),
-    std::move(new_bind_info), aggr_type);
+    function, irs::utils::CopyOf(children), irs::utils::CopyOf(filter),
+    irs::utils::CopyOf(bind_info), aggr_type);
   copy->CopyProperties(*this);
   copy->state_export_mode = state_export_mode;
-  copy->order_bys = order_bys ? order_bys->Copy() : nullptr;
+  copy->order_bys = irs::utils::CopyOf(order_bys);
   return std::move(copy);
 }
 

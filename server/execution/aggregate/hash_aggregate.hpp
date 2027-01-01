@@ -76,15 +76,14 @@ struct HashAggregateGroupingGlobalState {
 
 struct HashAggregateGroupingLocalState {
  public:
-  HashAggregateGroupingLocalState(const PhysicalHashAggregate& op,
-                                  const HashAggregateGroupingData& data,
+  HashAggregateGroupingLocalState(const HashAggregateGroupingData& data,
                                   ExecutionContext& context);
 
  public:
   // Radix state of the GROUPING_SET ht
   std::unique_ptr<LocalSinkState> table_state;
-  // Local states of the DISTINCT aggregates hashtables
-  std::vector<std::unique_ptr<LocalSinkState>> distinct_states;
+  // Local state of the DISTINCT aggregates of this GROUPING_SET
+  std::unique_ptr<DistinctAggregateLocalState> distinct_state;
 };
 
 //! PhysicalHashAggregate is a group-by and aggregate implementation that uses a
@@ -136,7 +135,6 @@ class PhysicalHashAggregate : public PhysicalOperator {
 
   //! Filters given to Sink and friends
   std::vector<idx_t> non_distinct_filter;
-  std::vector<idx_t> distinct_filter;
 
   std::vector<column_t> payload_columns;
   std::shared_ptr<irs::TopGroups> top_groups;
@@ -222,15 +220,6 @@ class PhysicalHashAggregate : public PhysicalOperator {
   SinkFinalizeType FinalizeDistinct(Pipeline& pipeline, Event& event,
                                     ClientContext& context,
                                     GlobalSinkState& gstate) const;
-  //! Combine the distinct aggregates
-  void CombineDistinct(ExecutionContext& context,
-                       OperatorSinkCombineInput& input) const;
-  //! Sink the distinct aggregates for a single grouping
-  void SinkDistinctGrouping(ExecutionContext& context, DataChunk& chunk,
-                            OperatorSinkInput& input, idx_t grouping_idx) const;
-  //! Sink the distinct aggregates
-  void SinkDistinct(ExecutionContext& context, DataChunk& chunk,
-                    OperatorSinkInput& input) const;
 };
 
 }  // namespace duckdb

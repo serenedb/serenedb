@@ -13,14 +13,15 @@
 
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/variant/blob_writer.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
-#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -97,14 +98,6 @@ struct ToVariantGlobalResultData {
       json_inputs(json_inputs) {}
 
  public:
-  uint32_t GetOrCreateIndex(const string_t& key) {
-    auto unsorted_idx = dictionary.size();
-    //! This will later be remapped to the sorted idx (see FinalizeVariantKeys
-    //! in 'to_variant.cpp')
-    return dictionary.emplace({key, unsorted_idx}).first->second;
-  }
-
- public:
   VariantVectorData& variant;
   DataChunk& offsets;
   //! The dictionary to populate with the (unique and sorted) keys
@@ -114,27 +107,6 @@ struct ToVariantGlobalResultData {
   SelectionVector& keys_selvec;
   JSONVariantInputs& json_inputs;
 };
-
-template<bool WRITE_DATA>
-void WriteContainerData(VariantVectorData& result, idx_t result_index,
-                        idx_t& blob_offset, idx_t length,
-                        idx_t children_offset) {
-  const auto length_varint_size = EncodingUtil::LEB128Size(length);
-  const auto child_offset_varint_size = NumericCast<uint32_t>(
-    length ? EncodingUtil::LEB128Size(children_offset) : 0);
-
-  if constexpr (WRITE_DATA) {
-    auto& blob_value = result.blob_data[result_index];
-    auto blob_value_data = data_ptr_cast(blob_value.GetDataWriteable());
-    EncodingUtil::EncodeUnsignedLEB128(blob_value_data + blob_offset, length);
-    if (length) {
-      EncodingUtil::EncodeUnsignedLEB128(
-        blob_value_data + blob_offset + length_varint_size, children_offset);
-    }
-  }
-
-  blob_offset += length_varint_size + child_offset_varint_size;
-}
 
 struct ToVariantSourceData {
  public:
@@ -159,7 +131,7 @@ struct ToVariantSourceData {
   optional_ptr<const SelectionVector> source_sel;
 };
 
-template<bool WRITE_DATA, bool IGNORE_NULLS = false>
+template<bool WRITE_DATA>
 bool ConvertToVariant(ToVariantSourceData& source,
                       ToVariantGlobalResultData& result, idx_t count,
                       optional_ptr<const SelectionVector> selvec,
@@ -237,6 +209,25 @@ void WriteVariantMetadata(
     }
   }
   values_offset_data++;
+}
+
+template<bool WRITE_DATA, typename T, typename PAYLOAD = PlainPayload>
+IRS_FORCE_INLINE void WriteValue(
+  ToVariantGlobalResultData& result, idx_t result_index,
+  uint32_t* values_offsets, idx_t& blob_offset,
+  optional_ptr<const SelectionVector> value_index_selvec, idx_t i,
+  VariantLogicalType type_id, const T& value, const PAYLOAD& payload = {}) {
+  WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offsets,
+                                   blob_offset, value_index_selvec, i, type_id);
+  if constexpr (WRITE_DATA) {
+    auto* const begin =
+      data_ptr_cast(result.variant.blob_data[result_index].GetDataWriteable()) +
+      blob_offset;
+    const auto* const end = WriteVariantValue(begin, value, payload);
+    blob_offset += end - begin;
+  } else {
+    blob_offset += VariantValueSize(value, payload);
+  }
 }
 
 template<bool WRITE_DATA>

@@ -20,12 +20,16 @@
 
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <utility>
 
+#include "iresearch/types/civil.hpp"
+#include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
@@ -97,21 +101,73 @@ int64_t TimestampTzZone::OffsetMicros(int64_t instant) const {
   return int64_t(raw + dst) * Interval::MICROS_PER_MSEC;
 }
 
-bool TimestampTzZone::TryResolveMidnight(int64_t local_day,
-                                         int64_t& instant) const {
+std::optional<int64_t> TimestampTzZone::CommonOffset(
+  std::span<const int64_t> values) const {
+  int64_t first = values.front();
+  int64_t last = values.front();
+  for (const auto value : values) {
+    first = std::min(first, value);
+    last = std::max(last, value);
+  }
+  int64_t offset = 0;
+  if (!lut ||
+      first < (CIVIL_FOUR_DIGIT_MIN_DAYS + 1) * Interval::MICROS_PER_DAY ||
+      last >= CIVIL_FOUR_DIGIT_MAX_DAYS * Interval::MICROS_PER_DAY ||
+      !lut->TryCommonOffset(first - Interval::MICROS_PER_DAY,
+                            last + Interval::MICROS_PER_DAY, offset)) {
+    return std::nullopt;
+  }
+  return offset;
+}
+
+bool TimestampTzZone::ToLocal(std::span<int64_t> instants,
+                              int64_t* offsets) const {
+  if (const auto offset = CommonOffset(instants)) {
+    for (auto& instant : instants) {
+      instant += *offset;
+    }
+    std::fill_n(offsets, instants.size(), *offset);
+    return true;
+  }
+  for (size_t i = 0; i < instants.size(); ++i) {
+    offsets[i] =
+      timestamp_tz_t(instants[i]).IsFinite() ? Offset(instants[i]) : 0;
+    instants[i] = static_cast<int64_t>(static_cast<uint64_t>(instants[i]) +
+                                       static_cast<uint64_t>(offsets[i]));
+  }
+  return false;
+}
+
+void TimestampTzZone::ToInstants(std::span<int64_t> walls) const {
+  if (const auto offset = CommonOffset(walls)) {
+    for (auto& wall : walls) {
+      wall -= *offset;
+    }
+    return;
+  }
+  for (auto& wall : walls) {
+    [[maybe_unused]] const bool resolved = TryResolve(wall, wall);
+    SDB_ASSERT(resolved);
+  }
+}
+
+bool TimestampTzZone::TryResolveIn(const TimeZone& zone, int64_t wall,
+                                   int64_t& instant) {
   int32_t raw = 0;
   int32_t dst = 0;
-  int64_t midnight = 0;
-  if (!TryMultiplyOperator::Operation(local_day, Interval::MICROS_PER_DAY,
-                                      midnight)) {
-    return false;
-  }
-  time_zone->GetOffsetFromLocal(midnight / Interval::MICROS_PER_MSEC,
-                                LocalOption::FORMER, LocalOption::LATTER, raw,
-                                dst);
+  zone.GetOffsetFromLocal(DateTrunc::FloorDiv(wall, Interval::MICROS_PER_MSEC),
+                          raw, dst);
   return TrySubtractOperator::Operation(
-           midnight, int64_t(raw + dst) * Interval::MICROS_PER_MSEC, instant) &&
+           wall, int64_t(raw + dst) * Interval::MICROS_PER_MSEC, instant) &&
          timestamp_tz_t(instant).IsFinite();
+}
+
+bool TimestampTzZone::TryResolveMidnight(int64_t local_day,
+                                         int64_t& instant) const {
+  int64_t midnight = 0;
+  return TryMultiplyOperator::Operation(local_day, Interval::MICROS_PER_DAY,
+                                        midnight) &&
+         TryResolveIn(*time_zone, midnight, instant);
 }
 
 }  // namespace duckdb

@@ -60,14 +60,13 @@ import argparse
 import os
 import sys
 
-from generated_from import Stamp
+import generated_from
 from pg_catalog import (builtins, claims, control, errcodes, functions,
                         privileges, relations, roles, source, time_zones,
                         views)
-from pg_catalog.common import PG_OUTPUT_DIR, REPO_ROOT, write
+from pg_catalog.common import REPO_ROOT, write
 from pg_catalog.generator import Generator
 
-STAMP = Stamp(PG_OUTPUT_DIR, __file__, sources=[source.ROOT])
 
 
 def outputs():
@@ -106,7 +105,7 @@ def main():
         return 1 if stale else 0
     for path, text in texts.items():
         write(path, text)
-    STAMP.write()
+    generated_from.record(__file__)
     return 0
 
 

@@ -30,7 +30,7 @@
 
 #include "iresearch/formats/column/codecs/encoder_pool.hpp"
 #include "iresearch/formats/column/codecs/row_collector.hpp"
-#include "iresearch/formats/column/codecs/text_column.hpp"
+#include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -98,7 +98,7 @@ bool GetsDictionary(size_t rows, irs::Compression compression,
   const auto written =
     Collect(type, compression, InVectors(type, values), false);
   EXPECT_EQ(irs::codecs::Kind::Texts, written.kind);
-  return irs::codecs::TextHead::From(written.bytes.front()).dictionary;
+  return irs::codecs::PartHead::From(written.bytes.front()).dictionary;
 }
 
 void Check(const std::string& name, const LogicalType& type,

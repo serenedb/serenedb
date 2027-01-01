@@ -107,6 +107,14 @@ class KeptEntries {
                   : (_kept[entry / 64] >> entry % 64 & 1) != 0;
   }
 
+  bool KeepsNoneOf(size_t least, size_t most) const noexcept {
+    return _range && (most < _first || least >= _first + _count);
+  }
+
+  bool KeepsEveryOf(size_t least, size_t most) const noexcept {
+    return _range && least >= _first && most < _first + _count;
+  }
+
   bool None() const noexcept { return _count == 0; }
 
   bool Every() const noexcept { return _count == _size; }

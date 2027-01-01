@@ -39,7 +39,6 @@
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
-#include "iresearch/formats/column/codecs/text_column.hpp"
 #include "iresearch/formats/column/codecs/text_values.hpp"
 #include "iresearch/formats/column/filter/executor.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
@@ -50,6 +49,7 @@
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/encoding/block_bounds.hpp"
 #include "iresearch/utils/encoding/kept_entries.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -171,12 +171,7 @@ class TextPart final : private encoding::PieceTables {
       _bytes{segment.PinPart()},
       _rows{segment.count},
       _rest{_bytes.Cursor()} {
-    auto head = TextHead::From(_rest.ReadByte());
-    if (head.nulls == NullsIn::Elsewhere) {
-      _rest = _rest.Source();
-      head = TextHead::From(_rest.ReadByte());
-    }
-    encoding::CheckPart(head.nulls < NullsIn::Elsewhere);
+    const auto head = PartHead::Take(_rest);
     _dictionary = head.dictionary;
     if (_dictionary) {
       const size_t entries = _rest.ReadVarint();
@@ -184,6 +179,9 @@ class TextPart final : private encoding::PieceTables {
       _codes.emplace(
         encoding::OpenNumbers<uint32_t>(_rest, _rows, kFirstEntry));
       _nulls.Open(head.nulls, &**_codes, _rest, _rows);
+      if (head.bounds) {
+        _bounds.emplace().Open(_rest, _rows);
+      }
       _rest.Align();
       _texts.OpenSizes(_rest, entries);
     } else {
@@ -209,6 +207,14 @@ class TextPart final : private encoding::PieceTables {
   encoding::Texts& Texts() noexcept { return _texts; }
 
   encoding::NumberCursor<uint32_t>& Codes() noexcept { return *_codes; }
+
+  bool CodeBounds(uint64_t block, encoding::ValueRange<uint32_t>& range) {
+    if (_bounds) {
+      range = _bounds->At(block, kFirstEntry);
+      return true;
+    }
+    return (*_codes)->Bounds(block, range);
+  }
 
   RowNulls& Nulls() noexcept { return _nulls; }
 
@@ -253,6 +259,7 @@ class TextPart final : private encoding::PieceTables {
   encoding::Texts _texts;
   std::optional<encoding::NumberCursor<uint32_t>> _codes;
   RowNulls _nulls;
+  std::optional<encoding::BlockBounds> _bounds;
   bool _dictionary = false;
 };
 
@@ -1366,8 +1373,14 @@ class TextScan final : public SegmentScanState {
       _kept.Mask(values, size, kept);
     };
     const bool bound_moves = _lookup && _lookup->bound;
-    if (bound_moves ||
-        !codes->Filter(piece.block, candidates, by_code, mask.data())) {
+    encoding::ValueRange<uint32_t> range;
+    const bool bounded = _part.CodeBounds(piece.block, range);
+    if (bounded && _kept.KeepsNoneOf(range.least, range.most)) {
+      mask.fill(0);
+    } else if (bounded && _kept.KeepsEveryOf(range.least, range.most)) {
+      mask.fill(~uint64_t{0});
+    } else if (bound_moves ||
+               !codes->Filter(piece.block, candidates, by_code, mask.data())) {
       const bool whole = piece.rows == kBlockRows;
       _kept.Mask(whole ? Decode(first, count, piece) : codes.Block(piece.block),
                  encoding::RowsOf(piece.block, _part.Rows()), mask.data());

@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -125,6 +126,19 @@ struct ValueRange {
   U least;
   U most;
 };
+
+constexpr uint64_t Ones(unsigned bits) noexcept {
+  return bits == 0 ? 0 : ~uint64_t{0} >> (64 - bits);
+}
+
+template<typename U>
+constexpr ValueRange<U> RangeUpTo(U least, unsigned __int128 rise,
+                                  U bias) noexcept {
+  constexpr U kMost = std::numeric_limits<U>::max();
+  const U most =
+    rise > static_cast<U>(kMost - least) ? kMost : static_cast<U>(least + rise);
+  return {static_cast<U>(least + bias), static_cast<U>(most + bias)};
+}
 
 template<typename U>
 using KeepValues =

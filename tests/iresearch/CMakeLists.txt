@@ -298,6 +298,7 @@ add_library(
     utils/distance/string_distance_test.cpp
     utils/distance/vector_kernels_test.cpp
     utils/encoding/best_width_test.cpp
+    utils/encoding/block_bounds_test.cpp
     utils/encoding/code_book_test.cpp
     utils/encoding/kept_entries_test.cpp
     utils/encoding/numbers_test.cpp

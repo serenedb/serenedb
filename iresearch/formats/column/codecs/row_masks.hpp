@@ -126,15 +126,34 @@ enum class NullsIn : uint8_t {
   Elsewhere,
 };
 
-inline NullsIn TakeNullsIn(encoding::PartCursor& in) {
-  auto nulls_in = static_cast<NullsIn>(in.ReadByte());
-  if (nulls_in == NullsIn::Elsewhere) {
-    in = in.Source();
-    nulls_in = static_cast<NullsIn>(in.ReadByte());
+struct PartHead {
+  static PartHead Take(encoding::PartCursor& in) {
+    auto head = From(in.ReadByte());
+    if (head.nulls == NullsIn::Elsewhere) {
+      in = in.Source();
+      head = From(in.ReadByte());
+    }
+    encoding::CheckPart(head.nulls < NullsIn::Elsewhere);
+    return head;
   }
-  encoding::CheckPart(nulls_in < NullsIn::Elsewhere);
-  return nulls_in;
-}
+
+  static PartHead From(byte_type byte) noexcept {
+    return {
+      .nulls = static_cast<NullsIn>(byte & 3),
+      .bounds = (byte & 4) != 0,
+      .dictionary = (byte & 8) != 0,
+    };
+  }
+
+  byte_type Byte() const noexcept {
+    return static_cast<byte_type>(static_cast<unsigned>(nulls) |
+                                  (bounds ? 4 : 0) | (dictionary ? 8 : 0));
+  }
+
+  NullsIn nulls = NullsIn::Nowhere;
+  bool bounds = false;
+  bool dictionary = false;
+};
 
 class RowNulls {
  public:

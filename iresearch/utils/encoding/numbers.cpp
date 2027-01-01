@@ -152,18 +152,6 @@ void PickFromRuns(uint16_t* starts, const U* values, size_t count,
   }
 }
 
-constexpr uint64_t Ones(unsigned bits) noexcept {
-  return bits == 0 ? 0 : ~uint64_t{0} >> (64 - bits);
-}
-
-template<typename U>
-ValueRange<U> RangeUpTo(U least, unsigned __int128 rise, U bias) noexcept {
-  constexpr U kMost = std::numeric_limits<U>::max();
-  const U most =
-    rise > static_cast<U>(kMost - least) ? kMost : static_cast<U>(least + rise);
-  return {static_cast<U>(least + bias), static_cast<U>(most + bias)};
-}
-
 template<typename W>
 struct StepRange {
   int64_t least = 0;

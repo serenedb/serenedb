@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -45,6 +46,7 @@
 #include "tests/iresearch/formats/column/codecs/column_checks.hpp"
 #include "tests/iresearch/formats/column/column_filter.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
+#include "tests/iresearch/formats/column/text_values.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -272,6 +274,36 @@ TEST_F(ColumnFiltersTest, MovingBoundsAndMixedReadsAcrossOddRowGroups) {
 
 TEST_F(ColumnFiltersTest, MovingBoundsAndMixedReadsOfLargeRowGroups) {
   LargeGroupCases(Check);
+}
+
+TEST_F(ColumnFiltersTest, BlocksKnowTheirRangeWhereTheirEncodingDoesNot) {
+  constexpr uint32_t kGroup = 40960;
+  const auto bounded = [](const std::function<uint64_t(uint64_t)>& row_of) {
+    const Case c{
+      "visits",
+      LogicalType::BIGINT,
+      All,
+      [&](uint64_t g) {
+        return Value::BIGINT(static_cast<int64_t>(VisitTime(row_of(g))));
+      },
+      kGroup,
+      kGroup};
+    size_t parts = 0;
+    for (const auto compression :
+         {irs::Compression::Default, irs::Compression::Compact}) {
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      WriteCase(dir, c, ExpectedRows(c), compression);
+      irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+      for (const auto& part :
+           tests::text::DescribedBlocks(r, *r.Column(kField))) {
+        parts += absl::StrContains(part, "bounds+") ? 1 : 0;
+      }
+    }
+    return parts;
+  };
+  EXPECT_EQ(2, bounded([](uint64_t g) { return g; }));
+  EXPECT_EQ(0,
+            bounded([](uint64_t g) { return Mix(g / 20) % kGroup + g % 20; }));
 }
 
 TEST_F(ColumnFiltersTest, ConjunctionsOfRangesKeepTheirOverlap) {

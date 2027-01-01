@@ -34,11 +34,11 @@
 #include "iresearch/formats/column/codecs/number_config.hpp"
 #include "iresearch/formats/column/codecs/number_types.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
-#include "iresearch/formats/column/codecs/text_column.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/encoding/block_bounds.hpp"
 #include "iresearch/utils/encoding/number_estimate.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
@@ -90,7 +90,9 @@ struct Column {
   size_t begin = 0;
   size_t end = 0;
   size_t entries = 0;
+  size_t texts = 0;
   NullsIn nulls = NullsIn::Nowhere;
+  std::span<const byte_type> bounds;
   Role role = Role::Free;
   bool whole = false;
   double changes = 0;
@@ -265,16 +267,10 @@ class Relations {
   void Refer(EncodedPart& part, size_t source) {
     part.source = source;
     part.source_size = part.size;
-    part.bytes.assign(1, WholeElsewhere(part.kind));
+    part.bytes.assign(1, PartHead{.nulls = NullsIn::Elsewhere}.Byte());
     part.size = 1;
     part.front_size = 1;
     _sources.push_back(source);
-  }
-
-  static byte_type WholeElsewhere(Kind kind) noexcept {
-    return kind == Kind::Texts
-             ? TextHead{.dictionary = false, .nulls = NullsIn::Elsewhere}.Byte()
-             : static_cast<byte_type>(NullsIn::Elsewhere);
   }
 
   void Open(EncodedPart& part) {
@@ -283,24 +279,26 @@ class Relations {
     }
     Column column{.part = &part, .end = part.size};
     PartCursor in{BytesOf(part)};
+    PartHead head;
     if (part.kind == Kind::Texts) {
-      const auto head = TextHead::From(in.ReadByte());
+      head = PartHead::From(in.ReadByte());
       if (!head.dictionary) {
         return;
       }
-      column.nulls = head.nulls;
       column.entries = in.ReadVarint();
       part.least = 0;
       part.most = column.entries - 1;
     } else if (part.kind == Kind::Numbers && OneNumberPerRow(part.physical)) {
-      column.nulls = static_cast<NullsIn>(in.ReadByte());
+      head = PartHead::From(in.ReadByte());
     } else if (part.kind != Kind::Plain) {
       return;
     }
+    column.nulls = head.nulls;
     column.whole = part.kind != Kind::Texts && IsWhole(part.physical);
     if (part.kind != Kind::Plain) {
       column.begin = in.Position();
       WithStored(column, [&]<typename U>(U) { FindIndexes<U>(in, column); });
+      FindBounds(head, column);
     }
     const size_t place = static_cast<size_t>(&part - _parts.data());
     column.role =
@@ -341,6 +339,24 @@ class Relations {
 
   static IRS_FORCE_INLINE bool Differ(uint32_t a, uint32_t b) noexcept {
     return a != b && a != kMissing && b != kMissing;
+  }
+
+  void FindBounds(const PartHead& head, Column& column) const {
+    const auto bytes = BytesOf(*column.part);
+    PartCursor in{bytes};
+    in.Advance(column.end);
+    if (head.nulls == NullsIn::RowSet) {
+      encoding::RowSet nulls;
+      nulls.Open(in, _rows);
+    }
+    const size_t from = in.Position();
+    if (head.bounds) {
+      encoding::BlockBounds bounds;
+      bounds.Open(in, _rows);
+    }
+    column.bounds = bytes.subspan(from, in.Position() - from);
+    in.Align();
+    column.texts = in.Position();
   }
 
   void Sample(Column& column) {
@@ -798,23 +814,22 @@ class Relations {
     const bool texts = part.kind == Kind::Texts;
     const auto nulls_in =
       rows.nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet;
-    Buffer out;
+    Buffer out{PartHead{
+      .nulls = nulls_in, .bounds = !column.bounds.empty(), .dictionary = texts}
+                 .Byte()};
     if (texts) {
-      out.push_back(TextHead{.dictionary = true, .nulls = nulls_in}.Byte());
       WriteVarint(column.entries, [&](byte_type byte) { out.push_back(byte); });
-    } else {
-      out.push_back(static_cast<byte_type>(nulls_in));
     }
     _numbers.Configure(NumberConfigFor(part.compression));
     _numbers.WriteGrouped<U>(grouped, index, _rows, Floats(column), out);
     if (!rows.nulls.empty()) {
       encoding::WriteRowSet(rows.nulls, _rows, out);
     }
+    out.insert(out.end(), column.bounds.begin(), column.bounds.end());
     if (texts) {
       encoding::Align(out);
-      const size_t begin = TextsBegin(column);
-      std::memcpy(encoding::Grow(out, part.size - begin),
-                  part.bytes.data() + begin, part.size - begin);
+      const auto rest = BytesOf(part).subspan(column.texts);
+      out.insert(out.end(), rest.begin(), rest.end());
     }
     return out;
   }
@@ -839,9 +854,10 @@ class Relations {
         nulls.push_back(static_cast<uint32_t>(row));
       }
     }
-    Buffer out;
-    out.push_back(static_cast<byte_type>(nulls.empty() ? NullsIn::Nowhere
-                                                       : NullsIn::RowSet));
+    Buffer out{
+      PartHead{.nulls = nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet,
+               .bounds = !column.bounds.empty()}
+        .Byte()};
     _numbers.Configure(NumberConfigFor(column.part->compression));
     const size_t width =
       WithStored(source, []<typename S>(S) { return sizeof(S); });
@@ -850,18 +866,8 @@ class Relations {
     if (!nulls.empty()) {
       encoding::WriteRowSet(nulls, _rows, out);
     }
+    out.insert(out.end(), column.bounds.begin(), column.bounds.end());
     return out;
-  }
-
-  size_t TextsBegin(const Column& column) const {
-    PartCursor in{BytesOf(*column.part)};
-    in.Advance(column.end);
-    if (column.nulls == NullsIn::RowSet) {
-      encoding::RowSet nulls;
-      nulls.Open(in, _rows);
-    }
-    in.Align();
-    return in.Position();
   }
 
   void Assign() {

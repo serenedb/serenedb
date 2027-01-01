@@ -759,6 +759,13 @@ inline void OddBlockCases(const CheckCase& check) {
       [=](uint64_t g) { return number((g * 7919) % 1000); });
 }
 
+inline uint64_t VisitTime(uint64_t row) noexcept {
+  constexpr uint64_t kDay = 86400;
+  constexpr uint64_t kPages = 20;
+  return (15000 + row / 4000) * kDay + Mix(row / kPages) % kDay +
+         row % kPages * 30 + Mix(row) % 30;
+}
+
 inline void LargeGroupCases(const CheckCase& check) {
   const auto large = [&](std::string name, const LogicalType& type,
                          std::function<bool(uint64_t)> valid,
@@ -775,6 +782,12 @@ inline void LargeGroupCases(const CheckCase& check) {
         [=](uint64_t g) { return number(g * 1000 + Mix(g) % 900); });
   large("seconds of days", LogicalType::BIGINT, All, [=](uint64_t g) {
     return number((15000 + g / 3000) * 86400 + Mix(g) % 86400);
+  });
+  large("visits of days", LogicalType::BIGINT, Periodic,
+        [=](uint64_t g) { return number(VisitTime(g)); });
+  large("pages of hosts", LogicalType::VARCHAR, Periodic, [](uint64_t g) {
+    return Value{
+      absl::StrCat("https://host-", g / 2500, "/page-", Mix(g) % 40)};
   });
   large("a pattern of seven", LogicalType::INTEGER, All, [](uint64_t g) {
     return Value::INTEGER(

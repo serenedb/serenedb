@@ -94,6 +94,9 @@ class NumberWriter {
   void WriteBeside(const SourceNumbers& source, const NumberInput<U>& distance,
                    Buffer& out);
 
+  std::span<const uint64_t> Least() const noexcept;
+  std::span<const uint64_t> Most() const noexcept;
+
   const std::string& Trace() const noexcept;
 
   void Traced(bool on) noexcept;

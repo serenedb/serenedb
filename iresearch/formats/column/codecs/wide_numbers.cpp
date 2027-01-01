@@ -137,12 +137,12 @@ class WideScan final : public SegmentScanState {
  public:
   explicit WideScan(const ColumnSegment& segment) : _bytes{segment.PinPart()} {
     auto in = _bytes.Cursor();
-    const auto nulls_in = TakeNullsIn(in);
+    const auto head = PartHead::Take(in);
     _fields = WideFields<T>::Take(in);
     for (auto& numbers : _numbers) {
       numbers.emplace(encoding::OpenNumbers<uint64_t>(in, segment.count));
     }
-    _nulls.Open(nulls_in, &**_numbers.front(), in, segment.count);
+    _nulls.Open(head.nulls, &**_numbers.front(), in, segment.count);
     in.CheckEnd();
   }
 
@@ -368,7 +368,7 @@ WrittenPart WideCollector<T>::Write(const PartTarget& target) {
   if (nulls_in == NullsIn::RowSet) {
     encoding::WriteRowSet(_nulls, count, bytes);
   }
-  bytes.front() = static_cast<byte_type>(nulls_in);
+  bytes.front() = PartHead{.nulls = nulls_in}.Byte();
   return {Kind::Numbers, std::move(stats)};
 }
 

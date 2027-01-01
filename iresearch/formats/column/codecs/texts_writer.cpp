@@ -31,8 +31,9 @@
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/distinct_texts.hpp"
+#include "iresearch/formats/column/codecs/number_bounds.hpp"
 #include "iresearch/formats/column/codecs/number_config.hpp"
-#include "iresearch/formats/column/codecs/text_column.hpp"
+#include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
@@ -171,7 +172,7 @@ RowCodes NullRows(std::span<const uint32_t> codes, uint64_t count) {
 }
 
 struct Stored {
-  NullsIn nulls;
+  PartHead head;
   size_t front_size;
 };
 
@@ -200,6 +201,7 @@ Stored WriteDictionary(DistinctTexts& values, std::span<uint32_t> codes,
   }
   const size_t null_bytes =
     rows.nulls.empty() ? 0 : encoding::RowSetBytes(rows.nulls, codes.size());
+  const size_t begin = out.size();
   const auto written = encoder.numbers.Write<uint32_t>(
     {
       .values = codes,
@@ -215,12 +217,15 @@ Stored WriteDictionary(DistinctTexts& values, std::span<uint32_t> codes,
     nulls_in = NullsIn::RowSet;
     encoding::WriteRowSet(rows.nulls, codes.size(), out);
   }
+  const bool bounds =
+    AppendBounds<uint32_t>(encoder.numbers, codes.size(), begin, out);
   encoding::Align(out);
-  return {nulls_in, encoder.texts.Write({.texts = sorted.texts,
-                                         .shared = sorted.shared,
-                                         .bytes = values.TextBytes(),
-                                         .holds_ends = values.HoldsEnds()},
-                                        config, pool, out)};
+  return {{.nulls = nulls_in, .bounds = bounds, .dictionary = true},
+          encoder.texts.Write({.texts = sorted.texts,
+                               .shared = sorted.shared,
+                               .bytes = values.TextBytes(),
+                               .holds_ends = values.HoldsEnds()},
+                              config, pool, out)};
 }
 
 Stored WriteInOrder(const DistinctTexts& values,
@@ -238,7 +243,7 @@ Stored WriteInOrder(const DistinctTexts& values,
       texts.push_back(values.Texts()[code - 1].AsView());
     }
   }
-  return {rows.nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet,
+  return {{.nulls = rows.nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet},
           encoder.texts.Write({.texts = texts,
                                .bytes = values.RowBytes(),
                                .holds_ends = values.HoldsEnds()},
@@ -287,10 +292,10 @@ WrittenPart TextCollector::Write(const PartTarget& target) {
   const auto rows = NullRows(codes, _values.Nulls());
   bytes.push_back(byte_type{0});
   const bool dictionary = PaysDictionary(_values, target.compression, encoder);
-  const auto [nulls, front_size] =
+  const auto [head, front_size] =
     dictionary ? WriteDictionary(_values, codes, rows, config, encoder, *pool)
                : WriteInOrder(_values, codes, rows, config, encoder, *pool);
-  bytes.front() = TextHead{.dictionary = dictionary, .nulls = nulls}.Byte();
+  bytes.front() = head.Byte();
   return {Kind::Texts, _values.Stats(), front_size};
 }
 

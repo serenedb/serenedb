@@ -617,6 +617,8 @@ class NumberTable {
 
 struct NumberWriter::State {
   NumberConfig config;
+  std::vector<uint64_t> least;
+  std::vector<uint64_t> most;
   bool traced = false;
   std::string trace;
 
@@ -637,6 +639,10 @@ struct NumberWriter::State {
       return {};
     }
     const auto facts = FactsOf(values);
+    if (depth == kDeepest) {
+      least.assign(facts.least.begin(), facts.least.end());
+      most.assign(facts.most.begin(), facts.most.end());
+    }
     if (IsLine(values, facts)) {
       WriteLine(values, out);
       return {ReadNanos::kLine * static_cast<double>(values.size())};
@@ -1788,6 +1794,14 @@ void NumberWriter::Configure(const NumberConfig& config) noexcept {
 }
 
 NumberWriter::~NumberWriter() = default;
+
+std::span<const uint64_t> NumberWriter::Least() const noexcept {
+  return _state->least;
+}
+
+std::span<const uint64_t> NumberWriter::Most() const noexcept {
+  return _state->most;
+}
 
 const std::string& NumberWriter::Trace() const noexcept {
   return _state->trace;

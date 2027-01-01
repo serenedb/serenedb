@@ -29,6 +29,7 @@ target_sources(
         distance/vector_kernels.cpp
         encoding/beginnings.cpp
         encoding/bin_table.cpp
+        encoding/block_bounds.cpp
         encoding/code_book.cpp
         encoding/number_estimate.cpp
         encoding/number_writer.cpp

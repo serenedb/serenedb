@@ -36,6 +36,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/encoder_pool.hpp"
 #include "iresearch/formats/column/codecs/narrow_rows.hpp"
+#include "iresearch/formats/column/codecs/number_bounds.hpp"
 #include "iresearch/formats/column/codecs/number_config.hpp"
 #include "iresearch/formats/column/codecs/number_types.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
@@ -69,9 +70,17 @@ template<typename U>
 class NumberPart {
  public:
   NumberPart(PinnedPart bytes, uint64_t rows, U bias)
-    : _bytes{std::move(bytes)}, _numbers{Open(rows, bias)} {}
+    : _bytes{std::move(bytes)}, _bias{bias}, _numbers{Open(rows, bias)} {}
 
   encoding::Numbers<U>& Stored() noexcept { return *_numbers; }
+
+  bool Bounds(uint64_t block, ValueRange<U>& range) {
+    if (_bounds) {
+      range = _bounds->At(block, _bias);
+      return true;
+    }
+    return _numbers->Bounds(block, range);
+  }
 
   void Read(uint64_t first, idx_t count, U* out) {
     _numbers.Copy(first, count, out);
@@ -110,21 +119,29 @@ class NumberPart {
     if (_nulls.Apart()) {
       out += "nulls+";
     }
+    if (_bounds) {
+      out += "bounds+";
+    }
     _numbers->Describe(out);
   }
 
  private:
   encoding::NumbersPtr<U> Open(uint64_t rows, U bias) {
     auto in = _bytes.Cursor();
-    const auto nulls_in = TakeNullsIn(in);
+    const auto head = PartHead::Take(in);
     auto numbers = encoding::OpenNumbers<U>(in, rows, bias);
-    _nulls.Open(nulls_in, numbers.get(), in, rows);
+    _nulls.Open(head.nulls, numbers.get(), in, rows);
+    if (head.bounds) {
+      _bounds.emplace().Open(in, rows);
+    }
     in.CheckEnd();
     return numbers;
   }
 
   PinnedPart _bytes;
+  U _bias;
   RowNulls _nulls;
+  std::optional<encoding::BlockBounds> _bounds;
   encoding::NumberCursor<U> _numbers;
 };
 
@@ -170,26 +187,25 @@ class ValueFilter {
     }
   }
 
-  Found FindByBounds(encoding::Numbers<U>& numbers, uint64_t block) {
+  Found FindByBounds(NumberPart<U>& part, uint64_t block) {
     if (const auto found = FoundBy(_any); found != Found::Unread) {
       return found;
     }
     ValueRange<U> range;
-    return _checks && _set_bounds && numbers.Bounds(block, range)
+    return _checks && _set_bounds && part.Bounds(block, range)
              ? FoundBy(CheckRange(range))
              : Found::Unread;
   }
 
-  Found Find(encoding::Numbers<U>& numbers, uint64_t block, uint64_t candidates,
+  Found Find(NumberPart<U>& part, uint64_t block, uint64_t candidates,
              uint64_t* mask) {
-    if (const auto found = FindByBounds(numbers, block);
-        found != Found::Unread) {
+    if (const auto found = FindByBounds(part, block); found != Found::Unread) {
       return found;
     }
     const auto keep = [&](const U* values, size_t count, uint64_t* kept) {
       Keep(values, count, kept);
     };
-    return !_dynamic && numbers.Filter(block, candidates, keep, mask)
+    return !_dynamic && part.Stored().Filter(block, candidates, keep, mask)
              ? Found::Some
              : Found::Unread;
   }
@@ -347,7 +363,7 @@ bool ScanSame(NumberPart<U>& part, uint64_t first, idx_t count,
   ValueRange<U> same{};
   for (uint64_t block = from; block <= last; ++block) {
     ValueRange<U> range;
-    if (!part.Stored().Bounds(block, range) || range.least != range.most ||
+    if (!part.Bounds(block, range) || range.least != range.most ||
         (block != from && range.least != same.least) ||
         part.Nulls().Valid(block)) {
       return false;
@@ -446,7 +462,7 @@ void FilterFew(NumberPart<U>& part, ValueFilter<U>& filter, uint64_t first,
     sel_count,
     [first, rows](idx_t i) IRS_FORCE_INLINE { return first + rows[i]; },
     [&](uint64_t block, idx_t from, idx_t end) {
-      const auto found = filter.FindByBounds(part.Stored(), block);
+      const auto found = filter.FindByBounds(part, block);
       if (found == Found::None && !keeps_null) {
         return;
       }
@@ -502,7 +518,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
       found.mask = scan.last.mask;
     } else {
       found.found =
-        filter.Find(part.Stored(), piece.block, candidates, found.mask.data());
+        filter.Find(part, piece.block, candidates, found.mask.data());
     }
     unread += found.found == Found::Unread ? 1 : 0;
   });
@@ -742,7 +758,9 @@ WrittenPart NumberCollector<T>::Write(const PartTarget& target) {
     nulls_in = NullsIn::RowSet;
     encoding::WriteRowSet(_nulls, count, bytes);
   }
-  bytes.front() = static_cast<byte_type>(nulls_in);
+  const bool bounds =
+    std::is_integral_v<T> && AppendBounds<U>(numbers, count, 1, bytes);
+  bytes.front() = PartHead{.nulls = nulls_in, .bounds = bounds}.Byte();
   return {Kind::Numbers, std::move(stats)};
 }
 

@@ -21,6 +21,7 @@
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/minmax_n_helpers.hpp"
+#include "server/function/aggregate/value_access.hpp"
 #include "server/function/set.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -51,17 +52,6 @@ struct ArgMinMaxValueAssign<string_t> {
                : buffer.Keep(aggregate_input_data.allocator, new_value);
   }
 };
-
-template<typename T>
-inline void ArgMinMaxReadValue(Vector& result, T& arg, T& target) {
-  target = arg;
-}
-
-template<>
-inline void ArgMinMaxReadValue(Vector& result, string_t& arg,
-                               string_t& target) {
-  target = StringVector::CopyBlob(result, arg);
-}
 
 //! The aggregate state of arg_min/arg_max is nullable on two levels: the state
 //! itself is NULL when no row has been recorded yet (is_set, the outer
@@ -269,7 +259,7 @@ struct ArgMinMaxBase {
     if (!state.arg_is_valid) {
       finalize_data.ReturnNull();
     } else {
-      ArgMinMaxReadValue<T>(finalize_data.result, state.arg, target);
+      target = KeepIn(finalize_data.result, state.arg);
     }
   }
 
@@ -467,9 +457,9 @@ struct ArgMinMaxNRows {
 //------------------------------------------------------------------------------
 struct ArgMinMaxNoNulls {
   template<typename T>
-  using Fixed = MinMaxFixedValue<T>;
-  using StringValue = MinMaxStringValue;
-  using StringKey = MinMaxStringValue;
+  using Fixed = PlainValue<T>;
+  using StringValue = PlainValue<string_t>;
+  using StringKey = PlainValue<string_t>;
   using WidenedKey = MinMaxWidenedValue;
 };
 
@@ -477,7 +467,7 @@ template<bool NULLS_LAST>
 struct ArgMinMaxNulls {
   template<typename T>
   using Fixed = MinMaxFixedValueOrNull<T, NULLS_LAST>;
-  using StringValue = MinMaxFallbackValue;
+  using StringValue = SortKeyValue;
   using StringKey = MinMaxSortKey;
   using WidenedKey = MinMaxWidenedValueOrNull<NULLS_LAST>;
 };
@@ -523,8 +513,8 @@ void SpecializeArgMinMaxNFunction(PhysicalType val_type, PhysicalType arg_type,
       }
     },
     [&] {
-      SpecializeArgMinMaxNFunction<NULLS, MinMaxFallbackValue, COMPARATOR>(
-        arg_type, function);
+      SpecializeArgMinMaxNFunction<NULLS, SortKeyValue, COMPARATOR>(arg_type,
+                                                                    function);
     });
 }
 

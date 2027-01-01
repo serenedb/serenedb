@@ -18,6 +18,7 @@
 
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/keyword_helper.hpp"
 
 namespace duckdb {
@@ -51,6 +52,7 @@ void JoinRef::VerifyKind(const Deserializer& deserializer) const {
 }
 
 std::string JoinRef::ToString() const {
+  StackDepth::Check();
   const auto type_name = magic_enum::enum_name(type);
   const auto [join_prefix, join_type,
               join_suffix] = [&] -> std::array<std::string_view, 3> {

@@ -36,6 +36,7 @@
 #include "server/planner/operator/dummy_scan.hpp"
 #include "server/planner/operator/empty_result.hpp"
 #include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/join.hpp"
 #include "server/planner/operator/join_side.hpp"
@@ -462,6 +463,26 @@ static bool PassesThrough(const LogicalOperator& op) {
           }));
 }
 
+// Puts the conditions that read columns below the others: a condition without a
+// column runs on the rows they leave, and they can move between the joins
+// below.
+static void SplitOffColumnConditions(LogicalOperator& filter) {
+  auto& conditions = filter.expressions;
+  const auto stay = absl::c_stable_partition(
+    conditions, [](const std::unique_ptr<Expression>& condition) {
+      return ExpressionContainsColumnRef(*condition) &&
+             !ExpressionBarrier::Contains(*condition);
+    });
+  if (stay == conditions.begin()) {
+    return;
+  }
+  std::vector<std::unique_ptr<Expression>> below{
+    std::make_move_iterator(conditions.begin()), std::make_move_iterator(stay)};
+  conditions.erase(conditions.begin(), stay);
+  filter.children[0] = std::make_unique<LogicalFilter>(
+    std::move(below), std::move(filter.children[0]));
+}
+
 bool RelationManager::ExtractJoinRelations(
   JoinOrderOptimizer& optimizer, LogicalOperator& input_op,
   std::vector<std::reference_wrapper<LogicalOperator>>& filter_operators,
@@ -571,6 +592,9 @@ bool RelationManager::ExtractRelations(
     }
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_LIMIT: {
+      if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
+        SplitOffColumnConditions(*op);
+      }
       RelationStats stats;
       auto child_optimizer = optimizer.CreateChildOptimizer();
       child_optimizer.counts_duplicates = true;

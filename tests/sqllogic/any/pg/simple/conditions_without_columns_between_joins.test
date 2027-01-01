@@ -121,3 +121,34 @@ DROP TABLE cwc_b, cwc_c, cwc_x;
 
 statement ok
 DROP SEQUENCE cwc_seq;
+
+
+# It runs on the rows that the other conditions leave
+statement ok
+CREATE TABLE cwc_all AS SELECT g AS id, g AS a FROM generate_series(1, 1000) g;
+
+
+statement ok
+CREATE TABLE cwc_even AS SELECT g AS id, g AS c FROM generate_series(2, 1000, 2) g;
+
+
+query
+SELECT count(*) AS rows FROM cwc_all LEFT JOIN cwc_even USING (id) WHERE a * 2 + coalesce(c, 0) * 2 = 3 AND 1 / (random() * 0)::INT > 0;
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM cwc_all LEFT JOIN cwc_even USING (id) JOIN cwc_all more USING (id) WHERE cwc_all.a * 2 + coalesce(c, 0) * 2 = 3 AND 1 / (random() * 0)::INT > 0;
+----
+rows
+0
+
+
+statement error (22012)
+SELECT count(*) AS rows FROM cwc_all LEFT JOIN cwc_even USING (id) WHERE a * 2 + coalesce(c, 0) * 2 = 2 AND 1 / (random() * 0)::INT > 0;
+
+
+statement ok
+DROP TABLE cwc_all, cwc_even;

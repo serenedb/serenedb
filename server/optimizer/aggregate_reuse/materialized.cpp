@@ -244,8 +244,7 @@ static std::optional<DomainSemiInfo> FindDomainSemi(LogicalOperator& op) {
   if (grouped) {
     if (!grouped->expressions.empty() ||
         grouped->groups.size() != join.conditions.size() ||
-        grouped->children.size() != 1 || grouped->grouping_sets.size() > 1 ||
-        !grouped->grouping_functions.empty()) {
+        grouped->children.size() != 1 || !grouped->HasOneGrouping()) {
       return std::nullopt;
     }
     domain_input = grouped->children[0].get();

@@ -58,7 +58,7 @@ void TextRenderedColumn::SizeRendered(const TextColumn& column, idx_t begin,
   }
   rendered.render(rendered.state, begin, count, rendered.ends.data());
   for (idx_t i = 0; i < count; i++) {
-    sizes[i] = NumericCast<uint32_t>(rendered.ends[i] - (texts + i * bound));
+    sizes[i] = string_t::CheckedSize(rendered.ends[i] - (texts + i * bound));
   }
 }
 
@@ -84,7 +84,7 @@ void TextRenderedColumn::SizeAppended(const TextColumn& column, idx_t begin,
                   rendered.offsets.data());
   for (idx_t i = 0; i < count; i++) {
     sizes[i] =
-      NumericCast<uint32_t>(rendered.offsets[i + 1] - rendered.offsets[i]);
+      string_t::CheckedSize(rendered.offsets[i + 1] - rendered.offsets[i]);
   }
 }
 
@@ -211,7 +211,7 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
         size += first[k];
       }
     }
-    sizes[i] = NumericCast<uint32_t>(size);
+    sizes[i] = string_t::CheckedSize(size);
   }
 }
 
@@ -458,7 +458,7 @@ void TextNestedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
   auto& self = *static_cast<TextNestedColumn*>(const_cast<void*>(column.state));
   self.Measure(begin, count);
   for (idx_t i = 0; i < count; i++) {
-    sizes[i] = NumericCast<uint32_t>(self.rows.RowSize(i));
+    sizes[i] = string_t::CheckedSize(self.rows.RowSize(i));
   }
 }
 

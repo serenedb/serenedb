@@ -1,0 +1,91 @@
+# description: A comparison with a narrowing cast of a BIGNUM fails on a number out of range, as the cast alone does
+
+statement ok
+CREATE TABLE numbers AS SELECT x::BIGNUM AS x FROM (VALUES ('1'), ('300'), ('100000000000000000000000')) v(x);
+
+statement error
+SELECT x FROM numbers WHERE x::BIGINT = 1;
+----
+db error: ERROR: BIGNUM value 100000000000000000000000 is out of range for type INT64 when casting from source column x
+
+
+statement error
+SELECT x FROM numbers WHERE x::BIGINT IS DISTINCT FROM 1;
+----
+db error: ERROR: BIGNUM value 100000000000000000000000 is out of range for type INT64 when casting from source column x
+
+
+statement error
+SELECT x::BIGINT = 1 AS is_one FROM numbers;
+----
+db error: ERROR: BIGNUM value 100000000000000000000000 is out of range for type INT64 when casting from source column x
+
+
+statement error
+SELECT x FROM numbers WHERE x::TINYINT < 5;
+----
+db error: ERROR: BIGNUM value 300 is out of range for type INT8 when casting from source column x
+
+
+query
+SELECT x FROM numbers WHERE TRY_CAST(x AS TINYINT) < 5;
+----
+x
+1
+
+query
+SELECT x, TRY_CAST(x AS DECIMAL(4, 1)) AS d4, TRY_CAST(x AS DECIMAL(9, 6)) AS d9, TRY_CAST(-x AS DECIMAL(18, 2)) AS d18, TRY_CAST(-x AS DECIMAL(25, 1)) AS d25 FROM numbers ORDER BY x;
+----
+x	d4	d9	d18	d25
+1	1.0	1.000000	-1.00	-1.0
+300	300.0	300.000000	-300.00	-300.0
+100000000000000000000000	NULL	NULL	NULL	-100000000000000000000000.0
+
+statement error
+SELECT x::DECIMAL(4, 1) FROM numbers ORDER BY x;
+----
+db error: ERROR: Could not cast value 100000000000000000000000 to DECIMAL(4,1) when casting from source column x
+
+
+# The error of a long number names its size instead of the digits.
+statement ok
+CREATE TABLE long AS SELECT repeat('9', 1000000)::BIGNUM AS x;
+
+statement error
+SELECT x::BIGINT FROM long;
+----
+db error: ERROR: BIGNUM value <415242 bytes> is out of range for type INT64 when casting from source column x
+
+
+statement error
+SELECT x::DOUBLE FROM long;
+----
+db error: ERROR: Could not convert bignum '<415242 bytes>' to Double when casting from source column x
+
+
+statement error
+SELECT x::DECIMAL(38, 0) FROM long;
+----
+db error: ERROR: Could not cast value <415242 bytes> to DECIMAL(38,0) when casting from source column x
+
+
+query
+SELECT TRY_CAST(x AS BIGINT) AS as_int, TRY_CAST(x AS DOUBLE) AS as_double, TRY_CAST(x AS DECIMAL(38, 0)) AS as_decimal FROM long;
+----
+as_int	as_double	as_decimal
+NULL	NULL	NULL
+
+# The states of max() over a BIGINT and over a BIGNUM meet as BIGNUM, whichever comes first.
+query
+SELECT finalize(s) AS most FROM (SELECT max(1::BIGINT) EXPORT_STATE AS s UNION ALL SELECT max('100000000000000000000000'::BIGNUM) EXPORT_STATE) ORDER BY most;
+----
+most
+1
+100000000000000000000000
+
+query
+SELECT finalize(s) AS most FROM (SELECT max('100000000000000000000000'::BIGNUM) EXPORT_STATE AS s UNION ALL SELECT max(1::BIGINT) EXPORT_STATE) ORDER BY most;
+----
+most
+1
+100000000000000000000000

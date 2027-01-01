@@ -572,8 +572,8 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
     if (type.IsTimestamp()) {
       return !TimestampFormat(type).Empty();
     }
-    return type.IsNumeric() &&
-           (options.thousands_separator != '\0' || decimal_separator != '.');
+    return CsvStripsThousands(type, options.thousands_separator) ||
+           (type.IsNumeric() && decimal_separator != '.');
   };
   const auto listed = [](const std::vector<bool>& flags, idx_t column) {
     return column < flags.size() && flags[column];
@@ -872,7 +872,8 @@ CsvScan::CsvScan(CsvScanGlobal& global_p)
     reader(*global_p.ranges),
     bytes(reader.window.bytes),
     cursor(reader.cursor),
-    fields(reader.fields) {
+    fields(reader.fields),
+    bignum_text(&global_p.context) {
   failed.resize(STANDARD_VECTOR_SIZE);
   selected.resize(STANDARD_VECTOR_SIZE);
   keep.Initialize(STANDARD_VECTOR_SIZE);
@@ -1473,9 +1474,11 @@ bool CsvScan::ParseField(const CsvScanColumn& column, const char* value,
       absl::StripAsciiWhitespace(std::string_view(value, size));
     value = trimmed.data();
     size = trimmed.size();
-    success = Bignum::TryVarcharToBignum(
-      string_t(value, NumericCast<uint32_t>(size)), vector,
-      FlatVector::GetDataMutable<string_t>(vector)[row]);
+    success =
+      bignum_text.Read(string_t(value, NumericCast<uint32_t>(size)),
+                       StringVector::GetStringAllocator(vector),
+                       FlatVector::GetDataMutable<bignum_t>(vector)[row]) ==
+      TextFailure::NONE;
   } else if (parse_id != LogicalTypeId::VARCHAR) {
     success = WithValueParser<TextForm::DuckDB>(
       column.parse_type, ParseContext(column.parse_type, value + size),

@@ -26,6 +26,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <string_view>
 
 #include "iresearch/types/text/number_float.hpp"
@@ -35,13 +36,19 @@
 namespace duckdb {
 
 #if defined(__x86_64__)
-DUCKDB_IFMA_TARGET static char* WriteUnsignedIfma(NumberText::Wide value,
-                                                  char* out) {
+IRS_TARGET_AVX512_IFMA static char* WriteUnsignedIfma(NumberText::Wide value,
+                                                      char* out) {
   return NumberText::WriteUnsignedWith<NumberText::IfmaMixed>(value, out);
 }
 
-DUCKDB_IFMA_TARGET static char* WriteSignedIfma(hugeint_t value, char* out) {
+IRS_TARGET_AVX512_IFMA static char* WriteSignedIfma(hugeint_t value,
+                                                    char* out) {
   return NumberText::WriteSignedWith<NumberText::IfmaMixed>(value, out);
+}
+
+IRS_TARGET_AVX512_IFMA static char* WritePartsIfma(
+  std::span<const uint64_t> parts, char* out) {
+  return NumberText::WritePartsWith<NumberText::Ifma>(parts, out);
 }
 #endif
 
@@ -63,9 +70,18 @@ char* NumberText::WriteSigned(hugeint_t value, char* out) {
   return WriteSignedWith<NumberText::Mixed>(value, out);
 }
 
+char* NumberText::WriteParts(std::span<const uint64_t> parts, char* out) {
+#if defined(__x86_64__)
+  if (irs::HasAvx512Ifma()) {
+    return WritePartsIfma(parts, out);
+  }
+#endif
+  return WritePartsWith<Default>(parts, out);
+}
+
 #if defined(__x86_64__)
 template<typename FORM, typename T>
-DUCKDB_IFMA_TARGET static char* WriteFloatIfma(T value, char* out) {
+IRS_TARGET_AVX512_IFMA static char* WriteFloatIfma(T value, char* out) {
   return number_text_float::WriteFloat<FORM, NumberText::Ifma>(value, out);
 }
 #endif
@@ -116,13 +132,13 @@ char* NumberText::WriteFloat<NumberText::Json, float>(float value, char* out) {
 }
 
 #if defined(__x86_64__)
-DUCKDB_IFMA_TARGET char* NumberText::Ifma::WriteUnsignedOutOfLine(
+IRS_TARGET_AVX512_IFMA char* NumberText::Ifma::WriteUnsignedOutOfLine(
   uint64_t value, char* out) {
   return WriteUnsigned(value, out);
 }
 
-DUCKDB_IFMA_TARGET char* NumberText::Ifma::WriteSignedOutOfLine(int64_t value,
-                                                                char* out) {
+IRS_TARGET_AVX512_IFMA char* NumberText::Ifma::WriteSignedOutOfLine(
+  int64_t value, char* out) {
   return WriteSigned(value, out);
 }
 #endif

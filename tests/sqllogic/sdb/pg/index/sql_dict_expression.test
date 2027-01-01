@@ -191,6 +191,50 @@ pk
 statement ok
 DROP TABLE nullcat CASCADE;
 
+# ---------------------------------------------------------------------------
+# BIGNUM operators in a dictionary, for a whole column and for one text
+# ---------------------------------------------------------------------------
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY bignum_checksum AS
+    (lambda x: ((-(x::BIGNUM * 1000000007::BIGNUM) - 98765432109876543210::BIGNUM) // 97::BIGNUM % x::BIGNUM)::TEXT);
+
+statement ok
+CREATE TABLE codes(pk INTEGER PRIMARY KEY, code TEXT);
+
+statement ok
+INSERT INTO codes
+SELECT i, CASE WHEN i % 10 <> 0 THEN (i::BIGNUM * 123456789012345678901234567890::BIGNUM + i::BIGNUM)::TEXT END
+FROM generate_series(1, 700) AS i;
+
+statement ok
+CREATE INDEX codes_idx ON codes USING inverted(pk, code bignum_checksum);
+
+query
+SELECT count(*) AS same FROM codes WHERE ts_lexize('bignum_checksum', code) = ARRAY[
+    ((-(code::BIGNUM * 1000000007::BIGNUM) - 98765432109876543210::BIGNUM) // 97::BIGNUM % code::BIGNUM)::TEXT];
+----
+same
+630
+
+query
+SELECT pk FROM codes_idx WHERE code @@ '8024691285802469128580246912915' ORDER BY pk;
+----
+pk
+65
+
+statement error
+SELECT ts_lexize('bignum_checksum', '0');
+----
+db error: ERROR: Division by zero in expression (((-((CAST(input AS BIGNUM) * CAST(1000000007 AS BIGNUM))) - CAST(98765432109876543210 AS BIGNUM)) // CAST(97 AS BIGNUM)) % CAST(input AS BIGNUM)). Use TRY(...) to return NULL for this expression.
+
+
+statement ok
+DROP TABLE codes CASCADE;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY bignum_checksum;
+
 # the dictionary expression itself sees only its input $1;
 # referencing a table column there is rejected at dictionary creation
 

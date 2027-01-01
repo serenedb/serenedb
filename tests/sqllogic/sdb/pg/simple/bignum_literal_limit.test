@@ -15,3 +15,35 @@ statement error
 SELECT v < -1 AS lt FROM query('SELECT -0x' || repeat('F', 16777215) || ' AS v');
 ----
 db error: ERROR: Integer literal is out of range: a BIGNUM can hold max 8388607 data bytes, the literal has 8388608
+
+
+statement error
+SELECT v > 1 AS gt FROM query('SELECT ' || repeat('9', 20201780) || ' AS v');
+----
+db error: ERROR: Integer literal is out of range: a BIGNUM can hold max 8388607 data bytes
+
+
+statement error
+SELECT repeat('1', 20201780)::BIGNUM;
+----
+db error: ERROR: Could not convert a string of 20201780 characters to BIGNUM: it can hold max 8388607 data bytes
+
+
+query
+SELECT TRY_CAST(repeat('1', 20201780) AS BIGNUM) AS n;
+----
+n
+NULL
+
+
+query
+SELECT repeat('1', 20201779)::BIGNUM > 0 AS positive;
+----
+positive
+t
+
+
+statement error
+SELECT repeat('9', 20201779)::BIGNUM;
+----
+db error: ERROR: Could not convert a string of 20201779 characters to BIGNUM: it can hold max 8388607 data bytes

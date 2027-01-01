@@ -75,7 +75,6 @@ sdb_unity_sources(
     iresearch
     types_vector
     types/bignum.cpp
-    types/bignum_t.cpp
     types/bit.cpp
     types/blob.cpp
     types/column_index.cpp
@@ -101,6 +100,7 @@ sdb_unity_sources(
     types/value.cpp
     types/value_operations.cpp
     vector/array.cpp
+    vector/bignum.cpp
     vector/buffer.cpp
     vector/cache.cpp
     vector/constant.cpp

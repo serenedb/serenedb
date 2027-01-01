@@ -35,3 +35,28 @@ query
 select sum(a)::TEXT from t;
 ----
 1111100000000000000000000000000000000000000000000000000000000000000000000
+
+# FLOAT does not implicitly cast to BIGNUM: a FLOAT operand makes the arithmetic happen in DOUBLE
+query
+SELECT 10::BIGNUM + 1.5::FLOAT, typeof(10::BIGNUM + 1.5::FLOAT)
+----
+11.5	DOUBLE
+
+query
+SELECT 10::BIGNUM - 1.5::FLOAT, typeof(10::BIGNUM - 1.5::FLOAT)
+----
+8.5	DOUBLE
+
+# an explicit cast rounds to nearest
+query
+SELECT 2.7::FLOAT::BIGNUM::TEXT
+----
+3
+
+# a comparison with a FLOAT happens in DOUBLE as well, which holds the non-finite values
+query
+SELECT x::TEXT, x = 1::BIGNUM FROM (VALUES ('nan'::FLOAT), (1::FLOAT), ('inf'::FLOAT)) t(x) ORDER BY x
+----
+1	true
+Infinity	false
+NaN	false

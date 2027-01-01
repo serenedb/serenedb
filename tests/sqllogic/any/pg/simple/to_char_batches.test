@@ -437,6 +437,16 @@ i	clock	hour	short	fraction	comma	ordinal	all_kinds	nothing
 
 
 query
+SELECT to_char(t, '""') = '' AS nothing, count(*) AS rows
+FROM (VALUES (timestamp '2024-01-05'), (timestamp '20200-01-01'), (timestamp '0044-03-15 BC'), (NULL)) AS v(t)
+GROUP BY nothing ORDER BY nothing;
+----
+nothing	rows
+t	3
+NULL	1
+
+
+query
 SELECT i, to_char(t, 'Day, DD Mon YYYY HH24:MI:SS.US') AS named, to_char(t, CASE WHEN i % 2 = 0 THEN 'YYYY-MM-DD HH24' ELSE 'DD Mon HH:MI' END) AS by_row
 FROM few ORDER BY i;
 ----

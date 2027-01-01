@@ -848,6 +848,22 @@ IRS_TARGET_AVX512 IRS_FORCE_INLINE inline U64x8 Blend64(uint8_t mask, U64x8 a,
     U64x8, _mm512_mask_mov_epi64(__builtin_bit_cast(__m512i, a), mask,
                                  __builtin_bit_cast(__m512i, b)));
 }
+
+IRS_TARGET_AVX512_IFMA IRS_FORCE_INLINE inline U64x8 MulAddLow52(
+  U64x8 sum, U64x8 a, U64x8 b) noexcept {
+  return __builtin_bit_cast(
+    U64x8, _mm512_madd52lo_epu64(__builtin_bit_cast(__m512i, sum),
+                                 __builtin_bit_cast(__m512i, a),
+                                 __builtin_bit_cast(__m512i, b)));
+}
+
+IRS_TARGET_AVX512_IFMA IRS_FORCE_INLINE inline U64x8 MulAddHigh52(
+  U64x8 sum, U64x8 a, U64x8 b) noexcept {
+  return __builtin_bit_cast(
+    U64x8, _mm512_madd52hi_epu64(__builtin_bit_cast(__m512i, sum),
+                                 __builtin_bit_cast(__m512i, a),
+                                 __builtin_bit_cast(__m512i, b)));
+}
 #endif
 
 }  // namespace irs::simd

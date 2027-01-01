@@ -11,6 +11,9 @@
 
 #include "iresearch/vector/dictionary.hpp"
 
+#include <algorithm>
+#include <utility>
+
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -204,6 +207,32 @@ const Vector& DictionaryVector::GetCachedHashes(const Vector& input) {
     VectorOperations::Hash(entry.data, *entry.cached_hashes);
   }
   return *entry.cached_hashes;
+}
+
+bool StoredDictionary::Enter(const Vector& vector, idx_t rows) {
+  static constexpr idx_t kMostEntries = 200'000;
+  const auto size = DictionaryVector::DictionarySize(vector);
+  const auto& id = DictionaryVector::DictionaryId(vector);
+  if (!size.IsValid() || id.empty() || size.GetIndex() >= kMostEntries) {
+    return false;
+  }
+  _size = size.GetIndex();
+  _is_new = _id != id;
+  if (_is_new) {
+    _id = id;
+    _previous_sparse_rows = std::exchange(_sparse_rows, 0);
+  }
+  _is_sparse = rows <= STANDARD_VECTOR_SIZE / 2;
+  if (_is_sparse) {
+    _sparse_rows += rows;
+  }
+  return true;
+}
+
+bool StoredDictionary::PaysOff() const {
+  static constexpr idx_t kRowsPerEntry = 2;
+  return !_is_sparse || _size <= STANDARD_VECTOR_SIZE ||
+         std::max(_sparse_rows, _previous_sparse_rows) >= kRowsPerEntry * _size;
 }
 
 bool DictionaryBuffer::TrySerialize(Serializer& serializer,

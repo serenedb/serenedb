@@ -96,8 +96,8 @@ optional_idx OnlyCheapest(std::span<const FunctionSignature* const> signatures,
   optional_idx cheapest;
   auto lowest = kNoMatch;
   for (idx_t i = 0; i < signatures.size(); ++i) {
-    const auto cost = OverloadCost(*signatures[i], arguments);
-    if (cost == kNoMatch || cost > lowest) {
+    const auto cost = OverloadCost(*signatures[i], arguments, lowest);
+    if (cost == kNoMatch) {
       continue;
     }
     cheapest = cost < lowest ? optional_idx{i} : optional_idx{};
@@ -337,15 +337,16 @@ bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
 }
 
 idx_t OverloadCost(const FunctionSignature& signature,
-                   std::span<const ArgumentType> arguments) {
+                   std::span<const ArgumentType> arguments, idx_t limit) {
   const auto& parameters = signature.GetParameters();
-  const auto* args = signature.GetArgs();
-  const auto* kwargs = signature.GetKwargs();
   const auto places = signature.GetPositionalParameterCount();
   const auto positional = PositionalCount(arguments);
   const auto named = arguments.subspan(positional);
-  if ((positional > places && !args) ||
-      (arguments.size() > parameters.size() && !args && !kwargs) ||
+  const bool is_longer = arguments.size() > parameters.size();
+  const auto* args =
+    positional > places || is_longer ? signature.GetArgs() : nullptr;
+  const auto* kwargs = named.empty() ? nullptr : signature.GetKwargs();
+  if ((positional > places && !args) || (is_longer && !args && !kwargs) ||
       !IsInScope(signature, arguments)) {
     return kNoMatch;
   }
@@ -373,6 +374,9 @@ idx_t OverloadCost(const FunctionSignature& signature,
       return kNoMatch;
     }
     cost += static_cast<idx_t>(cast);
+    if (cost > limit && !HasUnknownPosition(arguments)) {
+      return kNoMatch;
+    }
   }
   for (const auto& argument : named) {
     const auto index = signature.GetParameterIndexByName(argument.name);
@@ -390,7 +394,10 @@ idx_t OverloadCost(const FunctionSignature& signature,
     }
     cost += static_cast<idx_t>(cast);
   }
-  return has_unknown ? 0 : cost;
+  if (has_unknown) {
+    return 0;
+  }
+  return cost > limit ? kNoMatch : cost;
 }
 
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
@@ -483,7 +490,8 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
   });
   for (const auto i : constants) {
     if (absl::c_all_of(left, [&](uint32_t version) {
-          return TypeAt(signature_at(version), i).IsNumeric();
+          const auto& type = TypeAt(signature_at(version), i);
+          return type.IsNumeric() || type.id() == LogicalTypeId::BIGNUM;
         })) {
       keep_lowest([&](const FunctionSignature& signature) {
         return TypeAt(signature, i).id() != LogicalTypeId::DOUBLE;

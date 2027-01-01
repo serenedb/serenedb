@@ -24,9 +24,6 @@
 #include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>
 
-#include <algorithm>
-#include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -48,45 +45,6 @@ IRS_FORCE_INLINE constexpr uint64_t EightDigits(uint64_t bits) noexcept {
   bits = (bits | bits << (8 - DigitBits)) & kDigits(1, 0x0101010101010101);
   return bits | 0x3030303030303030;
 }
-
-template<int DigitBits, bool Upper = false>
-class DigitsText {
- public:
-  template<typename T>
-  explicit DigitsText(T value) noexcept
-    : _size{static_cast<size_t>(
-        std::max((std::bit_width(value) + DigitBits - 1) / DigitBits, 1))} {
-    auto* const end = _digits.data() + _digits.size();
-    if constexpr (DigitBits == 4) {
-      unsigned char bytes[sizeof(T)];
-      for (auto* out = bytes + sizeof(T); out != bytes;) {
-        out -= sizeof(uint64_t);
-        absl::big_endian::Store64(out, static_cast<uint64_t>(value));
-        if constexpr (sizeof(T) > sizeof(uint64_t)) {
-          value >>= 64;
-        }
-      }
-      absl::BytesToHexStringInternal<Upper>(bytes, end - 2 * sizeof(T),
-                                            sizeof(T));
-    } else {
-      auto* out = end;
-      do {
-        out -= sizeof(uint64_t);
-        absl::big_endian::Store64(
-          out, EightDigits<DigitBits>(static_cast<uint64_t>(value)));
-        value >>= 8 * DigitBits;
-      } while (value != 0);
-    }
-  }
-
-  std::string_view View() const noexcept {
-    return {_digits.data() + _digits.size() - _size, _size};
-  }
-
- private:
-  std::array<char, 128> _digits;
-  size_t _size;
-};
 
 inline size_t BitsToBytes(std::string_view bits, uint8_t* out) noexcept {
   uint64_t wrong = 0;

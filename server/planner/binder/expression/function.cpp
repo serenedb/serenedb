@@ -414,8 +414,8 @@ idx_t LowestCost(const Object& builtin, std::span<const ArgumentType> types) {
     builtin.header.kind, [&]<typename D> {
       auto lowest = kNoMatch;
       for (const auto& overload : builtin.As<D>().functions.functions) {
-        lowest =
-          std::min(lowest, OverloadCost(overload->GetSignature(), types));
+        lowest = std::min(
+          lowest, OverloadCost(overload->GetSignature(), types, lowest));
       }
       return lowest;
     });

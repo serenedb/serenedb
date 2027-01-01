@@ -25,6 +25,7 @@
 
 #include <bit>
 #include <cstring>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -39,8 +40,6 @@
 
 #if defined(__x86_64__)
 #include <immintrin.h>
-#define DUCKDB_IFMA_TARGET \
-  __attribute__((target("avx512f,avx512vl,avx512bw,avx512dq,avx512ifma")))
 #define DUCKDB_AVX512_FEATURES                                                 \
   "avx512f,avx512bw,avx512dq,avx512vl,avx512vbmi2,avx512vpopcntdq,vpclmulqdq," \
   "pclmul,bmi,bmi2,lzcnt,popcnt"
@@ -109,7 +108,7 @@ using number_text_digits::DigitCount;
 static constexpr uint64_t FRACTION_ONE = uint64_t(1) << 52;
 static constexpr uint64_t BELOW_17_DIGITS = 10000000000000000;
 
-DUCKDB_IFMA_TARGET inline __m512i EightDigits(uint64_t value) {
+IRS_TARGET_AVX512_IFMA inline __m512i EightDigits(uint64_t value) {
   const __m512i scale = _mm512_setr_epi64(
     FRACTION_ONE / 100000000, FRACTION_ONE / 10000000, FRACTION_ONE / 1000000,
     FRACTION_ONE / 100000, FRACTION_ONE / 10000, FRACTION_ONE / 1000,
@@ -120,18 +119,19 @@ DUCKDB_IFMA_TARGET inline __m512i EightDigits(uint64_t value) {
                                _mm512_set1_epi64(10));
 }
 
-DUCKDB_IFMA_TARGET inline __m128i SixteenDigits(uint64_t high, uint64_t low) {
+IRS_TARGET_AVX512_IFMA inline __m128i SixteenDigits(uint64_t high,
+                                                    uint64_t low) {
   return _mm_unpacklo_epi64(_mm512_cvtepi64_epi8(EightDigits(high)),
                             _mm512_cvtepi64_epi8(EightDigits(low)));
 }
 
-DUCKDB_IFMA_TARGET inline __m128i SixteenDigits(uint64_t value) {
+IRS_TARGET_AVX512_IFMA inline __m128i SixteenDigits(uint64_t value) {
   return _mm_unpacklo_epi64(
     _mm512_cvtepi64_epi8(EightDigits(value / 100000000)),
     _mm512_cvtepi64_epi8(EightDigits(value % 100000000)));
 }
 
-DUCKDB_IFMA_TARGET inline char* StoreUpToEight(char* out, uint64_t value) {
+IRS_TARGET_AVX512_IFMA inline char* StoreUpToEight(char* out, uint64_t value) {
   const uint32_t count = DigitCount(value);
   _mm_mask_storeu_epi8(out + count - 8,
                        static_cast<__mmask16>((0xFF00u >> count) & 0xFFu),
@@ -139,7 +139,8 @@ DUCKDB_IFMA_TARGET inline char* StoreUpToEight(char* out, uint64_t value) {
   return out + count;
 }
 
-DUCKDB_IFMA_TARGET inline char* StoreUpToSixteen(char* out, uint64_t value) {
+IRS_TARGET_AVX512_IFMA inline char* StoreUpToSixteen(char* out,
+                                                     uint64_t value) {
   const uint32_t count = DigitCount(value);
   _mm_mask_storeu_epi8(out + count - 16,
                        static_cast<__mmask16>(0xFFFF0000u >> count),
@@ -147,7 +148,8 @@ DUCKDB_IFMA_TARGET inline char* StoreUpToSixteen(char* out, uint64_t value) {
   return out + count;
 }
 
-DUCKDB_IFMA_TARGET inline char* StoreAboveSixteen(char* out, uint64_t value) {
+IRS_TARGET_AVX512_IFMA inline char* StoreAboveSixteen(char* out,
+                                                      uint64_t value) {
   out = StoreUpToEight(out, value / BELOW_17_DIGITS);
   _mm_storeu_si128(reinterpret_cast<__m128i*>(out),
                    SixteenDigits(value % BELOW_17_DIGITS));
@@ -603,8 +605,8 @@ struct NumberText {
 #if defined(__x86_64__)
   struct Ifma {
     static constexpr bool NON_NEGATIVE = false;
-    DUCKDB_IFMA_TARGET static inline char* WriteUnsigned(uint64_t value,
-                                                         char* out) {
+    IRS_TARGET_AVX512_IFMA static inline char* WriteUnsigned(uint64_t value,
+                                                             char* out) {
       using namespace number_text_ifma;
       if (value < 100000000) {
         return StoreUpToEight(out, value);
@@ -614,27 +616,25 @@ struct NumberText {
       }
       return StoreAboveSixteen(out, value);
     }
-    DUCKDB_IFMA_TARGET static inline char* WriteSigned(int64_t value,
-                                                       char* out) {
+    IRS_TARGET_AVX512_IFMA static inline char* WriteSigned(int64_t value,
+                                                           char* out) {
       *out = '-';
       out += value < 0;
       return WriteUnsigned(Magnitude(value), out);
     }
-    DUCKDB_IFMA_TARGET static inline char* WriteUnsignedExact(uint64_t value,
-                                                              uint32_t,
-                                                              char* out) {
+    IRS_TARGET_AVX512_IFMA static inline char* WriteUnsignedExact(
+      uint64_t value, uint32_t, char* out) {
       return WriteUnsigned(value, out);
     }
-    DUCKDB_IFMA_TARGET static inline Text16 SixteenDigits(uint64_t high,
-                                                          uint64_t low) {
+    IRS_TARGET_AVX512_IFMA static inline Text16 SixteenDigits(uint64_t high,
+                                                              uint64_t low) {
       return Text16(number_text_ifma::SixteenDigits(high, low));
     }
-    DUCKDB_IFMA_TARGET static inline Text16 SixteenDigits(uint64_t value) {
+    IRS_TARGET_AVX512_IFMA static inline Text16 SixteenDigits(uint64_t value) {
       return Text16(number_text_ifma::SixteenDigits(value));
     }
-    DUCKDB_IFMA_TARGET static inline Text16 SixteenDigits(uint64_t high,
-                                                          uint64_t low,
-                                                          int& significant) {
+    IRS_TARGET_AVX512_IFMA static inline Text16 SixteenDigits(
+      uint64_t high, uint64_t low, int& significant) {
       const __m128i text = number_text_ifma::SixteenDigits(high, low);
       significant = 32 - std::countl_zero(static_cast<uint32_t>(
                            _mm_cmpgt_epi8_mask(text, _mm_set1_epi8('0'))));
@@ -646,35 +646,33 @@ struct NumberText {
 
   struct IfmaMixed {
     static constexpr bool NON_NEGATIVE = false;
-    DUCKDB_IFMA_TARGET static inline char* WriteUnsigned(uint64_t value,
-                                                         char* out) {
+    IRS_TARGET_AVX512_IFMA static inline char* WriteUnsigned(uint64_t value,
+                                                             char* out) {
       using namespace number_text_ifma;
       if (value < BELOW_17_DIGITS) {
         return StoreUpToSixteen(out, value);
       }
       return StoreAboveSixteen(out, value);
     }
-    DUCKDB_IFMA_TARGET static inline char* WriteSigned(int64_t value,
-                                                       char* out) {
+    IRS_TARGET_AVX512_IFMA static inline char* WriteSigned(int64_t value,
+                                                           char* out) {
       *out = '-';
       out += value < 0;
       return WriteUnsigned(Magnitude(value), out);
     }
-    DUCKDB_IFMA_TARGET static inline char* WriteUnsignedExact(uint64_t value,
-                                                              uint32_t,
-                                                              char* out) {
+    IRS_TARGET_AVX512_IFMA static inline char* WriteUnsignedExact(
+      uint64_t value, uint32_t, char* out) {
       return WriteUnsigned(value, out);
     }
-    DUCKDB_IFMA_TARGET static inline Text16 SixteenDigits(uint64_t high,
-                                                          uint64_t low) {
+    IRS_TARGET_AVX512_IFMA static inline Text16 SixteenDigits(uint64_t high,
+                                                              uint64_t low) {
       return Text16(number_text_ifma::SixteenDigits(high, low));
     }
-    DUCKDB_IFMA_TARGET static inline Text16 SixteenDigits(uint64_t value) {
+    IRS_TARGET_AVX512_IFMA static inline Text16 SixteenDigits(uint64_t value) {
       return Text16(number_text_ifma::SixteenDigits(value));
     }
-    DUCKDB_IFMA_TARGET static inline Text16 SixteenDigits(uint64_t high,
-                                                          uint64_t low,
-                                                          int& significant) {
+    IRS_TARGET_AVX512_IFMA static inline Text16 SixteenDigits(
+      uint64_t high, uint64_t low, int& significant) {
       const __m128i text = number_text_ifma::SixteenDigits(high, low);
       significant = 32 - std::countl_zero(static_cast<uint32_t>(
                            _mm_cmpgt_epi8_mask(text, _mm_set1_epi8('0'))));
@@ -752,6 +750,9 @@ struct NumberText {
   }
   static char* WriteUnsigned(uhugeint_t value, char* out);
   static char* WriteSigned(hugeint_t value, char* out);
+
+  static constexpr uint32_t PART_DIGITS = 19;
+  static char* WriteParts(std::span<const uint64_t> parts, char* out);
 
   static char* WriteDecimal(hugeint_t value, uint8_t scale, char* out) {
     return WriteDecimalWith<Default>(value, scale, out);
@@ -843,6 +844,22 @@ struct NumberText {
   }
 
   template<typename ARCH>
+  [[gnu::always_inline]] static char* WritePartsWith(
+    std::span<const uint64_t> parts, char* out) {
+    constexpr uint64_t SIXTEEN_DIGITS = kPowersOfTen<uint64_t>[16];
+    out = ARCH::WriteUnsigned(parts.back(), out);
+    for (auto i = parts.size() - 1; i-- > 0;) {
+      const uint64_t part = parts[i];
+      const uint64_t head = part / SIXTEEN_DIGITS;
+      memcpy(out, fmt::detail::digits2(head / 10), 2);
+      out[2] = static_cast<char>('0' + head % 10);
+      StoreSixteen<ARCH>(part - head * SIXTEEN_DIGITS, out + PART_DIGITS - 16);
+      out += PART_DIGITS;
+    }
+    return out;
+  }
+
+  template<typename ARCH>
   [[gnu::always_inline]] static char* WriteSignedWith(hugeint_t value,
                                                       char* out) {
     *out = '-';
@@ -916,7 +933,7 @@ struct NumberText {
 
 #if defined(__x86_64__)
   template<typename ARCH, typename FN>
-  DUCKDB_IFMA_TARGET static auto CallIfma(FN& fn) {
+  IRS_TARGET_AVX512_IFMA static auto CallIfma(FN& fn) {
     return fn(ARCH{});
   }
 #endif

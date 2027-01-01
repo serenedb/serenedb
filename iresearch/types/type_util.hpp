@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/float_bits.hpp"
@@ -23,8 +24,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
-
-struct bignum_t;
 
 //! Returns the PhysicalType for the given type
 template<typename T>

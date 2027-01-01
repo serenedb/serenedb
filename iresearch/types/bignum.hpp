@@ -1,227 +1,360 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include <absl/base/internal/endian.h>
+#include <absl/numeric/int128.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/bignum_t.hpp"
-#include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/limits.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/text/form.hpp"
+#include "iresearch/types/text/number.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/string/util.hpp"
-#include "iresearch/vector/string.hpp"
+#include "iresearch/utils/interrupt_budget.hpp"
+#include "iresearch/utils/math/limbs.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
-namespace duckdb {
+namespace duckdb::bignum {
 
-using digit_t = uint32_t;
-using twodigit_t = uint64_t;
-
-struct BoundCastInfo;
-struct CastParameters;
-
-//! The Bignum class is a static class that holds helper functions for the
-//! Bignum type.
-class Bignum {
- public:
-  //! This is the maximum number of bytes a BIGNUM can have on it's data size
-  //! i.e., 2^(8*3-1) - 1.
-  static constexpr uint32_t MAX_DATA_SIZE = 8388607;
-  //! Header size of a Bignum is always 3 bytes.
-  static constexpr uint8_t BIGNUM_HEADER_SIZE = 3;
-  //! Max(e such that 10**e fits in a digit_t)
-  static constexpr uint8_t DECIMAL_SHIFT = 9;
-  //! 10 ** DECIMAL_SHIFT
-  static constexpr digit_t DECIMAL_BASE = 1000000000;
-  //! Bytes of a digit_t
-  static constexpr uint8_t DIGIT_BYTES = sizeof(digit_t);
-  //! Bits of a digit_t
-  static constexpr uint8_t DIGIT_BITS = DIGIT_BYTES * 8;
-  //! Verifies if a Bignum is valid. i.e., if it has 3 header bytes. The header
-  //! correctly represents the number of data bytes, and the data bytes has no
-  //! leading zero bytes.
-  static void Verify(const bignum_t& input);
-
-  //! Sets the header of a bignum (i.e., char* blob), depending on the number of
-  //! bytes that bignum needs and if it's a negative number
-  static void SetHeader(char* blob, uint64_t number_of_bytes, bool is_negative);
-  //! Initializes and returns a blob with value 0, allocated in Vector& result
-  static bignum_t InitializeBignumZero(Vector& result);
-  static std::string InitializeBignumZero();
-
-  //! Switch Case of To Bignum Conversion
-  static BoundCastInfo NumericToBignumCastSwitch(const LogicalType& source);
-
-  //! ----------------------------------- Varchar Cast
-  //! ----------------------------------- // Function to prepare a varchar for
-  //! conversion. We trim zero's, check for negative values, and what-not
-  //! Returns false if this is an invalid varchar
-  static bool VarcharFormatting(const string_t& value, idx_t& start_pos,
-                                idx_t& end_pos, bool& is_negative,
-                                bool& is_zero, bool& should_round_up);
-  //! Encodes a VARCHAR into a BIGNUM blob using formatting information returned
-  //! by VarcharFormatting.
-  static std::string EncodeBignum(const string_t& value, idx_t start_pos,
-                                  idx_t end_pos, bool is_negative,
-                                  bool is_zero);
-  //! Encodes a VARCHAR into a BIGNUM blob, applying decimal rounding if
-  //! requested.
-  static std::string EncodeVarcharBignum(const string_t& value, idx_t start_pos,
-                                         idx_t end_pos, bool is_negative,
-                                         bool is_zero, bool should_round_up);
-  //! Converts a Digit to a char
-  static char DigitToChar(int digit);
-  //! Function to convert BIGNUM blob to a VARCHAR
-  static std::string BignumToVarchar(const bignum_t& blob);
-  //! Function to convert Varchar to BIGNUM blob
-  static std::string VarcharToBignum(const string_t& value);
-  static bool TryVarcharToBignum(const string_t& value, std::string& result);
-  static bool TryVarcharToBignum(const string_t& value, Vector& result,
-                                 string_t& out);
-  //! ----------------------------------- Double Cast
-  //! ----------------------------------- //
-  template<typename T>
-  static bool BignumToFloating(const bignum_t& blob, T& result);
-  template<typename T>
-  static bool BignumToInt(const bignum_t& blob, T& result);
-  [[noreturn]] static void ThrowInvalidSize();
-};
-
-struct BignumDigits {
-  explicit BignumDigits(const bignum_t& blob) : bytes(blob.data.AsView()) {
-    if (bytes.size() <= Bignum::BIGNUM_HEADER_SIZE) [[unlikely]] {
-      Bignum::ThrowInvalidSize();
-    }
-    is_negative = (bytes[0] & 0x80) == 0;
-    bytes.remove_prefix(Bignum::BIGNUM_HEADER_SIZE);
-  }
-
-  uint8_t Digit(char byte) const {
-    return static_cast<uint8_t>(is_negative ? ~byte : byte);
-  }
-
-  uint64_t Read(size_t from, size_t size) const {
-    constexpr auto HALF = sizeof(uint32_t);
-    const auto* data = bytes.data() + from;
-    const uint64_t sign = is_negative ? ~uint64_t(0) : 0;
-    auto result = sign;
-    if (size >= HALF) {
-      result = result << 32 | absl::big_endian::Load32(data);
-      result = result << ((size - HALF) * 8) |
-               absl::big_endian::Load32(data + size - HALF);
-    } else {
-      for (size_t i = 0; i < size; i++) {
-        result = result << 8 | static_cast<uint8_t>(data[i]);
-      }
-    }
-    return result ^ sign;
-  }
-
-  std::string_view bytes;
-  bool is_negative;
-};
+inline constexpr uint32_t kHeaderBytes = 3;
+inline constexpr uint32_t kMaxBytes = (uint32_t{1} << 23) - 1;
+inline constexpr uint32_t kPositive = uint32_t{1} << 23;
 
 template<typename T>
-bool Bignum::BignumToInt(const bignum_t& blob, T& result) {
-  using MAGNITUDE =
-    std::conditional_t<sizeof(T) <= sizeof(uint64_t), uint64_t, uhugeint_t>;
-  const BignumDigits digits(blob);
-  const auto size = digits.bytes.size();
-  if (size > sizeof(MAGNITUDE)) {
-    return false;
+struct Small {
+  T magnitude;
+  uint64_t sign;
+};
+
+IRS_FORCE_INLINE inline uint64_t SignOf(const bignum_t& value) {
+  return (uint64_t{static_cast<uint8_t>(*value.data.GetPrefix())} >> 7) - 1;
+}
+
+IRS_FORCE_INLINE inline uint64_t SignOfTop(uint64_t top) {
+  return static_cast<uint64_t>(static_cast<int64_t>(top) >> 63);
+}
+
+template<typename T>
+IRS_FORCE_INLINE bool Fits(const bignum_t& value) {
+  return value.data.GetSize() <= kHeaderBytes + sizeof(T);
+}
+
+inline constexpr auto kTopShifts = [] {
+  std::array<uint8_t, kHeaderBytes + 4 * sizeof(uint64_t) + 1> shifts{};
+  for (size_t size = kHeaderBytes + 1; size != shifts.size(); ++size) {
+    shifts[size] = (8 * kHeaderBytes - 8 * size) % 64;
   }
-  MAGNITUDE magnitude;
-  if constexpr (std::is_same_v<MAGNITUDE, uint64_t>) {
-    magnitude = digits.Read(0, size);
+  return shifts;
+}();
+
+template<typename T>
+IRS_FORCE_INLINE Small<T> ToSmall(const bignum_t& value) {
+  SDB_ASSERT(Fits<T>(value));
+  const auto sign = SignOf(value);
+  const auto size = value.data.GetSize();
+  const auto shift = kTopShifts[size];
+  const auto load = [&](const char* data) IRS_FORCE_INLINE {
+    return absl::big_endian::Load64(data) ^ sign;
+  };
+  if constexpr (std::is_same_v<T, uint64_t>) {
+    return {load(value.data.GetPrefix() + kHeaderBytes) >> shift, sign};
   } else {
-    const auto lower = std::min(size, sizeof(uint64_t));
-    magnitude = uhugeint_t(digits.Read(0, size - lower),
-                           digits.Read(size - lower, lower));
+    static_assert(std::is_same_v<T, uhugeint_t>);
+    const auto* const data = value.data.GetDataBranchless();
+    const auto top = load(data + kHeaderBytes) >> shift;
+    const auto low = load(data + size - sizeof(uint64_t));
+    const bool is_word = Fits<uint64_t>(value);
+    return {{__builtin_unpredictable(is_word) ? 0 : top,
+             __builtin_unpredictable(is_word) ? top : low},
+            sign};
   }
-  const auto max = static_cast<MAGNITUDE>(NumericLimits<T>::Maximum());
-  const auto below_zero =
-    NumericLimits<T>::IsSigned() ? max + MAGNITUDE(1) : MAGNITUDE(0);
-  if (magnitude > (digits.is_negative ? below_zero : max)) {
+}
+
+template<typename T>
+IRS_FORCE_INLINE auto ToSmall(T value) {
+  if constexpr (std::is_same_v<T, hugeint_t>) {
+    const auto [upper, lower] = NumberText::Magnitude(value);
+    return Small<uhugeint_t>{{upper, lower},
+                             static_cast<uint64_t>(value.upper >> 63)};
+  } else if constexpr (std::is_same_v<T, uhugeint_t>) {
+    return Small<uhugeint_t>{value, 0};
+  } else if constexpr (std::is_signed_v<T>) {
+    return Small<uint64_t>{NumberText::Magnitude(value),
+                           static_cast<uint64_t>(int64_t{value} >> 63)};
+  } else {
+    return Small<uint64_t>{value, 0};
+  }
+}
+
+IRS_FORCE_INLINE inline uint64_t HeadOf(uint32_t bytes, uint64_t sign,
+                                        uint8_t first) {
+  const auto header = (kPositive | bytes) ^ static_cast<uint32_t>(sign);
+  return uint64_t{absl::big_endian::FromHost32(header << 8 | first)} << 32 |
+         (kHeaderBytes + bytes);
+}
+
+IRS_FORCE_INLINE inline bignum_t FromWords(uint64_t head, uint64_t tail) {
+  return bignum_t{std::bit_cast<string_t>(std::array{head, tail})};
+}
+
+IRS_FORCE_INLINE inline bignum_t FromSmall(const Small<uint64_t>& value) {
+  const auto [magnitude, sign] = value;
+  SDB_ASSERT(magnitude != 0 || sign == 0);
+  const auto bytes =
+    static_cast<uint32_t>(std::bit_width(magnitude | 1) + 7) / 8;
+  const auto payload = (magnitude ^ sign) << (64 - 8 * bytes);
+  return FromWords(HeadOf(bytes, sign, static_cast<uint8_t>(payload >> 56)),
+                   absl::big_endian::FromHost64(payload << 8));
+}
+
+IRS_FORCE_INLINE inline bignum_t FromHead(char* out, uint32_t bytes,
+                                          uint64_t sign, uint64_t payload) {
+  const auto head = HeadOf(bytes, sign, static_cast<uint8_t>(payload >> 56));
+  absl::little_endian::Store32(out, static_cast<uint32_t>(head >> 32));
+  absl::big_endian::Store64(out + kHeaderBytes, payload);
+  return FromWords(head, reinterpret_cast<uintptr_t>(out));
+}
+
+IRS_FORCE_INLINE inline bignum_t FromSmall(ArenaAllocator& arena,
+                                           const Small<uhugeint_t>& value) {
+  const auto [magnitude, sign] = value;
+  if (magnitude.upper == 0) [[likely]] {
+    return FromSmall({magnitude.lower, sign});
+  }
+  static constexpr uint32_t kInlineBytes =
+    string_t::INLINE_LENGTH - kHeaderBytes;
+  const auto bytes =
+    8 + static_cast<uint32_t>(std::bit_width(magnitude.upper) + 7) / 8;
+  const auto upper = magnitude.upper ^ sign;
+  const auto lower = magnitude.lower ^ sign;
+  if (bytes == kInlineBytes) {
+    return FromWords(HeadOf(bytes, sign, static_cast<uint8_t>(upper)),
+                     absl::big_endian::FromHost64(lower));
+  }
+  const auto size = kHeaderBytes + bytes;
+  auto* const out = char_ptr_cast(arena.Allocate(size));
+  absl::big_endian::Store64(out + size - 8, lower);
+  return FromHead(
+    out, bytes, sign,
+    absl::Uint128High64(absl::MakeUint128(upper, lower) << (128 - 8 * bytes)));
+}
+
+IRS_FORCE_INLINE inline bool IsZero(const bignum_t& value) {
+  return std::bit_cast<std::array<uint64_t, 2>>(value.data)[0] ==
+         HeadOf(1, 0, 0);
+}
+
+bool IsValid(const bignum_t& value);
+
+bignum_t FromLimbs(ArenaAllocator& arena, std::span<const uint64_t> magnitude,
+                   uint64_t sign);
+
+bignum_t NegateLong(ArenaAllocator& arena, const bignum_t& value);
+
+IRS_FORCE_INLINE inline bignum_t Negate(ArenaAllocator& arena,
+                                        const bignum_t& value) {
+  if (!value.data.IsInlined()) [[unlikely]] {
+    return NegateLong(arena, value);
+  }
+  const auto [head, tail] = std::bit_cast<std::array<uint64_t, 2>>(value.data);
+  const uint64_t flip = IsZero(value) ? 0 : ~uint64_t{0};
+  const auto half = 4 * (value.data.GetSize() - string_t::PREFIX_LENGTH);
+  return FromWords(head ^ flip << 32,
+                   tail ^ (flip & ~(~uint64_t{0} << half << half)));
+}
+
+template<typename T>
+IRS_FORCE_INLINE bool ToInteger(const bignum_t& value, T& result) {
+  using Magnitude =
+    std::conditional_t<sizeof(T) <= sizeof(uint64_t), uint64_t, uhugeint_t>;
+  if (!Fits<Magnitude>(value)) [[unlikely]] {
     return false;
   }
-  result = static_cast<T>(digits.is_negative ? -magnitude : magnitude);
+  const auto [magnitude, sign] = ToSmall<Magnitude>(value);
+  if constexpr (std::is_same_v<Magnitude, uint64_t>) {
+    constexpr auto kMax = static_cast<uint64_t>(NumericLimits<T>::Maximum());
+    if (magnitude > (std::is_signed_v<T> ? kMax + (sign & 1) : kMax & ~sign))
+      [[unlikely]] {
+      return false;
+    }
+    result = static_cast<T>((magnitude ^ sign) - sign);
+  } else {
+    const auto signs = absl::MakeUint128(sign, sign);
+    const auto bits = (magnitude.ToUint128() ^ signs) - signs;
+    if constexpr (std::is_same_v<T, hugeint_t>) {
+      result = {static_cast<int64_t>(absl::Uint128High64(bits)),
+                absl::Uint128Low64(bits)};
+      if (static_cast<uint64_t>(result.upper >> 63) != sign) [[unlikely]] {
+        return false;
+      }
+    } else {
+      if (sign != 0) [[unlikely]] {
+        return false;
+      }
+      result = magnitude;
+    }
+  }
   return true;
 }
 
-//! ----------------------------------- (u)Integral Cast
-//! ----------------------------------- //
-struct IntCastToBignum {
-  template<typename SRC>
-  static bignum_t Operation(SRC input, StringHeap& heap) {
-    return IntToBignum(heap, input);
+double LongMagnitude(const bignum_t& value);
+
+template<typename T>
+IRS_FORCE_INLINE T ToFloating(const bignum_t& value) {
+  const auto magnitude = [&]() IRS_FORCE_INLINE {
+    if (Fits<uhugeint_t>(value)) [[likely]] {
+      return uhugeint_t::ToFloat<T>(
+        ToSmall<uhugeint_t>(value).magnitude.ToUint128());
+    }
+    if constexpr (std::is_same_v<T, float>) {
+      return std::numeric_limits<float>::infinity();
+    } else {
+      return LongMagnitude(value);
+    }
+  }();
+  return SignOf(value) != 0 ? -magnitude : magnitude;
+}
+
+bool FromLongFloating(ArenaAllocator& arena, double value, bignum_t& result);
+
+IRS_FORCE_INLINE inline bool FromFloating(ArenaAllocator& arena, double value,
+                                          bignum_t& result) {
+  const auto rounded = std::nearbyint(value);
+  const auto magnitude = std::abs(rounded);
+  if (!(magnitude < 0x1p64)) [[unlikely]] {
+    return FromLongFloating(arena, rounded, result);
   }
+  result = FromSmall(
+    {static_cast<uint64_t>(magnitude), rounded < 0 ? ~uint64_t{0} : 0});
+  return true;
+}
+
+class Text {
+ public:
+  explicit Text(ClientContext* context) : _converter{context} {}
+
+  static size_t Bound(const bignum_t& value) {
+    return value.data.GetSize() * 617 / 256 + NumberText::SLACK;
+  }
+
+  IRS_FORCE_INLINE char* Write(const bignum_t& value, char* out) {
+    if (!Fits<uhugeint_t>(value)) [[unlikely]] {
+      return WriteLong(value, out);
+    }
+    const auto [magnitude, sign] = ToSmall<uhugeint_t>(value);
+    *out = '-';
+    return NumberText::WriteUnsigned(magnitude, out + (sign & 1));
+  }
+
+  TextFailure Read(const string_t& text, ArenaAllocator& arena,
+                   bignum_t& result);
+
+ private:
+  char* WriteLong(const bignum_t& value, char* out);
+  TextFailure ReadLong(std::string_view text, ArenaAllocator& arena,
+                       bignum_t& result);
+  TextFailure ReadDigits(std::string_view digits, bool round_up,
+                         bool is_negative, ArenaAllocator& arena,
+                         bignum_t& result);
+
+  irs::limbs::DecimalConverter _converter;
+  irs::ScratchVector<uint64_t> _limbs;
+  irs::ScratchVector<uint64_t> _parts;
 };
 
-//! ----------------------------------- (u)HugeInt Cast
-//! ----------------------------------- //
-struct HugeintCastToBignum {
-  template<typename SRC>
-  static inline bignum_t Operation(SRC input, StringHeap& heap) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Unsupported type for cast to BIGNUM"));
-  }
+std::string ToString(const bignum_t& value);
+
+class Arithmetic {
+ public:
+  Arithmetic(ArenaAllocator& arena, ClientContext* context)
+    : _arena{arena}, _budget{context} {}
+  Arithmetic(const Arithmetic&) = delete;
+
+  bignum_t Add(const bignum_t& left, const bignum_t& right, bool is_subtract);
+  bignum_t Multiply(const bignum_t& left, const bignum_t& right);
+  bignum_t Divide(const bignum_t& left, const bignum_t& right, bool is_modulo);
+
+ private:
+  const irs::limbs::Divisor& DivisorOf(const bignum_t& value);
+
+  ArenaAllocator& _arena;
+  irs::InterruptBudget _budget;
+  irs::ScratchVector<uint64_t> _room;
+  irs::ScratchVector<uint64_t> _divisor_limbs;
+  std::array<uint64_t, 2> _divided_by;
+  std::optional<irs::limbs::Divisor> _divisor;
 };
 
-struct TryCastToBignum {
-  template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, Vector& result_vector,
-                               CastParameters& parameters) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Unsupported type for try cast to BIGNUM"));
-  }
+struct Sum {
+  union {
+    std::array<uint64_t, 3> small{};
+    uint64_t* limbs;
+  };
+  uint32_t size = 0;
+  bool is_set = false;
 };
 
-template<>
-bool TryCastToBignum::Operation(double double_value, bignum_t& result_value,
-                                Vector& result, CastParameters& parameters);
+void AddLong(ArenaAllocator& arena, Sum& sum, const bignum_t& value);
 
-template<>
-bool TryCastToBignum::Operation(float float_value, bignum_t& result_value,
-                                Vector& result, CastParameters& parameters);
-
-template<>
-bool TryCastToBignum::Operation(string_t input_value, bignum_t& result_value,
-                                Vector& result, CastParameters& parameters);
-
-struct BignumCastToVarchar {
-  template<typename SRC>
-  static string_t Operation(SRC input, StringHeap& heap) {
-    return heap.AddBlob(Bignum::BignumToVarchar(input));
+IRS_FORCE_INLINE inline void Add(ArenaAllocator& arena, Sum& sum,
+                                 const bignum_t& value) {
+  sum.is_set = true;
+  if (sum.size != 0 || !Fits<uhugeint_t>(value)) [[unlikely]] {
+    AddLong(arena, sum, value);
+    return;
   }
-};
+  const auto [magnitude, sign] = ToSmall<uhugeint_t>(value);
+  unsigned long long carry = sign & 1;
+  sum.small[0] =
+    __builtin_addcll(sum.small[0], magnitude.lower ^ sign, carry, &carry);
+  sum.small[1] =
+    __builtin_addcll(sum.small[1], magnitude.upper ^ sign, carry, &carry);
+  sum.small[2] += sign + carry;
+}
 
-struct BignumToFloatingCast {
-  template<typename SRC, typename DST>
-  static bool Operation(const SRC& input, DST& result) {
-    return Bignum::BignumToFloating(input, result);
-  }
-};
+void AddRepeated(ArenaAllocator& arena, Sum& sum, const bignum_t& value,
+                 uint64_t count);
 
-struct BignumToIntCast {
-  template<typename SRC, typename DST>
-  static bool Operation(const SRC& input, DST& result) {
-    return Bignum::BignumToInt(input, result);
-  }
-};
+void Merge(ArenaAllocator& arena, Sum& target, const Sum& source);
 
-}  // namespace duckdb
+bignum_t Total(ArenaAllocator& arena, const Sum& sum);
+
+}  // namespace duckdb::bignum

@@ -24,6 +24,14 @@ db error: ERROR: No function matches the given name and argument types 'concat(S
 	concat(value ANY, *args ANY) -> ANY
 
 
+statement error
+SELECT concat('a', bogus := 'b', other := 'c');
+----
+db error: ERROR: No function matches the given name and argument types 'concat(STRING_LITERAL, "bogus" := STRING_LITERAL, "other" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	concat(value ANY, *args ANY) -> ANY
+
+
 # Without quotes an argument finds its parameter in any case, with quotes only the exact spelling does.
 statement ok
 CREATE FUNCTION fna_one("X" INT, y INT DEFAULT 5) RETURNS INT LANGUAGE sql AS 'SELECT "X" * 100 + y';

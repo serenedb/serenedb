@@ -1,0 +1,57 @@
+# Every test for equality tells a BIGNUM from a DECIMAL that is the same DOUBLE.
+
+statement ok
+CREATE DOMAIN amount AS NUMERIC(38, 10);
+
+statement ok
+CREATE TABLE sums (x BIGNUM, n NUMERIC, a amount, w DECIMAL(38, 0));
+
+statement ok
+INSERT INTO sums VALUES
+  (1000000000000000000000000, 1000000000000000000000000, 1000000000000000000000000, 1000000000000000000000000),
+  (1000000000000000000000001, 1000000000000000000000000, 1000000000000000000000000, 1000000000000000000000000);
+
+query
+SELECT x = n AS same, n = x AS turned, x <> n AS other, x IS DISTINCT FROM n AS differs, x IS NOT DISTINCT FROM n AS equal, x IN (n, 7) AS listed, x NOT IN (n, 7) AS missing FROM sums ORDER BY x;
+----
+same	turned	other	differs	equal	listed	missing
+t	t	f	f	t	t	f
+f	f	t	t	f	f	t
+
+query
+SELECT x = a AS domain, x = w AS whole, x = ANY (ARRAY[n]) AS any_of, [x] = [n] AS lists, {'k': x} = {'k': n} AS structs, (x, 1) = (n, 1) AS rows, nullif(x, n) IS NULL AS nulled, CASE x WHEN n THEN 'same' ELSE 'other' END AS matched FROM sums ORDER BY x;
+----
+domain	whole	any_of	lists	structs	rows	nulled	matched
+t	t	t	t	t	t	t	same
+f	f	f	f	f	f	f	other
+
+query
+SELECT x IN (SELECT n FROM sums) AS found, x NOT IN (SELECT n FROM sums) AS missing, x = ANY (SELECT n FROM sums) AS any_of, x <> ALL (SELECT n FROM sums) AS none_of, (x, 1) IN (SELECT n, 1 FROM sums) AS rows, n IN (SELECT x FROM sums WHERE w = 1000000000000000000000000) AS turned FROM sums ORDER BY x;
+----
+found	missing	any_of	none_of	rows	turned
+t	f	t	f	t	t
+f	t	f	t	f	t
+
+query
+SELECT l.k FROM (SELECT x AS k FROM sums) l JOIN (SELECT DISTINCT n AS k FROM sums) r USING (k);
+----
+k
+1000000000000000000000000
+
+statement ok
+PREPARE same_as(NUMERIC) AS SELECT x FROM sums WHERE x = $1;
+
+query
+EXECUTE same_as(1000000000000000000000001);
+----
+x
+1000000000000000000000001
+
+statement ok
+PREPARE same_as_any(NUMERIC[]) AS SELECT x FROM sums WHERE x = ANY ($1);
+
+query
+EXECUTE same_as_any(ARRAY[1000000000000000000000001, 5]);
+----
+x
+1000000000000000000000001

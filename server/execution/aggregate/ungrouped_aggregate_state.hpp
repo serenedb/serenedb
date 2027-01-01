@@ -13,7 +13,9 @@
 
 #include <absl/base/optimization.h>
 
+#include <memory>
 #include <span>
+#include <vector>
 
 #include "iresearch/utils/containers/arena_vector.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
@@ -21,6 +23,7 @@
 #include "server/execution/collection/tuple_data_layout.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate_function.hpp"
+#include "server/function/function.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
@@ -72,6 +75,7 @@ struct LocalUngroupedAggregateState {
   std::unique_ptr<UngroupedAggregateState> state;
   //! Reusable flat state-pointer vector for generic update callbacks
   Vector repeated_state_vector;
+  std::vector<std::unique_ptr<FunctionLocalState>> update_states;
 
  public:
   void Sink(DataChunk& payload_chunk, idx_t payload_idx, idx_t aggr_idx,

@@ -21,6 +21,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/interval.hpp"
@@ -272,8 +273,7 @@ class Value {
   //! Creates a bitstring by casting a specified string to a bitstring
   static Value BIT(const_data_ptr_t data, idx_t len);
   static Value BIT(std::string_view data);
-  static Value BIGNUM(const_data_ptr_t data, idx_t len);
-  static Value BIGNUM(std::string data);
+  static Value BIGNUM(const bignum_t& value);
 
   static Value GEOMETRY(const_data_ptr_t data, idx_t len);
   static Value GEOMETRY(const_data_ptr_t data, idx_t len,

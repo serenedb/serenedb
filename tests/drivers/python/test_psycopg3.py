@@ -2007,6 +2007,31 @@ def test_a_numeric_of_any_length_is_sent_to_a_bignum(fmt):
         assert cur.fetchone() == (len(values),)
 
 
+@pytest.mark.parametrize("fmt", ["%s", "%t", "%b"])
+def test_an_integer_of_any_length_is_told_from_its_neighbours(fmt):
+    values = [
+        sign * around + step
+        for around in (10**18, 2**63, 10**24, 2**127, 10**45)
+        for sign in (1, -1)
+        for step in (-1, 0, 1)
+    ]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE neighbours (v BIGNUM PRIMARY KEY)")
+        cur.execute("INSERT INTO neighbours SELECT unnest(%s::VARCHAR[])::BIGNUM",
+                    [[str(value) for value in values]])
+
+        def found(condition, *given):
+            cur.execute(f"SELECT v FROM neighbours WHERE {condition.replace('?', fmt)} ORDER BY v",
+                        given)
+            return [v for v, in cur.fetchall()]
+
+        for value, other in zip(values, reversed(values)):
+            assert found("v = ?", value) == [value]
+            assert found("v < ?", value) == sorted(v for v in values if v < value)
+            assert found("v IN (?, ?)", value, other) == sorted({value, other})
+            assert found("v = ANY(?)", [value, other]) == sorted({value, other})
+
+
 def test_a_bignum_is_copied_in_binary():
     rows = [(1, Decimal(10**60 + 7)), (2, None), (3, Decimal(-5)), (4, Decimal(0))]
     with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:

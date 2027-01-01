@@ -111,13 +111,12 @@ static constexpr uint64_t ImplicitTargets(LogicalTypeId from) {
     case UHUGEINT:
       return kNumbers;
     case FLOAT:
-      return TypeSet(DOUBLE, BIGNUM);
+    case BIGNUM:
+      return TypeSet(DOUBLE);
     case DOUBLE:
       return TypeSet(BIGNUM);
     case DECIMAL:
       return TypeSet(FLOAT, DOUBLE);
-    case BIGNUM:
-      return TypeSet(DOUBLE);
     case DATE:
       return kAboveTimestampSec | TypeSet(TIMESTAMP_SEC);
     case TIMESTAMP_SEC:

@@ -20,7 +20,7 @@ Code that many directories share and that knows nothing of indexes, segments and
 | `icu/segment` | the same boundaries and cases for many characters at a time |
 | `json` | reading and writing JSON |
 | `log` | the log |
-| `math` | numbers: checked arithmetic, linear algebra, random numbers, searching in sorted ones |
+| `math` | numbers: checked arithmetic, arithmetic of any length, linear algebra, random numbers, searching in sorted ones |
 | `memory` | allocators and pointers |
 | `meta` | types and enums at compile time: names, registries, a runtime value as a template argument |
 | `serializer` | objects as bytes that newer versions still read |

@@ -11,6 +11,8 @@
 
 #include "iresearch/types/operator/convert_to_string.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/string_cast.hpp"
@@ -126,7 +128,10 @@ std::string ConvertToString::Operation(string_t input) {
 }
 template<>
 std::string ConvertToString::Operation(bignum_t input) {
-  return Bignum::BignumToVarchar(input);
+  constexpr uint32_t kShownBytes = 1024;
+  const auto size = input.data.GetSize() - bignum::kHeaderBytes;
+  return size > kShownBytes ? absl::StrCat("<", size, " bytes>")
+                            : bignum::ToString(input);
 }
 
 }  // namespace duckdb

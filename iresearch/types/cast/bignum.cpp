@@ -1,342 +1,215 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/bignum.hpp"
 
-#include <bit>
-#include <vector>
+#include <absl/strings/str_cat.h>
 
-#include "iresearch/types/bignum_t.hpp"
+#include <cmath>
+#include <type_traits>
+
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/operations/general_cast.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/string.hpp"
 
 namespace duckdb {
-
-template<typename T>
-static bignum_t IntToBignum(StringHeap& heap, T int_value) {
-  // Determine if the number is negative
-  bool is_negative = int_value < 0;
-  // Determine the number of data bytes
-  uint64_t abs_value;
-  if (is_negative) {
-    if (int_value == std::numeric_limits<T>::min()) {
-      abs_value = static_cast<uint64_t>(std::numeric_limits<T>::max()) + 1;
-    } else {
-      abs_value =
-        static_cast<uint64_t>(std::abs(static_cast<int64_t>(int_value)));
-    }
-  } else {
-    abs_value = static_cast<uint64_t>(int_value);
-  }
-  uint32_t data_byte_size;
-  if (abs_value == 0) {
-    data_byte_size = 1;
-  } else {
-    const uint32_t bits_needed = std::bit_width(abs_value);
-    data_byte_size = (bits_needed + 7) / 8;
-  }
-
-  uint32_t blob_size = data_byte_size + Bignum::BIGNUM_HEADER_SIZE;
-  auto blob = heap.EmptyString(blob_size);
-  auto writable_blob = blob.GetDataWriteable();
-  Bignum::SetHeader(writable_blob, data_byte_size, is_negative);
-
-  // Add data bytes to the blob, starting off after header bytes
-  idx_t wb_idx = Bignum::BIGNUM_HEADER_SIZE;
-  for (int i = static_cast<int>(data_byte_size) - 1; i >= 0; --i) {
-    if (is_negative) {
-      writable_blob[wb_idx++] = static_cast<char>(~(abs_value >> i * 8 & 0xFF));
-    } else {
-      writable_blob[wb_idx++] = static_cast<char>(abs_value >> i * 8 & 0xFF);
-    }
-  }
-  blob.Finalize();
-  bignum_t result_bignum(blob);
-  return result_bignum;
-}
-
-template<>
-bignum_t HugeintCastToBignum::Operation(uhugeint_t int_value,
-                                        StringHeap& heap) {
-  uint32_t data_byte_size;
-  if (int_value.upper == 0) {
-    data_byte_size = 0;
-  } else {
-    const uint32_t bits_needed = std::bit_width(int_value.upper);
-    data_byte_size = (bits_needed + 7) / 8;
-  }
-
-  uint32_t upper_byte_size = data_byte_size;
-  if (data_byte_size > 0) {
-    // If we have at least one byte on the upper side, the bottom side is
-    // complete
-    data_byte_size += 8;
-  } else {
-    if (int_value.lower != 0) {
-      const uint32_t bits_needed = std::bit_width(int_value.lower);
-      data_byte_size += (bits_needed + 7) / 8;
-    }
-  }
-  if (data_byte_size == 0) {
-    data_byte_size++;
-  }
-  uint32_t blob_size = data_byte_size + Bignum::BIGNUM_HEADER_SIZE;
-  auto blob = heap.EmptyString(blob_size);
-  auto writable_blob = blob.GetDataWriteable();
-  Bignum::SetHeader(writable_blob, data_byte_size, false);
-
-  // Add data bytes to the blob, starting off after header bytes
-  idx_t wb_idx = Bignum::BIGNUM_HEADER_SIZE;
-  for (int i = static_cast<int>(upper_byte_size) - 1; i >= 0; --i) {
-    writable_blob[wb_idx++] =
-      static_cast<char>(int_value.upper >> i * 8 & 0xFF);
-  }
-  for (int i = static_cast<int>(data_byte_size - upper_byte_size) - 1; i >= 0;
-       --i) {
-    writable_blob[wb_idx++] =
-      static_cast<char>(int_value.lower >> i * 8 & 0xFF);
-  }
-  blob.Finalize();
-  bignum_t result_bignum(blob);
-  return result_bignum;
-}
-
-template<>
-bignum_t HugeintCastToBignum::Operation(hugeint_t int_value, StringHeap& heap) {
-  // Determine if the number is negative
-  bool is_negative = int_value.upper >> 63 & 1;
-  if (is_negative) {
-    // We must check if it's -170141183460469231731687303715884105728, since
-    // it's not possible to negate it without overflowing
-    if (int_value == NumericLimits<hugeint_t>::Minimum()) {
-      uhugeint_t u_int_value{0x8000000000000000, 0};
-      auto cast_value = Operation<uhugeint_t>(u_int_value, heap);
-      // We have to do all the bit flipping.
-      auto writable_value_ptr = cast_value.data.GetDataWriteable();
-      Bignum::SetHeader(writable_value_ptr,
-                        cast_value.data.GetSize() - Bignum::BIGNUM_HEADER_SIZE,
-                        is_negative);
-      for (idx_t i = Bignum::BIGNUM_HEADER_SIZE; i < cast_value.data.GetSize();
-           i++) {
-        writable_value_ptr[i] = static_cast<char>(~writable_value_ptr[i]);
-      }
-      cast_value.data.Finalize();
-      return cast_value;
-    }
-    int_value = -int_value;
-  }
-  // Determine the number of data bytes
-  uint64_t abs_value_upper = static_cast<uint64_t>(int_value.upper);
-
-  uint32_t data_byte_size;
-  if (abs_value_upper == 0) {
-    data_byte_size = 0;
-  } else {
-    const uint32_t bits_needed = std::bit_width(abs_value_upper);
-    data_byte_size = (bits_needed + 7) / 8;
-  }
-
-  uint32_t upper_byte_size = data_byte_size;
-  if (data_byte_size > 0) {
-    // If we have at least one byte on the upper side, the bottom side is
-    // complete
-    data_byte_size += 8;
-  } else {
-    if (int_value.lower != 0) {
-      const uint32_t bits_needed = std::bit_width(int_value.lower);
-      data_byte_size += (bits_needed + 7) / 8;
-    }
-  }
-
-  if (data_byte_size == 0) {
-    data_byte_size++;
-  }
-  uint32_t blob_size = data_byte_size + Bignum::BIGNUM_HEADER_SIZE;
-  auto blob = heap.EmptyString(blob_size);
-  auto writable_blob = blob.GetDataWriteable();
-  Bignum::SetHeader(writable_blob, data_byte_size, is_negative);
-
-  // Add data bytes to the blob, starting off after header bytes
-  idx_t wb_idx = Bignum::BIGNUM_HEADER_SIZE;
-  for (int i = static_cast<int>(upper_byte_size) - 1; i >= 0; --i) {
-    if (is_negative) {
-      writable_blob[wb_idx++] =
-        static_cast<char>(~(abs_value_upper >> i * 8 & 0xFF));
-    } else {
-      writable_blob[wb_idx++] =
-        static_cast<char>(abs_value_upper >> i * 8 & 0xFF);
-    }
-  }
-  for (int i = static_cast<int>(data_byte_size - upper_byte_size) - 1; i >= 0;
-       --i) {
-    if (is_negative) {
-      writable_blob[wb_idx++] =
-        static_cast<char>(~(int_value.lower >> i * 8 & 0xFF));
-    } else {
-      writable_blob[wb_idx++] =
-        static_cast<char>(int_value.lower >> i * 8 & 0xFF);
-    }
-  }
-  blob.Finalize();
-  bignum_t result_bignum(blob);
-  return result_bignum;
-}
-
-// Varchar to Bignum
-template<>
-bool TryCastToBignum::Operation(string_t input_value, bignum_t& result_value,
-                                Vector& result, CastParameters& parameters) {
-  string_t encoded;
-  if (!Bignum::TryVarcharToBignum(input_value, result, encoded)) {
-    return false;
-  }
-  result_value = bignum_t(encoded);
-  return true;
-}
-
-template<typename T>
-static bool DoubleToBignum(T double_value, bignum_t& result_value,
-                           Vector& result) {
-  // Check if we can cast it
-  if (!std::isfinite(double_value)) {
-    // We can't cast inf -inf nan
-    return false;
-  }
-  double_value = std::nearbyint(double_value);
-  // Determine if the number is negative
-  bool is_negative = double_value < 0;
-  // Determine the number of data bytes
-  double abs_value = std::abs(double_value);
-
-  if (abs_value == 0) {
-    // Return Value 0
-    result_value = Bignum::InitializeBignumZero(result);
-    return true;
-  }
-  std::vector<char> value;
-  while (abs_value > 0) {
-    double quotient = abs_value / 256;
-    double truncated = floor(quotient);
-    uint8_t byte = static_cast<uint8_t>(abs_value - truncated * 256);
-    abs_value = truncated;
-    if (is_negative) {
-      value.push_back(static_cast<char>(~byte));
-    } else {
-      value.push_back(static_cast<char>(byte));
-    }
-  }
-  uint32_t data_byte_size = static_cast<uint32_t>(value.size());
-  uint32_t blob_size = data_byte_size + Bignum::BIGNUM_HEADER_SIZE;
-  result_value.data = StringVector::EmptyString(result, blob_size);
-  auto writable_blob = result_value.data.GetDataWriteable();
-  Bignum::SetHeader(writable_blob, data_byte_size, is_negative);
-  // Add data bytes to the blob, starting off after header bytes
-  idx_t blob_string_idx = value.size() - 1;
-  for (idx_t i = Bignum::BIGNUM_HEADER_SIZE; i < blob_size; i++) {
-    writable_blob[i] = value[blob_string_idx--];
-  }
-  result_value.data.Finalize();
-  return true;
-}
-
-template<>
-bool TryCastToBignum::Operation(double double_value, bignum_t& result_value,
-                                Vector& result, CastParameters& parameters) {
-  return DoubleToBignum(double_value, result_value, result);
-}
-
-template<>
-bool TryCastToBignum::Operation(float double_value, bignum_t& result_value,
-                                Vector& result, CastParameters& parameters) {
-  return DoubleToBignum(double_value, result_value, result);
-}
-
 namespace {
 
-bool DecimalToBignum(Vector& source, Vector& result, idx_t count,
-                     CastParameters& parameters) {
-  Vector rounded(LogicalType::HUGEINT, count);
-  VectorOperations::DefaultCast(source, rounded, count);
-  return VectorCastHelpers::StringCast<hugeint_t, HugeintCastToBignum,
-                                       bignum_t>(rounded, result, count,
-                                                 parameters);
+struct ToBignumData {
+  ToBignumData(Vector& result, CastParameters& parameters)
+    : cast_data{result, parameters},
+      arena{StringVector::GetStringAllocator(result)},
+      text{parameters.context.get()} {}
+
+  VectorTryCastData cast_data;
+  ArenaAllocator& arena;
+  bignum::Text text;
+};
+
+IRS_NO_INLINE bignum_t FailedText(const string_t& input, TextFailure failure,
+                                  ValidityMask& mask, idx_t idx,
+                                  VectorTryCastData& cast_data) {
+  if (failure == TextFailure::RANGE) {
+    return HandleVectorCastError::Operation<bignum_t>(
+      absl::StrCat("Could not convert a string of ", input.GetSize(),
+                   " characters to BIGNUM: it can hold max ", bignum::kMaxBytes,
+                   " data bytes"),
+      mask, idx, cast_data, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
+  }
+  return VectorTryCastStringFailure<bignum_t>(input, mask, idx, cast_data);
 }
 
-struct BignumToDecimalCast {
-  template<typename SRC, typename DST>
-  static bool Operation(const SRC& input, DST& result,
+struct IntegerToBignum {
+  template<typename Src>
+  static bignum_t Operation(Src input, StringHeap& heap) {
+    if constexpr (sizeof(Src) <= sizeof(uint64_t)) {
+      return bignum::FromSmall(bignum::ToSmall(input));
+    } else {
+      return bignum::FromSmall(heap.GetAllocator(), bignum::ToSmall(input));
+    }
+  }
+};
+
+struct FloatingToBignum {
+  template<typename Src, typename Dst>
+  static Dst Operation(Src input, ValidityMask& mask, idx_t idx,
+                       ToBignumData& data) {
+    Dst result;
+    if (bignum::FromFloating(data.arena, input, result)) [[likely]] {
+      return result;
+    }
+    return VectorTryCastStringFailure<Dst>(input, mask, idx, data.cast_data);
+  }
+};
+
+struct TextToBignum {
+  template<typename Src, typename Dst>
+  static Dst Operation(const Src& input, ValidityMask& mask, idx_t idx,
+                       ToBignumData& data) {
+    Dst result;
+    const auto failure = data.text.Read(input, data.arena, result);
+    if (failure == TextFailure::NONE) [[likely]] {
+      return result;
+    }
+    return FailedText(input, failure, mask, idx, data.cast_data);
+  }
+};
+
+struct BignumToNumber {
+  template<typename Src, typename Dst>
+  static bool Operation(const Src& input, Dst& result) {
+    if constexpr (std::is_floating_point_v<Dst>) {
+      result = bignum::ToFloating<Dst>(input);
+      return std::isfinite(result);
+    } else {
+      return bignum::ToInteger(input, result);
+    }
+  }
+};
+
+struct BignumToDecimal {
+  template<typename Src, typename Dst>
+  static bool Operation(const Src& input, Dst& result,
                         CastParameters& parameters, uint8_t width,
                         uint8_t scale) {
     hugeint_t value;
-    if (Bignum::BignumToInt(input, value)) {
+    if (bignum::ToInteger(input, value)) [[likely]] {
       return TryCastToDecimal::Operation(value, result, parameters, width,
                                          scale);
     }
-    HandleCastError::AssignError(
-      absl::StrCat("Could not cast value ", Bignum::BignumToVarchar(input),
-                   " to DECIMAL(", width, ",", scale, ")"),
-      parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
+    if (!parameters.error_message || parameters.error_message->empty()) {
+      HandleCastError::AssignError(
+        absl::StrCat("Could not cast value ", ConvertToString::Operation(input),
+                     " to DECIMAL(", width, ",", scale, ")"),
+        parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
+    }
     return false;
   }
 };
 
+template<typename Src, typename Op>
+bool ToBignum(Vector& source, Vector& result, idx_t count,
+              CastParameters& parameters) {
+  ToBignumData data{result, parameters};
+  UnaryExecutor::GenericExecute<Src, bignum_t, Op>(source, result, count, data,
+                                                   parameters.error_message);
+  return data.cast_data.all_converted;
+}
+
+template<typename Src>
+constexpr cast_function_t kFromInteger =
+  &VectorCastHelpers::StringCast<Src, IntegerToBignum, bignum_t>;
+
+template<typename Rounded>
+bool DecimalToBignum(Vector& source, Vector& result, idx_t count,
+                     CastParameters& parameters) {
+  Vector rounded(std::is_same_v<Rounded, hugeint_t> ? LogicalType::HUGEINT
+                                                    : LogicalType::BIGINT,
+                 count);
+  VectorOperations::DefaultCast(source, rounded, count);
+  return kFromInteger<Rounded>(rounded, result, count, parameters);
+}
+
+bool BignumToText(Vector& source, Vector& result, idx_t count,
+                  CastParameters& parameters) {
+  auto& arena = StringVector::GetStringAllocator(result);
+  bignum::Text text{parameters.context.get()};
+  UnaryExecutor::Execute<bignum_t, string_t>(
+    source, result, count, [&](const bignum_t& input) {
+      return StringVector::WriteToHeap(
+        arena, bignum::Text::Bound(input), [&](char* out) {
+          return static_cast<idx_t>(text.Write(input, out) - out);
+        });
+    });
+  return true;
+}
+
 }  // namespace
 
-BoundCastInfo Bignum::NumericToBignumCastSwitch(const LogicalType& source) {
+BoundCastInfo DefaultCasts::ToBignumCastSwitch(const LogicalType& source) {
   return irs::ResolveOr<LogicalNumericTypes>(
     source.id(),
-    []<typename T> {
+    []<typename T> -> BoundCastInfo {
       if constexpr (std::is_floating_point_v<T>) {
-        return BoundCastInfo(
-          &VectorCastHelpers::TryCastStringLoop<T, bignum_t, TryCastToBignum>);
+        return ToBignum<T, FloatingToBignum>;
       } else {
-        using Convert =
-          std::conditional_t<std::is_integral_v<T>, IntCastToBignum,
-                             HugeintCastToBignum>;
-        return BoundCastInfo(
-          &VectorCastHelpers::StringCast<T, Convert, bignum_t>);
+        return kFromInteger<T>;
       }
     },
-    [&] {
-      return source.id() == LogicalTypeId::DECIMAL
-               ? BoundCastInfo(&DecimalToBignum)
-               : BoundCastInfo(&DefaultCasts::TryVectorNullCast);
+    [&] -> BoundCastInfo {
+      switch (source.id()) {
+        case LogicalTypeId::DECIMAL:
+          return source.InternalType() == PhysicalType::INT128
+                   ? DecimalToBignum<hugeint_t>
+                   : DecimalToBignum<int64_t>;
+        case LogicalTypeId::VARCHAR:
+          return ToBignum<string_t, TextToBignum>;
+        default:
+          return TryVectorNullCast;
+      }
     });
 }
 
 BoundCastInfo DefaultCasts::BignumCastSwitch(BindCastInput& input,
                                              const LogicalType& source,
                                              const LogicalType& target) {
-  D_ASSERT(source.id() == LogicalTypeId::BIGNUM);
   return irs::ResolveOr<LogicalNumericTypes>(
     target.id(),
-    []<typename T> {
-      using Convert = std::conditional_t<std::is_floating_point_v<T>,
-                                         BignumToFloatingCast, BignumToIntCast>;
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<bignum_t, T, Convert>);
+    []<typename T> -> BoundCastInfo {
+      return VectorCastHelpers::TryCastLoop<bignum_t, T, BignumToNumber>;
     },
-    [&] {
+    [&] -> BoundCastInfo {
       switch (target.id()) {
-        case LogicalTypeId::VARCHAR:
-          return BoundCastInfo(
-            &VectorCastHelpers::StringCast<bignum_t, BignumCastToVarchar>);
         case LogicalTypeId::DECIMAL:
-          return BoundCastInfo(
-            &VectorCastHelpers::ToDecimalCast<bignum_t, BignumToDecimalCast>);
+          return VectorCastHelpers::ToDecimalCast<bignum_t, BignumToDecimal>;
+        case LogicalTypeId::VARCHAR:
+          return BignumToText;
         default:
-          return BoundCastInfo(&TryVectorNullCast);
+          return TryVectorNullCast;
       }
     });
 }

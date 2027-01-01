@@ -26,28 +26,31 @@
 
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/bignum_t.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/text/form.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
 namespace {
 
 TEST(BignumEncodingTest, BigEndianMagnitudeAndComplementedNegativeBytes) {
-  const auto check = [](const std::string& decimal,
-                        const std::vector<uint8_t>& magnitude, bool negative) {
-    const auto encoded = Bignum::VarcharToBignum(string_t{decimal});
+  ArenaAllocator arena{Allocator::DefaultAllocator()};
+  bignum::Text text{nullptr};
+  const auto check = [&](const std::string& decimal,
+                         const std::vector<uint8_t>& magnitude, bool negative) {
+    bignum_t value;
+    ASSERT_EQ(text.Read(string_t{decimal}, arena, value), TextFailure::NONE);
+    const auto encoded = value.data.AsView();
     ASSERT_EQ(encoded.size(), magnitude.size() + 3);
     const auto mask = negative ? 0xff : 0x00;
     EXPECT_EQ(static_cast<uint8_t>(encoded[0]), 0x80 ^ mask);
     EXPECT_EQ(static_cast<uint8_t>(encoded[1]), mask);
     EXPECT_EQ(static_cast<uint8_t>(encoded[2]), magnitude.size() ^ mask);
-    const bignum_t value{string_t{encoded}};
-    const BignumDigits digits{value};
-    EXPECT_EQ(digits.is_negative, negative);
-    ASSERT_EQ(digits.bytes.size(), magnitude.size());
     for (size_t i = 0; i < magnitude.size(); ++i) {
       EXPECT_EQ(static_cast<uint8_t>(encoded[i + 3]), magnitude[i] ^ mask);
-      EXPECT_EQ(digits.Digit(digits.bytes[i]), magnitude[i]);
     }
-    EXPECT_EQ(Bignum::BignumToVarchar(value), decimal);
+    EXPECT_EQ(bignum::ToString(value), decimal);
   };
   check("0", {0}, false);
   check("-1", {1}, true);

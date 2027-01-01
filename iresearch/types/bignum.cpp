@@ -1,478 +1,632 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/bignum.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/strip.h>
 
-#include <cmath>
-#include <span>
-#include <vector>
+#include <algorithm>
+#include <limits>
+#include <optional>
+#include <utility>
 
-#include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/text/parse.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/math/numeric_cast.hpp"
-#include "iresearch/utils/string/util.hpp"
-#include "iresearch/utils/typedefs.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
-namespace duckdb {
-
-void Bignum::Verify(const bignum_t& input) {
-#ifdef DEBUG
-  DUCKDB_DEBUG_VERIFY_GUARD();
-  // Size must be >= 4
-  idx_t bignum_bytes = input.data.GetSize();
-  if (bignum_bytes < 4) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Bignum number of bytes is invalid, current number of bytes is ",
-              bignum_bytes));
-  }
-  // Bytes in header must quantify the number of data bytes
-  auto bignum_ptr = input.data.GetData();
-  bool is_negative = (bignum_ptr[0] & 0x80) == 0;
-  uint32_t number_of_bytes = 0;
-  if (bignum_bytes == 4 && is_negative) {
-    // There is only one invalid value, which is -0
-    if (bignum_ptr[3] == static_cast<char>(0xFF)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("Bignum value -0 is not allowed in the Bignum specification."));
-    }
-  }
-
-  char mask = 0x7F;
-  if (is_negative) {
-    number_of_bytes |=
-      static_cast<uint32_t>(~bignum_ptr[0] & mask) << 16 & 0xFF0000;
-    number_of_bytes |= static_cast<uint32_t>(~bignum_ptr[1]) << 8 & 0xFF00;
-    ;
-    number_of_bytes |= static_cast<uint32_t>(~bignum_ptr[2]) & 0xFF;
-  } else {
-    number_of_bytes |=
-      static_cast<uint32_t>(bignum_ptr[0] & mask) << 16 & 0xFF0000;
-    number_of_bytes |= static_cast<uint32_t>(bignum_ptr[1]) << 8 & 0xFF00;
-    number_of_bytes |= static_cast<uint32_t>(bignum_ptr[2]) & 0xFF;
-  }
-  if (number_of_bytes != bignum_bytes - 3) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("The number of bytes set in the Bignum header: ", number_of_bytes,
-              " bytes. Does not match the number of bytes encountered as the "
-              "bignum data: ",
-              bignum_bytes - 3, " bytes."));
-  }
-  //  No bytes between 4 and end can be 0, unless total size == 4
-  if (bignum_bytes > 4) {
-    if (is_negative) {
-      if (static_cast<data_t>(~bignum_ptr[3]) == 0) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("Invalid top data bytes set to 0 for BIGNUM values"));
-      }
-    } else {
-      if (bignum_ptr[3] == 0) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("Invalid top data bytes set to 0 for BIGNUM values"));
-      }
-    }
-  }
-#endif
-}
-void Bignum::SetHeader(char* blob, uint64_t number_of_bytes, bool is_negative) {
-  uint32_t header = static_cast<uint32_t>(number_of_bytes);
-  // Set MSBit of 3rd byte
-  header |= 0x00800000;
-  if (is_negative) {
-    header = ~header;
-  }
-  // we ignore MSByte  of header.
-  // write the 3 bytes to blob.
-  blob[0] = static_cast<char>(header >> 16);
-  blob[1] = static_cast<char>(header >> 8 & 0xFF);
-  blob[2] = static_cast<char>(header & 0xFF);
-}
-
-// Creates a blob representing the value 0
-bignum_t Bignum::InitializeBignumZero(Vector& result) {
-  uint32_t blob_size = 1 + BIGNUM_HEADER_SIZE;
-  auto blob = StringVector::EmptyString(result, blob_size);
-  auto writable_blob = blob.GetDataWriteable();
-  SetHeader(writable_blob, 1, false);
-  writable_blob[3] = 0;
-  blob.Finalize();
-  const bignum_t result_bignum(blob);
-  return result_bignum;
-}
-
-std::string Bignum::InitializeBignumZero() {
-  uint32_t blob_size = 1 + BIGNUM_HEADER_SIZE;
-  std::string result(blob_size, '0');
-  SetHeader(result.data(), 1, false);
-  result[3] = 0;
-  return result;
-}
-
-char Bignum::DigitToChar(int digit) {
-  // FIXME: this would be the proper solution:
-  // return UnsafeNumericCast<char>(digit + '0');
-  return static_cast<char>(digit + '0');
-}
-
-static void IncrementDecimalString(std::string& digits) {
-  int carry = 1;
-  for (int64_t i = static_cast<int64_t>(digits.size()) - 1; i >= 0 && carry;
-       i--) {
-    auto digit = static_cast<int>(digits[static_cast<idx_t>(i)] - '0') + carry;
-    digits[static_cast<idx_t>(i)] = static_cast<char>('0' + (digit % 10));
-    carry = digit / 10;
-  }
-  if (carry) {
-    digits.insert(0, "1");
-  }
-}
-
-std::string Bignum::EncodeVarcharBignum(const string_t& value, idx_t start_pos,
-                                        idx_t end_pos, bool is_negative,
-                                        bool is_zero, bool should_round_up) {
-  if (start_pos == end_pos && !should_round_up) {
-    is_zero = true;
-  }
-  if (should_round_up) {
-    std::string integer_digits(value.GetData() + start_pos,
-                               end_pos - start_pos);
-    IncrementDecimalString(integer_digits);
-    is_zero = false;
-    string_t rounded_digits(integer_digits);
-    return EncodeBignum(rounded_digits, 0, integer_digits.size(), is_negative,
-                        is_zero);
-  }
-  return EncodeBignum(value, start_pos, end_pos, is_negative, is_zero);
-}
-
-bool Bignum::VarcharFormatting(const string_t& value, idx_t& start_pos,
-                               idx_t& end_pos, bool& is_negative, bool& is_zero,
-                               bool& should_round_up) {
-  should_round_up = false;
-  // If it's empty we error
-  if (value.Empty()) {
-    return false;
-  }
-  start_pos = 0;
-  is_zero = false;
-
-  auto int_value_char = value.GetData();
-  end_pos = value.GetSize();
-
-  // If first character is -, we have a negative number, if + we have a + number
-  is_negative = int_value_char[0] == '-';
-  if (is_negative) {
-    start_pos++;
-  }
-  if (int_value_char[0] == '+') {
-    start_pos++;
-  }
-  // Now lets trim 0s
-  bool at_least_one_zero = false;
-  while (start_pos < end_pos && int_value_char[start_pos] == '0') {
-    start_pos++;
-    at_least_one_zero = true;
-  }
-  if (start_pos == end_pos) {
-    if (at_least_one_zero) {
-      // This is a 0 value
-      is_zero = true;
-      return true;
-    }
-    // This is either a '+' or '-'. Hence, invalid.
-    return false;
-  }
-  idx_t cur_pos = start_pos;
-  // Verify all is numeric
-  while (cur_pos < end_pos && absl::ascii_isdigit(int_value_char[cur_pos])) {
-    cur_pos++;
-  }
-  if (cur_pos < end_pos) {
-    idx_t possible_end = cur_pos;
-    // Oh oh, this is not a digit, if it's a . we might be fine, otherwise, this
-    // is invalid.
-    if (int_value_char[cur_pos] == '.') {
-      cur_pos++;
-    } else {
-      return false;
-    }
-
-    // Now cur_pos points to the first digit after the decimal point.
-    bool has_digit_after_decimal = false;
-    auto decimal_start = cur_pos;
-    while (cur_pos < end_pos) {
-      if (absl::ascii_isdigit(int_value_char[cur_pos])) {
-        has_digit_after_decimal = true;
-        cur_pos++;
-      } else {
-        // By now we can only have numbers, otherwise this is invalid.
-        return false;
-      }
-    }
-    should_round_up =
-      has_digit_after_decimal && int_value_char[decimal_start] >= '5';
-    // No integer digits before the decimal (e.g. ".5", "0.5" after leading zero
-    // trim, "0.").
-    if (possible_end == start_pos) {
-      if (!at_least_one_zero && !has_digit_after_decimal) {
-        return false;
-      }
-      end_pos = possible_end;
-      if (should_round_up) {
-        is_zero = false;
-        return true;
-      }
-      is_zero = true;
-      return true;
-    }
-    end_pos = possible_end;
-  }
-  return true;
-}
-
-std::string Bignum::EncodeBignum(const string_t& value, idx_t start_pos,
-                                 idx_t end_pos, bool is_negative,
-                                 bool is_zero) {
-  if (is_zero) {
-    // Return Value 0
-    return InitializeBignumZero();
-  }
-  auto int_value_char = value.GetData();
-  idx_t actual_size = end_pos - start_pos;
-
-  std::string result(BIGNUM_HEADER_SIZE, '0');
-  result.reserve(BIGNUM_HEADER_SIZE + actual_size / 2 + 1);
-  constexpr idx_t max_digits = 16;
-  constexpr uint64_t chunk_base = 10000000000000000ULL;
-  constexpr idx_t inline_chunks = 8;
-  const idx_t chunk_count = (actual_size + max_digits - 1) / max_digits;
-  uint64_t local[inline_chunks];
-  std::vector<uint64_t> heap;
-  uint64_t* digits = local;
-  if (chunk_count > inline_chunks) {
-    heap.resize(chunk_count);
-    digits = heap.data();
-  }
-
-  idx_t cur_end = end_pos;
-  for (idx_t i = 0; i < chunk_count; i++) {
-    const idx_t cur_start =
-      cur_end - start_pos > max_digits ? cur_end - max_digits : start_pos;
-    uint64_t chunk = 0;
-    for (idx_t pos = cur_start; pos < cur_end; pos++) {
-      chunk = chunk * 10 + static_cast<uint64_t>(int_value_char[pos] - '0');
-    }
-    digits[i] = chunk;
-    cur_end = cur_start;
-  }
-
-  idx_t size = chunk_count;
-  while (size != 0) {
-    uint64_t remainder = 0;
-    for (idx_t digit_idx = size; digit_idx-- > 0;) {
-      const uint64_t current = digits[digit_idx] + remainder * chunk_base;
-      remainder = current % 256;
-      digits[digit_idx] = current / 256;
-    }
-    while (size != 0 && digits[size - 1] == 0) {
-      size--;
-    }
-    if (is_negative) {
-      result.push_back(static_cast<char>(~remainder));
-    } else {
-      result.push_back(static_cast<char>(remainder));
-    }
-  }
-  const auto magnitude = std::span(result).subspan(BIGNUM_HEADER_SIZE);
-  absl::c_reverse(magnitude);
-  // Set header after we know the size of the bignum
-  SetHeader(result.data(), result.size() - BIGNUM_HEADER_SIZE, is_negative);
-  return result;
-}
-
-// typos:ignore-next-line
-// Following CPython and Knuth (TAOCP, Volume 2 (3rd edn), section 4.4, Method
-// 1b).
-std::string Bignum::BignumToVarchar(const bignum_t& blob) {
-  const BignumDigits number(blob);
-  const auto size = number.bytes.size();
-  std::string decimal_string;
-  std::vector<digit_t> digits;
-  for (size_t from = 0, end = (size - 1) % DIGIT_BYTES + 1; from < size;
-       from = end, end += DIGIT_BYTES) {
-    auto hi = static_cast<digit_t>(number.Read(from, end - from));
-
-    for (auto& digit : digits) {
-      twodigit_t tmp = UnsafeNumericCast<twodigit_t>(digit) << DIGIT_BITS | hi;
-      hi =
-        static_cast<digit_t>(tmp / UnsafeNumericCast<twodigit_t>(DECIMAL_BASE));
-      digit = static_cast<digit_t>(
-        tmp - UnsafeNumericCast<twodigit_t>(DECIMAL_BASE * hi));
-    }
-
-    while (hi) {
-      digits.push_back(hi % DECIMAL_BASE);
-      hi /= DECIMAL_BASE;
-    }
-  }
-
-  if (digits.empty()) {
-    digits.push_back(0);
-  }
-
-  for (idx_t i = 0; i < digits.size() - 1; i++) {
-    auto remain = digits[i];
-    for (idx_t j = 0; j < DECIMAL_SHIFT; j++) {
-      decimal_string += DigitToChar(static_cast<int>(remain % 10));
-      remain /= 10;
-    }
-  }
-
-  auto remain = digits.back();
-  do {
-    decimal_string += DigitToChar(static_cast<int>(remain % 10));
-    remain /= 10;
-  } while (remain != 0);
-
-  if (number.is_negative) {
-    decimal_string += '-';
-  }
-  // Reverse the string to get the correct decimal representation
-  absl::c_reverse(decimal_string);
-  return decimal_string;
-}
-
+namespace duckdb::bignum {
 namespace {
+
+namespace limbs = irs::limbs;
+
+constexpr size_t kMaxDigits = 20'201'779;
+
+[[noreturn]] IRS_NO_INLINE void ThrowTooLong(size_t bytes, uint64_t sign) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG(sign != 0 ? "Underflow" : "Overflow",
+            " in Bignum Operation. A Bignum can hold max ", kMaxBytes,
+            " data bytes. Current bignum has ", bytes, " bytes."));
+}
+
+size_t SignificantBytes(uint64_t limb) {
+  return (static_cast<size_t>(std::bit_width(limb)) + 7) / 8;
+}
+
+IRS_FORCE_INLINE uint64_t LimbAt(const char* end, size_t i) {
+  return absl::big_endian::Load64(end - 8 * (i + 1));
+}
+
+IRS_FORCE_INLINE void PutLimb(char* end, size_t i, uint64_t limb) {
+  absl::big_endian::Store64(end - 8 * (i + 1), limb);
+}
+
+class Stored {
+ public:
+  explicit Stored(const bignum_t& value)
+    : _begin{value.data.GetData() + kHeaderBytes},
+      _bytes{value.data.GetSize() - kHeaderBytes},
+      _sign{SignOf(value)} {}
+
+  size_t Bytes() const { return _bytes; }
+  size_t Size() const { return (_bytes + 7) / 8; }
+  uint64_t Sign() const { return _sign; }
+
+  IRS_FORCE_INLINE uint64_t Limb(size_t i) const {
+    return LimbAt(_begin + _bytes, i);
+  }
+
+  uint64_t Head() const { return absl::big_endian::Load64(_begin) ^ _sign; }
+
+  uint64_t Top() const {
+    const auto bytes = _bytes - 8 * (Size() - 1);
+    return Head() >> (64 - 8 * bytes) ^ _sign;
+  }
+
+  void CopyFrom(size_t first_limb, char* end) const {
+    const auto last = Size() - 1;
+    for (auto i = first_limb; i != last; ++i) {
+      PutLimb(end, i, Limb(i));
+    }
+    PutLimb(end, last, Top());
+    PutLimb(end, last + 1, _sign);
+  }
+
+  void Load(uint64_t* out, uint64_t flip) const {
+    const auto stored = *this;
+    const auto last = stored.Size() - 1;
+    for (size_t i = 0; i != last; ++i) {
+      out[i] = stored.Limb(i) ^ flip;
+    }
+    out[last] = stored.Top() ^ flip;
+  }
+
+ private:
+  const char* _begin;
+  size_t _bytes;
+  uint64_t _sign;
+};
+
+void ExtendCarry(uint64_t* out, size_t i, size_t size, uint64_t sign,
+                 unsigned long long& carry) {
+  for (; i != size && carry != (sign & 1); ++i) {
+    out[i] = __builtin_addcll(out[i], sign, carry, &carry);
+  }
+}
+
+template<typename Limbs>
+IRS_FORCE_INLINE bignum_t EncodeLong(ArenaAllocator& arena, size_t last,
+                                     uint64_t sign, Limbs&& stored, char* end) {
+  const auto top = stored(last) ^ sign;
+  SDB_ASSERT(last > 1 && top != 0);
+  const auto missing = static_cast<size_t>(std::countl_zero(top)) / 8;
+  const auto bytes = 8 * (last + 1) - missing;
+  if (bytes > kMaxBytes) [[unlikely]] {
+    ThrowTooLong(bytes, sign);
+  }
+  if (!end) {
+    end = char_ptr_cast(arena.Allocate(kHeaderBytes + bytes)) + kHeaderBytes +
+          bytes;
+    for (size_t i = 0; i != last; ++i) {
+      PutLimb(end, i, stored(i));
+    }
+  }
+  const auto next = stored(last - 1) ^ sign;
+  const auto payload = top << (8 * missing) | next >> 1 >> (63 - 8 * missing);
+  return FromHead(end - bytes - kHeaderBytes, static_cast<uint32_t>(bytes),
+                  sign, payload ^ sign);
+}
+
+template<typename Limbs>
+bignum_t Encode(ArenaAllocator& arena, size_t size, uint64_t sign,
+                Limbs&& stored, char* end = nullptr) {
+  while (size > 2 && stored(size - 1) == sign) {
+    --size;
+  }
+  if (size > 2) {
+    return EncodeLong(arena, size - 1, sign, stored, end);
+  }
+  const uhugeint_t magnitude{size == 2 ? stored(1) ^ sign : 0,
+                             stored(0) ^ sign};
+  return FromSmall(arena, {magnitude, magnitude ? sign : 0});
+}
+
+std::optional<uint64_t> SmallQuotient(const Stored& number,
+                                      const Stored& divisor) {
+  SDB_ASSERT(number.Bytes() >= divisor.Bytes());
+  constexpr double kMargin = 0x1p-10;
+  const auto extra = number.Bytes() - divisor.Bytes();
+  if (extra > 4 || divisor.Bytes() < sizeof(uint64_t)) {
+    return std::nullopt;
+  }
+  const auto ratio = static_cast<double>(number.Head()) /
+                     static_cast<double>(divisor.Head()) *
+                     static_cast<double>(uint64_t{1} << (8 * extra));
+  const auto quotient = static_cast<uint64_t>(ratio);
+  const auto fraction = ratio - static_cast<double>(quotient);
+  if (fraction < kMargin || fraction > 1 - kMargin) [[unlikely]] {
+    return std::nullopt;
+  }
+  return quotient;
+}
+
+std::span<const uint64_t> LimbsOf(const Sum& sum) {
+  if (sum.size == 0) {
+    return sum.small;
+  }
+  return {sum.limbs, sum.size};
+}
+
+uint64_t* DataOf(Sum& sum) {
+  return sum.size == 0 ? sum.small.data() : sum.limbs;
+}
+
+void Reserve(ArenaAllocator& arena, Sum& sum, size_t size) {
+  if (sum.size >= size) {
+    return;
+  }
+  const auto old = LimbsOf(sum);
+  const auto grown = std::max(size, old.size() + old.size() / 4);
+  auto* const to = reinterpret_cast<uint64_t*>(
+    arena.AllocateAligned(grown * sizeof(uint64_t)));
+  std::fill(absl::c_copy(old, to), to + grown, SignOfTop(old.back()));
+  sum.limbs = to;
+  sum.size = static_cast<uint32_t>(grown);
+}
+
+uint64_t ReadPart(const char* digits, size_t count) {
+  uint64_t part = 0;
+  const auto* const end = digits + count;
+  for (auto head = count % 8; head != 0; --head) {
+    part = part * 10 + static_cast<uint64_t>(*digits++ - '0');
+  }
+  for (; digits != end; digits += 8) {
+    part =
+      part * 100'000'000 + EightDigits(absl::little_endian::Load64(digits));
+  }
+  return part;
+}
+
+size_t LeadingDigits(std::string_view text) {
+  size_t count = 0;
+  while (count + 8 <= text.size() &&
+         DigitsAreValid(absl::little_endian::Load64(text.data() + count))) {
+    count += 8;
+  }
+  while (count != text.size() && absl::ascii_isdigit(text[count])) {
+    ++count;
+  }
+  return count;
+}
+
+std::string_view WithoutLeadingZeros(std::string_view digits) {
+  return digits.substr(std::min(digits.find_first_not_of('0'), digits.size()));
+}
 
 struct ScaledDigits {
   std::string digits;
   int64_t integral = 0;
-  bool negative = false;
+  bool is_negative = false;
 };
 
 struct ScaledDigitsScan {
-  template<typename S, bool NEGATIVE>
+  template<typename S, bool IsNegative>
   static bool HandleDigit(S& state, uint8_t digit) {
     ++state.integral;
-    return HandleDecimal<S, NEGATIVE>(state, digit);
+    return HandleDecimal<S, IsNegative>(state, digit);
   }
 
-  template<typename S, bool NEGATIVE>
+  template<typename S, bool IsNegative>
   static bool HandleDecimal(S& state, uint8_t digit) {
-    state.negative = NEGATIVE;
+    state.is_negative = IsNegative;
     state.digits.push_back(static_cast<char>('0' + digit));
     return true;
   }
 
-  template<typename S, bool NEGATIVE>
+  template<typename S, bool IsNegative>
   static bool HandleExponent(S& state, int16_t exponent) {
     state.integral += exponent;
     return true;
   }
 
-  template<typename S, bool NEGATIVE>
+  template<typename S, bool IsNegative>
   static bool Finalize(S&) {
     return true;
   }
 };
 
-bool EncodePlainBignum(const string_t& value, std::string& result) {
-  idx_t start_pos, end_pos;
-  bool is_negative, is_zero, should_round_up;
-  if (!Bignum::VarcharFormatting(value, start_pos, end_pos, is_negative,
-                                 is_zero, should_round_up)) {
-    return false;
-  }
-  result = Bignum::EncodeVarcharBignum(value, start_pos, end_pos, is_negative,
-                                       is_zero, should_round_up);
-  return true;
-}
-
 }  // namespace
 
-bool Bignum::TryVarcharToBignum(const string_t& value, std::string& result) {
-  if (EncodePlainBignum(value, result)) {
-    return true;
-  }
-  ScaledDigits number;
-  if (!TextParse::ScanNumberText<ScaledDigitsScan>(
-        value.GetData(), value.GetSize(), '.', true, number)) {
+bool IsValid(const bignum_t& value) {
+  const auto size = value.data.GetSize();
+  if (size <= kHeaderBytes || size > kHeaderBytes + kMaxBytes) {
     return false;
   }
-  auto& digits = number.digits;
-  if (number.integral < 0) {
-    digits.insert(0, -number.integral, '0');
-  }
-  const auto integral =
-    static_cast<size_t>(std::max<int64_t>(number.integral, 0));
-  if (digits.size() < integral) {
-    digits.resize(integral, '0');
-  }
-  digits.insert(integral, 1, '.');
-  if (number.negative) {
-    digits.insert(0, 1, '-');
-  }
-  return EncodePlainBignum(digits, result);
+  const auto sign = SignOf(value);
+  const auto prefix = value.data.GetPrefixIntegerComparable();
+  const auto first = static_cast<uint8_t>(prefix ^ sign);
+  const auto bytes = static_cast<uint32_t>(size) - kHeaderBytes;
+  return ((prefix ^ static_cast<uint32_t>(sign)) >> 8) == (kPositive | bytes) &&
+         (first != 0 || (bytes == 1 && sign == 0));
 }
 
-bool Bignum::TryVarcharToBignum(const string_t& value, Vector& result,
-                                string_t& out) {
-  std::string encoded;
-  if (!TryVarcharToBignum(value, encoded)) {
+bignum_t FromLimbs(ArenaAllocator& arena, std::span<const uint64_t> magnitude,
+                   uint64_t sign) {
+  return Encode(arena, magnitude.size(), sign,
+                [&](size_t i) IRS_FORCE_INLINE { return magnitude[i] ^ sign; });
+}
+
+bignum_t NegateLong(ArenaAllocator& arena, const bignum_t& value) {
+  const auto* const data = value.data.GetPointer();
+  const auto size = value.data.GetSize();
+  auto* const out = char_ptr_cast(arena.Allocate(size));
+  const auto negate_at = [&](size_t i) IRS_FORCE_INLINE {
+    absl::little_endian::Store64(out + i,
+                                 ~absl::little_endian::Load64(data + i));
+  };
+  const auto last = size - 8;
+  for (size_t i = 0; i < last; i += 8) {
+    negate_at(i);
+  }
+  negate_at(last);
+  const auto [head, _] = std::bit_cast<std::array<uint64_t, 2>>(value.data);
+  return FromWords(head ^ ~uint64_t{0} << 32, reinterpret_cast<uintptr_t>(out));
+}
+
+double LongMagnitude(const bignum_t& value) {
+  using Limits = std::numeric_limits<double>;
+  const auto payload = value.data.AsView().substr(kHeaderBytes);
+  if (payload.size() > Limits::max_exponent / 8) {
+    return Limits::infinity();
+  }
+  const auto sign = SignOf(value);
+  const auto rest = payload.substr(sizeof(uint64_t));
+  const bool is_inexact = absl::c_any_of(
+    rest, [&](char byte) { return byte != static_cast<char>(sign); });
+  const auto bits =
+    (absl::big_endian::Load64(payload.data()) ^ sign) | uint64_t{is_inexact};
+  const auto exponent = Limits::max_exponent - 1 + 8 * rest.size();
+  return static_cast<double>(bits) *
+         std::bit_cast<double>(uint64_t{exponent} << (Limits::digits - 1));
+}
+
+bool FromLongFloating(ArenaAllocator& arena, double value, bignum_t& result) {
+  if (!std::isfinite(value)) {
     return false;
   }
-  out = StringVector::AddStringOrBlob(result, encoded.data(), encoded.size());
+  constexpr int kMantissaBits = 52;
+  constexpr int kBias = 1023;
+  const auto bits = std::bit_cast<uint64_t>(std::abs(value));
+  const auto exponent =
+    static_cast<int>(bits >> kMantissaBits) - kBias - kMantissaBits;
+  const auto mantissa = (bits & ((uint64_t{1} << kMantissaBits) - 1)) |
+                        uint64_t{1} << kMantissaBits;
+  std::array<uint64_t, 17> magnitude{};
+  const auto word = static_cast<size_t>(exponent / 64);
+  const auto shift = exponent % 64;
+  magnitude[word] = mantissa << shift;
+  magnitude[word + 1] = mantissa >> 1 >> (63 - shift);
+  result = FromLimbs(arena, std::span{magnitude}.first(word + 2),
+                     value < 0 ? ~uint64_t{0} : 0);
   return true;
 }
 
-std::string Bignum::VarcharToBignum(const string_t& value) {
-  std::string result;
-  if (!TryVarcharToBignum(value, result)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("Could not convert string '", value.AsView(), "' to Bignum"));
+char* Text::WriteLong(const bignum_t& value, char* out) {
+  const Stored stored{value};
+  const auto size = stored.Size();
+  auto* const number = irs::RoomFor(_limbs, size);
+  stored.Load(number, stored.Sign());
+  auto* const parts = irs::RoomFor(_parts, limbs::DecimalParts(size));
+  const auto count = _converter.Split(parts, {number, size});
+  static_assert(NumberText::PART_DIGITS == limbs::kDecimalDigits);
+  *out = '-';
+  return NumberText::WriteParts({parts, count}, out + (stored.Sign() & 1));
+}
+
+TextFailure Text::Read(const string_t& text, ArenaAllocator& arena,
+                       bignum_t& result) {
+  int64_t value;
+  if (FastInteger(text.GetData(), text.GetSize(), TextParse::Limit(text),
+                  value)) [[likely]] {
+    result = FromSmall(ToSmall(value));
+    return TextFailure::NONE;
   }
-  return result;
+  return ReadLong(text.AsView(), arena, result);
 }
 
-IRS_NO_INLINE void Bignum::ThrowInvalidSize() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                  ERR_MSG("Invalid blob size."));
+TextFailure Text::ReadLong(std::string_view text, ArenaAllocator& arena,
+                           bignum_t& result) {
+  auto number = text;
+  const bool is_negative = absl::ConsumePrefix(&number, "-");
+  if (!is_negative) {
+    absl::ConsumePrefix(&number, "+");
+  }
+  const auto digits = WithoutLeadingZeros(number);
+  const auto integral = LeadingDigits(digits);
+  if (integral == digits.size()) {
+    if (!number.empty()) {
+      return ReadDigits(digits, false, is_negative, arena, result);
+    }
+  } else if (digits[integral] == '.' && number.size() > 1) {
+    const auto fraction = digits.substr(integral + 1);
+    if (LeadingDigits(fraction) == fraction.size()) {
+      const bool round_up = !fraction.empty() && fraction.front() >= '5';
+      return ReadDigits(digits.substr(0, integral), round_up, is_negative,
+                        arena, result);
+    }
+  }
+  ScaledDigits scaled;
+  if (!TextParse::ScanNumberText<ScaledDigitsScan>(text.data(), text.size(),
+                                                   '.', true, scaled)) {
+    return TextFailure::SYNTAX;
+  }
+  const auto kept = static_cast<size_t>(std::max<int64_t>(scaled.integral, 0));
+  const bool round_up = scaled.integral >= 0 && kept < scaled.digits.size() &&
+                        scaled.digits[kept] >= '5';
+  scaled.digits.resize(kept, '0');
+  return ReadDigits(WithoutLeadingZeros(scaled.digits), round_up,
+                    scaled.is_negative, arena, result);
 }
 
-template<typename T>
-bool Bignum::BignumToFloating(const bignum_t& blob, T& result) {
-  const BignumDigits digits(blob);
-  const auto leading = std::min(digits.bytes.size(), sizeof(uint64_t));
-  const auto rest = digits.bytes.substr(leading);
-  const bool is_inexact =
-    absl::c_any_of(rest, [&](char byte) { return digits.Digit(byte) != 0; });
-  const auto magnitude =
-    static_cast<T>(digits.Read(0, leading) | uint64_t(is_inexact));
-  result = std::ldexp(digits.is_negative ? -magnitude : magnitude,
-                      static_cast<int>(rest.size() * 8));
-  return std::isfinite(result);
+TextFailure Text::ReadDigits(std::string_view digits, bool round_up,
+                             bool is_negative, ArenaAllocator& arena,
+                             bignum_t& result) {
+  constexpr auto kPartDigits = limbs::kDecimalDigits;
+  const auto sign = uint64_t{0} - is_negative;
+  if (digits.size() <= 2 * kPartDigits) {
+    const auto low = std::min(digits.size(), kPartDigits);
+    const auto high = digits.size() - low;
+    const auto magnitude = uhugeint_t::FromUint128(
+      absl::uint128{ReadPart(digits.data(), high)} * limbs::kDecimalBase +
+      ReadPart(digits.data() + high, low) + round_up);
+    result = FromSmall(arena, {magnitude, magnitude ? sign : 0});
+    return TextFailure::NONE;
+  }
+  if (digits.size() > kMaxDigits) {
+    return TextFailure::RANGE;
+  }
+  const auto count = irs::math::DivCeil64(digits.size(), kPartDigits);
+  auto* const parts = irs::RoomFor(_parts, count + 1);
+  const auto* at = digits.data() + digits.size();
+  for (size_t i = 0; i != count - 1; ++i) {
+    at -= kPartDigits;
+    parts[i] = ReadPart(at, kPartDigits);
+  }
+  parts[count - 1] =
+    ReadPart(digits.data(), static_cast<size_t>(at - digits.data()));
+  parts[count] = 0;
+  if (round_up) {
+    auto* part = parts;
+    while (++*part == limbs::kDecimalBase) {
+      *part++ = 0;
+    }
+  }
+  auto* const number = irs::RoomFor(_limbs, count + 1);
+  const auto size =
+    _converter.Join(number, {parts, count + (parts[count] != 0)});
+  if (8 * (size - 1) + SignificantBytes(number[size - 1]) > kMaxBytes) {
+    return TextFailure::RANGE;
+  }
+  result = FromLimbs(arena, {number, size}, sign);
+  return TextFailure::NONE;
 }
 
-template bool Bignum::BignumToFloating(const bignum_t&, float&);
-template bool Bignum::BignumToFloating(const bignum_t&, double&);
+std::string ToString(const bignum_t& value) {
+  std::string text;
+  text.resize_and_overwrite(Text::Bound(value), [&](char* out, size_t) {
+    return static_cast<size_t>(Text{nullptr}.Write(value, out) - out);
+  });
+  return text;
+}
 
-}  // namespace duckdb
+bignum_t Arithmetic::Add(const bignum_t& left, const bignum_t& right,
+                         bool is_subtract) {
+  if (left.data.GetSize() < right.data.GetSize()) {
+    return is_subtract ? Add(Negate(_arena, right), left, false)
+                       : Add(right, left, false);
+  }
+  const Stored longer{left};
+  const Stored shorter{right};
+  const auto size = longer.Size() + 1;
+  const auto last = shorter.Size() - 1;
+  const auto sign = shorter.Sign();
+  _budget.Spend(size);
+  const auto room = kHeaderBytes + 8 * size;
+  auto* const end = char_ptr_cast(_arena.Allocate(room)) + room;
+  longer.CopyFrom(last, end);
+  irs::Resolve(is_subtract, [&]<bool IsSubtract> {
+    const auto add = [&](size_t i, uint64_t to, uint64_t limb,
+                         unsigned long long& carry) IRS_FORCE_INLINE {
+      if constexpr (IsSubtract) {
+        PutLimb(end, i, __builtin_subcll(to, limb, carry, &carry));
+      } else {
+        PutLimb(end, i, __builtin_addcll(to, limb, carry, &carry));
+      }
+    };
+    unsigned long long carry = limbs::WithCarry(
+      last, 0, [&](size_t i, unsigned long long& carry) IRS_FORCE_INLINE {
+        add(i, longer.Limb(i), shorter.Limb(i), carry);
+      });
+    add(last, LimbAt(end, last), shorter.Top(), carry);
+    add(last + 1, LimbAt(end, last + 1), sign, carry);
+    for (auto i = last + 2; i != size && carry != (sign & 1); ++i) {
+      add(i, LimbAt(end, i), sign, carry);
+    }
+    add(0, LimbAt(end, 0), 0, carry);
+    for (size_t i = 1; carry != 0; ++i) {
+      add(i, LimbAt(end, i), 0, carry);
+    }
+  });
+  const auto stored = [&](size_t i) IRS_FORCE_INLINE { return LimbAt(end, i); };
+  return Encode(_arena, size, SignOfTop(stored(size - 1)), stored, end);
+}
+
+bignum_t Arithmetic::Multiply(const bignum_t& left, const bignum_t& right) {
+  const Stored first{left};
+  const Stored second{right};
+  const auto sign = first.Sign() ^ second.Sign();
+  const auto bytes = first.Bytes() + second.Bytes() - 1;
+  if (bytes > kMaxBytes) [[unlikely]] {
+    ThrowTooLong(bytes, sign);
+  }
+  const auto first_size = first.Size();
+  const auto second_size = second.Size();
+  const auto size = first_size + second_size;
+  const auto room = limbs::MultiplyRoom(size);
+  auto* const factors = irs::RoomFor(_room, 2 * size + room);
+  first.Load(factors, first.Sign());
+  second.Load(factors + first_size, second.Sign());
+  auto* const product = factors + size;
+  limbs::Multiply(product, {factors, first_size},
+                  {factors + first_size, second_size}, {product + size, room},
+                  _budget);
+  return FromLimbs(_arena, {product, size}, sign);
+}
+
+bignum_t Arithmetic::Divide(const bignum_t& left, const bignum_t& right,
+                            bool is_modulo) {
+  SDB_ASSERT(!IsZero(right));
+  const Stored number{left};
+  const Stored by{right};
+  const auto size = number.Size();
+  if (number.Bytes() < by.Bytes()) {
+    return is_modulo ? bignum_t{_arena.CopyString(left.data)}
+                     : FromSmall({0, 0});
+  }
+  if (const auto quotient = SmallQuotient(number, by)) {
+    if (!is_modulo) {
+      return FromSmall(
+        {*quotient, *quotient != 0 ? number.Sign() ^ by.Sign() : 0});
+    }
+    auto* const rest = irs::RoomFor(_room, size + by.Size());
+    const std::span<uint64_t> multiplied{rest + size, by.Size()};
+    number.Load(rest, number.Sign());
+    by.Load(multiplied.data(), by.Sign());
+    limbs::SubtractRow(rest, multiplied, *quotient);
+    return FromLimbs(_arena, {rest, by.Size()}, number.Sign());
+  }
+  const auto& divisor = DivisorOf(right);
+  const auto quotient_size = size - divisor.Size() + 1;
+  const auto room = divisor.DivideRoom(size);
+  auto* const magnitude =
+    irs::RoomFor(_room, size + quotient_size + divisor.Size() + room);
+  number.Load(magnitude, number.Sign());
+  auto* const quotient = magnitude + size;
+  auto* const remainder = quotient + quotient_size;
+  divisor.Divide(quotient, is_modulo ? remainder : nullptr, {magnitude, size},
+                 {remainder + divisor.Size(), room}, _budget);
+  return is_modulo
+           ? FromLimbs(_arena, {remainder, divisor.Size()}, number.Sign())
+           : FromLimbs(_arena, {quotient, quotient_size},
+                       number.Sign() ^ by.Sign());
+}
+
+const limbs::Divisor& Arithmetic::DivisorOf(const bignum_t& value) {
+  const auto words = std::bit_cast<std::array<uint64_t, 2>>(value.data);
+  if (!_divisor || words != _divided_by) {
+    const Stored stored{value};
+    const auto size = stored.Size();
+    auto* const magnitude = irs::RoomFor(_divisor_limbs, 2 * size);
+    stored.Load(magnitude, stored.Sign());
+    _divisor.emplace(std::span<const uint64_t>{magnitude, size},
+                     magnitude + size);
+    _divided_by = words;
+  }
+  return *_divisor;
+}
+
+void AddLong(ArenaAllocator& arena, Sum& sum, const bignum_t& value) {
+  const Stored stored{value};
+  const auto last = stored.Size() - 1;
+  const auto sign = stored.Sign();
+  Reserve(arena, sum, last + 2);
+  auto* const to = sum.limbs;
+  unsigned long long carry = limbs::WithCarry(
+    last, sign & 1, [&](size_t i, unsigned long long& carry) IRS_FORCE_INLINE {
+      to[i] = __builtin_addcll(to[i], stored.Limb(i), carry, &carry);
+    });
+  to[last] = __builtin_addcll(to[last], stored.Top(), carry, &carry);
+  to[last + 1] = __builtin_addcll(to[last + 1], sign, carry, &carry);
+  ExtendCarry(to, last + 2, sum.size, sign, carry);
+}
+
+void AddRepeated(ArenaAllocator& arena, Sum& sum, const bignum_t& value,
+                 uint64_t count) {
+  SDB_ASSERT(std::in_range<int64_t>(count));
+  const Stored stored{value};
+  const auto last = stored.Size() - 1;
+  const auto sign = stored.Sign();
+  if (last > 1) {
+    Reserve(arena, sum, last + 2);
+  }
+  sum.is_set = true;
+  auto* const to = DataOf(sum);
+  uint64_t high = 0;
+  unsigned long long carry = sign & 1;
+  const auto add = [&](size_t i, uint64_t limb) IRS_FORCE_INLINE {
+    const auto product = absl::uint128{limb ^ sign} * count + high;
+    high = absl::Uint128High64(product);
+    to[i] = __builtin_addcll(to[i], absl::Uint128Low64(product) ^ sign, carry,
+                             &carry);
+  };
+  for (size_t i = 0; i != last; ++i) {
+    add(i, stored.Limb(i));
+  }
+  add(last, stored.Top());
+  to[last + 1] = __builtin_addcll(to[last + 1], high ^ sign, carry, &carry);
+  ExtendCarry(to, last + 2, LimbsOf(sum).size(), sign, carry);
+}
+
+void Merge(ArenaAllocator& arena, Sum& target, const Sum& source) {
+  if (!source.is_set) {
+    return;
+  }
+  target.is_set = true;
+  const auto from = LimbsOf(source);
+  if (source.size != 0) {
+    Reserve(arena, target, from.size());
+  }
+  auto* const to = DataOf(target);
+  unsigned long long carry = limbs::WithCarry(
+    from.size(), 0, [&](size_t i, unsigned long long& carry) IRS_FORCE_INLINE {
+      to[i] = __builtin_addcll(to[i], from[i], carry, &carry);
+    });
+  ExtendCarry(to, from.size(), LimbsOf(target).size(), SignOfTop(from.back()),
+              carry);
+}
+
+bignum_t Total(ArenaAllocator& arena, const Sum& sum) {
+  const auto number = LimbsOf(sum);
+  const auto sign = SignOfTop(number.back());
+  const auto borrowed =
+    sign == 0
+      ? 0
+      : absl::c_find_if(number, [](uint64_t limb) { return limb != 0; }) -
+          number.begin() + 1;
+  return Encode(arena, number.size(), sign, [&](size_t i) IRS_FORCE_INLINE {
+    return number[i] - (static_cast<ptrdiff_t>(i) < borrowed);
+  });
+}
+
+}  // namespace duckdb::bignum

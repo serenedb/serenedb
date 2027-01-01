@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -25,6 +27,9 @@
 #include <random>
 #include <vector>
 
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/size.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/bits/swar.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -73,6 +78,24 @@ int64_t FirstMismatch(const duckdb::ValidityMask& after,
   return -1;
 }
 
+constexpr uint64_t kOneNull = 9;
+
+duckdb::ValidityMask DrawMask(std::mt19937_64& rng, duckdb::idx_t rows,
+                              uint64_t nulls_per_eight) {
+  duckdb::ValidityMask mask{rows};
+  mask.Initialize(rows);
+  if (nulls_per_eight == kOneNull) {
+    mask.SetInvalid(rng() % rows);
+    return mask;
+  }
+  for (duckdb::idx_t row = 0; row < rows; ++row) {
+    if (rng() % 8 < nulls_per_eight) {
+      mask.SetInvalid(row);
+    }
+  }
+  return mask;
+}
+
 enum class SelectionOrder : uint8_t {
   Random,
   Reversed,
@@ -85,16 +108,8 @@ void CheckSelectedCopy(std::mt19937_64& rng, bool source_allocated,
                        duckdb::idx_t count, SelectionOrder order) {
   constexpr auto kRows = 5 * duckdb::ValidityMask::BITS_PER_VALUE + 9;
   const auto make_mask = [&](bool allocated, uint64_t nulls) {
-    duckdb::ValidityMask mask{kRows};
-    if (allocated) {
-      mask.Initialize(kRows);
-      for (duckdb::idx_t row = 0; row < kRows; ++row) {
-        if (rng() % 8 < nulls) {
-          mask.SetInvalid(row);
-        }
-      }
-    }
-    return mask;
+    return allocated ? DrawMask(rng, kRows, nulls)
+                     : duckdb::ValidityMask{kRows};
   };
   const auto source = make_mask(source_allocated, nulls_per_eight);
   auto target = make_mask(target_allocated, 3);
@@ -200,7 +215,8 @@ TEST(validity_mask_test, copy_sel_matches_selected_rows_and_mask_allocation) {
   std::mt19937_64 rng{42};
   for (const bool source_allocated : {false, true}) {
     for (const bool target_allocated : {false, true}) {
-      for (const uint64_t nulls : {0, 1, 4, 8}) {
+      for (const uint64_t nulls :
+           {uint64_t{0}, kOneNull, uint64_t{1}, uint64_t{4}, uint64_t{8}}) {
         for (const duckdb::idx_t source_offset : {0, 5, 64}) {
           for (const duckdb::idx_t target_offset : {0, 1, 63, 64, 70}) {
             for (const duckdb::idx_t count : {0, 1, 63, 64, 65, 200}) {
@@ -214,6 +230,94 @@ TEST(validity_mask_test, copy_sel_matches_selected_rows_and_mask_allocation) {
             }
           }
         }
+      }
+    }
+  }
+}
+
+TEST(validity_mask_test, selects_the_valid_rows) {
+  constexpr duckdb::idx_t kRows = STANDARD_VECTOR_SIZE;
+  std::mt19937_64 rng{42};
+  const auto draw_rows = [&] {
+    std::vector<duckdb::sel_t> rows(kRows);
+    absl::c_generate(rows, [&] { return rng() % kRows; });
+    return rows;
+  };
+  auto selected = draw_rows();
+  const auto listed = draw_rows();
+  const std::array selections{
+    duckdb::SelectionVector{},
+    duckdb::SelectionVector{selected.data(), kRows},
+  };
+  const std::array<const duckdb::sel_t*, 2> lists{nullptr, listed.data()};
+  for (const uint64_t nulls :
+       {uint64_t{0}, kOneNull, uint64_t{1}, uint64_t{4}, uint64_t{8}}) {
+    for (const auto& mask :
+         {DrawMask(rng, kRows, nulls), duckdb::ValidityMask{kRows}}) {
+      for (const auto& selection : selections) {
+        for (const auto* const rows : lists) {
+          for (const duckdb::idx_t begin : {0, 5, 64}) {
+            for (const duckdb::idx_t count : {0, 1, 63, 64, 65, 1984}) {
+              std::vector<duckdb::sel_t> expected;
+              for (auto row = begin; row != begin + count; ++row) {
+                const auto at = selection.get_index(rows ? rows[row] : row);
+                if (mask.RowIsValid(at)) {
+                  expected.push_back(at);
+                }
+              }
+              std::vector<duckdb::sel_t> valid(kRows);
+              valid.resize(
+                mask.SelectValid(rows, selection, begin, count, valid.data()));
+              ASSERT_EQ(expected, valid)
+                << "nulls=" << nulls << " begin=" << begin
+                << " count=" << count;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST(validity_mask_test, combines_the_nulls_of_every_vector_type) {
+  constexpr auto kRows = 3 * duckdb::ValidityMask::BITS_PER_VALUE + 17;
+  std::mt19937_64 rng{42};
+  const auto make_vector = [&](uint64_t nulls_per_eight) {
+    duckdb::Vector vector{duckdb::LogicalType::INTEGER, kRows};
+    duckdb::FlatVector::SetSize(vector, kRows);
+    for (duckdb::idx_t row = 0; row < kRows; ++row) {
+      if (rng() % 8 < nulls_per_eight) {
+        duckdb::FlatVector::SetNull(vector, row, true);
+      }
+    }
+    return vector;
+  };
+  duckdb::SelectionVector selected{kRows};
+  for (duckdb::idx_t i = 0; i < kRows; ++i) {
+    selected.set_index(i, rng() % kRows);
+  }
+
+  std::vector<duckdb::Vector> others;
+  for (const uint64_t nulls : {0, 3, 8}) {
+    others.push_back(make_vector(nulls));
+    others.emplace_back(make_vector(nulls), selected, kRows);
+  }
+  const duckdb::count_t rows{kRows};
+  others.emplace_back(duckdb::Value::INTEGER(1), rows);
+  others.emplace_back(duckdb::Value{duckdb::LogicalType::INTEGER}, rows);
+
+  for (const auto& other : others) {
+    const auto other_validity = other.Validity();
+    for (const uint64_t nulls : {0, 3, 8}) {
+      const auto vector = make_vector(nulls);
+      const auto& validity = duckdb::FlatVector::Validity(vector);
+      duckdb::ValidityMask combined{validity, kRows};
+      combined.Combine(other, kRows);
+      for (duckdb::idx_t row = 0; row < kRows; ++row) {
+        ASSERT_EQ(combined.RowIsValid(row),
+                  validity.RowIsValid(row) && other_validity.IsValid(row))
+          << "other=" << &other - others.data() << " nulls=" << nulls
+          << " row=" << row;
       }
     }
   }

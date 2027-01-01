@@ -292,17 +292,32 @@ struct TypeBinCore {
 struct BignumBinCore {
   using Value = duckdb::string_t;
   static void Render(SerializationContext& ctx, Value raw) {
+    const duckdb::bignum_t value{raw};
+    if (!duckdb::bignum::Fits<duckdb::uhugeint_t>(value)) [[unlikely]] {
+      RenderLong(ctx, value);
+      return;
+    }
+    const auto [magnitude, sign] =
+      duckdb::bignum::ToSmall<duckdb::uhugeint_t>(value);
+    ctx.writer->Write(UhugeintBinCore::kMaxBytes, [&](uint8_t* out) {
+      return RenderNumericBinary(
+        out, NumberText::Wide{magnitude.upper, magnitude.lower}, sign != 0, 0);
+    });
+  }
+
+  static void RenderLong(SerializationContext& ctx,
+                         const duckdb::bignum_t& value) {
     static constexpr size_t kGroupDigits = 4;
-    const auto text = duckdb::Bignum::BignumToVarchar(duckdb::bignum_t{raw});
+    static constexpr size_t kMaxGroups = std::numeric_limits<int16_t>::max();
+    if (value.data.GetSize() > kMaxGroups * sizeof(uint16_t)) {
+      ThrowTooLong();
+    }
+    const auto text = duckdb::bignum::ToString(value);
     std::string_view digits{text};
     const bool is_negative = absl::ConsumePrefix(&digits, "-");
-    if (digits == "0") {
-      digits = {};
-    }
     const auto groups = (digits.size() + kGroupDigits - 1) / kGroupDigits;
-    if (groups > std::numeric_limits<int16_t>::max()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("value overflows numeric format"));
+    if (groups > kMaxGroups) {
+      ThrowTooLong();
     }
     auto* data = ctx.writer->Alloc(kNumericHeader + groups * 2);
     PutNumericHeader(data, static_cast<uint32_t>(digits.size()), is_negative,
@@ -318,6 +333,11 @@ struct BignumBinCore {
       data += 2;
       digits.remove_prefix(size);
     }
+  }
+
+  [[noreturn]] static void ThrowTooLong() {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value overflows numeric format"));
   }
 };
 
@@ -1820,8 +1840,13 @@ struct TypeRender {
 struct BignumRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
-    out.append(duckdb::Bignum::BignumToVarchar(
-      duckdb::bignum_t{ValueAt<duckdb::string_t>(*args.data, idx)}));
+    const auto& value = ValueAt<duckdb::bignum_t>(*args.data, idx);
+    auto& text = *args.context->caches->bignum_text;
+    const auto written = out.size();
+    out.resize_and_overwrite(
+      written + duckdb::bignum::Text::Bound(value), [&](char* data, size_t) {
+        return static_cast<size_t>(text.Write(value, data + written) - data);
+      });
   }
 };
 
@@ -2202,6 +2227,9 @@ class TextBuilder {
       case BIT:
         return Exact<BitRender>(std::move(null_text));
       case BIGNUM:
+        if (auto& text = Caches(_context).bignum_text; !text) {
+          text.emplace(_context.client);
+        }
         return Appended<BignumRender>(std::move(null_text));
       case TYPE:
         return Appended<TypeRender>(std::move(null_text));

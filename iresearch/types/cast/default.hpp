@@ -230,6 +230,7 @@ struct DefaultCasts {
   static BoundCastInfo BlobToGeoCast(BindCastInput& input,
                                      const LogicalType& source,
                                      const LogicalType& target);
+  static BoundCastInfo ToBignumCastSwitch(const LogicalType& source);
 
   static bool NopCast(Vector& source, Vector& result, idx_t count,
                       CastParameters& parameters);

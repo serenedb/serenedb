@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -42,7 +43,7 @@ struct ValueConverter {
     } else if constexpr (ID == VariantLogicalType::BLOB) {
       return Value::BLOB(data, text.GetSize());
     } else if constexpr (ID == VariantLogicalType::BIGNUM) {
-      return Value::BIGNUM(data, text.GetSize());
+      return Value::BIGNUM(bignum_t{text});
     } else if constexpr (ID == VariantLogicalType::GEOMETRY) {
       return Value::GEOMETRY(data, text.GetSize());
     } else {

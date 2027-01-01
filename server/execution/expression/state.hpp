@@ -11,12 +11,15 @@
 
 #pragma once
 
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "server/function/function.hpp"
 
 namespace duckdb {
@@ -87,13 +90,10 @@ struct ExecuteFunctionState : public ExpressionState {
   //! expression optimization This is the case when the input is "practically
   //! unary", i.e., only one non-const input column
   optional_idx input_col_idx;
+  StoredDictionary input_dictionary;
   //! Vector holding the expression executed on the entire dictionary
   std::shared_ptr<DictionaryEntry> output_dictionary;
-  //! ID of the input dictionary Vector
-  std::string current_input_dictionary_id;
   std::string failed_input_dictionary_id;
-  idx_t sparse_rows = 0;
-  idx_t previous_sparse_rows = 0;
 };
 
 struct UndecidedRows {

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <fast_float/fast_float.h>
 
 #include <array>
@@ -54,6 +55,15 @@ void CheckWriters(auto check) {
     ASSERT_NO_FATAL_FAILURE(check(NumberText::IfmaMixed{}));
   }
 #endif
+}
+
+void CheckChosenWriter(auto check) {
+  const auto features = irs::gCpuFeatures;
+  const absl::Cleanup restore = [&] { irs::gCpuFeatures = features; };
+  for (const auto& chosen_by : {features, irs::CpuFeatures{}}) {
+    irs::gCpuFeatures = chosen_by;
+    ASSERT_NO_FATAL_FAILURE(check(NumberText{}));
+  }
 }
 
 std::vector<uint64_t> EdgeValues(size_t count = 5 + 20 * 6 + 64 * 2 + 200000) {
@@ -297,7 +307,47 @@ TEST(NumberTextTest, WideIntegersAndDecimals) {
     }
   };
   CheckWriters(check);
-  check(NumberText{});
+  CheckChosenWriter(check);
+}
+
+TEST(NumberTextTest, Parts) {
+  constexpr uint64_t kPartEnd = 10'000'000'000'000'000'000u;
+  const auto check = [&]<typename Writer>(Writer) {
+    std::mt19937_64 rng{19};
+    std::string expected;
+    std::string actual;
+    char reference[32];
+    for (size_t count = 1; count != 40; ++count) {
+      for (int32_t round = 0; round != 50; ++round) {
+        std::vector<uint64_t> parts(count);
+        for (auto& part : parts) {
+          part = rng() % kPartEnd >> (round % 2 * (rng() % 64));
+        }
+        if (round % 5 == 0) {
+          parts[rng() % count] = kPartEnd - 1;
+          parts[rng() % count] = 0;
+        }
+        expected = ExpectedInteger(parts.back(), reference);
+        for (auto i = count - 1; i-- > 0;) {
+          const auto digits = ExpectedInteger(parts[i], reference);
+          expected.append(NumberText::PART_DIGITS - digits.size(), '0');
+          expected += digits;
+        }
+        actual.resize(count * NumberText::PART_DIGITS + NumberText::SLACK);
+        const auto* const end = [&] {
+          if constexpr (std::is_same_v<Writer, NumberText>) {
+            return NumberText::WriteParts(parts, actual.data());
+          } else {
+            return NumberText::WritePartsWith<Writer>(parts, actual.data());
+          }
+        }();
+        actual.resize(static_cast<size_t>(end - actual.data()));
+        ASSERT_EQ(expected, actual);
+      }
+    }
+  };
+  CheckWriters(check);
+  CheckChosenWriter(check);
 }
 
 template<typename T, size_t N>
@@ -311,7 +361,7 @@ NumberText::IntegerChoice CheckBatch(const std::array<T, N>& values) {
     expected.append(ExpectedInteger(value, reference));
     expected += ',';
   }
-  NumberText::WithIntegers<T>(choice, [&]<typename Writer>(Writer) {
+  const auto check = [&]<typename Writer>(Writer) {
     std::string actual;
     actual.reserve(expected.size());
     char buffer[NumberText::SLACK];
@@ -324,6 +374,14 @@ NumberText::IntegerChoice CheckBatch(const std::array<T, N>& values) {
       actual += ',';
     }
     EXPECT_EQ(actual, expected);
+  };
+  CheckChosenWriter([&](NumberText) {
+    for (const bool mixed : {false, true}) {
+      for (const bool non_negative : {false, choice.non_negative}) {
+        NumberText::WithIntegers<T>(
+          {.mixed = mixed, .non_negative = non_negative}, check);
+      }
+    }
   });
   return choice;
 }
@@ -353,6 +411,7 @@ TEST(NumberTextTest, BatchWriterFollowsDigitLengthsAndSigns) {
   CheckBatch(
     std::array<uint64_t, 4>{0, 9, 10, std::numeric_limits<uint64_t>::max()});
   CheckBatch(std::array<int8_t, 5>{-128, -1, 0, 1, 127});
+  CheckBatch(std::array<int8_t, 5>{0, 1, 9, 10, 127});
 }
 
 template<typename Form>

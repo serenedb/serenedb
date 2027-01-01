@@ -18,6 +18,8 @@
 #include <cstring>
 #include <span>
 
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/bit.hpp"
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/limits.hpp"
@@ -535,6 +537,25 @@ static void SetVectorStringView(Vector& vector, idx_t size, ArrowArray& array,
   }
 }
 
+namespace {
+
+template<typename IsValid>
+void CheckStored(const Vector& vector, idx_t size, IsValid&& is_valid) {
+  const auto* const values = FlatVector::GetData<string_t>(vector);
+  const auto& validity = FlatVector::Validity(vector);
+  bool are_valid = true;
+  for (idx_t row = 0; row < size; ++row) {
+    are_valid &= !validity.RowIsValid(row) || is_valid(values[row]);
+  }
+  if (!are_valid) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+      ERR_MSG("Arrow data holds an invalid ", vector.GetType().ToString()));
+  }
+}
+
+}  // namespace
+
 template<typename ROWS>
 static void DirectConversion(Vector& vector, ArrowArray& array, idx_t offset,
                              idx_t size, const ROWS& rows) {
@@ -984,8 +1005,22 @@ static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
           break;
         }
       }
-      if (vector.GetType().id() == LogicalTypeId::GEOMETRY) {
-        NormalizeGeometries(vector, size);
+      switch (vector.GetType().id()) {
+        case LogicalTypeId::BIT:
+          CheckStored(vector, size, [](const string_t& value) {
+            return Bit::IsValid(value);
+          });
+          break;
+        case LogicalTypeId::BIGNUM:
+          CheckStored(vector, size, [](const string_t& value) {
+            return bignum::IsValid(bignum_t{value});
+          });
+          break;
+        case LogicalTypeId::GEOMETRY:
+          NormalizeGeometries(vector, size);
+          break;
+        default:
+          break;
       }
       break;
     }

@@ -203,11 +203,16 @@ void VisitInteger(T value, int exponent, VISIT& visit) {
 
 template<typename VISIT>
 IRS_NO_INLINE void VisitBignum(bignum_t value, VISIT& visit) {
-  const auto text = Bignum::BignumToVarchar(value);
-  double nearest;
-  fast_float::from_chars(text.data(), text.data() + text.size(), nearest);
-  visit(nearest, SignificantDigits(
-                   std::string_view(text).substr(text.starts_with('-')), 0));
+  if (bignum::Fits<uhugeint_t>(value)) {
+    const auto [magnitude, sign] = bignum::ToSmall<uhugeint_t>(value);
+    VisitDecimal(sign != 0, NumberText::Wide{magnitude.upper, magnitude.lower},
+                 0, visit);
+    return;
+  }
+  const auto text = bignum::ToString(value);
+  visit(
+    bignum::ToFloating<double>(value),
+    SignificantDigits(std::string_view(text).substr(text.starts_with('-')), 0));
 }
 
 IRS_NO_INLINE double PrintedFloatDecimal(float value) {

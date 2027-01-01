@@ -86,6 +86,7 @@ struct AggregateInputData {
   AggregateCombineType combine_type;
   bool borrow_strings = false;
   optional_ptr<const ClusteredAggr> clustered;
+  optional_ptr<std::unique_ptr<FunctionLocalState>> update_state;
 };
 
 [[noreturn]] IRS_NO_INLINE inline void ThrowCombineOverflow() {

@@ -23,6 +23,7 @@
 #include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/bignum.hpp"
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/variant/iterator.hpp"
@@ -36,7 +37,9 @@ namespace duckdb {
 class VariantJSONWriter {
  public:
   explicit VariantJSONWriter(optional_ptr<ClientContext> context_p = nullptr)
-    : writer(JSONWriteFlags::QUOTE_INF_AND_NAN), context(context_p) {}
+    : writer(JSONWriteFlags::QUOTE_INF_AND_NAN),
+      bignum_text(context_p.get()),
+      context(context_p) {}
 
   std::optional<string_t> Write(const UnifiedVariantVectorData& variant,
                                 idx_t row, uint32_t values_idx,
@@ -54,6 +57,7 @@ class VariantJSONWriter {
     writer.RawEnd(out + quoted);
   }
   const TimestampTzZone* Zone();
+  bignum::Text& BignumText() { return bignum_text; }
   char* ScalarBuffer(idx_t size);
   std::vector<std::pair<std::string_view, uint32_t>>& UnifiedMembers(
     idx_t depth);
@@ -66,6 +70,7 @@ class VariantJSONWriter {
 
  private:
   JSONStringWriter writer;
+  bignum::Text bignum_text;
   optional_ptr<ClientContext> context;
   std::shared_ptr<const TimestampTzZone> zone;
   bool has_zone = false;

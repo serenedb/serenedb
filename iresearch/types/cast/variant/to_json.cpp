@@ -148,7 +148,10 @@ struct JSONConverterBase {
       Blob::ToHex(str.AsView(), buffer);
       WriteString(std::string_view(buffer, size), json);
     } else if constexpr (ID == VariantLogicalType::BIGNUM) {
-      json.Writer().Raw(Bignum::BignumToVarchar(bignum_t(str)));
+      const bignum_t value{str};
+      json.Scalar(bignum::Text::Bound(value), false, [&](char* out) {
+        return json.BignumText().Write(value, out);
+      });
     } else if constexpr (ID == VariantLogicalType::GEOMETRY) {
       auto& writer = json.Writer();
       char* cursor = writer.RawSpace(Geometry::TextBound(str) + 2);

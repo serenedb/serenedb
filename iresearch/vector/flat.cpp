@@ -11,7 +11,7 @@
 
 #include "iresearch/vector/flat.hpp"
 
-#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -421,11 +421,8 @@ Value StandardVectorBuffer::GetValue(const LogicalType& type,
       auto str = reinterpret_cast<const string_t*>(data_ptr)[index];
       return Value::BLOB(const_data_ptr_cast(str.GetData()), str.GetSize());
     }
-    case LogicalTypeId::BIGNUM: {
-      auto str = reinterpret_cast<const bignum_t*>(data_ptr)[index];
-      return Value::BIGNUM(const_data_ptr_cast(str.data.GetData()),
-                           str.data.GetSize());
-    }
+    case LogicalTypeId::BIGNUM:
+      return Value::BIGNUM(reinterpret_cast<const bignum_t*>(data_ptr)[index]);
     case LogicalTypeId::GEOMETRY: {
       auto str = reinterpret_cast<const string_t*>(data_ptr)[index];
       if (GeoType::HasCRS(type)) {

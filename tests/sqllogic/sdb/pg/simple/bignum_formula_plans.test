@@ -1,0 +1,224 @@
+# A formula of several BIGNUM operators runs as one function. Plans, exported
+# SQL and errors still show the operators as they were written, and the formula
+# of the function is in the serialized plan.
+
+statement ok
+CREATE TABLE formula_plans (id int, a BIGNUM, b BIGNUM, c BIGNUM, n int);
+
+statement ok
+INSERT INTO formula_plans
+SELECT i, i::BIGNUM * 1000000000000000000000::BIGNUM, 7::BIGNUM - i::BIGNUM, CASE WHEN i % 4 <> 0 THEN i::BIGNUM END, i
+FROM generate_series(1, 10) AS i;
+
+query
+EXPLAIN (FORMAT compact) SELECT a * b + c, -(a - b * 2) // 3 % c FROM formula_plans;
+----
+QUERY PLAN
+PROJECTION (est=10) Projections: ((a * b) + c), ((-((a - (b * 2))) // 3) % c)
+  IRESEARCH_SCAN (est=10) Table: formula_plans; Projections: a, b, c
+
+query
+SELECT id, a * b + c AS x, -(a - b * 2) // 3 % c AS y FROM formula_plans ORDER BY id;
+----
+id	x	y
+1	6000000000000000000001	0
+2	10000000000000000000002	-1
+3	12000000000000000000003	-1
+4	NULL	NULL
+5	10000000000000000000005	0
+6	6000000000000000000006	-1
+7	7	-2
+8	NULL	NULL
+9	-17999999999999999999991	-4
+10	-29999999999999999999990	-5
+
+query
+EXPLAIN (SQL) SELECT -(a - b * 2) // 3 % c AS y FROM formula_plans;
+----
+QUERY PLAN
+SELECT "%"("//"("-"("-"(r0.column1, "*"(r0.column2, CAST(2 AS bignum)))), CAST(3 AS bignum)), r0.column3) AS y FROM <slt:ignore>.public.formula_plans AS r0(column0, column1, column2, column3, column4)
+
+statement ok
+CREATE MACRO formulas(statement VARCHAR) AS regexp_extract_all(
+    json_serialize_plan(statement, optimize := true)::VARCHAR, '"formula":"([^"]*)"', 1);
+
+query
+SELECT formulas('SELECT a * b + c FROM formula_plans') AS merged;
+----
+merged
+{"(($1 * $2) + $3)"}
+
+query
+SELECT formulas('SELECT -(a - b * 2) // 3 % a FROM formula_plans') AS merged;
+----
+merged
+{"((-(($1 - ($2 * $3))) // $4) % $1)"}
+
+# One operator stays as it is, unless it takes the same operand twice.
+
+query
+SELECT formulas('SELECT a * b, -a, a // 3 FROM formula_plans') AS merged;
+----
+merged
+{}
+
+query
+SELECT formulas('SELECT a * a, c - c FROM formula_plans') AS merged;
+----
+merged
+{"($1 * $1)","($1 - $1)"}
+
+# A volatile operand is computed each time.
+
+query
+SELECT formulas('SELECT random()::BIGNUM + random()::BIGNUM * a FROM formula_plans') AS merged;
+----
+merged
+{"($1 + ($2 * $3))"}
+
+# Other functions and types end a formula.
+
+query
+SELECT formulas('SELECT abs(a::DOUBLE * 2)::BIGNUM + b * 2 FROM formula_plans WHERE a + b * c > 5 AND n + n * 2 > 6')
+  AS merged;
+----
+merged
+{"($1 + ($2 * $3))","($1 + ($2 * $3))"}
+
+# A formula takes at most 16 operators, the rest form their own.
+
+query
+SELECT formulas('SELECT a+b+c+a+b+c+a+b+c+a+b+c+a+b+c+a+b+c+a+b+c FROM formula_plans') AS merged;
+----
+merged
+{"(((($1 + $2) + $3) + $1) + $2)","(((((((((((((((($1 + $2) + $3) + $4) + $2) + $3) + $4) + $2) + $3) + $4) + $2) + $3) + $4) + $2) + $3) + $4) + $2)"}
+
+query
+SELECT id, a+b+c+a+b+c+a+b+c+a+b+c+a+b+c+a+b+c+a+b+c AS x FROM formula_plans ORDER BY id;
+----
+id	x
+1	7000000000000000000049
+2	14000000000000000000049
+3	21000000000000000000049
+4	NULL
+5	35000000000000000000049
+6	42000000000000000000049
+7	49000000000000000000049
+8	NULL
+9	63000000000000000000049
+10	70000000000000000000049
+
+# A zero divisor names its own division. A NULL operand makes the row NULL.
+
+query error
+SELECT a + 100 // b FROM formula_plans WHERE id = 7;
+----
+db error: ERROR: Division by zero in expression (100 // b). Use TRY(...) to return NULL for this expression.
+
+
+query error
+SELECT a % (b - 1) * 2 FROM formula_plans WHERE id = 6;
+----
+db error: ERROR: Division by zero in expression (a % (b - 1)). Use TRY(...) to return NULL for this expression.
+
+
+query error
+SELECT mod(a + 1, b) FROM formula_plans WHERE id = 7;
+----
+db error: ERROR: Division by zero in expression ((a + 1) % b). Use TRY(...) to return NULL for this expression.
+
+
+query
+SELECT id, TRY(a + 100 // b) AS x, TRY(c + 100 // b) AS y FROM formula_plans ORDER BY id;
+----
+id	x	y
+1	1000000000000000000016	17
+2	2000000000000000000020	22
+3	3000000000000000000025	28
+4	4000000000000000000033	NULL
+5	5000000000000000000050	55
+6	6000000000000000000100	106
+7	NULL	NULL
+8	7999999999999999999900	NULL
+9	8999999999999999999950	-41
+10	9999999999999999999967	-23
+
+query
+SELECT id, c + 100 // (id::BIGNUM - 8) AS x FROM formula_plans WHERE id IN (4, 8) ORDER BY id;
+----
+id	x
+4	NULL
+8	NULL
+
+# A division of two constants by zero fails where a row needs its result, and nowhere else.
+query
+SELECT formulas('SELECT a + 100::BIGNUM // 0::BIGNUM FROM formula_plans') AS merged;
+----
+merged
+{"($1 + ($2 // $3))"}
+
+statement error
+SELECT a + 100::BIGNUM // 0::BIGNUM FROM formula_plans;
+----
+db error: ERROR: Division by zero in expression (100 // 0). Use TRY(...) to return NULL for this expression.
+
+
+query
+SELECT id, a + 100::BIGNUM // 0::BIGNUM AS x FROM formula_plans WHERE id > 10;
+----
+id	x
+
+query
+SELECT id, c + 100::BIGNUM // 0::BIGNUM AS x FROM formula_plans WHERE id = 4;
+----
+id	x
+4	NULL
+
+query
+SELECT id, a // nullif(3::BIGNUM, 3::BIGNUM) AS x, a % nullif(3::BIGNUM, 3::BIGNUM) AS y FROM formula_plans WHERE id < 3 ORDER BY id;
+----
+id	x	y
+1	NULL	NULL
+2	NULL	NULL
+
+query
+SELECT id, a // TRY(1 // 0) AS x, a % TRY(1 // 0) AS y FROM formula_plans WHERE id < 3 ORDER BY id;
+----
+id	x	y
+1	NULL	NULL
+2	NULL	NULL
+
+# More rows than distinct numbers, and more distinct numbers in one segment than a few batches have rows.
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE formula_repeats AS
+SELECT (i % 10000)::BIGNUM * 1000000000000000000000000::BIGNUM AS a, i::BIGNUM AS b FROM generate_series(0, 99999) AS i;
+
+statement ok
+RESET threads;
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT sum(a * a + 1) AS s, count(DISTINCT a * a + 1) AS d FROM formula_repeats;
+----
+s	d
+3332833350000000000000000000000000000000000000000000000100000	10000
+
+query
+SELECT sum(a * a + b) AS s, count(DISTINCT a * a + b) AS d FROM formula_repeats;
+----
+s	d
+3332833350000000000000000000000000000000000000000004999950000	100000
+
+statement ok
+DROP TABLE formula_repeats;
+
+statement ok
+DROP MACRO formulas;
+
+statement ok
+DROP TABLE formula_plans;

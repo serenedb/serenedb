@@ -13,7 +13,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/types/bignum.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/logical_type_axis.hpp"
@@ -269,7 +268,7 @@ BoundCastInfo DefaultCasts::DecimalCastSwitch(BindCastInput& input,
     [&] -> BoundCastInfo {
       switch (target.id()) {
         case LogicalTypeId::BIGNUM:
-          return Bignum::NumericToBignumCastSwitch(source);
+          return ToBignumCastSwitch(source);
         case LogicalTypeId::DECIMAL:
           return irs::Resolve<DecimalTypes>(
             source.InternalType(),

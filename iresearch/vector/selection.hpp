@@ -198,4 +198,17 @@ struct SelectionVector {
   idx_t capacity;
 };
 
+template<typename T>
+std::span<const T> RowsInOrder(const T* __restrict values,
+                               const sel_t* __restrict rows, idx_t begin,
+                               idx_t count, T* __restrict room) {
+  if (!rows) {
+    return {values + begin, count};
+  }
+  for (idx_t row = 0; row != count; ++row) {
+    room[row] = values[rows[begin + row]];
+  }
+  return {room, count};
+}
+
 }  // namespace duckdb

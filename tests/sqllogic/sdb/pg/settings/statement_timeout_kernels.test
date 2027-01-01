@@ -65,6 +65,34 @@ SELECT len(regexp_extract_all(repeat('ab', 30000000), 'a')) AS n
 db error: ERROR: canceling statement due to statement timeout
 
 
+connection timed
+statement error
+SELECT repeat('9', 20000000)::BIGNUM > 0 AS positive
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection timed
+statement error
+SELECT length(bignum::VARCHAR) AS n FROM test_all_types(use_large_bignum = true)
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection timed
+statement error
+SELECT count(*) AS n FROM range(20) AS t(i), (SELECT list_reduce(list_transform(range(25), lambda i: 3::BIGNUM), lambda a, b: a * a) AS power) AS x WHERE power * (power + i) > 0
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection timed
+statement error
+SELECT bignum // repeat('7', 100000)::BIGNUM > 0 AS positive FROM test_all_types(use_large_bignum = true)
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
 query
 SELECT lpad('ab', 5, 'xy') AS l, rpad('ab', 5, 'xy') AS r, lpad('abcdef', 3, 'x') AS t, replace('abcabc', 'bc', 'Z') AS p, regexp_replace('a1b22c', '[0-9]+', '#', 'g') AS g
 ----

@@ -75,7 +75,8 @@ bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
                     std::span<const ArgumentType> arguments);
 
 idx_t OverloadCost(const FunctionSignature& signature,
-                   std::span<const ArgumentType> arguments);
+                   std::span<const ArgumentType> arguments,
+                   idx_t limit = kNoMatch);
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                           std::span<const ArgumentType> arguments,
                           bool infer_parameters);
@@ -146,8 +147,8 @@ OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
     if (signature.IsTypeScoped() && !has_named_type) {
       break;
     }
-    const auto cost = OverloadCost(signature, arguments);
-    if (cost == kNoMatch || cost > lowest) {
+    const auto cost = OverloadCost(signature, arguments, lowest);
+    if (cost == kNoMatch) {
       continue;
     }
     if (cost < lowest) {

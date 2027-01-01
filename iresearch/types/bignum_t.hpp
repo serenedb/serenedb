@@ -1,90 +1,34 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-
-#include <stdint.h>
-
-#include <string>
 
 #include "iresearch/types/string_type.hpp"
 
 namespace duckdb {
 
-class StringHeap;
-class ArenaAllocator;
-
-struct bignum_t {
+struct bignum_t {  // NOLINT(readability-identifier-naming)
   string_t data;
 
-  bignum_t() : data() {}
-
-  explicit bignum_t(const string_t& data) : data(data) {}
-
-  bignum_t(const bignum_t& rhs) = default;
-  bignum_t(bignum_t&& other) = default;
-  bignum_t& operator=(const bignum_t& rhs) = default;
-  bignum_t& operator=(bignum_t&& rhs) = default;
-};
-
-enum AbsoluteNumberComparison : uint8_t {
-  // If number is equal
-  EQUAL = 0,
-  // If compared number is greater
-  GREATER = 1,
-  // If compared number is smaller
-  SMALLER = 2,
-};
-
-struct BignumIntermediate {
-  BignumIntermediate() : is_negative(false), size(0), data(nullptr) {}
-  explicit BignumIntermediate(const bignum_t& value);
-  //! Information on the header
-  bool is_negative;
-  uint32_t size;
-  //! The actual data
-  data_ptr_t data;
-  //! If the absolute number is  bigger than the absolute rhs
-  //! 1 = true, 0 = equal, -1 = false
-  AbsoluteNumberComparison IsAbsoluteBigger(
-    const BignumIntermediate& rhs) const;
-  //! Get the absolute value of a byte
-  uint8_t GetAbsoluteByte(int64_t index) const;
-  //! Initializes our bignum to 0 and 1 byte
-  void Initialize(ArenaAllocator& allocator);
-  //! If necessary, we reallocate our intermediate to the next power of 2.
-  void Reallocate(ArenaAllocator& allocator, idx_t min_size);
-  static uint32_t GetStartDataPos(data_ptr_t data, idx_t size,
-                                  bool is_negative);
-  uint32_t GetStartDataPos() const {
-    return GetStartDataPos(data, size, is_negative);
-  }
-  //! In case we have unnecessary extra 0's or 1's in our bignum we trim them
-  static idx_t Trim(data_ptr_t data, uint32_t& size, bool is_negative);
-  //! Add a BignumIntermediate to another BignumIntermediate, equivalent of a +=
-  void AddInPlace(ArenaAllocator& allocator, const BignumIntermediate& rhs);
-  //! Adds two BignumIntermediates and returns a string_t result, equivalent of
-  //! a +
-  static string_t Add(StringHeap& heap, const BignumIntermediate& lhs,
-                      const BignumIntermediate& rhs);
-  //! Negates a value, e.g., -x
-  string_t Negate(StringHeap& heap) const;
-  void NegateInPlace();
-  //! Exports to a bignum, either arena allocated
-  bignum_t ToBignum(ArenaAllocator& allocator) const;
-  //! Check if an over/underflow has occurred
-  static bool OverOrUnderflow(data_ptr_t data, idx_t size, bool is_negative);
-  bool OverOrUnderflow() const {
-    return OverOrUnderflow(data, size, is_negative);
-  }
+  bignum_t() = default;
+  explicit bignum_t(const string_t& data) : data{data} {}
 };
 
 }  // namespace duckdb

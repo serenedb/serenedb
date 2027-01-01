@@ -12,6 +12,7 @@
 #include "server/parser/literal.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/numbers.h>
@@ -36,6 +37,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -179,41 +181,38 @@ static Value MagnitudeToValue(bool negative, uint64_t magnitude) {
   return Value::BIGINT(value);
 }
 
-static std::string PrefixedIntegerToBignum(const char* begin, const char* end,
-                                           uint32_t digit_bits, idx_t bit_count,
-                                           bool negative) {
-  const idx_t size = (bit_count + 7) / 8;
-  if (size > Bignum::MAX_DATA_SIZE) {
+static Value PrefixedIntegerToBignum(const char* end, uint32_t digit_bits,
+                                     size_t bit_count, bool negative) {
+  const auto size = (bit_count + 7) / 8;
+  if (size > bignum::kMaxBytes) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("Integer literal is out of range: a BIGNUM can hold max ",
-              Bignum::MAX_DATA_SIZE, " data bytes, the literal has ", size));
+              bignum::kMaxBytes, " data bytes, the literal has ", size));
   }
-  std::string result(Bignum::BIGNUM_HEADER_SIZE + size, '\0');
-  Bignum::SetHeader(result.data(), size, negative);
-  char* const data = result.data() + Bignum::BIGNUM_HEADER_SIZE;
-  const uint32_t complement = negative ? 0xFF : 0;
-  uint32_t pending = 0;
-  uint32_t pending_bits = 0;
-  char* out = data + size;
-  while (out != data && end != begin) {
+  absl::InlinedVector<uint64_t, 8> limbs;
+  limbs.reserve((bit_count + 63) / 64);
+  uint64_t limb = 0;
+  for (size_t bits = 0; bits < bit_count;) {
     const char c = *--end;
     if (c == '_') {
       continue;
     }
-    pending |= static_cast<uint32_t>(absl::HexDigitValue(c)) << pending_bits;
-    pending_bits += digit_bits;
-    if (pending_bits >= 8) {
-      *--out = static_cast<char>(pending ^ complement);
-      pending >>= 8;
-      pending_bits -= 8;
+    const auto digit = static_cast<uint64_t>(absl::HexDigitValue(c));
+    const auto shift = bits % 64;
+    limb |= digit << shift;
+    if (shift + digit_bits >= 64) {
+      limbs.push_back(limb);
+      limb = digit >> (64 - shift);
     }
+    bits += digit_bits;
   }
-  if (out != data) {
-    *--out = static_cast<char>(pending ^ complement);
+  if (limb != 0) {
+    limbs.push_back(limb);
   }
-  D_ASSERT(out == data);
-  return result;
+  ArenaAllocator arena{Allocator::DefaultAllocator()};
+  return Value::BIGNUM(
+    bignum::FromLimbs(arena, limbs, negative ? ~uint64_t{0} : 0));
 }
 
 [[gnu::noinline]] static Value PrefixedIntegerToValue(std::string_view text,
@@ -252,8 +251,7 @@ static std::string PrefixedIntegerToBignum(const char* begin, const char* end,
     rest.size() - static_cast<idx_t>(absl::c_count(rest, '_'));
   const idx_t bit_count =
     128 - static_cast<idx_t>(std::countl_zero(high)) + rest_digits * digit_bits;
-  return Value::BIGNUM(
-    PrefixedIntegerToBignum(begin, end, digit_bits, bit_count, negative));
+  return PrefixedIntegerToBignum(end, digit_bits, bit_count, negative);
 }
 
 [[gnu::noinline]] static Value WideDecimalIntegerToValue(
@@ -267,8 +265,15 @@ static std::string PrefixedIntegerToBignum(const char* begin, const char* end,
   if (TryCast::Operation<string_t, uhugeint_t>(str_val, uhugeint_value)) {
     return Value::UHUGEINT(uhugeint_value);
   }
-  return Value::BIGNUM(
-    Bignum::VarcharToBignum(string_t(absl::StrReplaceAll(text, {{"_", ""}}))));
+  ArenaAllocator arena{Allocator::DefaultAllocator()};
+  bignum_t result;
+  if (bignum::Text{nullptr}.Read(str_val, arena, result) != TextFailure::NONE) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Integer literal is out of range: a BIGNUM can hold max ",
+              bignum::kMaxBytes, " data bytes"));
+  }
+  return Value::BIGNUM(result);
 }
 
 [[gnu::noinline]] static bool SpelledIntegerToInt64(std::string_view text,

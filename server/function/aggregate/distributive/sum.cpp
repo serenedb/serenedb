@@ -9,12 +9,23 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/types/bignum_t.hpp"
+#include <algorithm>
+#include <array>
+#include <memory>
+
+#include "iresearch/types/bignum.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/vector/bignum.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/size.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate/sum_helpers.hpp"
@@ -492,51 +503,82 @@ std::unique_ptr<FunctionData> BindDecimalSum(
   return nullptr;
 }
 
-struct BignumState {
-  bool is_set;
-  BignumIntermediate value;
+struct BignumSumState final : FunctionLocalState {
+  bignum::Stored<bignum::Addends> numbers;
 };
 
 struct BignumOperation {
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
+  template<typename Input, typename State, typename Op>
+  static void ConstantOperation(State& state, const Input& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
+    bignum::AddRepeated(unary_input.input.allocator, state, input, count);
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const INPUT_TYPE& input,
+  template<typename Input, typename State, typename Op>
+  static void Operation(State& state, const Input& input,
                         AggregateUnaryInput& unary_input) {
-    if (!state.is_set) {
-      state.is_set = true;
-      state.value.Initialize(unary_input.input.allocator);
-    }
-    BignumIntermediate rhs(input);
-    state.value.AddInPlace(unary_input.input.allocator, rhs);
+    bignum::Add(unary_input.input.allocator, state, input);
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
+  template<typename Input, typename State, typename Op>
+  static void ClusteredOp(State& state, const Input* values,
+                          AggregateUnaryInput& input, const sel_t* rows,
+                          const SelectionVector& sel,
+                          const ValidityMask& validity, idx_t begin,
+                          idx_t end) {
+    const bool in_place =
+      !rows && (sel.IsSet() ? validity.CannotHaveNull()
+                            : validity.CheckAllValid(end, begin));
+    std::array<sel_t, STANDARD_VECTOR_SIZE> valid;
+    while (begin != end) {
+      const auto size = std::min<idx_t>(valid.size(), end - begin);
+      const auto count =
+        in_place ? size
+                 : validity.SelectValid(rows, sel, begin, size, valid.data());
+      const auto* const run = in_place ? sel.data() : valid.data();
+      const auto first = in_place ? begin : 0;
+      for (idx_t row = 0; row < count; row += bignum::kRunRows) {
+        bignum::SumRun(input.input.allocator, values, run, first + row,
+                       std::min<size_t>(bignum::kRunRows, count - row), state);
+      }
+      begin += size;
+    }
+  }
+
+  template<typename Input, typename State>
+  static bool DictionaryOp(State& state, const Vector& vector,
+                           const UnifiedVectorFormat& format,
+                           AggregateInputData& input, const sel_t* rows,
+                           idx_t count) {
+    if (!input.update_state || !state.is_set) {
+      return false;
+    }
+    auto& kept = *input.update_state;
+    if (!kept) {
+      kept = std::make_unique<BignumSumState>();
+    }
+    auto& numbers = downCast<BignumSumState>(*kept).numbers;
+    if (!numbers.Decode(vector, format, count) || numbers.Entries().HasLong()) {
+      return false;
+    }
+    numbers.Entries().AddTo(input.allocator, state, format.sel->data(), rows,
+                            count);
+    return true;
+  }
+
+  template<typename State, typename Op>
+  static void Combine(const State& source, State& target,
                       AggregateInputData& input) {
-    if (!source.is_set) {
-      return;
-    }
-    if (!target.is_set) {
-      target.value.Initialize(input.allocator);
-      target.is_set = true;
-    }
-    target.value.AddInPlace(input.allocator, source.value);
+    bignum::Merge(input.allocator, target, source);
   }
 
-  template<typename TARGET_TYPE, typename STATE>
-  static void Finalize(STATE& state, TARGET_TYPE& target,
+  template<typename Target, typename State>
+  static void Finalize(State& state, Target& target,
                        AggregateFinalizeData& finalize_data) {
     if (!state.is_set) {
       finalize_data.ReturnNull();
     } else {
-      target = state.value.ToBignum(finalize_data.input.allocator);
+      target = bignum::Total(finalize_data.input.allocator, state);
     }
   }
 
@@ -564,7 +606,7 @@ AggregateFunctionSet SumFun::GetFunctions() {
   sum.AddFunction(
     MakeSum<SumState<double>, double, double, SumOperation<RegularAdd>>(
       LogicalType::DOUBLE, LogicalType::DOUBLE));
-  sum.AddFunction(MakeSum<BignumState, bignum_t, bignum_t, BignumOperation>(
+  sum.AddFunction(MakeSum<bignum::Sum, bignum_t, bignum_t, BignumOperation>(
     LogicalType::BIGNUM, LogicalType::BIGNUM));
   sum.AddFunction(MakeSum<SumState<interval_t>, interval_t, interval_t,
                           SumOperation<CheckedAdd>>(LogicalType::INTERVAL,

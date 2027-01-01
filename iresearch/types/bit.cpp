@@ -424,14 +424,23 @@ void Bit::BitwiseNot(const bitstring_t& input, bitstring_t& result) {
   Bit::Finalize(result);
 }
 
+bool Bit::IsValid(const bitstring_t& input) {
+  const auto bytes = input.AsBytesView();
+  if (bytes.size() < 2) {
+    return bytes.size() == 1 && bytes[0] == 0;
+  }
+  const uint32_t padding = bytes[0];
+  if (padding >= 8) {
+    return false;
+  }
+  const auto filled = static_cast<data_t>(0xFF00 >> padding);
+  return (bytes[1] & filled) == filled;
+}
+
 void Bit::Verify(const bitstring_t& input) {
 #ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
-  // bit strings require all padding bits to be set to 1
-  auto padding = GetBitPadding(input);
-  for (idx_t i = 0; i < padding; i++) {
-    D_ASSERT(Bit::GetBitInternal(input, i));
-  }
+  D_ASSERT(IsValid(input));
   // verify bit respects the "normal" string_t rules (i.e. null padding for
   // inlined strings, prefix matches)
   input.VerifyCharacters();

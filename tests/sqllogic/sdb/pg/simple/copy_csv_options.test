@@ -195,6 +195,62 @@ COPY cco_formats FROM '${__TEST_DIR__}/cco_formats.csv' (FORMAT csv, DELIMITER '
 db error: ERROR: invalid input syntax for type date: "02/01/2024"
 
 
+statement ok
+CREATE TABLE cco_thousands (small int, big hugeint, bigger bignum);
+
+
+statement ok
+COPY (SELECT encode('1.234;-12.345.678.901.234.567.890.123;-12.345.678.901.234.567.890.123.456.789.012.345.678.901.234.567.890'))
+  TO '${__TEST_DIR__}/cco_thousands.csv' (FORMAT blob);
+
+
+foreach format csv text
+
+statement count 1
+COPY cco_thousands FROM '${__TEST_DIR__}/cco_thousands.csv' (FORMAT ${format}, DELIMITER ';', DECIMAL_SEPARATOR ',', THOUSANDS '.');
+
+endloop
+
+
+query
+SELECT * FROM cco_thousands;
+----
+small	big	bigger
+1234	-12345678901234567890123	-12345678901234567890123456789012345678901234567890
+1234	-12345678901234567890123	-12345678901234567890123456789012345678901234567890
+
+
+statement ok
+CREATE TABLE cco_comma (price numeric(6,2), ratio float8, whole int, longer bignum);
+
+
+statement ok
+COPY (SELECT encode('1234,50;-0,25;7;-12345678901234567890123456789012345678901234567890'))
+  TO '${__TEST_DIR__}/cco_comma.csv' (FORMAT blob);
+
+
+foreach format csv text
+
+statement count 1
+COPY cco_comma FROM '${__TEST_DIR__}/cco_comma.csv' (FORMAT ${format}, DELIMITER ';', DECIMAL_SEPARATOR ',');
+
+endloop
+
+
+query
+SELECT * FROM cco_comma;
+----
+price	ratio	whole	longer
+1234.50	-0.25	7	-12345678901234567890123456789012345678901234567890
+1234.50	-0.25	7	-12345678901234567890123456789012345678901234567890
+
+
+statement error
+COPY cco_comma FROM '${__TEST_DIR__}/cco_comma.csv' (FORMAT csv, DELIMITER ';');
+----
+db error: ERROR: invalid input syntax for type numeric: "1234,50"
+
+
 # rows that are too short, too long, or hold a value that does not convert
 statement ok
 CREATE TABLE cco_faulty (a int, b int);

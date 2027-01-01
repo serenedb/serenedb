@@ -30,6 +30,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/types/bignum.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -79,6 +80,7 @@ using TypesSerializationCache =
 struct SerializationCaches {
   TypesSerializationCache types;
   std::optional<sdb::pg::RegTexts> reg_texts;
+  std::optional<duckdb::bignum::Text> bignum_text;
 };
 
 struct SerializationSettings {

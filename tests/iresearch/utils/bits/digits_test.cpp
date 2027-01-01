@@ -18,9 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/internal/endian.h>
+#include <absl/strings/escaping.h>
 #include <gtest/gtest.h>
 
-#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -30,29 +32,20 @@
 namespace {
 
 template<int DigitBits>
-std::string DigitByDigit(unsigned __int128 value, bool upper) {
-  std::string digits;
-  do {
-    const auto digit = static_cast<unsigned>(value & ((1U << DigitBits) - 1));
-    digits += (upper ? "0123456789ABCDEF" : "0123456789abcdef")[digit];
-    value >>= DigitBits;
-  } while (value != 0);
-  std::ranges::reverse(digits);
-  return digits;
+void CheckEightDigits(uint64_t value) {
+  std::string digits(8, ' ');
+  absl::big_endian::Store64(digits.data(), irs::EightDigits<DigitBits>(value));
+  for (int i = 0; i != 8; ++i) {
+    const auto digit = value >> (7 - i) * DigitBits & ((1 << DigitBits) - 1);
+    EXPECT_EQ(digits[i], static_cast<char>('0' + digit)) << value;
+  }
 }
 
-TEST(digits_test, digits_of_integers) {
-  unsigned __int128 value = 0;
-  for (int bits = 0; bits <= 128; ++bits) {
-    const auto low = static_cast<uint64_t>(value);
-    EXPECT_EQ(irs::DigitsText<1>{low}.View(), DigitByDigit<1>(low, false));
-    EXPECT_EQ(irs::DigitsText<3>{low}.View(), DigitByDigit<3>(low, false));
-    EXPECT_EQ(irs::DigitsText<4>{low}.View(), DigitByDigit<4>(low, false));
-    EXPECT_EQ(irs::DigitsText<1>{value}.View(), DigitByDigit<1>(value, false));
-    EXPECT_EQ(irs::DigitsText<3>{value}.View(), DigitByDigit<3>(value, false));
-    EXPECT_EQ(irs::DigitsText<4>{value}.View(), DigitByDigit<4>(value, false));
-    EXPECT_EQ((irs::DigitsText<4, true>{value}.View()),
-              DigitByDigit<4>(value, true));
+TEST(digits_test, eight_digits) {
+  uint64_t value = 0;
+  for (int bits = 0; bits <= 64; ++bits) {
+    CheckEightDigits<1>(value);
+    CheckEightDigits<3>(value);
     value = value << 1 | (bits * 7 % 3 != 1);
   }
 }

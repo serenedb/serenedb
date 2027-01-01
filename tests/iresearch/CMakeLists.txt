@@ -314,6 +314,7 @@ add_library(
     utils/json/leaf_test.cpp
     utils/json/ranges_test.cpp
     utils/math/arithmetic_test.cpp
+    utils/math/limbs_test.cpp
     utils/math/lower_bound_test.cpp
     utils/math/numeric_cast_test.cpp
     utils/memory/default_allocator_test.cpp
@@ -353,6 +354,7 @@ add_library(
     utils/system/stacktrace_test.cpp
     utils/system/static_init_features.cpp
     utils/write_helpers.cpp
+    vector/bignum_test.cpp
     vector/executor/scalar_test.cpp
     vector/immutable_strings_test.cpp
     vector/operations/compare_test.cpp

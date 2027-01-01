@@ -11,41 +11,88 @@
 
 #include "iresearch/vector/validity_mask.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <array>
+#include <bit>
+#include <limits>
+#include <optional>
+#include <span>
+
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/read_stream.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
-#include "iresearch/vector/constant.hpp"
-#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
-#include "iresearch/vector/type.hpp"
+#include "iresearch/vector/unified_format.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
+namespace {
+
+std::optional<sel_t> FindOnlyNull(std::span<const validity_t> entries) {
+  idx_t with_nulls = 0;
+  idx_t at = 0;
+  for (idx_t i = 0; i != entries.size(); ++i) {
+    const bool has_null = !ValidityMask::AllValid(entries[i]);
+    with_nulls += has_null ? 1 : 0;
+    at += has_null ? i : 0;
+  }
+  if (with_nulls == 0) {
+    return std::numeric_limits<sel_t>::max();
+  }
+  if (with_nulls != 1 || !std::has_single_bit(~entries[at])) {
+    return std::nullopt;
+  }
+  return static_cast<sel_t>(at * ValidityMask::BITS_PER_VALUE +
+                            std::countr_one(entries[at]));
+}
+
+validity_t BitsWithout(sel_t null_row, std::span<const sel_t> rows) {
+  using Lanes = irs::simd::U32x16;
+  constexpr auto kLanes = irs::simd::kLanes<Lanes>;
+  validity_t bits = 0;
+  idx_t row = 0;
+  for (; row + kLanes <= rows.size(); row += kLanes) {
+    const auto lanes = irs::simd::Load<Lanes>(rows.data() + row);
+    bits |= validity_t{irs::simd::MoveMask(lanes != null_row)} << row;
+  }
+  for (; row != rows.size(); ++row) {
+    bits |= validity_t{rows[row] != null_row} << row;
+  }
+  return bits;
+}
+
+validity_t BitsAt(const validity_t* entries, std::span<const sel_t> rows) {
+  validity_t bits = 0;
+  for (idx_t row = 0; row != rows.size(); ++row) {
+    const auto at = rows[row];
+    bits |= ((entries[at / ValidityMask::BITS_PER_VALUE] >>
+              (at % ValidityMask::BITS_PER_VALUE)) &
+             1)
+            << row;
+  }
+  return bits;
+}
+
+}  // namespace
 
 void ValidityMask::Combine(const Vector& other, idx_t count) {
-  if (other.GetVectorType() == VectorType::FLAT_VECTOR) {
-    // combine validity masks directly
-    Combine(FlatVector::Validity(other), count);
+  UnifiedVectorFormat format;
+  other.ToUnifiedFormat(format);
+  Combine(format.validity, *format.sel, count);
+}
+
+void ValidityMask::Combine(const ValidityMask& other,
+                           const SelectionVector& sel, idx_t count) {
+  if (other.CannotHaveNull() || !sel.IsSet()) {
+    Combine(other, count);
     return;
   }
-  if (other.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    if (ConstantVector::IsNull(other)) {
-      // other is constant NULL - result is constant NULl
-      SetAllInvalid(count);
-    }
-    // other is not NULL - skip
-    return;
-  }
-  auto validity = other.Validity();
-  if (validity.CannotHaveNull()) {
-    // no NULL values - we can skip this
-    return;
-  }
-  for (idx_t r = 0; r < count; r++) {
-    if (!validity.IsValid(r)) {
-      SetInvalid(r);
-    }
-  }
+  ValidityMask selected{count};
+  selected.CopySel(other, sel, 0, 0, count);
+  Combine(selected, count);
 }
 
 void ValidityMask::Combine(const ValidityMask& other, idx_t count) {
@@ -161,25 +208,24 @@ void ValidityMask::CopySel(const ValidityMask& other,
     SliceInPlace(other, target_offset, source_offset, copy_count);
     return;
   }
-  const auto source = other.GetData();
+  const auto* const source = other.GetData();
+  const auto* const selected = sel.data() + source_offset;
+  SDB_ASSERT(!source ||
+             absl::c_all_of(std::span{selected, copy_count},
+                            [&](sel_t row) { return row < other.Capacity(); }));
+  const auto entries = EntryCount(other.Capacity());
+  const auto only_null = source && entries <= copy_count
+                           ? FindOnlyNull({source, entries})
+                           : std::nullopt;
   for (idx_t i = 0; i < copy_count;) {
     const idx_t row = target_offset + i;
     const idx_t shift = row % BITS_PER_VALUE;
     const idx_t take = std::min<idx_t>(BITS_PER_VALUE - shift, copy_count - i);
-    const validity_t span = take == BITS_PER_VALUE
-                              ? ValidityBuffer::MAX_ENTRY
-                              : (validity_t(1) << take) - validity_t(1);
-    validity_t bits = span;
-    if (source) {
-      bits = 0;
-      for (idx_t k = 0; k < take; k++) {
-        const auto source_idx = sel.get_index(source_offset + i + k);
-        bits |= ((source[source_idx / BITS_PER_VALUE] >>
-                  (source_idx % BITS_PER_VALUE)) &
-                 validity_t(1))
-                << k;
-      }
-    }
+    const auto span = EntryWithValidBits(take);
+    const std::span rows{selected + i, take};
+    const auto bits = !source     ? span
+                      : only_null ? BitsWithout(*only_null, rows)
+                                  : BitsAt(source, rows);
     i += take;
     if (!validity_mask) {
       if (bits == span) {
@@ -190,6 +236,28 @@ void ValidityMask::CopySel(const ValidityMask& other,
     auto& entry = validity_mask[row / BITS_PER_VALUE];
     entry = (entry & ~(span << shift)) | (bits << shift);
   }
+}
+
+idx_t ValidityMask::SelectValid(const sel_t* rows, const SelectionVector& sel,
+                                idx_t begin, idx_t count, sel_t* out) const {
+  SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
+  if (CanHaveNull() && !rows && begin == 0) {
+    std::array<validity_t, STANDARD_ENTRY_COUNT> room;
+    const auto* entries = GetData();
+    if (sel.IsSet()) {
+      ValidityMask{room.data(), count}.CopySel(*this, sel, 0, 0, count);
+      entries = room.data();
+    }
+    return SelectionVector{out, STANDARD_VECTOR_SIZE}.SelectMask(
+      entries, count, sel.IsSet() ? &sel : nullptr);
+  }
+  idx_t valid = 0;
+  for (auto row = begin; row != begin + count; ++row) {
+    const auto at = sel.get_index(rows ? rows[row] : row);
+    out[valid] = static_cast<sel_t>(at);
+    valid += RowIsValid(at) ? 1 : 0;
+  }
+  return valid;
 }
 
 void ValidityMask::SliceInPlace(const ValidityMask& other, idx_t target_offset,

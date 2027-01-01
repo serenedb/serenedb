@@ -350,7 +350,7 @@ A function or an operator casts an argument of another type when this table has 
 | --- | --- |
 | An integer type | Every number type, except the integer types that can't hold all of its values |
 | `DECIMAL` | `DECIMAL` with any precision, `FLOAT` and `DOUBLE` |
-| `FLOAT` | `DOUBLE` and `BIGNUM` |
+| `FLOAT` | `DOUBLE` |
 | `DOUBLE` | `BIGNUM` |
 | `BIGNUM` | `DOUBLE` |
 | `DATE` | Every timestamp type |

@@ -118,6 +118,7 @@ class Bit {
   }
   static void BitwiseNot(const bitstring_t& rhs, bitstring_t& result);
 
+  static bool IsValid(const bitstring_t& input);
   static void Verify(const bitstring_t& input);
 
  private:

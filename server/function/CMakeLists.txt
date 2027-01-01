@@ -334,6 +334,7 @@ sdb_unity_sources(
     sereneserver
     function_scalar_operator
     scalar/operator/arithmetic.cpp
+    scalar/operator/bignum.cpp
     scalar/operator/bitwise.cpp
     scalar/operator/cast.cpp
     scalar/operator/decimal_division.cpp

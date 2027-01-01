@@ -225,6 +225,20 @@ constexpr bool IsEqualityComparison(ExpressionType type) noexcept {
          type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
 }
 
+constexpr bool TestsEquality(ExpressionType type) noexcept {
+  switch (type) {
+    case ExpressionType::COMPARE_EQUAL:
+    case ExpressionType::COMPARE_NOTEQUAL:
+    case ExpressionType::COMPARE_IN:
+    case ExpressionType::COMPARE_NOT_IN:
+    case ExpressionType::COMPARE_DISTINCT_FROM:
+    case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+      return true;
+    default:
+      return false;
+  }
+}
+
 constexpr bool IsOrderingComparison(ExpressionType type) noexcept {
   switch (type) {
     case ExpressionType::COMPARE_LESSTHAN:

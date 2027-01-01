@@ -139,11 +139,19 @@ struct StringVector {
                                                   idx_t str_len) {
     D_ASSERT(str_len <= alloc_len);
     D_ASSERT(buffer + alloc_len == allocator.GetPosition());
-    bool is_not_inlined = str_len > string_t::INLINE_LENGTH;
-    idx_t shrink_count = alloc_len - (str_len * is_not_inlined);
-    allocator.ShrinkHead(shrink_count);
-    return string_t(const_char_ptr_cast(buffer),
-                    UnsafeNumericCast<uint32_t>(str_len));
+    const auto* const text = const_char_ptr_cast(buffer);
+    const auto len = UnsafeNumericCast<uint32_t>(str_len);
+    if (len > string_t::INLINE_LENGTH) {
+      allocator.ShrinkHead(alloc_len - str_len);
+      return string_t(text, len);
+    }
+    allocator.ShrinkHead(alloc_len);
+    if (alloc_len < string_t::INLINE_LENGTH) {
+      return string_t(text, len);
+    }
+    string_t inlined;
+    inlined.SetInlined(text, len);
+    return inlined;
   }
   template<typename WRITE>
   static string_t WriteToHeap(ArenaAllocator& allocator, idx_t max_len,

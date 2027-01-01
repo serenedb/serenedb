@@ -77,26 +77,12 @@ bool BoundComparisonExpression::TryBindComparison(
     return true;
   }
   LogicalType res;
-  const auto is_equality = [&] -> bool {
-    switch (comparison_type) {
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-      case ExpressionType::COMPARE_IN:
-      case ExpressionType::COMPARE_NOT_IN:
-      case ExpressionType::COMPARE_DISTINCT_FROM:
-      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-        return true;
-      default:
-        return false;
-    }
-  }();
-  if (is_equality) {
-    res = LogicalType::ForceMaxLogicalType(context, left_type, right_type);
-  } else {
-    if (!LogicalType::TryGetMaxLogicalType(context, left_type, right_type,
-                                           res)) {
-      return false;
-    }
+  if (TestsEquality(comparison_type)) {
+    res = LogicalType::ForceMaxLogicalType(context, left_type, right_type,
+                                           /*is_equality=*/true);
+  } else if (!LogicalType::TryGetMaxLogicalType(context, left_type, right_type,
+                                                res)) {
+    return false;
   }
   switch (res.id()) {
     case LogicalTypeId::DECIMAL: {

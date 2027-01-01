@@ -50,6 +50,19 @@ But sometimes you need numbers that are even bigger than what is supported by a 
 
 Unlike variable-length integer implementations in other systems, there are limits to `BIGNUM`: the maximal and minimal representable values are approximately `±4.27e20201778`. Those are numbers with 20,201,779 decimal digits and storing a single such number requires 8 megabytes.
 
+`+`, `-`, `*`, `//`, `%` and `sum` return a `BIGNUM` with every digit of the result, also when the other operand has a smaller integer type. `//` drops the fraction, and `%` has the sign of its left operand. A result past the limit fails:
+
+<SqlLogicTest id="reference/sql/types/numeric/bignum_arithmetic" />
+
+Next to a `DECIMAL`, `FLOAT` or `DOUBLE`, a `BIGNUM` becomes a `DOUBLE`, which keeps about 15 digits. This holds for operators, comparisons and [combined values](../expressions/casting.md#combination-casting). Mathematical functions, such as `abs`, `round` and `sqrt`, and the aggregate `avg` also take a `BIGNUM` as a `DOUBLE`.
+
+A comparison with a `DECIMAL` keeps every digit in two cases:
+
+- A `DECIMAL` without fractional digits, such as `DECIMAL(38, 0)`, is compared and combined with a `BIGNUM` as a `BIGNUM`.
+- `=`, `<>`, `IN` and `IS DISTINCT FROM` round a `DECIMAL` with fractional digits to a `BIGNUM` first, so `2::BIGNUM = 1.5` is `true`.
+
+<SqlLogicTest id="reference/sql/types/numeric/bignum_beside_decimals" />
+
 A `REAL`, `DOUBLE` or `DECIMAL` cast to `BIGNUM` is rounded, as by the casts to the other integer types. A text can have every spelling that they take, except the prefixes `0x`, `0o` and `0b`. A `BIGNUM` cast to a type that can't hold it fails, and `TRY_CAST` returns `NULL`.
 
 ## Fixed-Point Decimals

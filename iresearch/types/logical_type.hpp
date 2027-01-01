@@ -534,7 +534,8 @@ struct LogicalType {
   static bool TryGetMaxLogicalType(ClientContext& context,
                                    const LogicalType& left,
                                    const LogicalType& right,
-                                   LogicalType& result);
+                                   LogicalType& result,
+                                   bool is_equality = false);
   static bool DefaultTryGetMaxLogicalType(const LogicalType& left,
                                           const LogicalType& right,
                                           LogicalType& result);
@@ -542,7 +543,8 @@ struct LogicalType {
   //! never throws. As a fallback either left or right are returned.
   static LogicalType ForceMaxLogicalType(ClientContext& context,
                                          const LogicalType& left,
-                                         const LogicalType& right);
+                                         const LogicalType& right,
+                                         bool is_equality = false);
   //! Variant of ForceMaxLogicalType for call-sites that have no ClientContext
   //! available; uses only the built-in CastRules (no extension-registered
   //! casts).

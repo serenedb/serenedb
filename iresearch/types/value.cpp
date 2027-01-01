@@ -22,6 +22,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <ranges>
 #include <utility>
 
@@ -209,14 +210,11 @@ static Value BoundValue(const LogicalType& type) {
           return Value::ENUM(size - (size ? 1 : 0), type);
         }
         case LogicalTypeId::BIGNUM: {
-          static constexpr std::string_view LOWEST =
-            "-1797693134862315708145274237317043567980705675258449965989174"
-            "76803157260780028538760589558632766878171540458953514382464234"
-            "32132688946418276846754670353751698604991057655128207624549009"
-            "03893289440758685084551339423045832369032229481658085593321233"
-            "48274797826204144723168738177180919299881250404026184124858368";
-          return Value::BIGNUM(
-            Bignum::VarcharToBignum(LOWEST.substr(MAX ? 1 : 0)));
+          constexpr auto kLargest = std::numeric_limits<double>::max();
+          ArenaAllocator arena{Allocator::DefaultAllocator()};
+          bignum_t result;
+          bignum::FromFloating(arena, MAX ? kLargest : -kLargest, result);
+          return Value::BIGNUM(result);
         }
         default:
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -493,13 +491,9 @@ Value Value::BLOB(const std::string& data) {
   return BLOB_RAW(Blob::ToBlob(string_t(data)));
 }
 
-Value Value::BIGNUM(const_data_ptr_t data, idx_t len) {
-  return Value(LogicalType::BIGNUM, Bytes(data, len));
-}
-
-Value Value::BIGNUM(std::string data) {
+Value Value::BIGNUM(const bignum_t& value) {
   return Value(LogicalType::BIGNUM,
-               std::make_shared<StringValueInfo>(std::move(data)));
+               std::make_shared<StringValueInfo>(value.data.GetString()));
 }
 
 Value Value::GEOMETRY(const_data_ptr_t data, idx_t len,
@@ -1224,6 +1218,11 @@ void Value::SerializeInternal(Serializer& serializer,
             serializer.WriteProperty(102, "value", text);
             serializer.WriteProperty(103, "geometry_format",
                                      GeometryStorageType::WKB);
+          } else if (type_.id() == LogicalTypeId::BIT ||
+                     type_.id() == LogicalTypeId::BIGNUM) {
+            const auto& bytes = StringValue::Get(*this);
+            serializer.WriteProperty(
+              102, "value", const_data_ptr_cast(bytes.data()), bytes.size());
           } else {
             serializer.WriteProperty(102, "value", StringValue::Get(*this));
           }

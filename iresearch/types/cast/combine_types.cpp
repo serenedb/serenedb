@@ -303,6 +303,15 @@ std::optional<bool> CombineDefaultTypes(LogicalTypeResolver& resolver,
       left.id() == LogicalTypeId::STRING_LITERAL ? right : left));
     return true;
   }
+  if (either(LogicalTypeId::BIGNUM) &&
+      (either(LogicalTypeId::FLOAT) || either(LogicalTypeId::DECIMAL))) {
+    const auto& other = left.id() == LogicalTypeId::BIGNUM ? right : left;
+    const bool keeps_digits =
+      other.id() == LogicalTypeId::DECIMAL &&
+      (resolver.is_equality || DecimalType::GetScale(other) == 0);
+    result = keeps_digits ? LogicalType::BIGNUM : LogicalType::DOUBLE;
+    return true;
+  }
   return std::nullopt;
 }
 

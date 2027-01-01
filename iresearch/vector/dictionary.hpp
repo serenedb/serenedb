@@ -182,4 +182,22 @@ struct DictionaryVector {
   static const Vector& GetCachedHashes(const Vector& input);
 };
 
+class StoredDictionary {
+ public:
+  [[nodiscard]] bool Enter(const Vector& vector, idx_t rows);
+
+  const std::string& Id() const { return _id; }
+  idx_t Size() const { return _size; }
+  bool IsNew() const { return _is_new; }
+  bool PaysOff() const;
+
+ private:
+  std::string _id;
+  idx_t _size = 0;
+  idx_t _sparse_rows = 0;
+  idx_t _previous_sparse_rows = 0;
+  bool _is_new = false;
+  bool _is_sparse = false;
+};
+
 }  // namespace duckdb

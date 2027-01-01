@@ -20,7 +20,6 @@
 #include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/interval.hpp"
@@ -41,6 +40,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "server/function/scalar/date/interval_shift.hpp"
+#include "server/function/scalar/operator/bignum.hpp"
 #include "server/function/scalar/operator/functions.hpp"
 #include "server/function/scalar/operator/negate.hpp"
 #include "server/function/scalar/operator/numeric_binary.hpp"
@@ -490,41 +490,6 @@ bool ArithmeticWraps(const BoundFunctionExpression& arithmetic) {
          arithmetic.Function().GetErrorMode() == FunctionErrors::CANNOT_ERROR;
 }
 
-static void BignumAdd(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  BinaryExecutor::Execute<bignum_t, bignum_t, string_t>(
-    args.data[0], args.data[1], result, [&](bignum_t a, bignum_t b) {
-      const BignumIntermediate lhs(a);
-      const BignumIntermediate rhs(b);
-      return BignumIntermediate::Add(heap, lhs, rhs);
-    });
-}
-
-static void BignumSubtract(DataChunk& args, ExpressionState& state,
-                           Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  std::vector<data_t> negated;
-  BinaryExecutor::Execute<bignum_t, bignum_t, string_t>(
-    args.data[0], args.data[1], result, [&](bignum_t a, bignum_t b) {
-      const BignumIntermediate lhs(a);
-      BignumIntermediate rhs(b);
-      negated.assign(rhs.data, rhs.data + rhs.size);
-      rhs.data = negated.data();
-      rhs.NegateInPlace();
-      return BignumIntermediate::Add(heap, lhs, rhs);
-    });
-}
-
-static void BignumNegate(DataChunk& args, ExpressionState& state,
-                         Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  UnaryExecutor::Execute<bignum_t, string_t>(args.data[0], result,
-                                             [&](bignum_t a) {
-                                               const BignumIntermediate lhs(a);
-                                               return lhs.Negate(heap);
-                                             });
-}
-
 // The overloads built up in this file leave their signature's parameter names
 // at the auto-generated "colN" default; name unary/binary numeric operators
 // consistently with the rest of the catalog (x / left,right) without touching
@@ -622,9 +587,7 @@ ScalarFunctionSet OperatorAddFun::GetFunctions() {
   add.AddFunction(ListConcatFun::GetFunction());
 
   // we can add bignums together
-  ScalarFunction bignum({LogicalType::BIGNUM, LogicalType::BIGNUM},
-                        LogicalType::BIGNUM, BignumAdd);
-  bignum.SetFallible();
+  auto bignum = BignumArithmetic(BignumOperator::Add);
   bignum.SetArgProperties({inc, inc});
   add.AddFunction(bignum);
 
@@ -717,7 +680,7 @@ static ScalarFunction NegateFunction(const LogicalType& type) {
     case LogicalTypeId::DECIMAL:
       return ScalarFunction({type}, type, nullptr, DecimalNegateBind);
     case LogicalTypeId::BIGNUM:
-      return ScalarFunction({type}, type, BignumNegate);
+      return BignumArithmetic(BignumOperator::Negate);
     default:
       break;
   }
@@ -816,9 +779,7 @@ ScalarFunctionSet OperatorSubtractFun::GetFunctions() {
     subtract.AddFunction(function);
   }
   add_negate(LogicalType::BIGNUM);
-  ScalarFunction bignum({LogicalType::BIGNUM, LogicalType::BIGNUM},
-                        LogicalType::BIGNUM, BignumSubtract);
-  bignum.SetFallible();
+  auto bignum = BignumArithmetic(BignumOperator::Subtract);
   bignum.SetArgProperties({inc, dec});
   subtract.AddFunction(bignum);
   // we can subtract dates from each other
@@ -1007,6 +968,7 @@ ScalarFunctionSet OperatorMultiplyFun::GetFunctions() {
     TemporalBinary<int64_t, interval_t, interval_t, MultiplyOperator>());
   multiply.AddFunction(
     TemporalBinary<interval_t, int64_t, interval_t, MultiplyOperator>());
+  multiply.AddFunction(BignumArithmetic(BignumOperator::Multiply));
   multiply.SetFallible();
 
   multiply.ApplyToFunctions(NameOperatorParameters);
@@ -1048,13 +1010,17 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
   return result;
 }
 
-namespace {
-
-[[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState& state) {
+void ThrowDivisionByZero(std::string_view expression) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-    ERR_MSG("Division by zero in expression ", state.expr.ToString(),
+    ERR_MSG("Division by zero in expression ", expression,
             ". Use TRY(...) to return NULL for this expression."));
+}
+
+namespace {
+
+[[noreturn, gnu::noinline]] void ThrowZeroDivisor(ExpressionState& state) {
+  ThrowDivisionByZero(state.expr.ToString());
 }
 
 [[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left,
@@ -1094,7 +1060,7 @@ struct DivisionWrapper {
             left, right);
         }
       }
-      ThrowDivisionByZero(fun.get());
+      ThrowZeroDivisor(fun.get());
     }
     return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left,
                                                                       right);
@@ -1333,6 +1299,7 @@ ScalarFunctionSet OperatorIntegerDivideFun::GetFunctions() {
         {type, type}, type, nullptr, BindDivisionByZero<DivideOperator>));
     }
   }
+  full_divide.AddFunction(BignumArithmetic(BignumOperator::Divide));
   // integer_division rewrites every `/` to `//`, including the ones whose
   // operands are not numeric at all, so `//` has to resolve everything `/`
   // resolves.
@@ -1405,6 +1372,7 @@ ScalarFunctionSet OperatorModuloFun::GetFunctions() {
                                         PropagateIntegerModuloStats));
     }
   }
+  modulo.AddFunction(BignumArithmetic(BignumOperator::Modulo));
   modulo.SetFallible();
 
   modulo.ApplyToFunctions(NameOperatorParameters);

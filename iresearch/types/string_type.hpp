@@ -96,6 +96,14 @@ struct string_t {
   }
   const char* GetDataUnsafe() const { return GetData(); }
 
+  const char* GetDataBranchless() const {
+    const auto inlined = reinterpret_cast<uintptr_t>(GetPrefix());
+    const auto stored = value.words[1];
+    const bool is_inlined = IsInlined();
+    return reinterpret_cast<const char*>(
+      __builtin_unpredictable(is_inlined) ? inlined : stored);
+  }
+
   char* GetDataWriteable() const {
     return IsInlined() ? (char*)value.inlined.inlined
                        : value.pointer.ptr;  // NOLINT

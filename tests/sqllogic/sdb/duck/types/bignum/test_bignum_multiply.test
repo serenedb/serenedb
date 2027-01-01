@@ -1,0 +1,286 @@
+control substitution on
+
+# description: Test bignum multiplication
+
+query
+SELECT 6::BIGNUM * 7::BIGNUM;
+----
+?column?
+42
+
+query
+SELECT (-6)::BIGNUM * 7::BIGNUM;
+----
+?column?
+-42
+
+query
+SELECT 6::BIGNUM * (-7)::BIGNUM;
+----
+?column?
+-42
+
+query
+SELECT (-6)::BIGNUM * (-7)::BIGNUM;
+----
+?column?
+42
+
+# zero never carries a sign
+query
+SELECT 0::BIGNUM * (-7)::BIGNUM, (-7)::BIGNUM * 0::BIGNUM;
+----
+?column?	?column?
+0	0
+
+query
+SELECT NULL::BIGNUM * 7::BIGNUM;
+----
+?column?
+NULL
+
+query
+SELECT 7::BIGNUM * NULL::BIGNUM;
+----
+?column?
+NULL
+
+# integers are implicitly cast to BIGNUM, the result stays a BIGNUM
+query
+SELECT 5::BIGNUM * 3, typeof(5::BIGNUM * 3);
+----
+?column?	typeof
+15	BIGNUM
+
+query
+SELECT 3 * 5::BIGNUM, typeof(3 * 5::BIGNUM);
+----
+?column?	typeof
+15	BIGNUM
+
+# floating point operands are not rounded to a BIGNUM, both sides are cast to DOUBLE instead
+query
+SELECT 10::BIGNUM * 1.5::FLOAT, typeof(10::BIGNUM * 1.5::FLOAT);
+----
+?column?	typeof
+15	DOUBLE
+
+query
+SELECT 1.5::FLOAT * 10::BIGNUM, typeof(1.5::FLOAT * 10::BIGNUM);
+----
+?column?	typeof
+15	DOUBLE
+
+query
+SELECT 10::BIGNUM * 1.5::DOUBLE, typeof(10::BIGNUM * 1.5::DOUBLE);
+----
+?column?	typeof
+15	DOUBLE
+
+# results beyond the HUGEINT range
+query
+SELECT '123456789012345678901234567890'::BIGNUM * '987654321098765432109876543210'::BIGNUM;
+----
+?column?
+121932631137021795226185032733622923332237463801111263526900
+
+query
+SELECT '-123456789012345678901234567890'::BIGNUM * '987654321098765432109876543210'::BIGNUM;
+----
+?column?
+-121932631137021795226185032733622923332237463801111263526900
+
+query
+SELECT ('1' || repeat('0', 50))::BIGNUM * ('1' || repeat('0', 50))::BIGNUM;
+----
+?column?
+10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+
+query
+SELECT '340282366920938463463374607431768211456'::BIGNUM * '340282366920938463463374607431768211456'::BIGNUM;
+----
+?column?
+115792089237316195423570985008687907853269984665640564039457584007913129639936
+
+query
+SELECT repeat('9', 40)::BIGNUM * repeat('9', 40)::BIGNUM;
+----
+?column?
+99999999999999999999999999999999999999980000000000000000000000000000000000000001
+
+# 50! through repeated multiplication
+query
+WITH RECURSIVE fact(i, f) AS (
+	SELECT 1, 1::BIGNUM
+	UNION ALL
+	SELECT i + 1, f * (i + 1)::BIGNUM FROM fact WHERE i < 50
+)
+SELECT f FROM fact WHERE i = 50;
+----
+f
+30414093201713378043612608166064768844377641568960512000000000000
+
+# compare against HUGEINT arithmetic on a range of values that fit in a HUGEINT
+query
+SELECT count(*)
+FROM (
+	SELECT (hash(i) % 2000000000000000000)::HUGEINT - 1000000000000000000 AS x,
+	       (hash(i + 7) % 2000000000000000000)::HUGEINT - 1000000000000000000 AS y
+	FROM range(2000) t(i)
+)
+WHERE x::BIGNUM * y::BIGNUM <> (x * y)::BIGNUM;
+----
+count
+0
+
+query
+SELECT count(*)
+FROM range(-50, 50) t(x), range(-50, 50) t2(y)
+WHERE x::BIGNUM * y::BIGNUM <> (x * y)::BIGNUM;
+----
+count
+0
+
+# table-based multiplication with NULLs and mixed signs
+statement ok
+CREATE TABLE T (a BIGNUM, b BIGNUM);
+
+statement ok
+INSERT INTO T VALUES (0, 0), (NULL, 10), (10, NULL), (100, -10), (-10, 100), (888, 271), ('99999999999999999999', '99999999999999999999');
+
+query
+SELECT a * b, a, b FROM T ORDER BY a;
+----
+?column?	a	b
+-1000	-10	100
+0	0	0
+NULL	10	NULL
+-1000	100	-10
+240648	888	271
+9999999999999999999800000000000000000001	99999999999999999999	99999999999999999999
+NULL	NULL	10
+
+# multiplication is commutative and distributes over addition
+query
+SELECT count(*) FROM T t1, T t2 WHERE t1.a * t2.b <> t2.b * t1.a;
+----
+count
+0
+
+query
+SELECT count(*) FROM T t1, T t2 WHERE t1.a * (t1.b + t2.b) <> t1.a * t1.b + t1.a * t2.b;
+----
+count
+0
+
+# products of 64-bit numbers cover the full unsigned 128-bit range
+statement ok
+CREATE TABLE limb_values AS
+SELECT v::UHUGEINT v FROM (VALUES (0), (1), (255), (256), (65535), (65536),
+    (4294967295), (4294967296), (9223372036854775808), (18446744073709551615), (NULL)) t(v);
+
+foreach lhs_sign 1 -1
+
+foreach rhs_sign 1 -1
+
+query
+SELECT count(*) FROM (
+    SELECT (CASE WHEN ${lhs_sign} < 0 THEN '-' ELSE '' END || a.v::VARCHAR)::BIGNUM *
+           (CASE WHEN ${rhs_sign} < 0 THEN '-' ELSE '' END || b.v::VARCHAR)::BIGNUM AS actual,
+           (CASE WHEN ${lhs_sign} <> ${rhs_sign} AND a.v <> 0 AND b.v <> 0 THEN '-' ELSE '' END ||
+            (a.v * b.v)::VARCHAR)::BIGNUM AS expected
+    FROM limb_values a, limb_values b
+) t WHERE actual IS DISTINCT FROM expected OR hash(actual) IS DISTINCT FROM hash(expected);
+----
+count
+0
+
+endloop
+
+endloop
+
+# operands on both sides of 2^64
+query
+SELECT '18446744073709551615'::BIGNUM * '18446744073709551615'::BIGNUM,
+       '18446744073709551616'::BIGNUM * '18446744073709551616'::BIGNUM,
+       '-18446744073709551615'::BIGNUM * '18446744073709551616'::BIGNUM;
+----
+?column?	?column?	?column?
+340282366920938463426481119284349108225	340282366920938463463374607431768211456	-340282366920938463444927863358058659840
+
+statement ok
+DROP TABLE limb_values;
+
+# products of 128-bit numbers, up to the full 256 bits, are the same values as the products read from text
+
+foreach lhs_sign 1 -1
+
+foreach rhs_sign 1 -1
+
+query
+SELECT count(*) FROM (
+    SELECT (CASE WHEN ${lhs_sign} < 0 THEN '-' ELSE '' END || a)::BIGNUM *
+           (CASE WHEN ${rhs_sign} < 0 THEN '-' ELSE '' END || b)::BIGNUM AS actual,
+           (CASE WHEN ${lhs_sign} <> ${rhs_sign} THEN '-' ELSE '' END || product)::BIGNUM AS expected
+    FROM (VALUES
+    ('0', '340282366920938463463374607431768211455', '0'),
+    ('1', '340282366920938463463374607431768211455', '340282366920938463463374607431768211455'),
+    ('18446744073709551615', '340282366920938463463374607431768211455', '6277101735386680763495507056286727952620534092958556749825'),
+    ('18446744073709551616', '18446744073709551616', '340282366920938463463374607431768211456'),
+    ('18446744073709551617', '18446744073709551617', '340282366920938463500268095579187314689'),
+    ('170141183460469231731687303715884105728', '170141183460469231731687303715884105728', '28948022309329048855892746252171976963317496166410141009864396001978282409984'),
+    ('340282366920938463463374607431768211455', '340282366920938463463374607431768211455', '115792089237316195423570985008687907852589419931798687112530834793049593217025'),
+    ('340282366920938463463374607431768211455', '340282366920938463463374607431768211456', '115792089237316195423570985008687907852929702298719625575994209400481361428480'),
+    ('340282366920938463463374607431768211456', '340282366920938463463374607431768211456', '115792089237316195423570985008687907853269984665640564039457584007913129639936'),
+    ('340282366920938463463374607431768211455', '18446744073709551617', '6277101735386680764176071790128604879547283307822093172735')
+    ) v(a, b, product)
+) t WHERE actual IS DISTINCT FROM expected OR hash(actual) IS DISTINCT FROM hash(expected);
+----
+count
+0
+
+endloop
+
+endloop
+
+# overflow: the largest BIGNUM times two, and times a number of two bytes
+statement ok
+CREATE TEMPORARY TABLE big AS SELECT bignum AS m FROM test_all_types(use_large_bignum = true) LIMIT 2;
+
+statement error
+SELECT m * 2::BIGNUM FROM big WHERE m > 0;
+----
+db error: ERROR: Overflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.
+
+
+statement error
+SELECT m * 2::BIGNUM FROM big WHERE m < 0;
+----
+db error: ERROR: Underflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.
+
+
+statement error
+SELECT m * 256::BIGNUM FROM big WHERE m > 0;
+----
+db error: ERROR: Overflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.
+
+
+statement error
+SELECT m * 256::BIGNUM FROM big WHERE m < 0;
+----
+db error: ERROR: Underflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.
+
+
+# a product that lands one bit above the limit passes the bound and overflows when it is written
+statement error
+SELECT (m // 2::BIGNUM) * 3::BIGNUM FROM big WHERE m > 0;
+----
+db error: ERROR: Overflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.
+
+
+# a product that exactly fills the limit still works
+query
+SELECT (m // 2::BIGNUM) * 2::BIGNUM + 1 = m FROM big WHERE m > 0;
+----
+?column?
+t

@@ -422,7 +422,11 @@ struct ValidityMask : public TemplatedValidityMask<validity_t> {
   void CopySel(const ValidityMask& other, const SelectionVector& sel,
                idx_t source_offset, idx_t target_offset, idx_t count);
   void Combine(const ValidityMask& other, idx_t count);
+  void Combine(const ValidityMask& other, const SelectionVector& sel,
+               idx_t count);
   void Combine(const Vector& other, idx_t count);
+  idx_t SelectValid(const sel_t* rows, const SelectionVector& sel, idx_t begin,
+                    idx_t count, sel_t* out) const;
 
   static bool IsAligned(idx_t count) { return count % BITS_PER_VALUE == 0; }
 };

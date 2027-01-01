@@ -1,0 +1,14 @@
+SELECT count(*), max(length(lower(URL))) FROM (SELECT URL, count(*) AS c FROM hits GROUP BY URL) x;
+SELECT count(*), max(length(lower(URL))) FROM (SELECT URL, count(*) AS c FROM hits GROUP BY URL HAVING count(*) > 0) x;
+SELECT count(*), max(length(lower(URL))) FROM (SELECT UserID, URL, count(*) AS c FROM hits GROUP BY UserID, URL) x;
+SELECT count(*), bit_xor(hash(URL)) FROM (SELECT URL, count(*) AS c FROM hits GROUP BY URL) x;
+SELECT max(URL), min(URL) FROM (SELECT URL, count(*) AS c FROM hits GROUP BY URL HAVING count(*) < 100) x;
+SELECT count(*), count(*) FILTER (WHERE URL LIKE '%google%') FROM (SELECT URL, count(*) AS c FROM hits GROUP BY URL) x;
+SELECT count(*), max(length(lower(URL))) FROM (SELECT URL, count(*) AS c FROM hits GROUP BY URL ORDER BY c DESC LIMIT 2100) x;
+SELECT count(*), max(length(lower(URL))) FROM (SELECT URL, count(*) AS c FROM hits GROUP BY URL ORDER BY c DESC LIMIT 50000) x;
+SELECT count(*), max(length(lower(URL))) FROM (SELECT URL, max(EventDate) AS d FROM hits GROUP BY URL HAVING max(EventDate) >= DATE '2000-01-01') x;
+SELECT count(*), max(u) FROM (SELECT URL, count(DISTINCT UserID) AS u FROM hits GROUP BY URL) x;
+SELECT max(r), max(length(lower(URL))) FROM (SELECT URL, row_number() OVER (ORDER BY URL) AS r FROM (SELECT URL, count(*) AS c FROM hits WHERE UserID % 8 = 0 GROUP BY URL) x) y;
+DROP TABLE IF EXISTS probe_urls; CREATE TABLE probe_urls (url TEXT, c BIGINT); INSERT INTO probe_urls SELECT URL, count(*) FROM hits WHERE UserID % 8 = 0 GROUP BY URL;
+SELECT count(*), max(length(lower(URL))) FROM (SELECT URL, count(*) AS c FROM hits WHERE UserID % 8 = 0 GROUP BY URL) x;
+SELECT count(*), max(length(lower(URL))) FROM (SELECT URL, count(*) AS c FROM hits WHERE UserID % 8 = 0 GROUP BY URL ORDER BY c DESC LIMIT 50000) x;

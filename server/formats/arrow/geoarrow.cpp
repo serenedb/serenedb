@@ -73,10 +73,9 @@ LogicalType TypeOf(std::string_view text) {
                          ? Geometry::ModelOfEdges(edges->GetString())
                          : std::nullopt;
     if (!known) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("Invalid GeoArrow metadata: unknown edges ",
-                edges->ToString()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid GeoArrow metadata: unknown edges ",
+                              edges->ToString()));
     }
     return *known;
   }();

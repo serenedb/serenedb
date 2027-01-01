@@ -24,6 +24,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -601,7 +602,8 @@ void IcebergMultiFileReader::FinalizeChunk(
 
   auto file_id = reader.file_list_idx.GetIndex();
   const auto* deletes = iceberg_state.FindEqualityDeleteReadState(file_id);
-  if (deletes && (deletes->expression || deletes->fast_filter)) {
+  if (deletes) {
+    SDB_ASSERT(deletes->expression || deletes->fast_filter);
     ExpressionExecutor equality_delete_executor(context);
     for (auto& column : deletes->columns) {
       D_ASSERT(column.expression_index < reader_data.expressions.size());

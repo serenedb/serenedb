@@ -372,9 +372,6 @@ IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
     InitializeView(guard);
     FinishScanTasks(guard);
     for (const auto& manifest : data_manifests) {
-      if (!manifest.entry.HasManifestEntries()) {
-        continue;
-      }
       for (const auto& entry : manifest.entry.GetManifestEntries()) {
         if (entry.status != IcebergManifestEntryStatusType::DELETED) {
           partitions.try_emplace(entry.data_file.file_path,

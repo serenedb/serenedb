@@ -20,8 +20,10 @@
 
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "iresearch/parallel/shared_steps.hpp"
@@ -57,10 +59,29 @@ class KeySampler {
   KeySample Summarize(size_t rows_of_table, size_t limit) const;
 
  private:
+  struct Key {
+    uint64_t key = 0;
+    uint32_t rows = 0;
+    uint16_t runs = 0;
+    uint16_t looks = 0;
+  };
+
+  class KeyTable {
+   public:
+    explicit KeyTable(size_t keys) : _slots(std::bit_ceil(2 * keys)) {}
+
+    Key& Of(uint64_t key);
+    std::span<const Key> Slots() const { return _slots; }
+
+   private:
+    std::vector<Key> _slots;
+  };
+
   struct LookedAt {
-    std::vector<uint64_t> runs;
+    std::vector<Key> keys;
     size_t rows = 0;
-    double passed_share = 0;
+    size_t passed_rows = 0;
+    size_t read_rows = 0;
   };
 
   duckdb::ClientContext& _context;

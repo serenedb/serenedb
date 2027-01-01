@@ -781,7 +781,7 @@ SinkFinalizeType PhysicalHashAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   if (top_groups &&
-      top_groups->ReadsAgain(
+      top_groups->StartNextRead(
         pipeline, event, context, [&](const idx_t threads) {
           downCast<HashAggregateGlobalSinkState>(input.global_state)
             .ResetForThreads(context, threads);

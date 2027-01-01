@@ -226,21 +226,28 @@ void StartUnit(const ScanGlobalState& g, ColScanLocalState& l) {
 
 void LookAt(ScanGlobalState& g, ColScanLocalState& l, size_t look,
             duckdb::DataChunk& output) {
-  const auto unit = g.look_units[look];
-  l.unit = g.units.At(g.units.RunOf(unit), unit);
-  l.Classify(g, l.unit.seg);
-  if (l.seg_cls.segment_dead) {
-    return;
+  static constexpr size_t kMostPlaces = 4;
+  std::unique_ptr<FullScanner> scanner;
+  size_t read_rows = 0;
+  size_t passed = 0;
+  for (size_t i = 0; i < kMostPlaces && passed == 0; ++i) {
+    const auto unit = UnitToLookAt(g, look + i * g.looks);
+    l.unit = g.units.At(g.units.RunOf(unit), unit);
+    const auto rows = std::min<size_t>(l.unit.rows.end - l.unit.rows.begin,
+                                       STANDARD_VECTOR_SIZE);
+    read_rows += rows;
+    if (!UnitLives(g, l)) {
+      continue;
+    }
+    StartReadAhead(g, l);
+    StartUnit(g, l);
+    l.doc_end = l.doc_cursor + rows;
+    scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);
+    l.scanner = scanner.get();
+    passed = EmitFromUnit(g, l, output);
   }
-  StartReadAhead(g, l);
-  StartUnit(g, l);
-  l.doc_end = std::min(l.doc_end, l.doc_cursor + STANDARD_VECTOR_SIZE);
-  const auto scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);
-  l.scanner = scanner.get();
-  if (const auto passed = EmitFromUnit(g, l, output)) {
-    output.SetChildCardinality(passed);
-    g.top_groups->Look(look, output, l.doc_end - l.unit.rows.begin);
-  }
+  output.SetChildCardinality(passed);
+  g.top_groups->Look(look, output, read_rows);
   output.Reset();
   l.scanner = nullptr;
 }

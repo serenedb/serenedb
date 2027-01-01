@@ -296,7 +296,7 @@ VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
 
 namespace {
 
-void CountGroups(ScanGlobalState& g, irs::TopGroups& top) {
+void ConnectTopGroups(ScanGlobalState& g, irs::TopGroups& top) {
   const auto is_key = [&](const irs::ColumnstoreProjection& projection) {
     return absl::c_linear_search(top.Keys().columns, projection.output_slot);
   };
@@ -514,7 +514,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     if (const auto& top =
           irs::utils::downCast<duckdb::PhysicalTableScan>(*input.op)
             .top_groups) {
-      CountGroups(*state, *top);
+      ConnectTopGroups(*state, *top);
     }
   }
   BuildClaimPlan(*state, context);

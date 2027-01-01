@@ -30,18 +30,8 @@
 
 namespace irs {
 
-inline void StreamLine(void* target, const void* source) {
-  using Block = uint8_t __attribute__((vector_size(32)));
-  auto* to = static_cast<uint8_t*>(target);
-  const auto* from = static_cast<const uint8_t*>(source);
-  for (size_t at = 0; at < ABSL_CACHELINE_SIZE; at += sizeof(Block)) {
-    Block block;
-    std::memcpy(&block, from + at, sizeof(block));
-    __builtin_nontemporal_store(block, reinterpret_cast<Block*>(to + at));
-  }
-}
-
 inline void StreamCopy(void* target, const void* source, size_t bytes) {
+  using Block = uint8_t __attribute__((vector_size(32)));
   auto* to = static_cast<uint8_t*>(target);
   const auto* from = static_cast<const uint8_t*>(source);
   const size_t before =
@@ -51,8 +41,10 @@ inline void StreamCopy(void* target, const void* source, size_t bytes) {
   from += before;
   bytes -= before;
   const size_t whole = bytes - bytes % ABSL_CACHELINE_SIZE;
-  for (size_t at = 0; at < whole; at += ABSL_CACHELINE_SIZE) {
-    StreamLine(to + at, from + at);
+  for (size_t at = 0; at < whole; at += sizeof(Block)) {
+    Block block;
+    std::memcpy(&block, from + at, sizeof(block));
+    __builtin_nontemporal_store(block, reinterpret_cast<Block*>(to + at));
   }
   std::memcpy(to + whole, from + whole, bytes - whole);
   std::atomic_thread_fence(std::memory_order_seq_cst);

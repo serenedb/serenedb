@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/base/optimization.h>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -29,7 +27,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <memory>
 #include <span>
 #include <vector>
 
@@ -127,12 +124,12 @@ class HashRunDivider {
   };
 
   HashRunDivider(duckdb::Allocator& allocator, size_t parts, size_t pass,
-                 size_t passes, size_t joined_bins, bool leaves_cache);
+                 size_t passes, size_t joined_bins);
 
   static size_t BytesFor(size_t runs, size_t parts, size_t joined_bins,
                          size_t threads) {
     return (runs + threads * JoinSlotsFor(joined_bins)) * sizeof(uint64_t) +
-           threads * parts * (kChunkBytes + sizeof(Line));
+           threads * parts * kChunkBytes;
   }
 
   void Divide(HashRuns runs);
@@ -144,17 +141,6 @@ class HashRunDivider {
   static constexpr size_t kChunk = 128;
   static constexpr size_t kChunkBytes = kChunk * sizeof(uint64_t);
   static constexpr size_t kArena = size_t{1} << 15;
-  static constexpr size_t kLine = ABSL_CACHELINE_SIZE / sizeof(uint64_t);
-
-  struct alignas(ABSL_CACHELINE_SIZE) Line {
-    std::array<uint64_t, kLine> runs;
-  };
-
-  struct Places {
-    Line* lines;
-    uint8_t* filled;
-    size_t mask;
-  };
 
   static size_t JoinSlotsFor(size_t joined_bins) {
     static constexpr size_t kSlotsPerBin = 32;
@@ -165,21 +151,14 @@ class HashRunDivider {
   }
 
   HashRuns OfPass(HashRuns runs);
-  Places AllPlaces() {
-    return {_lines.get(), _filled.data(), _chunks.size() - 1};
-  }
-  void Put(uint64_t run, const Places& places);
-  void PutLine(size_t part);
+  void Put(uint64_t run, uint64_t** open, size_t mask);
   uint64_t* NewChunk(size_t part);
 
   duckdb::Allocator& _allocator;
   const size_t _pass;
   const size_t _passes;
   const size_t _pass_shift;
-  const bool _leaves_cache;
   ScratchVector<uint64_t> _own;
-  std::unique_ptr<Line[]> _lines;
-  std::vector<uint8_t> _filled;
   std::vector<uint64_t*> _open;
   std::vector<uint64_t> _join_slots;
   std::vector<std::vector<uint64_t*>> _chunks;

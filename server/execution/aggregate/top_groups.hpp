@@ -80,9 +80,9 @@ class TopGroups {
 
   bool KeepsGroups() const { return _read != Read::Keys; }
   bool ReadsWinners() const { return _read == Read::Winners; }
-  bool ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
-                  duckdb::ClientContext& context,
-                  absl::FunctionRef<void(size_t threads)> restart);
+  bool StartNextRead(duckdb::Pipeline& pipeline, duckdb::Event& event,
+                     duckdb::ClientContext& context,
+                     absl::FunctionRef<void(size_t threads)> restart);
 
   const GroupKeys& Keys() const { return _keys; }
   GroupCounts* Counts() const { return _counts.get(); }

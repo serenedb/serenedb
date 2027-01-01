@@ -172,13 +172,15 @@ std::string_view TopGroups::Way() const {
 
 void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
                            size_t rows, size_t threads) {
-  static constexpr size_t kRowsPerLookedAt = 1000;
+  static constexpr size_t kRowsPerLookedAt = 200;
+  static constexpr size_t kMostRowsPerLookedAt = 1000;
   _rows = rows;
   _threads = threads;
+  const size_t share =
+    std::min(kRowsPerLookedAt * threads, kMostRowsPerLookedAt);
   _sampler = std::make_unique<KeySampler>(
     context, _keys, looks,
-    std::clamp<size_t>(rows / (kRowsPerLookedAt * looks), 1,
-                       STANDARD_VECTOR_SIZE));
+    std::clamp<size_t>(rows / (share * looks), 1, STANDARD_VECTOR_SIZE));
 }
 
 bool TopGroups::CountsFirst(duckdb::ClientContext& context) {
@@ -203,9 +205,10 @@ bool TopGroups::PaysToCount(const KeySample& sample) const {
          kRowsPerThread * static_cast<double>(_threads) * sample.rows;
 }
 
-bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
-                           duckdb::ClientContext& context,
-                           absl::FunctionRef<void(size_t threads)> restart) {
+bool TopGroups::StartNextRead(
+  duckdb::Pipeline& pipeline, duckdb::Event& event,
+  duckdb::ClientContext& context,
+  absl::FunctionRef<void(size_t threads)> restart) {
   _sampler.reset();
   switch (_read) {
     case Read::Keys:

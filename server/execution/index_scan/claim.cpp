@@ -722,14 +722,15 @@ static void PlanLooks(ScanGlobalState& g, duckdb::ClientContext& context) {
     g.top_groups = nullptr;
     return;
   }
-  const size_t looks = std::clamp<size_t>(
+  g.looks = std::clamp<size_t>(
     g.workers, kFewest,
     std::clamp(units / kUnitsPerLook, kFewest, irs::KeySampler::kMostLooks));
-  for (size_t look = 0; look < looks; ++look) {
-    g.look_units.push_back(irs::ScatteredPlace(look + 1, units));
-  }
-  g.top_groups->StartLooks(context, looks, g.view.version->LiveDocs(),
+  g.top_groups->StartLooks(context, g.looks, g.view.version->LiveDocs(),
                            g.workers);
+}
+
+uint32_t UnitToLookAt(const ScanGlobalState& g, size_t place) {
+  return irs::ScatteredPlace(place + 1, g.units.Size());
 }
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
@@ -1035,7 +1036,7 @@ bool RowGroupDead(RowGroupCheck& check, uint64_t begin, uint64_t end) {
   return true;
 }
 
-bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
+bool ZonesLive(ScanGlobalState& g, ScanLocalState& l) {
   const auto& unit = l.unit;
   if (unit.whole) {
     return true;
@@ -1050,12 +1051,8 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
     return true;
   }
   SDB_ASSERT(unit.rg_end == unit.rg_begin + 1);
-  if (RowGroupLive(*g.client_context, l.rg_checks, unit.rows.begin,
-                   unit.rows.end)) {
-    return true;
-  }
-  l.rg_units -= unit.live;
-  return false;
+  return RowGroupLive(*g.client_context, l.rg_checks, unit.rows.begin,
+                      unit.rows.end);
 }
 
 }  // namespace
@@ -1144,12 +1141,19 @@ bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
          !MultiColumnDead(context, checks, begin, end);
 }
 
+bool UnitLives(ScanGlobalState& g, ScanLocalState& l) {
+  l.Classify(g, l.unit.seg);
+  return !l.seg_cls.segment_dead && ZonesLive(g, l);
+}
+
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
   while (ClaimUnit(g, l)) {
-    l.Classify(g, l.unit.seg);
-    if (!l.seg_cls.segment_dead && UnitLive(g, l)) {
+    if (UnitLives(g, l)) {
       StartReadAhead(g, l);
       return true;
+    }
+    if (!l.seg_cls.segment_dead) {
+      l.rg_units -= l.unit.live;
     }
     FinishUnit(g, l);
   }

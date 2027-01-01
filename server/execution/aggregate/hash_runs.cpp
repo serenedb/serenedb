@@ -22,13 +22,11 @@
 
 #include <absl/algorithm/container.h>
 
-#include <atomic>
 #include <bit>
 #include <utility>
 
 #include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/memory/stream_copy.hpp"
 #include "iresearch/utils/sort/select.hpp"
 
 namespace irs {
@@ -61,15 +59,11 @@ IRS_NO_INLINE size_t BinSet::NextBlock(const uint64_t* runs, size_t block,
 }
 
 HashRunDivider::HashRunDivider(duckdb::Allocator& allocator, size_t parts,
-                               size_t pass, size_t passes, size_t joined_bins,
-                               bool leaves_cache)
+                               size_t pass, size_t passes, size_t joined_bins)
   : _allocator{allocator},
     _pass{pass},
     _passes{passes},
     _pass_shift{static_cast<size_t>(std::countr_zero(parts))},
-    _leaves_cache{leaves_cache},
-    _lines{std::make_unique_for_overwrite<Line[]>(parts)},
-    _filled(parts),
     _open(parts),
     _join_slots(JoinSlotsFor(joined_bins)),
     _chunks(parts) {}
@@ -90,46 +84,36 @@ HashRuns HashRunDivider::OfPass(HashRuns runs) {
   return {own, count};
 }
 
-IRS_FORCE_INLINE void HashRunDivider::Put(uint64_t run, const Places& places) {
-  const size_t part = HashRun::PartOf(run) & places.mask;
-  const size_t at = places.filled[part];
-  places.lines[part].runs[at] = run;
-  places.filled[part] = static_cast<uint8_t>((at + 1) % kLine);
-  if (at + 1 == kLine) {
-    PutLine(part);
+IRS_FORCE_INLINE void HashRunDivider::Put(uint64_t run, uint64_t** open,
+                                          size_t mask) {
+  const size_t part = HashRun::PartOf(run) & mask;
+  uint64_t* at = open[part];
+  if (reinterpret_cast<uintptr_t>(at) % kChunkBytes == 0) [[unlikely]] {
+    at = NewChunk(part);
   }
-}
-
-IRS_FORCE_INLINE void HashRunDivider::PutLine(size_t part) {
-  uint64_t* to = _open[part];
-  if (reinterpret_cast<uintptr_t>(to) % kChunkBytes == 0) [[unlikely]] {
-    to = NewChunk(part);
-  }
-  const auto& runs = _lines[part].runs;
-  if (_leaves_cache) {
-    StreamLine(to, runs.data());
-  } else {
-    absl::c_copy(runs, to);
-  }
-  _open[part] = to + kLine;
+  *at = run;
+  open[part] = at + 1;
 }
 
 void HashRunDivider::Divide(HashRuns runs) {
-  const auto places = AllPlaces();
-  for (const uint64_t run : OfPass(runs)) {
-    Put(run, places);
+  runs = OfPass(runs);
+  uint64_t** const open = _open.data();
+  const size_t mask = _chunks.size() - 1;
+  for (const uint64_t run : runs) {
+    Put(run, open, mask);
   }
 }
 
 void HashRunDivider::Divide(HashRuns runs, const BinSet& bins,
                             bool takes_all) {
   runs = OfPass(runs);
-  const auto places = AllPlaces();
+  uint64_t** const open = _open.data();
+  const size_t mask = _chunks.size() - 1;
   uint64_t* const slots = _join_slots.data();
   const size_t slot_mask = _join_slots.size() - 1;
   const auto take = [&](uint64_t run) IRS_FORCE_INLINE {
     if (bins.KindOf(run) != kJoined) {
-      Put(run, places);
+      Put(run, open, mask);
       return;
     }
     uint64_t& joined = slots[HashRun::BinOf(run) & slot_mask];
@@ -137,7 +121,7 @@ void HashRunDivider::Divide(HashRuns runs, const BinSet& bins,
       return;
     }
     if (joined != 0) {
-      Put(joined, places);
+      Put(joined, open, mask);
     }
     joined = run;
   };
@@ -151,26 +135,22 @@ void HashRunDivider::Divide(HashRuns runs, const BinSet& bins,
 }
 
 void HashRunDivider::Finish() {
-  const auto places = AllPlaces();
   for (const uint64_t run : _join_slots) {
     if (run != 0) {
-      Put(run, places);
+      Put(run, _open.data(), _chunks.size() - 1);
     }
   }
-  std::atomic_thread_fence(std::memory_order_seq_cst);
 }
 
 void HashRunDivider::AddChunksOf(size_t part,
                                  std::vector<HashRuns>& chunks) const {
+  if (_chunks[part].empty()) {
+    return;
+  }
   for (const uint64_t* const chunk : _chunks[part]) {
     chunks.emplace_back(chunk, kChunk);
   }
-  if (!_chunks[part].empty()) {
-    chunks.back() = {_chunks[part].back(), _open[part]};
-  }
-  if (_filled[part] != 0) {
-    chunks.emplace_back(_lines[part].runs.data(), _filled[part]);
-  }
+  chunks.back() = {_chunks[part].back(), _open[part]};
 }
 
 IRS_NO_INLINE uint64_t* HashRunDivider::NewChunk(size_t part) {

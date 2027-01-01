@@ -53,12 +53,12 @@ struct SplitAtDelimiter {
     if (delim_size == 1) {
       split([byte = *delim_data](const unsigned char* text, idx_t size)
               IRS_FORCE_INLINE { return FindByte(text, size, byte); });
-      return;
+    } else {
+      const auto& finder = finders.Get(delim, input_size);
+      split([&](const unsigned char* text, idx_t size) IRS_FORCE_INLINE {
+        return FindSeveralBytes(text, size, delim_data, delim_size, finder);
+      });
     }
-    const auto& finder = finders.Get(delim, input_size);
-    split([&](const unsigned char* text, idx_t size) IRS_FORCE_INLINE {
-      return FindSeveralBytes(text, size, delim_data, delim_size, finder);
-    });
   }
 
   NeedleFinder finders;

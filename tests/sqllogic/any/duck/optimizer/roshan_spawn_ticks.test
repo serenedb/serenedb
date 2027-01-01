@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE pit(hero VARCHAR, ticks DOUBLE, alive BOOLEAN);
+
+statement ok
+INSERT INTO pit VALUES
+    ('Pudge', 2.2, true),
+    ('Roshan', 2.8, false),
+    ('Chinchopa', 4.1, true),
+    ('Rubick', 6.7, false),
+    ('Riki', NULL, NULL);
+
+query
+SELECT epoch_us(spawn) AS tick, team
+FROM (
+    SELECT to_timestamp(floor(ticks) * 1.5e-6) + INTERVAL '1 second' AS spawn,
+           string_agg(hero, ', ' ORDER BY hero) AS team
+    FROM pit GROUP BY spawn
+) rounds ORDER BY tick NULLS LAST;
+----
+tick	team
+1000003	Pudge, Roshan
+1000006	Chinchopa
+1000009	Rubick
+NULL	Riki
+
+query
+SELECT epoch_ms(next_check) AS tick, players
+FROM (
+    SELECT to_timestamp(CASE WHEN alive THEN 0 WHEN NOT alive THEN 300 END) AS next_check,
+           count(*) AS players
+    FROM pit GROUP BY next_check
+) timers ORDER BY tick NULLS LAST;
+----
+tick	players
+0	2
+300000	2
+NULL	1
+
+query
+SELECT floor(ticks) * 'Infinity'::DOUBLE AS timeout, count(*) AS players
+FROM pit GROUP BY timeout ORDER BY timeout NULLS LAST;
+----
+timeout	players
+Infinity	4
+NULL	1

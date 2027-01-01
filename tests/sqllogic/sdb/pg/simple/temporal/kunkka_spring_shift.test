@@ -1,0 +1,55 @@
+statement ok
+SET SESSION TimeZone = 'America/New_York';
+
+statement ok
+SET SESSION Calendar = 'buddhist';
+
+statement ok
+CREATE TABLE voyages(hero TEXT, sailed TIMESTAMPTZ_NS, planned TIMESTAMP, mask TEXT);
+
+statement count 3
+INSERT INTO voyages VALUES
+    ('Kunkka', '1969-04-27 06:59:59.999999999+00', '1969-04-27 01:59:59.999999', '%H %z'),
+    ('Pudge', '1969-04-27 07:00:00.000000001+00', '1969-04-27 02:15:00', '%H %z'),
+    ('Chinchopa', '1969-04-27 07:00:00.000000001+00', '1969-04-27 03:15:00', '%H %z');
+
+query
+SELECT strftime(sailed, '%H:%M:%S.%n %z') AS departure,
+       string_agg(hero, ', ' ORDER BY hero) AS crew
+FROM voyages GROUP BY departure ORDER BY departure;
+----
+departure	crew
+01:59:59.999999999 -05	Kunkka
+03:00:00.000000001 -04	Chinchopa, Pudge
+
+query
+SELECT concat('Watch ', strftime(sailed, mask)) AS label, count(*) AS sailors
+FROM voyages GROUP BY label ORDER BY label;
+----
+label	sailors
+Watch 01 -05	1
+Watch 03 -04	2
+
+query
+SELECT hero, (planned::TEXT || ' America/New_York')::TIMETZ AS ship_clock
+FROM voyages ORDER BY hero;
+----
+hero	ship_clock
+Chinchopa	03:15:00-04
+Kunkka	01:59:59.999999-05
+Pudge	02:15:00-05
+
+query
+SELECT departure AT TIME ZONE 'UTC' AS utc, string_agg(hero, ', ' ORDER BY hero) AS crew
+FROM (SELECT date_trunc('hour', planned)::TIMESTAMPTZ AS departure, hero FROM voyages) v
+GROUP BY departure ORDER BY utc;
+----
+utc	crew
+1969-04-27 06:00:00	Kunkka
+1969-04-27 07:00:00	Chinchopa, Pudge
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

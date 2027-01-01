@@ -15,23 +15,10 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/cast/array_tokenizer.hpp"
-#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
-
-NestedChildText VectorCastHelpers::BindChildText(BindCastInput& input,
-                                                 const LogicalType& type) {
-  if (!type.IsNested()) {
-    return {CalculateEscapedStringLength, WriteEscapedString};
-  }
-  if (type.IsNamed() &&
-      input.function_set.HasExactRegisteredCast(type, LogicalType::VARCHAR)) {
-    return {CalculateOwnTextLength, WriteEscapedString};
-  }
-  return {CalculateStringLength, WriteString};
-}
 
 static bool IsNull(std::string_view text) {
   return absl::EqualsIgnoreCase(text, "null");

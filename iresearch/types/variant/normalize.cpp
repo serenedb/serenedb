@@ -11,10 +11,7 @@
 
 #include "iresearch/types/variant/normalize.hpp"
 
-#include <absl/algorithm/container.h>
-
-#include <algorithm>
-#include <vector>
+#include <span>
 
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
 #include "iresearch/types/variant/utils.hpp"
@@ -30,10 +27,12 @@ namespace duckdb {
 
 VariantNormalizerState::VariantNormalizerState(
   idx_t result_row, VariantVectorData& source,
-  OrderedOwningStringMap<uint32_t>& dictionary, SelectionVector& keys_selvec)
+  OrderedOwningStringMap<uint32_t>& dictionary, SelectionVector& keys_selvec,
+  VariantKeySorter& key_sorter)
   : source(source),
     dictionary(dictionary),
     keys_selvec(keys_selvec),
+    key_sorter(key_sorter),
     keys_index_validity(source.keys_index_validity) {
   auto keys_list_entry = source.keys_data[result_row];
   auto values_list_entry = source.values_data[result_row];
@@ -76,84 +75,64 @@ void VariantNormalizer::VisitArray(PlainVariantNode array, idx_t depth,
   }
 }
 
-template<typename FIELD>
-static std::vector<uint32_t> SortedFields(uint32_t count, FIELD&& field,
-                                          auto&& key_of) {
-  std::vector<uint32_t> fields;
-  fields.reserve(count);
-  for (uint32_t i = 0; i < count; i++) {
-    fields.push_back(field(i));
-  }
-  absl::c_stable_sort(fields, [&](uint32_t lhs, uint32_t rhs) {
-    return key_of(lhs) < key_of(rhs);
-  });
-  const auto same = std::ranges::unique(fields, {}, key_of);
-  fields.erase(same.begin(), same.end());
-  return fields;
-}
+namespace {
 
-template<typename FIELD>
-static void WriteOrderedObject(PlainVariantNode object, uint32_t children_idx,
-                               uint32_t count, FIELD&& field, idx_t depth,
-                               VariantNormalizerState& state) {
+struct ChosenFields {
+  PlainVariantObject object;
+  std::span<const uint32_t> chosen;
+
+  idx_t size() const { return chosen.size(); }
+  static constexpr bool IsMissing(idx_t) { return false; }
+  const string_t& Key(idx_t position) const {
+    return object.Key(chosen[position]);
+  }
+  PlainVariantNode Value(idx_t position) const {
+    return object.Value(chosen[position]);
+  }
+};
+
+template<typename OBJECT>
+void WriteObject(const OBJECT& object, idx_t depth,
+                 VariantNormalizerState& state) {
+  const auto keys = state.key_sorter.Sort(object, depth);
+  auto count = static_cast<uint32_t>(keys.size());
+  for (idx_t i = 1; i < keys.size(); i++) {
+    count -= keys[i].key == keys[i - 1].key;
+  }
   auto child_position = state.children_size;
   auto key_position = state.keys_size;
   VariantNormalizer::Write(state, VariantNestedData{count, child_position});
   state.children_size += count;
   state.keys_size += count;
-  for (uint32_t i = 0; i < count; i++) {
-    const auto source = children_idx + field(i);
+  for (idx_t i = 0; i < keys.size(); i++) {
+    const auto& [key, position] = keys[i];
+    if (i != 0 && keys[i - 1].key == key) {
+      continue;
+    }
     state.keys_selvec.set_index(
       state.keys_offset + key_position,
-      VariantUtils::GetOrCreateIndex(state.dictionary,
-                                     object.GetChildKey(source)));
+      VariantUtils::GetOrCreateIndex(state.dictionary, key));
     state.values_indexes[child_position] = state.values_size;
     state.keys_indexes[child_position] = key_position;
     child_position++;
     key_position++;
-    VariantVisitor<VariantNormalizer>::Visit(object.GetChild(source), depth + 1,
+    VariantVisitor<VariantNormalizer>::Visit(object.Value(position), depth + 1,
                                              state);
   }
 }
 
-template<typename FIELD>
-static void WriteObject(PlainVariantNode object, uint32_t children_idx,
-                        uint32_t count, FIELD&& field, idx_t depth,
-                        VariantNormalizerState& state) {
-  const auto key_of = [&](uint32_t child) {
-    return object.GetChildKey(children_idx + child).AsView();
-  };
-  auto last = count > 1 ? key_of(field(0)) : std::string_view{};
-  for (uint32_t i = 1; i < count; i++) {
-    const auto key = key_of(field(i));
-    if (last >= key) {
-      const auto fields = SortedFields(count, field, key_of);
-      WriteOrderedObject(
-        object, children_idx, static_cast<uint32_t>(fields.size()),
-        [&](uint32_t at) { return fields[at]; }, depth, state);
-      return;
-    }
-    last = key;
-  }
-  WriteOrderedObject(object, children_idx, count, field, depth, state);
-}
+}  // namespace
 
 void VariantNormalizer::VisitObject(PlainVariantNode object, idx_t depth,
                                     VariantNormalizerState& state) {
-  const auto nested_data = object.GetNestedData();
-  WriteObject(
-    object, nested_data.children_idx, nested_data.child_count,
-    [](uint32_t i) { return i; }, depth, state);
+  WriteObject(object.GetObjectChildren(), depth, state);
 }
 
 void VariantNormalizer::WriteFields(PlainVariantNode object,
                                     std::span<const uint32_t> fields,
                                     VariantNormalizerState& state) {
   VisitMetadata(VariantLogicalType::OBJECT, state);
-  WriteObject(
-    object, object.GetNestedData().children_idx,
-    static_cast<uint32_t>(fields.size()), [&](uint32_t i) { return fields[i]; },
-    0, state);
+  WriteObject(ChosenFields{object.GetObjectChildren(), fields}, 0, state);
 }
 
 idx_t VariantNormalizer::MaxBlobSize(const UnifiedVariantVectorData& variant,

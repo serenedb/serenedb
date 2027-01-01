@@ -75,6 +75,11 @@ DuckDB and its extensions are part of `iresearch/` and `server/`, and their code
 - One hash state takes all parts of a value, also when they come one after another (`absl::Hasher`, `absl::StableHasher`); a finished hash goes into another one only when it is kept and used again.
 - A small table of ids, which follow each other or come at random, takes `irs::ScatteredSlot`, one multiplication. Numbers with a step, such as addresses and times, may all fall into a few of its slots: they take `absl::HashOf`. A table that isn't absl's finds its slot with `irs::ProbeSlots`. An absl table uses the low bits and the top seven of a hash: a shard or partition in front of one takes bits between them.
 - A checksum is CRC32C (absl's), a name that stands for content is its SHA-256. Another hash function only where a format, a protocol or the SQL function itself names it.
+- Sorting, choosing and merging is `iresearch/utils/sort/`. libc++'s `sort`, `stable_sort`, `nth_element`, `partial_sort` and heaps, through `absl::c_*` too, are only for code whose speed doesn't matter:
+  - `RadixSortInPlace` where the key is a number or fits into 64-bit words, `SortBuffer` where its memory is used again, `UnstableSort` for items that are compared.
+  - Equal items keep their order when their position is the last part of the key.
+  - `Select` and `SelectEach` for the item at one or several ranks, `TopValues` or `BestValues` for the best k, `VisitBest` for the best ones until it is enough.
+  - `MergeTwo`, `MergeRanges` and `LoserTree` for inputs that are sorted already.
 - Hash containers are absl's, never `std::unordered_*` (`check-banned-calls`) or `std::hash`: `irs::containers::FlatHashMap`/`FlatHashSet`, and `NodeHashMap`/`NodeHashSet` only where a reference to an element must survive an insert (a slot that is filled after a recursive call is one, and so is a `std::string_view` of an element's string) or an element, key and value together, is larger than 128 bytes, which `FlatHashMap` rejects; an element that goes into its own container (`m.emplace(k, it->second)`) is copied first; `absl::btree_*` over `std::map`/`std::set` unless iterators must survive changes.
 
 ## Concurrency

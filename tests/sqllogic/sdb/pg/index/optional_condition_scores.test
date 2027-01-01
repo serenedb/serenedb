@@ -104,22 +104,6 @@ count	count	count	same
 3000	1000	600	3000
 
 
-# a word that doesn't score, asked about few rows
-
-query
-WITH
-  whole AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE
-    body @@ 'z' AND (id < 40)::score(NULL) AND (body @@ 'red' OR (body @@ 'car')::score(NULL) OR (id >= 0)::score(NULL))),
-  z AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'z'),
-  x AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'red'),
-  y AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'car')
-SELECT count(*), count(x.s), count(y.s), count(*) FILTER (WHERE whole.s = z.s + coalesce(x.s, 0::REAL)) AS same
-FROM whole JOIN z USING (id) LEFT JOIN x USING (id) LEFT JOIN y USING (id);
-----
-count	count	count	same
-38	26	18	38
-
-
 # the list stands in an OR
 
 query

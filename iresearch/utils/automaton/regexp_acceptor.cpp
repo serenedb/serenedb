@@ -1378,7 +1378,7 @@ RegexpAcceptor::State RegexpAcceptor::TargetLocked(const Row& from,
 }
 
 void RegexpAcceptor::CollectLocked(const Row& from, uint32_t before) const {
-  _collected = {&from, before};
+  _collected = {};
   for (auto& steps : _steps) {
     steps.clear();
   }
@@ -1400,6 +1400,7 @@ void RegexpAcceptor::CollectLocked(const Row& from, uint32_t before) const {
       }
     }
   }
+  _collected = {&from, before};
 }
 
 RegexpAcceptor::State RegexpAcceptor::InternLocked(std::span<const int> queue,

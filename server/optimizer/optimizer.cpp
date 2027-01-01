@@ -361,7 +361,7 @@ void Optimizer::RunBuiltInOptimizers() {
   bool expands_at_end = OptimizerDisabled(OptimizerType::GROUPING_SETS);
   RunOptimizer(OptimizerType::GROUPING_SETS, [&] {
     GroupingSetsOptimizer grouping_sets_optimizer(
-      *this, GroupingSetsOptimizer::Expands::ALL);
+      *this, GroupingSetsOptimizer::Expanded::MOST);
     grouping_sets_optimizer.VisitOperator(plan);
     expands_at_end = grouping_sets_optimizer.ExpandsLater();
   });
@@ -458,7 +458,8 @@ void Optimizer::RunBuiltInOptimizers() {
     unused.VisitOperator(plan);
   });
   if (has_window_aggregates) {
-    plan = LowerMandatoryAggregateRewrites(std::move(plan), true);
+    MultiStageAggregateRewriter(*this, AggregateRewritePolicy::MANDATORY, true)
+      .VisitOperator(plan);
   }
 
   // Remove duplicate groups from aggregates
@@ -653,8 +654,8 @@ std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(
   std::unique_ptr<LogicalOperator> plan_p, bool lower_distinct) {
   Verify(*plan_p);
   GroupingSetsOptimizer grouping_sets_optimizer(
-    *this, lower_distinct ? GroupingSetsOptimizer::Expands::DISTINCT
-                          : GroupingSetsOptimizer::Expands::MANDATORY);
+    *this, lower_distinct ? GroupingSetsOptimizer::Expanded::REST
+                          : GroupingSetsOptimizer::Expanded::MANDATORY);
   grouping_sets_optimizer.VisitOperator(plan_p);
   MultiStageAggregateRewriter aggregate_rewriter(
     *this, AggregateRewritePolicy::MANDATORY, lower_distinct);

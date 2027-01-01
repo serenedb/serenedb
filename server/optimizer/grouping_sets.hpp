@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "server/parser/group_by_node.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/operator/visitor.hpp"
@@ -25,30 +26,38 @@ class Optimizer;
 //! one branch per grouping set over a shared materialized input.
 class GroupingSetsOptimizer : public LogicalOperatorVisitor {
  public:
-  enum class Expands : uint8_t {
-    //! Every aggregate over several grouping sets
-    ALL,
+  enum class Expanded : uint8_t {
     //! Those with an aggregate that has to be lowered
     MANDATORY,
-    //! Those with a DISTINCT aggregate too
-    DISTINCT,
+    //! All but those with thousands of grouping sets
+    MOST,
+    //! All that are left
+    REST,
   };
 
-  GroupingSetsOptimizer(Optimizer& optimizer_p, Expands expands_p)
-    : optimizer(optimizer_p), expands(expands_p) {}
+  GroupingSetsOptimizer(Optimizer& optimizer, Expanded expanded)
+    : optimizer(optimizer), expanded(expanded) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
   bool ExpandsLater() const { return expands_later; }
 
  private:
-  bool TryRewriteGroupingSets(std::unique_ptr<LogicalOperator>& op);
-  bool MustExpand(const LogicalAggregate& aggr) const;
-  bool TryExpandGroupingSets(std::unique_ptr<LogicalOperator>& op);
-  void MapOutputs(const LogicalAggregate& aggr, TableIndex outputs);
+  bool Expands(const LogicalAggregate& aggr);
+  bool TryCascade(std::unique_ptr<LogicalOperator>& op);
+  void ExpandOverInput(std::unique_ptr<LogicalOperator>& op);
+  std::unique_ptr<LogicalOperator> CreateBranch(
+    const LogicalAggregate& aggr, const GroupingSet& grouping_set,
+    std::unique_ptr<LogicalOperator> source, TableIndex groups,
+    std::vector<std::unique_ptr<Expression>> values);
+  std::unique_ptr<LogicalOperator> CreateRowBranch(
+    const LogicalAggregate& aggr);
+  std::unique_ptr<LogicalOperator> UnionBranches(
+    const LogicalAggregate& aggr,
+    std::vector<std::unique_ptr<LogicalOperator>> branches);
 
  private:
   Optimizer& optimizer;
-  Expands expands;
+  const Expanded expanded;
   bool expands_later = false;
   column_binding_map_t<ColumnBinding> replacement_map;
 };

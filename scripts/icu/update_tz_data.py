@@ -25,10 +25,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import generate_tz_data as gen  # noqa: E402
-from generator import Stamp, output  # noqa: E402
+from generator import ICU_CMAKE, output  # noqa: E402
+from generated_from import Stamp  # noqa: E402
 
 GENERATED = output("datetime", "tz_data.cpp")
-STAMP = Stamp(__file__, [gen.__file__], [GENERATED])
+STAMP = Stamp(ICU_CMAKE, __file__, outputs=[GENERATED])
 
 
 def load(source):
@@ -159,8 +160,6 @@ def compare(old, new):
 
 
 def main():
-    if sys.argv[1:] == ["--check"]:
-        return STAMP.check()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version", help="the IANA release to update to, or a local zoneinfo64.txt")
     parser.add_argument(

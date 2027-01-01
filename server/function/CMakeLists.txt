@@ -498,6 +498,7 @@ if(SDB_TPC_EXTENSIONS)
         sereneserver
         PRIVATE
             ${CMAKE_SOURCE_DIR}/third_party/dbgen/include
+            ${CMAKE_SOURCE_DIR}/third_party/dbgen-cmake/include
             ${CMAKE_SOURCE_DIR}/third_party/dsdgen/include
     )
 endif()

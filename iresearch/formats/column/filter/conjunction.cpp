@@ -99,9 +99,8 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
 
   bool FindNeedles(TextNeedles& out) final {
     if (const auto* const prefix = PrefixOf(children)) {
-      out = {.texts = {{.text = StringValue::Get(*prefix)}},
-             .prefix = true,
-             .decides = true};
+      out = {
+        .texts = {StringValue::Get(*prefix)}, .prefix = true, .decides = true};
       return true;
     }
     for (auto& child : children) {

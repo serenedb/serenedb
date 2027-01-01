@@ -25,11 +25,6 @@
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
-namespace re2 {
-
-class LiteralFinder;
-
-}  // namespace re2
 namespace duckdb {
 
 class TextLookup {
@@ -54,13 +49,8 @@ class TextLookup {
   ~TextLookup() = default;
 };
 
-struct TextNeedle {
-  std::string_view text;
-  const re2::LiteralFinder* finder = nullptr;
-};
-
 struct TextNeedles {
-  std::vector<TextNeedle> texts;
+  std::vector<std::string_view> texts;
   bool prefix = false;
   bool negated = false;
   bool decides = false;

@@ -555,7 +555,7 @@ bool ExpressionFilterExecutor::FindNeedles(TextNeedles& out) {
          .negated = pattern.negated,
          .decides = pattern.decides};
   for (const auto* const segment : pattern.segments) {
-    out.texts.push_back({segment->pattern, &segment->finder});
+    out.texts.push_back(segment->pattern);
   }
   return !out.texts.empty();
 }

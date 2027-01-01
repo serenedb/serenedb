@@ -85,6 +85,13 @@ class Texts {
 
   void Read(size_t page, char* out, uint32_t* ends, size_t bytes = kWhole);
 
+  const char* PlainAt(size_t page) const noexcept {
+    const char* const texts = Plain();
+    return texts ? texts + _bytes[page] : nullptr;
+  }
+
+  void EndsIn(size_t page, uint32_t* ends);
+
   const char* Stored(size_t page, uint32_t* ends);
 
   void UseDecoded(const char* texts) noexcept { _decoded = texts; }

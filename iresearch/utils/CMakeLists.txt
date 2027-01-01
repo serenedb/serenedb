@@ -47,6 +47,7 @@ target_sources(
         encoding/piece_search.cpp
         encoding/piece_table.cpp
         encoding/pivot_tree.cpp
+        encoding/plain_search.cpp
         encoding/row_set.cpp
         encoding/shared_index.cpp
         encoding/text_fields.cpp

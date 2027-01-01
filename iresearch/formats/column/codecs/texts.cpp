@@ -20,8 +20,8 @@
 
 #include "iresearch/utils/encoding/texts.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <re2/literal_finder.h>
 
 #include <algorithm>
 #include <array>
@@ -52,6 +52,7 @@
 #include "iresearch/utils/encoding/block_bounds.hpp"
 #include "iresearch/utils/encoding/kept_entries.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
+#include "iresearch/utils/encoding/plain_search.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/stream_copy.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -76,6 +77,7 @@ inline constexpr uint32_t kFirstEntry = 1;
 inline constexpr uint64_t kMostHeld = uint64_t{1} << 26;
 inline constexpr uint64_t kMostCached = uint64_t{1} << 20;
 inline constexpr size_t kPerHeld = 8;
+inline constexpr uint64_t kScattered = uint64_t{1} << 19;
 
 class DecodedTexts final : public duckdb::ObjectCacheEntry {
  public:
@@ -168,101 +170,6 @@ template<ColumnOutput O>
 inline constexpr bool kMeasured =
   O == ColumnOutput::ByteLength || O == ColumnOutput::NonZeroLength;
 
-template<ColumnOutput O>
-class PageDecoder {
- public:
-  using Value = OutputValue<O>;
-  using Page = std::array<Value, kPageTexts>;
-
-  explicit PageDecoder(const ScanColumn& column) noexcept
-    : _args{column.Args()},
-      _wanted{O == ColumnOutput::Substring ? column.TextBytes()
-                                           : encoding::Texts::kWhole} {}
-
-  OutputArgs Args() const noexcept { return _args; }
-
-  size_t PagesRead() const noexcept { return _pages_read; }
-
-  size_t Decode(encoding::Texts& texts, size_t page, duckdb::Vector& heap,
-                Value* out) {
-    const size_t count = texts.TextsIn(page);
-    if constexpr (kMeasured<O>) {
-      const auto* const sizes = texts.Sizes(page);
-      for (size_t i = 0; i != count; ++i) {
-        out[i] = O == ColumnOutput::ByteLength ? int64_t{sizes[i]}
-                                               : int64_t{sizes[i] != 0};
-      }
-      return 0;
-    } else {
-      const size_t bytes = texts.BytesIn(page);
-      if constexpr (O == ColumnOutput::Values) {
-        auto* const at = HeapRoom(heap, bytes);
-        ReadPage(texts, page, at);
-        TextsAt(at, _ends.data(), count, at, out);
-        return bytes;
-      }
-      if constexpr (O == ColumnOutput::CharLength) {
-        if (texts.IsAscii(page)) {
-          std::copy_n(texts.Sizes(page), count, out);
-          return 0;
-        }
-      }
-      const bool own = kTexts<O> && _wanted > string_t::INLINE_LENGTH;
-      const char* at = own ? nullptr : texts.Stored(page, _ends.data());
-      if (!at) {
-        auto* const to =
-          own ? HeapRoom(heap, bytes) : RoomFor(_scratch, bytes + kTextRoom);
-        ReadPage(texts, page, to);
-        at = to;
-      }
-      for (size_t i = 0; i != count; ++i) {
-        const auto* const from = at + _ends[i];
-        out[i] =
-          OutputOf<O>(TextAt(from, _ends[i + 1] - _ends[i], from), _args);
-      }
-      return own ? bytes : 0;
-    }
-  }
-
-  bool Look(encoding::Texts& texts, size_t page, string_t* out) {
-    const char* const at = texts.Stored(page, _ends.data());
-    if (at) {
-      TextsAt(at, _ends.data(), texts.TextsIn(page), at, out);
-    }
-    return at != nullptr;
-  }
-
-  size_t DecodeTo(encoding::Texts& texts, size_t page, char* to, bool stream,
-                  string_t* out) {
-    const size_t bytes = texts.BytesIn(page);
-    auto* const at = stream ? RoomFor(_scratch, bytes + kTextRoom) : to;
-    ReadPage(texts, page, at);
-    TextsAt(at, _ends.data(), texts.TextsIn(page), to, out);
-    if (stream) {
-      StreamCopy(to, at, bytes);
-    }
-    return bytes;
-  }
-
- private:
-  void ReadPage(encoding::Texts& texts, size_t page, char* to) {
-    texts.Read(page, to, _ends.data(), _wanted);
-    ++_pages_read;
-  }
-
-  static char* HeapRoom(duckdb::Vector& heap, size_t bytes) {
-    return duckdb::char_ptr_cast(
-      duckdb::StringVector::GetStringAllocator(heap).Allocate(bytes +
-                                                              kTextRoom));
-  }
-
-  OutputArgs _args;
-  size_t _wanted;
-  size_t _pages_read = 0;
-  ScratchVector<char> _scratch;
-  std::array<uint32_t, kPageTexts + 1> _ends;
-};
-
 class TextPart final : private encoding::PieceTables {
  public:
   explicit TextPart(const ColumnSegment& segment)
@@ -294,7 +201,7 @@ class TextPart final : private encoding::PieceTables {
     _pool = std::move(pool);
     _texts.OpenTexts(_rest, _pool->view, this);
     _rest.CheckEnd();
-    if (_dictionary && Touched(_slot)) {
+    if (Touched(_slot)) {
       Use(duckdb::GlobalObjectCache::Get().Get<DecodedTexts>(_slot.cache,
                                                              KeyOf(_slot)));
     }
@@ -302,32 +209,14 @@ class TextPart final : private encoding::PieceTables {
 
   const DecodedTexts* Decoded() const noexcept { return _decoded.get(); }
 
+  const duckdb::Vector* Held() const noexcept {
+    return _decoded && _decoded->Texts() ? &_decoded->Dictionary()->data
+                                         : nullptr;
+  }
+
   bool Fits() const noexcept { return RawBytes() <= kMostHeld; }
 
-  void DecodeWhole() {
-    auto dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
-      _type, Entries() + kFirstEntry);
-    dictionary->sorted = true;
-    auto& data = dictionary->data;
-    duckdb::StringVector::AddAuxiliaryData(
-      data, std::make_unique<ImmutablePayloads>());
-    auto* const values = duckdb::FlatVector::GetDataMutable<string_t>(data);
-    auto* const texts = duckdb::char_ptr_cast(
-      duckdb::StringVector::GetStringAllocator(data).Allocate(RawBytes() +
-                                                              kTextRoom));
-    PageDecoder<ColumnOutput::Values> decoder{ScanColumn{}};
-    auto* to = texts;
-    for (size_t page = 0; page != _texts.Pages(); ++page) {
-      to += decoder.DecodeTo(_texts, page, to, RawBytes() > kMostCached,
-                             values + kFirstEntry + page * kPageTexts);
-    }
-    const bool nulls = _nulls.Any() || Entries() == 0;
-    values[kNullEntry] = nulls ? string_t{} : values[kFirstEntry];
-    if (nulls) {
-      duckdb::FlatVector::ValidityMutable(data).SetInvalid(kNullEntry);
-    }
-    Keep(std::move(dictionary), texts);
-  }
+  void DecodeWhole();
 
   void Keep(std::shared_ptr<duckdb::DictionaryEntry> dictionary,
             const char* texts) {
@@ -339,7 +228,7 @@ class TextPart final : private encoding::PieceTables {
   }
 
   void Hold() {
-    if (_dictionary && _pool && !_decoded && Fits() && MayKeep()) {
+    if (_pool && !_decoded && Fits() && MayKeep()) {
       DecodeWhole();
     }
   }
@@ -390,8 +279,10 @@ class TextPart final : private encoding::PieceTables {
 
  private:
   idx_t DecodedBytes() const noexcept {
-    return RawBytes() + (Entries() + kFirstEntry) *
-                          (sizeof(string_t) + sizeof(duckdb::hash_t));
+    return RawBytes() + (_dictionary
+                           ? (Entries() + kFirstEntry) *
+                               (sizeof(string_t) + sizeof(duckdb::hash_t))
+                           : 0);
   }
 
   bool MayKeep() {
@@ -457,6 +348,179 @@ struct HeapHold {
     source_set = heap.get();
   }
 };
+
+template<ColumnOutput O>
+class PageDecoder {
+ public:
+  using Value = OutputValue<O>;
+  using Page = std::array<Value, kPageTexts>;
+
+  explicit PageDecoder(const ScanColumn& column) noexcept
+    : _args{column.Args()},
+      _wanted{O == ColumnOutput::Substring ? column.TextBytes()
+                                           : encoding::Texts::kWhole},
+      _most{size_t{_args.take} * (_args.ascii ? 1 : 4)} {}
+
+  OutputArgs Args() const noexcept { return _args; }
+
+  size_t PagesRead() const noexcept { return _pages_read; }
+
+  size_t Decode(TextPart& part, size_t page, duckdb::Vector& heap, Value* out) {
+    auto& texts = part.Texts();
+    const size_t count = texts.TextsIn(page);
+    if constexpr (kMeasured<O>) {
+      const auto* const sizes = texts.Sizes(page);
+      for (size_t i = 0; i != count; ++i) {
+        out[i] = O == ColumnOutput::ByteLength ? int64_t{sizes[i]}
+                                               : int64_t{sizes[i] != 0};
+      }
+      return 0;
+    } else {
+      if constexpr (O == ColumnOutput::CharLength) {
+        if (texts.IsAscii(page)) {
+          std::copy_n(texts.Sizes(page), count, out);
+          return 0;
+        }
+      }
+      const auto* const held = kTexts<O> ? part.Held() : nullptr;
+      if (held) {
+        _hold.Refer(*held, heap);
+      }
+      const size_t bytes = texts.BytesIn(page);
+      if constexpr (O == ColumnOutput::Values) {
+        if (!held) {
+          auto* const at = HeapRoom(heap, bytes);
+          ReadPage(texts, page, at);
+          TextsAt(at, _ends.data(), count, at, out);
+          return bytes;
+        }
+      }
+      const char* at = texts.Stored(page, _ends.data());
+      if (!at) {
+        auto* const to = RoomFor(_scratch, bytes + kTextRoom);
+        ReadPage(texts, page, to);
+        at = to;
+      }
+      if constexpr (O == ColumnOutput::Values) {
+        TextsAt(at, _ends.data(), count, at, out);
+      } else if constexpr (O == ColumnOutput::Substring) {
+        if (!held && _most > string_t::INLINE_LENGTH) {
+          return CopySlices(
+            at, count, HeapRoom(heap, std::min(bytes, count * _most)), out);
+        }
+        for (size_t i = 0; i != count; ++i) {
+          const auto slice = Slice(at, i);
+          out[i] = TextAt(slice.data(), static_cast<uint32_t>(slice.size()),
+                          slice.data());
+        }
+      } else {
+        for (size_t i = 0; i != count; ++i) {
+          out[i] = OutputOf<O>(TextOf(at, i), _args);
+        }
+      }
+      return 0;
+    }
+  }
+
+  bool Look(encoding::Texts& texts, size_t page, string_t* out) {
+    const char* const at = texts.Stored(page, _ends.data());
+    if (at) {
+      TextsAt(at, _ends.data(), texts.TextsIn(page), at, out);
+    }
+    return at != nullptr;
+  }
+
+  size_t DecodeTo(encoding::Texts& texts, size_t page, char* to, bool stream,
+                  string_t* out) {
+    const size_t bytes = texts.BytesIn(page);
+    auto* const at = stream ? RoomFor(_scratch, bytes + kTextRoom) : to;
+    ReadPage(texts, page, at);
+    TextsAt(at, _ends.data(), texts.TextsIn(page), to, out);
+    if (stream) {
+      StreamCopy(to, at, bytes);
+    }
+    return bytes;
+  }
+
+ private:
+  void ReadPage(encoding::Texts& texts, size_t page, char* to) {
+    texts.Read(page, to, _ends.data(), _wanted);
+    ++_pages_read;
+  }
+
+  std::string_view TextOf(const char* texts, size_t text) const noexcept {
+    return {texts + _ends[text], _ends[text + 1] - _ends[text]};
+  }
+
+  std::string_view Slice(const char* texts, size_t text) const noexcept {
+    return SliceOf(TextOf(texts, text), _args);
+  }
+
+  size_t CopySlices(const char* texts, size_t count, char* to,
+                    string_t* out) const noexcept
+    requires(O == ColumnOutput::Substring)
+  {
+    constexpr size_t kStep = 32;
+    const auto* const home = to;
+    for (size_t i = 0; i != count; ++i) {
+      const auto slice = Slice(texts, i);
+      for (size_t at = 0; at < slice.size(); at += kStep) {
+        __builtin_memcpy_inline(to + at, slice.data() + at, kStep);
+      }
+      out[i] = TextAt(to, static_cast<uint32_t>(slice.size()), to);
+      to += slice.size();
+    }
+    return static_cast<size_t>(to - home);
+  }
+
+  static char* HeapRoom(duckdb::Vector& heap, size_t bytes) {
+    return duckdb::char_ptr_cast(
+      duckdb::StringVector::GetStringAllocator(heap).Allocate(bytes +
+                                                              kTextRoom));
+  }
+
+  OutputArgs _args;
+  size_t _wanted;
+  size_t _most;
+  size_t _pages_read = 0;
+  HeapHold _hold;
+  ScratchVector<char> _scratch;
+  std::array<uint32_t, kPageTexts + 1> _ends;
+};
+
+void TextPart::DecodeWhole() {
+  auto dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
+    _type, _dictionary ? Entries() + kFirstEntry : 1);
+  auto& data = dictionary->data;
+  duckdb::StringVector::AddAuxiliaryData(data,
+                                         std::make_unique<ImmutablePayloads>());
+  auto* const texts = duckdb::char_ptr_cast(
+    duckdb::StringVector::GetStringAllocator(data).Allocate(RawBytes() +
+                                                            kTextRoom));
+  if (_dictionary) {
+    dictionary->sorted = true;
+    auto* const values = duckdb::FlatVector::GetDataMutable<string_t>(data);
+    PageDecoder<ColumnOutput::Values> decoder{ScanColumn{}};
+    auto* to = texts;
+    for (size_t page = 0; page != _texts.Pages(); ++page) {
+      to += decoder.DecodeTo(_texts, page, to, RawBytes() > kMostCached,
+                             values + kFirstEntry + page * kPageTexts);
+    }
+    const bool nulls = _nulls.Any() || Entries() == 0;
+    values[kNullEntry] = nulls ? string_t{} : values[kFirstEntry];
+    if (nulls) {
+      duckdb::FlatVector::ValidityMutable(data).SetInvalid(kNullEntry);
+    }
+  } else {
+    std::array<uint32_t, kPageTexts + 1> ends;
+    auto* to = texts;
+    for (size_t page = 0; page != _texts.Pages(); ++page) {
+      _texts.Read(page, to, ends.data());
+      to += _texts.BytesIn(page);
+    }
+  }
+  Keep(std::move(dictionary), texts);
+}
 
 template<ColumnOutput O>
 class Entries {
@@ -564,7 +628,7 @@ class Entries {
     auto& word = _ready[page / 64];
     const uint64_t bit = uint64_t{1} << page % 64;
     if ((word & bit) == 0) [[unlikely]] {
-      _held += _decoder.Decode(_part.Texts(), page, _dictionary->data,
+      _held += _decoder.Decode(_part, page, _dictionary->data,
                                _values + kFirstEntry + page * kPageTexts);
       word |= bit;
       if (--_left == 0) {
@@ -643,28 +707,6 @@ using PageMask = encoding::PageSearch::Mask;
 constexpr PageMask FirstTexts(size_t count) noexcept {
   return {LowBits(std::min<size_t>(count, 64)),
           LowBits(count - std::min<size_t>(count, 64))};
-}
-
-PageMask TextsWith(const duckdb::TextNeedle& needle, const char* from,
-                   std::span<const uint32_t> ends) {
-  PageMask found{};
-  const char* at = from;
-  const char* const end = from + ends.back();
-  for (size_t text = 0;
-       const char* const hit = needle.finder->Find(needle.text, at, end);) {
-    const auto place = static_cast<size_t>(hit - from);
-    while (ends[text + 1] <= place) {
-      ++text;
-    }
-    if (place + needle.text.size() <= ends[text + 1]) {
-      found[text / 64] |= uint64_t{1} << text % 64;
-    }
-    at = from + ends[++text];
-    if (text + 1 == ends.size()) {
-      break;
-    }
-  }
-  return found;
 }
 
 class RowsByEntry {
@@ -758,7 +800,8 @@ class TextScan final : public SegmentScanState {
   }
 
   void AllowAnyOrder(bool allowed) {
-    if (allowed && _part.Dictionary() && !_by_entry.Counted()) [[unlikely]] {
+    if (allowed && _part.Dictionary() && _part.RawBytes() > kScattered &&
+        !_by_entry.Counted()) [[unlikely]] {
       _by_entry.Count(_part);
     }
   }
@@ -1135,6 +1178,17 @@ class TextScan final : public SegmentScanState {
     _entries.Refer(result);
   }
 
+  void DecodePage(size_t page, duckdb::Vector& result, Value* out) {
+    HoldIfRead(page);
+    _decoder.Decode(_part, page, result, out);
+  }
+
+  void HoldIfRead(size_t page) {
+    if ((_decoder.PagesRead() + _searched_pages) * kPerHeld > page) {
+      _part.Hold();
+    }
+  }
+
   void ScanRows(uint64_t first, idx_t count, duckdb::Vector& result,
                 idx_t offset) {
     auto* const out =
@@ -1144,7 +1198,7 @@ class TextScan final : public SegmentScanState {
     const auto decode = [&](size_t wanted) {
       if (wanted != page) {
         page = wanted;
-        _decoder.Decode(_part.Texts(), page, result, _page.data());
+        DecodePage(page, result, _page.data());
       }
     };
     ForEachPiece(first, count, [&](const Piece& piece) {
@@ -1160,8 +1214,7 @@ class TextScan final : public SegmentScanState {
         const size_t at = text % kPageTexts;
         const auto taken = std::min<idx_t>(piece.rows - i, kPageTexts - at);
         if (taken == _part.Texts().TextsIn(text / kPageTexts)) {
-          _decoder.Decode(_part.Texts(), text / kPageTexts, result,
-                          out + piece.done + i);
+          DecodePage(text / kPageTexts, result, out + piece.done + i);
         } else {
           decode(text / kPageTexts);
           std::copy_n(_page.data() + at, taken, out + piece.done + i);
@@ -1213,7 +1266,7 @@ class TextScan final : public SegmentScanState {
       }
       const bool few = end - i < kFewOfPage;
       if (!few) {
-        _decoder.Decode(_part.Texts(), page, result, _page.data());
+        DecodePage(page, result, _page.data());
       }
       for (; i != end; ++i) {
         const auto [text, to] = _texts[i];
@@ -1269,41 +1322,75 @@ class TextScan final : public SegmentScanState {
     if constexpr (O == ColumnOutput::Values) {
       if (!std::exchange(_needles_known, true) &&
           executor.FindNeedles(_needles)) {
-        for (const auto& needle : _needles.texts) {
-          auto search = needle.text.empty()
-                          ? std::nullopt
-                          : _part.SearchFor(needle.text, _needles.prefix);
-          if (search) {
-            _searches.push_back(std::move(*search));
-          }
+        std::erase_if(_needles.texts, [](auto text) { return text.empty(); });
+        absl::c_sort(_needles.texts,
+                     [](auto a, auto b) { return a.size() > b.size(); });
+        for (const auto needle : _needles.texts) {
+          _plain.emplace_back(needle, _needles.prefix);
         }
-        absl::c_sort(_searches, [](const auto& a, const auto& b) {
-          return a.Wanted() < b.Wanted();
-        });
       }
     }
-    return !_searches.empty() || FindsWhole();
+    return !_plain.empty();
   }
 
-  bool FindsWhole() const noexcept {
-    return _needles.decides && !_needles.prefix;
-  }
-
-  bool FindHolding(size_t page, PageMask& holding) {
-    bool known = false;
-    for (const auto& search : _searches) {
-      PageMask found;
-      if (!_part.Texts().Find(page, search, found)) {
-        continue;
+  std::span<const encoding::PieceSearch> Searches() {
+    if (!std::exchange(_searches_known, true)) {
+      for (const auto needle : _needles.texts) {
+        if (auto search = _part.SearchFor(needle, _needles.prefix)) {
+          _searches.push_back(std::move(*search));
+        }
       }
-      known = true;
+      absl::c_sort(_searches, [](const auto& a, const auto& b) {
+        return a.Wanted() < b.Wanted();
+      });
+    }
+    return _searches;
+  }
+
+  PageMask Holding(size_t page) {
+    auto& texts = _part.Texts();
+    auto holding = FirstTexts(texts.TextsIn(page));
+    const auto keep = [&](const PageMask& found) {
       holding[0] &= found[0];
       holding[1] &= found[1];
-      if ((holding[0] | holding[1]) == 0) {
+      return (holding[0] | holding[1]) != 0;
+    };
+    std::array<uint32_t, kPageTexts + 1> ends;
+    bool opened = false;
+    const char* from = texts.PlainAt(page);
+    if (!from) {
+      bool known = false;
+      for (const auto& search : Searches()) {
+        PageMask found;
+        if (texts.Find(page, search, found)) {
+          known = true;
+          if (!keep(found)) {
+            break;
+          }
+        }
+      }
+      if (known) {
+        return holding;
+      }
+      auto* const to = RoomFor(_read, texts.BytesIn(page) + kTextRoom);
+      texts.Read(page, to, ends.data());
+      from = to;
+      opened = true;
+      ++_searched_pages;
+    }
+    const auto ends_of = [&] {
+      if (!opened) {
+        texts.EndsIn(page, ends.data());
+        opened = true;
+      }
+      return std::span<const uint32_t>{ends}.first(texts.TextsIn(page) + 1);
+    };
+    for (auto& search : _plain) {
+      if (!keep(search.Find(from, texts.BytesIn(page), ends_of))) {
         break;
       }
     }
-    return known;
+    return holding;
   }
 
   void JudgeByNeedle(duckdb::FilterExecutor& executor, size_t page, size_t end,
@@ -1320,7 +1407,7 @@ class TextScan final : public SegmentScanState {
         auto* const values = duckdb::FlatVector::GetDataMutable<Value>(*batch);
         const bool few = CountBits(holding.data(), holding.size()) < kFewOfPage;
         if (!few && !_decoder.Look(texts, at, _page.data())) {
-          _decoder.Decode(texts, at, *batch, _page.data());
+          _decoder.Decode(_part, at, *batch, _page.data());
         }
         for (size_t word = 0; word != holding.size(); ++word) {
           ForEachSetBit(holding[word], [&](uint32_t bit) {
@@ -1334,17 +1421,12 @@ class TextScan final : public SegmentScanState {
       };
       for (size_t at = page; at != end; ++at) {
         const auto all = FirstTexts(texts.TextsIn(at));
-        auto holding = all;
-        const bool known = FindHolding(at, holding);
-        if (!known && FindsWhole()) {
-          holding = ReadWith(at);
-        }
-        const bool answers = _needles.decides && (known || FindsWhole());
-        if (!answers && (holding[0] | holding[1]) != 0) {
+        const auto holding = Holding(at);
+        if (!_needles.decides && (holding[0] | holding[1]) != 0) {
           check(at, holding);
         }
         for (size_t word = 0; word != holding.size(); ++word) {
-          const uint64_t with = answers ? holding[word] : 0;
+          const uint64_t with = _needles.decides ? holding[word] : 0;
           *kept++ = _needles.negated ? all[word] & ~holding[word] : with;
         }
       }
@@ -1360,20 +1442,6 @@ class TextScan final : public SegmentScanState {
                                 << places[i] % 64;
       }
     }
-  }
-
-  PageMask ReadWith(size_t page) {
-    auto& texts = _part.Texts();
-    std::array<uint32_t, kPageTexts + 1> ends;
-    const char* from = texts.Stored(page, ends.data());
-    if (!from) {
-      auto* const to = RoomFor(_read, texts.BytesIn(page) + kTextRoom);
-      texts.Read(page, to, ends.data());
-      from = to;
-      ++_searched_pages;
-    }
-    return TextsWith(_needles.texts.front(), from,
-                     std::span{ends}.first(texts.TextsIn(page) + 1));
   }
 
   uint64_t* NeedleVerdicts(duckdb::FilterExecutor& executor, uint64_t block) {
@@ -1402,6 +1470,7 @@ class TextScan final : public SegmentScanState {
     const size_t page = first / kPageTexts;
     constexpr size_t kMostPages = kBlockRows / kPageTexts + 1;
     std::array<uint64_t, kMostPages * PageMask{}.size() + 1> passed{};
+    HoldIfRead(page);
     JudgeByNeedle(executor, page, (first + texts - 1) / kPageTexts + 1,
                   passed.data());
     for (size_t word = 0, at = first % kPageTexts; word != words; ++word) {
@@ -1463,7 +1532,7 @@ class TextScan final : public SegmentScanState {
       }
     } else {
       for (size_t at = page; at != end; ++at) {
-        _decoder.Decode(texts, at, batch, out + rows);
+        _decoder.Decode(_part, at, batch, out + rows);
         rows += texts.TextsIn(at);
       }
     }
@@ -1665,7 +1734,9 @@ class TextScan final : public SegmentScanState {
   std::vector<uint64_t> _passed;
   std::optional<EntryLookup> _lookup;
   bool _needles_known = false;
+  bool _searches_known = false;
   duckdb::TextNeedles _needles;
+  std::vector<encoding::PlainSearch> _plain;
   std::vector<encoding::PieceSearch> _searches;
   ScratchVector<char> _read;
   size_t _searched_pages = 0;

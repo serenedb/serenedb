@@ -52,7 +52,7 @@ class ComparisonFilterExecutor final : public FilterExecutor {
         constant.type().InternalType() != PhysicalType::VARCHAR) {
       return false;
     }
-    out = {.texts = {{.text = StringValue::Get(constant)}}, .prefix = true};
+    out = {.texts = {StringValue::Get(constant)}, .prefix = true};
     return true;
   }
 

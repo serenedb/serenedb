@@ -211,13 +211,16 @@ const PieceTable& Texts::Table() {
   return *_table;
 }
 
-const char* Texts::Stored(size_t page, uint32_t* ends) {
-  const char* const texts = Plain();
-  if (!texts) {
-    return nullptr;
-  }
+void Texts::EndsIn(size_t page, uint32_t* ends) {
   EndsOf({Sizes(page), TextsIn(page)}, ends);
-  return texts + _bytes[page];
+}
+
+const char* Texts::Stored(size_t page, uint32_t* ends) {
+  const char* const texts = PlainAt(page);
+  if (texts) {
+    EndsIn(page, ends);
+  }
+  return texts;
 }
 
 bool Texts::IsAscii(size_t page) {

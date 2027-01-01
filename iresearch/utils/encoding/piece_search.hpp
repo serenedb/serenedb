@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -53,7 +54,8 @@ class NeedleMarks {
 
   struct Mark {
     uint16_t kind;
-    uint16_t size;
+    uint8_t size;
+    bool wanted;
   };
 
   static constexpr uint64_t kWithin = 1;
@@ -69,16 +71,10 @@ class NeedleMarks {
 
   bool Exact() const noexcept { return _text.size() == _size; }
 
-  Mark Of(uint32_t piece) const noexcept { return _of_pieces.data()[piece]; }
+  const Mark* Marks() const noexcept { return _marks.data(); }
 
   const Kind& KindOf(const Mark& mark) const noexcept {
     return _kinds.data()[mark.kind];
-  }
-
-  bool Wanted(const Mark& mark) const noexcept {
-    const auto& kind = KindOf(mark);
-    return ((kind.ends & _wanted.ends) | (kind.rests & _wanted.rests) |
-            (kind.finishes & _wanted.finishes)) != 0;
   }
 
   uint64_t WantedEnds() const noexcept { return _wanted.ends; }
@@ -89,13 +85,14 @@ class NeedleMarks {
   static constexpr size_t kMost = 64;
 
   Kind Judge(const byte_type* piece, size_t size) const noexcept;
+  void Want(std::span<const uint32_t> touching);
 
   std::string _text;
   bool _prefix;
   size_t _size;
   std::array<byte_type, kMost + kPieceReach> _needle{};
   std::vector<Kind> _kinds{Kind{}};
-  std::vector<Mark> _of_pieces;
+  std::vector<Mark> _marks;
   Kind _wanted{.finishes = kWithin};
   bool _everywhere = false;
 };
@@ -109,13 +106,11 @@ class PieceSearch {
 
   bool Exact() const noexcept { return _needle->Exact(); }
 
-  size_t Wanted() const noexcept { return _wanted.size(); }
+  size_t Wanted() const noexcept { return _wanted; }
 
-  bool Nowhere() const noexcept { return _wanted.empty(); }
+  bool Nowhere() const noexcept { return _wanted == 0; }
 
-  bool Everywhere() const noexcept {
-    return _wanted.size() > _marks.size() / 16;
-  }
+  bool Everywhere() const noexcept { return _wanted > _marks.size() / 16; }
 
   const CodeSet& Codes() const noexcept { return _set; }
 
@@ -126,7 +121,7 @@ class PieceSearch {
  private:
   std::shared_ptr<const NeedleMarks> _needle;
   ScratchVector<Mark> _marks;
-  std::vector<uint16_t> _wanted;
+  size_t _wanted = 0;
   CodeSet _set;
 };
 

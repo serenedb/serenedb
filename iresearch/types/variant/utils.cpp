@@ -115,8 +115,15 @@ bool VariantUtils::VariantSupportsType(const LogicalType& type) {
 // VariantBuilder &builder)' (returning whether the row is a SQL NULL).
 namespace {
 
-struct VariantIteratorSource {
+struct VariantIteratorSource : VariantRowSizes {
   explicit VariantIteratorSource(const VariantIterator& state) : state(state) {}
+
+  VariantSize SizeOf(idx_t row) const final {
+    const auto root = state.Root(row);
+    const auto* plain = root.GetUnshredded();
+    return plain ? VariantSize{plain->BlobSize(), plain->ChildrenOfRow()}
+                 : VariantSize{};
+  }
   bool Emit(idx_t row, VariantBuilder& builder) {
     auto root = state.Root(row);
     //! Root() resolves a missing/absent root to a SQL NULL
@@ -136,7 +143,7 @@ struct VariantIteratorSource {
 void VariantUtils::ToVariant(const VariantIterator& state, idx_t count,
                              Vector& result) {
   VariantIteratorSource source(state);
-  BuildVariant(source, count, result);
+  BuildVariant(source, count, result, &source);
 }
 
 }  // namespace duckdb

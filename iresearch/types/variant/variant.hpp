@@ -297,6 +297,9 @@ class PlainVariantNode {
   }
   PlainVariantObject GetObjectChildren() const;
   idx_t BlobSize() const { return variant->GetData(row).GetSize(); }
+  idx_t ChildrenOfRow() const {
+    return variant->GetChildrenListEntry(row).length;
+  }
 
  private:
   const UnifiedVariantVectorData* variant = nullptr;

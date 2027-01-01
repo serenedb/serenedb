@@ -45,10 +45,10 @@ class Source : public VariantRowSizes {
   virtual void EmitElements(list_entry_t rows, VariantBuilder& builder) = 0;
   virtual void Measure(idx_t row, VariantSize& size) const = 0;
 
-  idx_t SizeOf(const idx_t row) const final {
+  VariantSize SizeOf(const idx_t row) const final {
     VariantSize size;
     Measure(row, size);
-    return size.bytes;
+    return size;
   }
 
  protected:
@@ -56,7 +56,9 @@ class Source : public VariantRowSizes {
     Vector alone(LogicalType::VARIANT(), 1);
     VariantBuilder builder(alone);
     Emit(row, builder);
-    size.bytes += builder.RowSize();
+    const auto [bytes, children] = builder.RowSize();
+    size.bytes += bytes;
+    size.children += children;
   }
 };
 

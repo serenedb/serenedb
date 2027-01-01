@@ -94,11 +94,17 @@ void VariantBuilder::GrowRow(idx_t n) {
   constexpr idx_t LARGE_ROW = ArenaAllocator::ARENA_ALLOCATOR_MAX_CAPACITY;
   auto room = row.byte_count + std::max(n, row.byte_count);
   if (sizes && room > LARGE_ROW) {
-    const auto size = sizes->SizeOf(row_count);
-    if (size > MAX_ROW_SIZE) {
+    const auto [bytes, children] = sizes->SizeOf(row_count);
+    if (bytes > MAX_ROW_SIZE) {
       VariantUtils::ThrowRowTooLarge();
     }
-    room = std::max(row.byte_count + n, size + size / 32);
+    if (bytes >= row.byte_count + n) {
+      room = bytes + bytes / 32;
+    }
+    if (children > row.child_count) {
+      const auto more = children - row.child_count;
+      Reserve(more, more, 0, 0);
+    }
   }
   GrowBytes(room);
 }

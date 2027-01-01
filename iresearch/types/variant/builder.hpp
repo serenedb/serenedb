@@ -74,7 +74,7 @@ class VariantRowSizes {
  public:
   virtual ~VariantRowSizes() = default;
 
-  virtual idx_t SizeOf(idx_t row) const = 0;
+  virtual VariantSize SizeOf(idx_t row) const = 0;
 };
 
 //===--------------------------------------------------------------------===//
@@ -216,7 +216,7 @@ class VariantBuilder {
     return guess;
   }
 
-  idx_t RowSize() const { return row.byte_count; }
+  VariantSize RowSize() const { return {row.byte_count, row.child_count}; }
 
   void FinishRow();
   void Finish();

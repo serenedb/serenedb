@@ -140,11 +140,7 @@ decltype(auto) WithStored(const Column& column, F&& f) {
   }
   return Resolve<NumericAxis>(
     column.part->physical, [&]<typename T> -> decltype(auto) {
-      if constexpr (kOneNumber<T>) {
-        return f.template operator()<StoredOf<T>>(kBias<T>);
-      } else {
-        return f.template operator()<uint64_t>(uint64_t{0});
-      }
+      return f.template operator()<StoredOf<T>>(kBias<T>);
     });
 }
 

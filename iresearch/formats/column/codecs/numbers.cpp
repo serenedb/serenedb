@@ -784,14 +784,14 @@ constexpr Codec kCodec{
 }  // namespace
 
 const Codec* NumbersCodec(duckdb::PhysicalType physical) noexcept {
-  if (const auto* const wide = WideNumbersCodec(physical)) {
-    return wide;
+  if (physical == duckdb::PhysicalType::INTERVAL) {
+    return WideNumbersCodec(physical);
   }
-  return Resolve<NumericAxis>(physical, []<typename T> -> const Codec* {
+  return Resolve<NumericAxis>(physical, [&]<typename T> -> const Codec* {
     if constexpr (kOneNumber<T>) {
       return &kCodec<T>;
     } else {
-      return nullptr;
+      return WideNumbersCodec(physical);
     }
   });
 }

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/flat_hash_set.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -548,6 +549,34 @@ TEST_F(RowGroupsTest, PartsBeyondWhatMayWaitForTheirRowGroupReadBack) {
   for (const auto& block : reader.Column(IdOf(5))->DataBlocks()) {
     EXPECT_LT(uint64_t{16} << 20, block.byte_size);
   }
+  ASSERT_NO_FATAL_FAILURE(CheckTable(reader, table));
+}
+
+TEST_F(RowGroupsTest, VeryManyPiecesGoIntoSeveralPools) {
+  constexpr uint32_t kGroup = 20480;
+  constexpr uint64_t kGroups = 16;
+  constexpr uint64_t kWords = 12000;
+  const Table table{{"words", LogicalType::VARCHAR,
+                     RowsOf(kGroups * kGroup,
+                            [&](uint64_t row) {
+                              std::string text;
+                              for (uint64_t word = 0; word != 6; ++word) {
+                                text += Letters(row / kGroup * kWords +
+                                                  Mix(row * 6 + word) % kWords,
+                                                10);
+                              }
+                              return Value{text};
+                            }),
+                     Compression::Default, kGroup}};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  WriteTable(dir, kSeg, table);
+  irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
+  absl::flat_hash_set<uint64_t> pools;
+  for (const auto& block : reader.Column(IdOf(0))->DataBlocks()) {
+    pools.insert(block.shared_offset);
+  }
+  EXPECT_LT(1, pools.size());
+  EXPECT_GT(kGroups, pools.size());
   ASSERT_NO_FATAL_FAILURE(CheckTable(reader, table));
 }
 

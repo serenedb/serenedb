@@ -120,7 +120,7 @@ std::shared_ptr<duckdb::BlockHandle> ReadContext::Register(uint64_t id,
 
 bool ReadContext::Wraps(uint64_t offset, uint64_t size) const noexcept {
   const auto* const file = File();
-  if (!file || file->IsMapped() || offset % 8 != 0) {
+  if (!file || file->IsMapped()) {
     return false;
   }
   const auto block = file->BlockSize();
@@ -135,23 +135,16 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   }
   const auto offset = range->first & ~kFront;
   const auto [size, readable] = range->second;
-  if (offset + readable > File()->GetSize()) [[unlikely]] {
-    encoding::PartErrors::Throw("it ends behind its file");
+  if (offset % 8 != 0 || offset + readable > File()->GetSize()) [[unlikely]] {
+    encoding::PartErrors::Throw("its place doesn't fit its file");
   }
-  if (Maps(offset, readable)) {
+  if (_mapping) {
     return std::make_unique<duckdb::Block>(duckdb::BlockAllocator::Get(),
                                            block_id, *_mapping, offset, size,
                                            /*block_header_size=*/0);
   }
-  duckdb::FilePin pinned;
-  if (Wraps(offset, readable)) {
-    pinned = File()->Pin(offset, readable);
-  } else if (!_mapping) {
-    pinned = File()->PinCopy(offset, readable);
-  } else {
-    pinned = duckdb::ExternalFileCache::AllocateUncached(readable);
-    Read(offset, pinned.GetDataMutable(), readable);
-  }
+  auto pinned = Wraps(offset, readable) ? File()->Pin(offset, readable)
+                                        : File()->PinCopy(offset, readable);
   ColMapping bytes{pinned.Ptr(), size};
   return std::make_unique<PinnedColBlock>(
     duckdb::BlockAllocator::Get(), block_id, bytes, size, std::move(pinned));

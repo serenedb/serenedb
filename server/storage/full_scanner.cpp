@@ -121,7 +121,9 @@ void FullScanner::AllowAnyOrder() noexcept {
                        return bound.extract || bound.reader != only;
                      }) ||
       absl::c_any_of(filters, [&](const irs::ColFilterChain::Col& filter) {
-        return filter.nested || filter.reader != only;
+        return filter.nested || filter.reader != only ||
+               (filter.output_slots.empty() &&
+                filter.null_check != irs::NullCheckKind::None);
       })) {
     return;
   }

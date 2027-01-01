@@ -113,9 +113,6 @@ class ReadContext final : public BlockManager {
   };
 
   void ResetFile(const duckdb::InputFile* file);
-  bool Maps(uint64_t offset, uint64_t size) const noexcept {
-    return _mapping && offset % 8 == 0 && offset + size <= _mapping->Size();
-  }
   bool Wraps(uint64_t offset, uint64_t size) const noexcept;
   std::shared_ptr<duckdb::BlockHandle> Register(uint64_t id, BlockBytes bytes);
 

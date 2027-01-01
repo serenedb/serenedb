@@ -112,12 +112,6 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t,
   }
 }
 
-void ScanNulls(const ColumnSegment& segment, ColumnScanState& state,
-               idx_t count, duckdb::Vector& result) {
-  Scan(segment, state, count, result, 0,
-       duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-}
-
 void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const idx_t* rows, idx_t count, duckdb::Vector& result,
                const duckdb::SelectionVector& result_sel, idx_t offset) {
@@ -138,7 +132,6 @@ constexpr ReadFunctions kRead{
   .init_scan = InitScan,
   .scan = Scan,
   .select = Select,
-  .scan_nulls = ScanNulls,
   .fetch_rows = FetchRows,
 };
 

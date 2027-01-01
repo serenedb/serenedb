@@ -38,12 +38,15 @@ using StoredOf = std::conditional_t<
                      std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>>;
 
 template<typename T>
-inline constexpr StoredOf<T> kBias =
-  std::is_integral_v<T> && std::is_signed_v<T>
-    ? static_cast<StoredOf<T>>(StoredOf<T>{1} << (8 * sizeof(T) - 1))
-    : StoredOf<T>{0};
+inline constexpr bool kOneNumber = sizeof(T) <= sizeof(uint64_t);
 
 template<typename T>
-inline constexpr bool kOneNumber = sizeof(T) <= sizeof(uint64_t);
+inline constexpr StoredOf<T> kBias = [] {
+  if constexpr (kOneNumber<T> && std::is_integral_v<T> && std::is_signed_v<T>) {
+    return static_cast<StoredOf<T>>(StoredOf<T>{1} << (8 * sizeof(T) - 1));
+  } else {
+    return StoredOf<T>{0};
+  }
+}();
 
 }  // namespace irs::codecs

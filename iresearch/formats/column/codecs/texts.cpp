@@ -641,10 +641,7 @@ class RowsByEntry {
 
   void Codes(uint64_t first, idx_t count, uint32_t* out) noexcept {
     using Lanes = simd::Vec<uint32_t, kRoom>;
-    if (first < _begin) {
-      _entry = 0;
-      _begin = 0;
-    }
+    SDB_ASSERT(first >= _begin);
     while (_begin + _rows[_entry] <= first) {
       _begin += _rows[_entry++];
     }
@@ -800,17 +797,8 @@ class TextScan final : public SegmentScanState {
   }
 
   void ScanNulls(uint64_t first, idx_t count, duckdb::Vector& result) {
-    if (!_by_entry.Counted()) {
-      _part.Nulls().ReadValidity(first, count, result, 0);
-    } else if (_part.Nulls().Any()) {
-      auto& validity = duckdb::FlatVector::ValidityMutable(result);
-      const auto& codes = Codes(first, count);
-      for (idx_t i = 0; i < count; ++i) {
-        if (codes.get_index(i) == kNullEntry) {
-          validity.SetInvalid(i);
-        }
-      }
-    }
+    SDB_ASSERT(!_by_entry.Counted());
+    _part.Nulls().ReadValidity(first, count, result, 0);
   }
 
   void Fetch(const idx_t* rows, idx_t count, duckdb::Vector& result,
@@ -870,15 +858,14 @@ class TextScan final : public SegmentScanState {
       const auto size =
         _part.Texts().Sizes(text / kPageTexts)[text % kPageTexts];
       return O == ColumnOutput::ByteLength ? int64_t{size} : int64_t{size != 0};
-    }
-    const auto view = _part.Texts().ReadOne(text);
-    if constexpr (O == ColumnOutput::Values) {
-      return duckdb::StringVector::AddStringOrBlob(result, view);
+    } else if constexpr (O == ColumnOutput::Values) {
+      return duckdb::StringVector::AddStringOrBlob(result,
+                                                   _part.Texts().ReadOne(text));
     } else if constexpr (O == ColumnOutput::Substring) {
       return duckdb::StringVector::AddStringOrBlob(
-        result, SliceOf(view, _decoder.Args()));
+        result, SliceOf(_part.Texts().ReadOne(text), _decoder.Args()));
     } else {
-      return OutputOf<O>(view, _decoder.Args());
+      return OutputOf<O>(_part.Texts().ReadOne(text), _decoder.Args());
     }
   }
 

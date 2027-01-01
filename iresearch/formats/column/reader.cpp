@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cmath>
@@ -33,6 +34,7 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/codec.hpp"
+#include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/variant_reader.hpp"
@@ -790,16 +792,19 @@ duckdb::idx_t ColumnReader::FilterBlock(ScanState& s, duckdb::idx_t span,
     Advance(s, span);
     const auto& validity = duckdb::FlatVector::Validity(result);
     const bool wanted = null_check == NullCheckKind::IsNotNull;
-    const duckdb::SelectionVector every_row;
-    const auto& listed = sel_count == span ? every_row : sel;
-    duckdb::idx_t kept = 0;
-    for (duckdb::idx_t i = 0; i < sel_count; ++i) {
-      const auto row = listed.get_index(i);
-      if (validity.RowIsValid(row) == wanted) {
-        sel.set_index(kept++, row);
-      }
+    if (validity.CannotHaveNull()) {
+      return wanted ? sel_count : 0;
     }
-    return kept;
+    std::array<uint64_t, duckdb::MASK_WORDS> mask;
+    const auto words = duckdb::ValidityMask::EntryCount(span);
+    for (duckdb::idx_t word = 0; word != words; ++word) {
+      const auto valid = validity.GetValidityEntry(word);
+      mask[word] = wanted ? valid : ~valid;
+    }
+    codecs::RowKeeper keeper{span, sel, sel_count};
+    keeper.Keep<duckdb::MASK_WORDS>({.rows = span}, mask.data());
+    keeper.Finish();
+    return sel_count;
   }
   const auto filter_codec = [&] {
     function.filter(segment, s.st, span, result, sel, sel_count, filter_state);

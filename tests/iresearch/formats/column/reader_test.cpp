@@ -663,8 +663,8 @@ TEST_F(ColumnReaderTest, CopiedLongStringsReadBack) {
     const auto* source = src.Column(kS);
     ASSERT_NE(source, nullptr);
     for (const auto to : kCompressions) {
-      SCOPED_TRACE(magic_enum::enum_name(to));
-      const auto name = absl::StrCat("dst", static_cast<int>(to));
+      SCOPED_TRACE(magic_enum::enum_name(to.kind));
+      const auto name = absl::StrCat("dst", static_cast<int>(to.kind));
       {
         irs::ColWriter w{dir.Tracker(name)};
         auto& cw = w.OpenColumn(kS, duckdb::LogicalType::VARCHAR,
@@ -991,7 +991,7 @@ TEST_F(ColumnReaderTest, RowGroupsMoveOverAsTheirOwnCompressionWritesThem) {
   };
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   for (const auto compression : kCompressions) {
-    const auto name = absl::StrCat("src", static_cast<int>(compression));
+    const auto name = absl::StrCat("src", static_cast<int>(compression.kind));
     irs::ColWriter w{dir.Tracker(name)};
     append(w.OpenColumn(kId, type, options_for(compression)), 0, kRows);
     w.Commit(0);
@@ -1020,7 +1020,7 @@ TEST_F(ColumnReaderTest, RowGroupsMoveOverAsTheirOwnCompressionWritesThem) {
   };
   for (const auto from_compression : kCompressions) {
     irs::SegmentReader source = tests::OpenColReader(
-      dir, absl::StrCat("src", static_cast<int>(from_compression)));
+      dir, absl::StrCat("src", static_cast<int>(from_compression.kind)));
     const auto& column = *source.Column(kId);
     for (const auto to_compression : kCompressions) {
       SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(from_compression.kind), " to ",
@@ -1039,13 +1039,13 @@ TEST_F(ColumnReaderTest, RowGroupsMoveOverAsTheirOwnCompressionWritesThem) {
         dir.Seal(name, *w.TakeReader());
         return tests::OpenColReader(dir, name);
       };
-      const auto pair = absl::StrCat(static_cast<int>(from_compression),
-                                     static_cast<int>(to_compression));
+      const auto pair = absl::StrCat(static_cast<int>(from_compression.kind),
+                                     static_cast<int>(to_compression.kind));
       irs::SegmentReader copied = copy(absl::StrCat("copied", pair), 0);
       expect_rows(copied, kRows, [](uint64_t g) { return g; });
       EXPECT_TRUE(CopiedVerbatim(
         tests::OpenColReader(
-          dir, absl::StrCat("src", static_cast<int>(to_compression))),
+          dir, absl::StrCat("src", static_cast<int>(to_compression.kind))),
         copied, kId));
       irs::SegmentReader mixed = copy(absl::StrCat("mixed", pair), 100);
       expect_rows(mixed, kRows + 100,
@@ -2826,7 +2826,7 @@ TEST_F(ColumnReaderTest, SameColumnsGiveTheSameFileSize) {
     std::vector<uint64_t> lengths;
     for (int file = 0; file != 16; ++file) {
       const auto name =
-        absl::StrCat("seg", static_cast<int>(compression), "_", file);
+        absl::StrCat("seg", static_cast<int>(compression.kind), "_", file);
       {
         irs::ColWriter w{mem.Tracker(name)};
         auto& cw =

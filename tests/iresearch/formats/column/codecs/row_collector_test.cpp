@@ -151,7 +151,7 @@ void Check(const std::string& name, const LogicalType& type,
   };
   for (const auto compression : kCompressions) {
     SCOPED_TRACE(
-      absl::StrCat(name, ", compression ", static_cast<int>(compression)));
+      absl::StrCat(name, ", compression ", static_cast<int>(compression.kind)));
     const auto expected = Collect(type, compression, flat, false);
     const std::vector<std::pair<std::string, const Feed*>> others{
       {"the same again after other rows", &flat},
@@ -239,7 +239,7 @@ TEST(TextDictionaryTest, IsKeptWhereItSavesMoreThanItsCodesTake) {
   };
   for (const auto compression :
        {irs::Compression::Default, irs::Compression::Compact}) {
-    SCOPED_TRACE(static_cast<int>(compression));
+    SCOPED_TRACE(static_cast<int>(compression.kind));
     const auto gets = [&](size_t rows, auto&& text) {
       return GetsDictionary(rows, compression, text);
     };

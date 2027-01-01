@@ -232,8 +232,9 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
 
 bool KeepsSmallBatches(duckdb::ExecutionContext& context,
                        const ScanGlobalState& g) {
-  if (!g.pushed_filters || !g.pushed_filters->HasFilters() ||
-      g.Bind().scan_order) {
+  if (!g.reads_winners &&
+      (!g.pushed_filters || !g.pushed_filters->HasFilters() ||
+       g.Bind().scan_order)) {
     return false;
   }
   using Mode = duckdb::OperatorCachingMode;
@@ -575,6 +576,9 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
     case ScanShape::ColScan: {
       auto l = std::make_unique<ColScanLocalState>();
       l->next_chunk = g.first_chunk;
+      if (g.reads_winners && KeepsSmallBatches(context, g)) {
+        l->small = std::make_unique<SmallBatches>(g.in_output, true);
+      }
       result = std::move(l);
       break;
     }

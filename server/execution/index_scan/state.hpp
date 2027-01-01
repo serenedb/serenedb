@@ -822,6 +822,7 @@ struct ColScanLocalState final : public ScanLocalState {
   size_t first_window = 0;
   irs::HashRunWriter* run_writer = nullptr;
   irs::WinnerReader* winner_reader = nullptr;
+  std::unique_ptr<SmallBatches> small;
 };
 
 template<bool Scored>

@@ -215,11 +215,8 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
   return 0;
 }
 
-}  // namespace
-
-void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
-                ScanGlobalState& g, ColScanLocalState& l,
-                duckdb::DataChunk& output) {
+void ScanRows(duckdb::ClientContext& context, ScanGlobalState& g,
+              ColScanLocalState& l, duckdb::DataChunk& output) {
   if (g.trial && g.trial->EndsTrial()) {
     output.SetChildCardinality(0);
     return;
@@ -260,6 +257,19 @@ void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
     OpenScanner(g, l);
   }
   output.SetChildCardinality(0);
+}
+
+}  // namespace
+
+void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
+                ScanGlobalState& g, ColScanLocalState& l,
+                duckdb::DataChunk& output) {
+  const auto scan = [&] { ScanRows(context, g, l, output); };
+  if (l.small) {
+    l.small->Next(context, output, scan);
+  } else {
+    scan();
+  }
 }
 
 }  // namespace sdb::connector

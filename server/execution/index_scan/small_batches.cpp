@@ -36,8 +36,11 @@ constexpr duckdb::idx_t kMostText = duckdb::idx_t{1} << 17;
 
 }  // namespace
 
-SmallBatches::SmallBatches(const std::vector<bool>& columns)
-  : _first{kFirstBatches + kFirstPerColumn * static_cast<uint32_t>(
+SmallBatches::SmallBatches(const std::vector<bool>& columns,
+                           bool starts_at_once)
+  : _in_a_row{starts_at_once ? kInARow : 0},
+    _seen{starts_at_once ? kBatchGrowth * uint32_t{STANDARD_VECTOR_SIZE} : 0},
+    _first{kFirstBatches + kFirstPerColumn * static_cast<uint32_t>(
                                                absl::c_count(columns, true))},
     _columns{&columns} {}
 

@@ -31,7 +31,8 @@ namespace sdb::connector {
 
 class SmallBatches {
  public:
-  explicit SmallBatches(const std::vector<bool>& columns);
+  explicit SmallBatches(const std::vector<bool>& columns,
+                        bool starts_at_once = false);
 
   template<typename Scan>
   void Next(const duckdb::ClientContext& context, duckdb::DataChunk& batch,
@@ -59,8 +60,8 @@ class SmallBatches {
   void Swap(duckdb::DataChunk& batch);
 
   uint32_t _held = 0;
-  uint32_t _in_a_row = 0;
-  uint32_t _seen = 0;
+  uint32_t _in_a_row;
+  uint32_t _seen;
   uint32_t _first;
   const std::vector<bool>* _columns;
   uint32_t _before = 0;

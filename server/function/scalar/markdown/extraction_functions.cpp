@@ -233,7 +233,7 @@ static void TableJSONExtractionFunction(DataChunk& args, ExpressionState& state,
                                        table.headers);
       auto& table_data = StructVector::GetEntries(entry)[5];
       const auto offset =
-        markdown_writer::WriteList(table_data, row, table.rows.size());
+        ListVector::AppendList(table_data, row, table.rows.size());
       auto& cells = ListVector::GetChildMutable(table_data);
       for (idx_t row_idx = 0; row_idx < table.rows.size(); row_idx++) {
         markdown_writer::WriteStringList(cells, offset + row_idx,

@@ -319,20 +319,6 @@ bool ExecuteReduce(const idx_t loops, ReduceExecuteInfo& execute_info,
   return false;
 }
 
-LogicalType ResolveReduceAccumulatorType(
-  ClientContext& context, const LogicalType& initial_type,
-  const LogicalType& lambda_return_type) {
-  LogicalType max_logical_type;
-  if (LogicalType::TryGetMaxLogicalType(context, initial_type,
-                                        lambda_return_type, max_logical_type)) {
-    return max_logical_type;
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                  ERR_MSG("No common super type between initial value type ",
-                          initial_type.ToString(), " and lambda return type ",
-                          lambda_return_type.ToString()));
-}
-
 std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& bound_function = input.GetBoundFunction();
@@ -350,32 +336,19 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput& input) {
     return bind_data;
   }
 
-  bool has_initial = arguments.size() == 3;
-  LogicalType accumulator_type;
+  auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[1]);
+  const bool has_initial = arguments.size() == 3;
+  const auto accumulator_type = LambdaFunctions::ReduceAccumulatorType(
+    context,
+    has_initial
+      ? arguments[2]->GetReturnType()
+      : LambdaFunctions::DetermineListChildType(arguments[0]->GetReturnType()),
+    has_initial, bound_lambda_expr.LambdaExpr()->GetReturnType());
   if (has_initial) {
-    const auto& initial_value_type = arguments[2]->GetReturnType();
-    auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[1]);
-    auto& lambda_return_type = bound_lambda_expr.LambdaExpr()->GetReturnType();
-    accumulator_type = ResolveReduceAccumulatorType(context, initial_value_type,
-                                                    lambda_return_type);
     arguments[2] = BoundCastExpression::AddCastToType(
       context, std::move(arguments[2]), accumulator_type);
-  } else {
-    auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[1]);
-    auto list_child_type =
-      LambdaFunctions::DetermineListChildType(arguments[0]->GetReturnType());
-    auto& lambda_return_type = bound_lambda_expr.LambdaExpr()->GetReturnType();
-    if (!LogicalType::TryGetMaxLogicalType(
-          context, list_child_type, lambda_return_type, accumulator_type)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-        ERR_MSG("No common super type between list element type ",
-                list_child_type.ToString(), " and lambda return type ",
-                lambda_return_type.ToString()));
-    }
   }
 
-  auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[1]);
   if (bound_lambda_expr.ParameterCount() < 2 ||
       bound_lambda_expr.ParameterCount() > 3) {
     THROW_SQL_ERROR(
@@ -410,10 +383,9 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput& input) {
   return std::move(reduce_bind_data);
 }
 
-LogicalType BindReduceChildren(
-  ClientContext& context, std::span<const LogicalType> function_child_types,
-  const idx_t parameter_idx,
-  optional_ptr<BindLambdaContext> bind_lambda_context) {
+LogicalType ListReduceBindLambda(
+  ClientContext&, std::span<const LogicalType> function_child_types,
+  const idx_t parameter_idx) {
   auto list_child_type =
     LambdaFunctions::DetermineListChildType(function_child_types[0]);
   const bool has_initial = function_child_types.size() == 3;
@@ -433,15 +405,23 @@ LogicalType BindReduceChildren(
   }
 }
 
-LogicalType ListReduceBindLambda(
-  ClientContext& context, std::span<const LogicalType> function_child_types,
-  const idx_t parameter_idx,
-  optional_ptr<BindLambdaContext> bind_lambda_context) {
-  return BindReduceChildren(context, function_child_types, parameter_idx,
-                            bind_lambda_context);
-}
-
 }  // namespace
+
+LogicalType LambdaFunctions::ReduceAccumulatorType(
+  ClientContext& context, const LogicalType& first_type, bool has_initial,
+  const LogicalType& lambda_return_type) {
+  LogicalType accumulator_type;
+  if (!LogicalType::TryGetMaxLogicalType(
+        context, first_type, lambda_return_type, accumulator_type)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("No common super type between ",
+              has_initial ? "initial value" : "list element", " type ",
+              first_type.ToString(), " and lambda return type ",
+              lambda_return_type.ToString()));
+  }
+  return accumulator_type;
+}
 
 void LambdaFunctions::ListReduceFunction(DataChunk& args,
                                          ExpressionState& state,

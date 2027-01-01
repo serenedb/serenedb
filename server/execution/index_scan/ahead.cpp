@@ -255,6 +255,9 @@ void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units) {
   for (const auto i : units) {
     const auto unit = g.units.At(g.units.RunOf(i), i);
     const auto& columns = g.reader[unit.seg].Base().Reader();
+    if (!columns.File()) {
+      continue;
+    }
     extents.clear();
     CollectRowGroup(columns, fields,
                     {.begin = unit.rows.begin, .end = unit.rows.begin + 1},

@@ -129,7 +129,7 @@ SharedBudget::Failure SharedBudget::TryCharge(idx_t bytes,
   for (auto* budget = this; budget; budget = budget->_parent) {
     if (const auto missing = budget->Take(bytes, slot)) [[unlikely]] {
       Release(bytes, slot, budget);
-      return {budget, missing};
+      return {budget, missing, this};
     }
   }
   return {};

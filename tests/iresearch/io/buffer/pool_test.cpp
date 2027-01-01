@@ -86,6 +86,40 @@ struct CachedObject final : duckdb::ObjectCacheEntry {
   uint64_t bytes;
 };
 
+struct DecodedData final : duckdb::ObjectCacheEntry {
+  explicit DecodedData(uint64_t bytes) : bytes(bytes) {}
+
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return bytes.size(); }
+  bool IsDecodedData() const final { return true; }
+
+  std::vector<uint8_t> bytes;
+};
+
+class [[nodiscard]] CacheLimit {
+ public:
+  explicit CacheLimit(uint64_t bytes) { _cache.SetMaxMemory(bytes); }
+  ~CacheLimit() { _cache.SetMaxMemory(_before); }
+
+  CacheLimit(const CacheLimit&) = delete;
+  CacheLimit& operator=(const CacheLimit&) = delete;
+
+ private:
+  duckdb::GlobalObjectCache& _cache = duckdb::GlobalObjectCache::Get();
+  const uint64_t _before = _cache.GetMaxMemory();
+};
+
+struct Statement {
+  duckdb::GlobalObjectCache::Handle Cache() const {
+    return irs::Runtime::Get().Objects().For(session.memory->budget);
+  }
+  duckdb::BufferHandle Allocate(uint64_t bytes) {
+    return duckdb::BufferManager::GetBufferManager(session).Allocate(
+      session, MemoryTag::EXTENSION, bytes);
+  }
+
+  duckdb::ClientContext session;
+};
+
 std::shared_ptr<duckdb::BlockHandle> MakeBlock(
   uint64_t bytes, bool can_destroy,
   duckdb::BufferManager& buffers = irs::Runtime::Get().Buffers()) {
@@ -828,6 +862,108 @@ TEST_F(BufferPoolTest, CacheAdmissionEvictsUnpinnedBlocks) {
   EXPECT_TRUE(absl::c_any_of(
     blocks, [](const auto& block) { return block->GetMemory().IsUnloaded(); }));
 }
+
+TEST_F(BufferPoolTest, ABigStatementTakesDecodedDataOnce) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const auto& objects = irs::Runtime::Get().Objects();
+  const MemoryLimit limit{40 * kMiB};
+  const CacheLimit cache_limit{16 * kMiB};
+  for (const auto* key : {"a", "b", "c"}) {
+    cache.Put(objects, key, std::make_shared<DecodedData>(4 * kMiB));
+  }
+  const auto block = MakeBlock(8 * kMiB, false);
+  Statement big;
+  const auto first = big.Allocate(18 * kMiB);
+  EXPECT_TRUE(cache.CanAdmit(big.Cache(), kMiB));
+  const auto second = big.Allocate(7 * kMiB);
+  EXPECT_FALSE(cache.Get<DecodedData>(objects, "a"));
+  EXPECT_FALSE(cache.Get<DecodedData>(objects, "b"));
+  EXPECT_TRUE(cache.Get<DecodedData>(objects, "c"));
+  EXPECT_FALSE(cache.CanAdmit(big.Cache(), kMiB));
+  EXPECT_TRUE(cache.CanAdmit(objects, kMiB));
+  const auto third = big.session.memory->allocator.Allocate(4 * kMiB);
+  EXPECT_FALSE(cache.Get<DecodedData>(objects, "c"));
+  EXPECT_FALSE(block->GetMemory().IsUnloaded());
+  cache.Put(objects, "a", std::make_shared<DecodedData>(2 * kMiB));
+  const auto fourth = big.Allocate(3 * kMiB);
+  EXPECT_TRUE(cache.Get<DecodedData>(objects, "a"));
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+}
+
+TEST_F(BufferPoolTest, ABigStatementLeavesOtherObjectsAlone) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const auto& objects = irs::Runtime::Get().Objects();
+  const MemoryLimit limit{40 * kMiB};
+  const CacheLimit cache_limit{16 * kMiB};
+  cache.Put(objects, "model", std::make_shared<CachedObject>(6 * kMiB));
+  cache.Put(objects, "a", std::make_shared<DecodedData>(6 * kMiB));
+  const auto block = MakeBlock(8 * kMiB, false);
+  Statement big;
+  const auto first = big.Allocate(18 * kMiB);
+  const auto second = big.Allocate(6 * kMiB);
+  EXPECT_FALSE(cache.Get<DecodedData>(objects, "a"));
+  EXPECT_FALSE(block->GetMemory().IsUnloaded());
+  const auto third = big.Allocate(3 * kMiB);
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  cache.Put(objects, "a", std::make_shared<DecodedData>(kMiB));
+  const auto other = MakeBlock(5 * kMiB, false);
+  const auto fourth = big.Allocate(2 * kMiB);
+  EXPECT_TRUE(other->GetMemory().IsUnloaded());
+  EXPECT_TRUE(cache.Get<DecodedData>(objects, "a"));
+  EXPECT_TRUE(cache.Get<CachedObject>(objects, "model"));
+}
+
+TEST_F(BufferPoolTest, EveryBigStatementTakesDecodedDataOnce) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const auto& objects = irs::Runtime::Get().Objects();
+  const MemoryLimit limit{40 * kMiB};
+  const CacheLimit cache_limit{8 * kMiB};
+  Statement one;
+  Statement other;
+  const auto of_one = one.Allocate(16 * kMiB);
+  const auto of_other = other.Allocate(16 * kMiB);
+  cache.Put(objects, "a", std::make_shared<DecodedData>(6 * kMiB));
+  const auto more_of_one = one.Allocate(4 * kMiB);
+  EXPECT_FALSE(cache.Get<DecodedData>(objects, "a"));
+  cache.Put(objects, "a", std::make_shared<DecodedData>(3 * kMiB));
+  EXPECT_TRUE(cache.CanAdmit(other.Cache(), kMiB));
+  const auto more_of_other = other.Allocate(2 * kMiB);
+  EXPECT_FALSE(cache.Get<DecodedData>(objects, "a"));
+  EXPECT_FALSE(cache.CanAdmit(other.Cache(), kMiB));
+}
+
+TEST_F(BufferPoolTest, ASmallStatementLeavesDecodedDataAlone) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const auto& objects = irs::Runtime::Get().Objects();
+  const MemoryLimit limit{16 * kMiB};
+  const CacheLimit cache_limit{4 * kMiB};
+  cache.Put(objects, "a", std::make_shared<DecodedData>(kMiB));
+  const auto block = MakeBlock(12 * kMiB, false);
+  Statement small;
+  const auto used = small.Allocate(2 * kMiB);
+  const auto more = small.Allocate(2 * kMiB);
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  EXPECT_TRUE(cache.Get<DecodedData>(objects, "a"));
+  EXPECT_TRUE(cache.CanAdmit(small.Cache(), kMiB));
+}
+
+#ifdef SERENEDB_HAVE_JEMALLOC
+TEST_F(BufferPoolTest, MemoryOfDecodedDataGoesBackToTheSystem) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const auto& objects = irs::Runtime::Get().Objects();
+  const MemoryLimit limit{64 * kMiB};
+  const CacheLimit cache_limit{32 * kMiB};
+  for (const auto* key : {"a", "b", "c", "d", "e"}) {
+    cache.Put(objects, key, std::make_shared<DecodedData>(5 * kMiB));
+  }
+  Statement big;
+  const auto first = big.Allocate(36 * kMiB);
+  const auto second = big.Allocate(20 * kMiB);
+  EXPECT_FALSE(cache.Get<DecodedData>(objects, "a"));
+  const auto next = big.Allocate(kMiB);
+  EXPECT_LT(duckdb::Heap::UnpurgedBytes().GetIndex(), 64 * kMiB / 16);
+}
+#endif
 
 TEST_F(BufferPoolTest, MissingMemoryIsWhatEvictionCannotFree) {
   auto& pool = BufferPool::Get();

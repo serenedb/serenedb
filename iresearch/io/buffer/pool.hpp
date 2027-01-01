@@ -162,6 +162,7 @@ class BufferPool {
     std::unique_ptr<FileBuffer>* buffer;
     std::exception_ptr spill_error;
     const SharedBudget* owner = nullptr;
+    SharedBudget* payer = nullptr;
     bool busy = false;
   };
   bool TryEvict(EvictionRequest& request, SharedBudget::Failure failure,

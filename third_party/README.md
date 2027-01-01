@@ -7,7 +7,7 @@ org and add it as a submodule. Our changes live on `vYYYY.MM.DD` branches on top
 of an upstream commit, never on `main`, so what we changed stays visible and a
 newer upstream can be rebased instead of hand-merged. The gitlink must be
 reachable from such a branch and not older than the one on `main`;
-`scripts/check_submodule_pointers.py` enforces it. `cmocka`, `postgres` and
+`scripts/check_submodule_pointers.py` enforces it. `postgres` and
 `yaclib` are the exceptions -- they track their upstream remotes and carry no
 serenedb branches.
 
@@ -39,7 +39,7 @@ CPUs, one commit of its version branch leaves them out, and its message has the
 
 # Layout
 
-29 submodules, all serenedb forks except `cmocka`, `postgres` and `yaclib`.
+28 submodules, all serenedb forks except `postgres` and `yaclib`.
 
 7 wrappers: `dbgen-cmake`, `icu-cmake`, `jemalloc-cmake`, `libstemmer_c-cmake`,
 `libxml2-cmake`, `openssl-cmake`, `postgres-cmake`.

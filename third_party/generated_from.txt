@@ -1,0 +1,45 @@
+scripts/generate_pg_catalog.py
+  upstream 724edf9bde9d356724ad384a2e196edc3c9f80f7
+  scripts  fa45c5fc41d94709
+  files    0988d6793c375267
+
+scripts/generate_tpch_text_checkpoints.py
+  upstream 5fbd681b59717598
+  scripts  6ea9e21a25aac101
+  files    cf4b82809611adea
+
+scripts/generate_unicode_tables.py
+  scripts  9a39c8595d540fd2
+  files    553b9b7b1371a3d5
+
+scripts/icu/generate_collation_data.py
+  scripts  700228320cd48374
+  files    250f83a3b74d5442
+
+scripts/icu/generate_collation_tests.py
+  upstream 250f83a3b74d5442
+  scripts  a45f52a10933b293
+  files    d46c746e34c47824
+
+scripts/icu/generate_property_data.py
+  scripts  edcfc2659815c084
+  files    5bc1d45ae38c00aa
+
+scripts/icu/generate_text_data.py
+  upstream 250f83a3b74d5442
+  scripts  b6295a22afacf058
+  files    6dbfe6f7fa3003b0
+
+scripts/icu/update_tz_data.py
+  scripts  bb2cfd33bed2b516
+  files    6523735ddaefe940
+
+scripts/update_openssl.py
+  upstream 1290ad8ec1e9b3b85c8f3b6ef18bdb08f230565a
+  scripts  164c54a757464bbe
+  files    5559bf01c33d5c27
+
+third_party/jemalloc-cmake/README.md
+  upstream 0875d5b0a8bb347583397ebb0a43fd289a0df2a2
+  scripts  fbc2d224f229d271
+  files    3f1a6099eb2f83f8

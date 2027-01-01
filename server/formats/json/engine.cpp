@@ -825,7 +825,7 @@ JsonScan::JsonScan(JsonScanGlobal& global_p)
     transform_options(global_p.columns.transform_options),
     direct_memory(BufferAllocator::Get(global_p.context)),
     decoder(global_p.nodes, transform_options, parser, writer) {
-  transform_options.parameters.context = &global.context;
+  transform_options.context = &global.context;
   parser.SetUtf8Replacement(Utf8Replacement(options.utf8_validation));
   pushed_filters.Initialize(global.context, global.columns.filter_set);
   if (global.direct) {

@@ -175,6 +175,14 @@ struct DocTee {
 
 inline constexpr uint64_t kNoBudget = std::numeric_limits<uint64_t>::max();
 
+[[noreturn]] IRS_NO_INLINE inline void ThrowDocsOutOfOrder(doc_id_t doc,
+                                                           doc_id_t last) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("While beginning document in postings_writer, error: "
+                          "docs out of order '",
+                          doc, "' < '", last, "'"));
+}
+
 class PostingsWriter final {
  public:
   static constexpr std::string_view kDocExt = "doc";
@@ -266,6 +274,7 @@ class PostingsWriter final {
  private:
   void AddBlock(const PostingRecord& record, doc_id_t last);
   void BeginTerm(PostingRecord& record);
+  void EndDocs(PostingRecord& record);
   void EndTerm(PostingRecord& record);
   void PrepareWriters(const FieldProperties& meta);
   void WriteDocBlock(duckdb::WriteStream& out);
@@ -292,15 +301,6 @@ class PostingsWriter final {
     const auto index = _pos_group.Blocks() * pos_limits::kBlockSize + _pos.size;
     SDB_ASSERT(index < PosGroup::kPositions);
     return index;
-  }
-
-  void FlushGroups() {
-    if (!_pos_group.Empty()) {
-      _pos_group.Flush(_pos_out.Get());
-    }
-    if (!_pay_group.Empty()) {
-      _pay_group.Flush(_pay_out.Get());
-    }
   }
 
   template<typename Func>
@@ -493,9 +493,26 @@ inline void PostingsWriter::BeginTerm(PostingRecord& record) {
     }
     record.pos.pos_offset = PosIndex();
   }
+  ApplyToWriter([](auto& writer) { writer.Reset(); });
+  if (IsSubsetOf(IndexFeatures::Vec, _features)) {
+    _term_docs.clear();
+  }
 }
 
 inline void PostingsWriter::EndTerm(PostingRecord& record) {
+  EndDocs(record);
+
+  // Stream this term's fixed-width per-document payload (e.g. IVF quantized
+  // codes) into ".pay", contiguous per term.
+  if (IsSubsetOf(IndexFeatures::Vec, _features)) {
+    SDB_ASSERT(_term_pay);
+    record.pos.pay_start = _pay_out.Position();
+    record.pos.pos_offset = _term_pay->PendingLanes();
+    _term_pay->WriteTermPayload(_pay_out.Get(), _term_docs);
+  }
+}
+
+inline void PostingsWriter::EndDocs(PostingRecord& record) {
   auto& meta = record.meta;
   if (meta.docs_count == 0) {
     return;  // no documents to write
@@ -665,17 +682,11 @@ inline void PostingsWriter::BeginField(const FieldProperties& meta,
     if (_pos.size != _pay.size || _pos_group.Blocks() != _pay_group.Blocks())
       [[unlikely]] {
       SDB_ASSERT(_pay.size == 0);
-      if (_pos.size != 0) {
-        FlushTailPos();
-      }
-      FlushGroups();
+      SealGroups();
     }
   } else if (_pay.size != 0 || !_pay_group.Empty()) [[unlikely]] {
-    if (_pay.size != 0) {
-      FlushTailPos();
-      FlushTailPay();
-    }
-    FlushGroups();
+    SDB_ASSERT(_pos.size == _pay.size);
+    SealGroups();
   }
   if (_term_pay) {
     const uint64_t alignment = _term_pay->Alignment();
@@ -813,11 +824,11 @@ inline void PostingsWriter::SealGroups() {
   if (_pos.size != 0) {
     FlushTailPos();
   }
-  if (!_pos_group.Empty()) {
-    _pos_group.Flush(_pos_out.Get());
-  }
   if (_pay.size != 0) {
     FlushTailPay();
+  }
+  if (!_pos_group.Empty()) {
+    _pos_group.Flush(_pos_out.Get());
   }
   if (!_pay_group.Empty()) {
     _pay_group.Flush(_pay_out.Get());
@@ -835,11 +846,7 @@ IRS_FORCE_INLINE inline void PostingsWriter::BeginDocInTerm(
   doc_id_t doc, uint32_t freq, PostingRecord& record, bool has_freq,
   bool counts_docs) {
   if (_doc.last >= doc) [[unlikely]] {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("While beginning document in postings_writer, error: "
-              "docs out of order '",
-              doc, "' < '", _doc.last, "'"));
+    ThrowDocsOutOfOrder(doc, _doc.last);
   }
 
   if (_doc.Full()) {
@@ -863,10 +870,6 @@ IRS_FORCE_INLINE inline void PostingsWriter::BeginDocInTerm(
 
 inline void PostingsWriter::OpenTerm(PostingRecord& record) {
   BeginTerm(record);
-  ApplyToWriter([&](auto& writer) { writer.Reset(); });
-  if (IsSubsetOf(IndexFeatures::Vec, _features)) {
-    _term_docs.clear();
-  }
   _term_docs_count = 0;
   _term_total_freq = 0;
 }
@@ -889,11 +892,7 @@ inline bool PostingsWriter::WriteDocs(TermPostings& docs, PostingRecord& record,
     SDB_ASSERT(n <= doc_limits::kBlockSize);
     SDB_ASSERT(std::is_sorted(run_docs, run_docs + n, std::less_equal{}));
     if (_doc.last >= run_docs[0]) [[unlikely]] {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("While beginning document in postings_writer, error: "
-                "docs out of order '",
-                run_docs[0], "' < '", _doc.last, "'"));
+      ThrowDocsOutOfOrder(run_docs[0], _doc.last);
     }
     if (has_vec) {
       _term_docs.insert(_term_docs.end(), run_docs, run_docs + n);
@@ -946,26 +945,13 @@ inline void PostingsWriter::CloseTerm(PostingRecord& record) {
   record.meta.docs_count = _term_docs_count;
   record.meta.freq = _term_total_freq;
   EndTerm(record);
-
-  // Stream this term's fixed-width per-document payload (e.g. IVF quantized
-  // codes) into ".pay", contiguous per term.
-  if (IsSubsetOf(IndexFeatures::Vec, _features)) {
-    SDB_ASSERT(_term_pay);
-    record.pos.pay_start = _pay_out.Position();
-    record.pos.pos_offset = _term_pay->PendingLanes();
-    _term_pay->WriteTermPayload(_pay_out.Get(), _term_docs);
-  }
 }
 
 inline void PostingsWriter::WritePostings(const PostingRows& postings,
                                           PostingRecord& record, DocTee tee) {
   BeginTerm(record);
-  ApplyToWriter([&](auto& writer) { writer.Reset(); });
 
   const bool has_vec = IsSubsetOf(IndexFeatures::Vec, _features);
-  if (has_vec) {
-    _term_docs.clear();
-  }
   const bool has_freq = IsSubsetOf(IndexFeatures::Freq, _features);
   const bool has_pos = IsSubsetOf(IndexFeatures::Pos, _features);
   const bool has_offs = IsSubsetOf(IndexFeatures::Offs, _features);
@@ -1016,13 +1002,6 @@ inline void PostingsWriter::WritePostings(const PostingRows& postings,
   record.meta.docs_count = docs_count;
   record.meta.freq = total_freq;
   EndTerm(record);
-
-  if (has_vec) {
-    SDB_ASSERT(_term_pay);
-    record.pos.pay_start = _pay_out.Position();
-    record.pos.pos_offset = _term_pay->PendingLanes();
-    _term_pay->WriteTermPayload(_pay_out.Get(), _term_docs);
-  }
 }
 
 }  // namespace irs

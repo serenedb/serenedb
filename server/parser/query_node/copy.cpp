@@ -32,14 +32,14 @@ std::string CopyQueryNode::ToString() const {
   return std::string{absl::StripSuffix(info->ToString(), ";")};
 }
 
-bool CopyQueryNode::Equals(const QueryNode* other) const {
-  return this == other || (QueryNode::Equals(other) &&
-                           info->Equals(*downCast<CopyQueryNode>(*other).info));
+bool CopyQueryNode::Equals(const QueryNode& other) const {
+  return QueryNode::Equals(other) &&
+         info->Equals(*downCast<CopyQueryNode>(other).info);
 }
 
 std::unique_ptr<QueryNode> CopyQueryNode::Copy() const {
   auto result = std::make_unique<CopyQueryNode>(info->Copy());
-  CopyProperties(*result);
+  result->CopyBase(*this);
   return result;
 }
 

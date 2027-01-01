@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <concepts>
+#include <optional>
 
 #include "iresearch/types/cast/rules.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
@@ -24,6 +25,7 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/aggregate/histogram_helpers.hpp"
+#include "server/function/aggregate/list_aggregate.hpp"
 #include "server/function/aggregate/nested/functions.hpp"
 #include "server/function/aggregate/sql_value_map.hpp"
 #include "server/function/scalar/generic/functions.hpp"
@@ -315,61 +317,41 @@ template<typename OP, typename T>
 void HistogramBinFinalizeFunction(Vector& state_vector,
                                   AggregateFinalizeInputData&, Vector& result,
                                   idx_t count, idx_t offset) {
-  auto states = state_vector.Values<HistogramBinState<T>*>();
-
-  auto& mask = FlatVector::ValidityMutable(result);
-  auto old_len = ListVector::GetListSize(result);
-  idx_t new_entries = 0;
-  bool supports_other_bucket =
+  const bool supports_other_bucket =
     SupportsOtherBucket(MapType::KeyType(result.GetType()));
-  // figure out how much space we need
-  for (idx_t i = 0; i < count; i++) {
-    auto& state = *states[i].GetValue();
-    if (!state.bin_boundaries) {
-      continue;
-    }
-    new_entries += state.bin_boundaries->size();
-    if (state.counts->back() > 0 && supports_other_bucket) {
-      // overflow bucket has entries
-      new_entries++;
-    }
-  }
-  // reserve space in the list vector
-  ListVector::Reserve(result, old_len + new_entries);
-  auto& keys = MapVector::GetKeys(result);
-  auto& values = MapVector::GetValues(result);
-  auto list_entries = FlatVector::GetDataMutable<list_entry_t>(result);
-  auto count_entries = FlatVector::GetDataMutable<uint64_t>(values);
-
-  idx_t current_offset = old_len;
-  for (idx_t i = 0; i < count; i++) {
-    const auto rid = i + offset;
-    auto& state = *states[i].GetValue();
-    if (!state.bin_boundaries) {
-      mask.SetInvalid(rid);
-      continue;
-    }
-
-    auto& list_entry = list_entries[rid];
-    list_entry.offset = current_offset;
-    for (idx_t bin_idx = 0; bin_idx < state.bin_boundaries->size(); bin_idx++) {
-      OP::template HistogramFinalize<T>((*state.bin_boundaries)[bin_idx], keys,
-                                        current_offset);
-      count_entries[current_offset] = (*state.counts)[bin_idx];
-      current_offset++;
-    }
-    if (state.counts->back() > 0 && supports_other_bucket) {
-      // add overflow bucket ("others")
-      // set bin boundary to NULL for overflow bucket
-      keys.SetValue(current_offset, OtherBucketValue(keys.GetType()));
-      count_entries[current_offset] = state.counts->back();
-      current_offset++;
-    }
-    list_entry.length = current_offset - list_entry.offset;
-  }
-  D_ASSERT(current_offset == old_len + new_entries);
-  ListVector::SetListSize(result, current_offset);
-  result.Verify();
+  const auto has_others = [&](const HistogramBinState<T>& state) {
+    return state.counts->back() > 0 && supports_other_bucket;
+  };
+  FinalizeLists<HistogramBinState<T>>(
+    state_vector, result, count, offset,
+    [&](const HistogramBinState<T>& state) -> std::optional<idx_t> {
+      if (!state.bin_boundaries) {
+        return {};
+      }
+      return state.bin_boundaries->size() + has_others(state);
+    },
+    [&] {
+      return [&has_others, &keys = MapVector::GetKeys(result),
+              counts = FlatVector::GetDataMutable<uint64_t>(
+                MapVector::GetValues(result))](
+               const HistogramBinState<T>& state, idx_t row) {
+        for (idx_t bin_idx = 0; bin_idx < state.bin_boundaries->size();
+             bin_idx++) {
+          OP::template HistogramFinalize<T>((*state.bin_boundaries)[bin_idx],
+                                            keys, row);
+          counts[row] = (*state.counts)[bin_idx];
+          row++;
+        }
+        if (has_others(state)) {
+          // add overflow bucket ("others")
+          // set bin boundary to NULL for overflow bucket
+          keys.SetValue(row, OtherBucketValue(keys.GetType()));
+          counts[row] = state.counts->back();
+          row++;
+        }
+        return row;
+      };
+    });
 }
 
 template<typename OP, typename T, typename HIST>

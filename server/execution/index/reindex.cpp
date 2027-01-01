@@ -137,7 +137,7 @@ utils::RunHistory<ReindexRun>& History() {
 }
 
 size_t HistorySize() {
-  return duckdb::Settings::Get<"sdb_reindex_history_size", uint64_t>(
+  return duckdb::Settings::Get<duckdb::SdbReindexHistorySizeSetting>(
     irs::Runtime::Get().Config());
 }
 

@@ -90,6 +90,7 @@ struct OrderByNode {
     return H::combine(std::move(state), order.type, order.null_order,
                       order.expression);
   }
+  OrderByNode Copy() const { return {type, null_order, expression->Copy()}; }
 
   std::string ToString() const;
 

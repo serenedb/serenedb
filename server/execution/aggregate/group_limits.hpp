@@ -267,7 +267,6 @@ class CountingRound {
   bool IsFull() const { return _is_full.load(std::memory_order_relaxed); }
   void MarkNew(std::span<const duckdb::hash_t> hashes,
                std::span<uint8_t> is_new, TrackedVector<size_t>& refused);
-  void TryAdd(TrackedVector<KnownRows::Point>& points) { _rows.TryAdd(points); }
   void Add(TrackedVector<KnownRows::Point>& points) { _rows.Add(points); }
 
  private:
@@ -308,11 +307,6 @@ class GroupCounter {
 
   size_t Count(std::span<const duckdb::hash_t> hashes,
                std::span<const Step> steps);
-  void TryAddPoints() {
-    if (!_points.empty()) {
-      _round->TryAdd(_points);
-    }
-  }
   void AddPoints() {
     if (!_points.empty()) {
       _round->Add(_points);
@@ -342,8 +336,14 @@ class GroupSample {
 
 class KnownRanges {
  public:
-  bool Take(const std::string& first, const std::string& end,
-            const std::optional<std::string>& bound);
+  enum class Answer : uint8_t {
+    Taken,
+    Overlaps,
+    Busy,
+  };
+
+  Answer Take(const std::string& first, const std::string& end,
+              const std::optional<std::string>& bound);
   void Reset();
 
  private:
@@ -655,7 +655,6 @@ class BoundedGroups {
 
   void StartCounting(Counting counting);
   void StartAlone();
-  void TryAddPoints();
   void CountNewGroups(duckdb::GroupedAggregateHashTable& table);
   void StartOwn(duckdb::GroupedAggregateHashTable& table);
   void AddToOwn(duckdb::GroupedAggregateHashTable& table);

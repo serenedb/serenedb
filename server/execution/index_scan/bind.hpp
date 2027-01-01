@@ -127,6 +127,12 @@ struct ScanOrderSpec {
   }
 };
 
+struct DistinctHint {
+  duckdb::idx_t limit;
+  bool ends_at_limit;
+  bool reads_entries;
+};
+
 struct OffsetsRequest {
   ColumnId column_id;
   ColumnId display_id = kInvalidColumnId;
@@ -289,6 +295,7 @@ struct ScanBindData final : duckdb::FunctionData {
   SearchSpec search;
   ScoreSpec score;
   std::optional<ScanOrderSpec> scan_order;
+  std::optional<DistinctHint> distinct_hint;
   std::optional<irs::TrackedVector<duckdb::idx_t>> partitions_to_scan;
   OffsetsSpec offsets;
   TsDictSpec ts_dict;

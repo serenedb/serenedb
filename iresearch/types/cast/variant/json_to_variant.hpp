@@ -19,12 +19,12 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/row_keys.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
-#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -83,34 +83,40 @@ struct JSONConversionStack {
   JSONObjectMembers object_members;
 };
 
+template<bool WRITE_DATA, typename T>
+IRS_FORCE_INLINE void WriteJSONValue(ToVariantGlobalResultData& result,
+                                     idx_t result_index,
+                                     VariantLogicalType type_id,
+                                     const T& value) {
+  WriteValue<WRITE_DATA>(result, result_index,
+                         OffsetData::GetValues(result.offsets),
+                         OffsetData::GetBlob(result.offsets)[result_index],
+                         nullptr, 0, type_id, value);
+}
+
+template<bool WRITE_DATA>
+void WriteJSONContainer(ToVariantGlobalResultData& result, idx_t result_index,
+                        VariantLogicalType type_id, uint32_t count,
+                        JSONConversionFrame& frame) {
+  auto& children_offset = OffsetData::GetChildren(result.offsets)[result_index];
+  WriteJSONValue<WRITE_DATA>(result, result_index, type_id,
+                             VariantNestedData{count, children_offset});
+  if constexpr (WRITE_DATA) {
+    frame.child_index =
+      result.variant.children_data[result_index].offset + children_offset;
+  }
+  //! Reserve these indices for the container
+  children_offset += count;
+}
+
 template<bool WRITE_DATA>
 static JSONConversionFrame ConvertJSONArray(const JSONNode& arr,
                                             ToVariantGlobalResultData& result,
                                             idx_t result_index) {
   JSONConversionFrame frame;
   frame.arr_iter = arr.Elements().begin();
-
-  auto& variant = result.variant;
-
-  auto children_offset_data = OffsetData::GetChildren(result.offsets);
-  auto values_offset_data = OffsetData::GetValues(result.offsets);
-  auto blob_offset_data = OffsetData::GetBlob(result.offsets);
-
-  WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data,
-                                   blob_offset_data[result_index], nullptr, 0,
-                                   VariantLogicalType::ARRAY);
-
-  uint32_t count = arr.size;
-  if constexpr (WRITE_DATA) {
-    frame.child_index = variant.children_data[result_index].offset +
-                        children_offset_data[result_index];
-  }
-  WriteContainerData<WRITE_DATA>(result.variant, result_index,
-                                 blob_offset_data[result_index], count,
-                                 children_offset_data[result_index]);
-
-  //! Reserve these indices for the array
-  children_offset_data[result_index] += count;
+  WriteJSONContainer<WRITE_DATA>(result, result_index,
+                                 VariantLogicalType::ARRAY, arr.size, frame);
   return frame;
 }
 
@@ -125,97 +131,44 @@ static JSONConversionFrame ConvertJSONObject(
   frame.members_end = object_members.members.size();
   frame.member_index = frame.members_begin;
 
-  auto keys_offset_data = OffsetData::GetKeys(result.offsets);
-  auto children_offset_data = OffsetData::GetChildren(result.offsets);
-  auto values_offset_data = OffsetData::GetValues(result.offsets);
-  auto blob_offset_data = OffsetData::GetBlob(result.offsets);
-
-  WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data,
-                                   blob_offset_data[result_index], nullptr, 0,
-                                   VariantLogicalType::OBJECT);
-
-  auto& variant = result.variant;
-  uint32_t count =
+  const auto count =
     NumericCast<uint32_t>(frame.members_end - frame.members_begin);
-  if constexpr (WRITE_DATA) {
-    frame.child_index = variant.children_data[result_index].offset +
-                        children_offset_data[result_index];
-  }
-  WriteContainerData<WRITE_DATA>(result.variant, result_index,
-                                 blob_offset_data[result_index], count,
-                                 children_offset_data[result_index]);
+  WriteJSONContainer<WRITE_DATA>(result, result_index,
+                                 VariantLogicalType::OBJECT, count, frame);
 
-  frame.key_index = keys_offset_data[result_index];
+  auto& keys_offset = OffsetData::GetKeys(result.offsets)[result_index];
+  frame.key_index = keys_offset;
   //! Reserve these indices for the object
-  children_offset_data[result_index] += count;
-  keys_offset_data[result_index] += count;
+  keys_offset += count;
   return frame;
 }
 
 template<bool WRITE_DATA>
 static bool ConvertJSONPrimitive(const JSONNode& val,
                                  ToVariantGlobalResultData& result,
-                                 idx_t result_index, bool is_root) {
-  auto& variant = result.variant;
-  auto values_offset_data = OffsetData::GetValues(result.offsets);
-  auto blob_offset_data = OffsetData::GetBlob(result.offsets);
-  auto blob_data =
-    data_ptr_cast(variant.blob_data[result_index].GetDataWriteable());
-
+                                 idx_t result_index) {
   switch (val.type) {
-    case JSONValueType::STRING: {
-      WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data,
-                                       blob_offset_data[result_index], nullptr,
-                                       0, VariantLogicalType::VARCHAR);
-      uint32_t length = val.size;
-      auto length_varint_size = EncodingUtil::LEB128Size(length);
-      if constexpr (WRITE_DATA) {
-        auto str_blob_data = blob_data + blob_offset_data[result_index];
-        EncodingUtil::EncodeUnsignedLEB128(str_blob_data, length);
-        memcpy(str_blob_data + length_varint_size, const_data_ptr_cast(val.str),
-               length);
-      }
-      blob_offset_data[result_index] += length_varint_size + length;
+    case JSONValueType::STRING:
+      WriteJSONValue<WRITE_DATA>(result, result_index,
+                                 VariantLogicalType::VARCHAR, val.GetString());
       break;
-    }
-    case JSONValueType::BOOLEAN: {
-      WriteVariantMetadata<WRITE_DATA>(
-        result, result_index, values_offset_data,
-        blob_offset_data[result_index], nullptr, 0,
-        val.boolean ? VariantLogicalType::BOOL_TRUE
-                    : VariantLogicalType::BOOL_FALSE);
+    case JSONValueType::BOOLEAN:
+      WriteJSONValue<WRITE_DATA>(result, result_index,
+                                 val.boolean ? VariantLogicalType::BOOL_TRUE
+                                             : VariantLogicalType::BOOL_FALSE,
+                                 val.boolean);
       break;
-    }
-    case JSONValueType::UNSIGNED_INTEGER: {
-      WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data,
-                                       blob_offset_data[result_index], nullptr,
-                                       0, VariantLogicalType::UINT64);
-      if constexpr (WRITE_DATA) {
-        auto value = val.unsigned_integer;
-        memcpy(blob_data + blob_offset_data[result_index],
-               const_data_ptr_cast(&value), sizeof(uint64_t));
-      }
-      blob_offset_data[result_index] += sizeof(uint64_t);
+    case JSONValueType::UNSIGNED_INTEGER:
+      WriteJSONValue<WRITE_DATA>(
+        result, result_index, VariantLogicalType::UINT64, val.unsigned_integer);
       break;
-    }
-    case JSONValueType::SIGNED_INTEGER: {
-      WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data,
-                                       blob_offset_data[result_index], nullptr,
-                                       0, VariantLogicalType::INT64);
-      if constexpr (WRITE_DATA) {
-        auto value = val.signed_integer;
-        memcpy(blob_data + blob_offset_data[result_index],
-               const_data_ptr_cast(&value), sizeof(int64_t));
-      }
-      blob_offset_data[result_index] += sizeof(int64_t);
+    case JSONValueType::SIGNED_INTEGER:
+      WriteJSONValue<WRITE_DATA>(result, result_index,
+                                 VariantLogicalType::INT64, val.signed_integer);
       break;
-    }
     case JSONValueType::RAW:
     case JSONValueType::DOUBLE: {
-      WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offset_data,
-                                       blob_offset_data[result_index], nullptr,
-                                       0, VariantLogicalType::DOUBLE);
-      double value;
+      double value = 0;
       if constexpr (WRITE_DATA) {
         if (val.type == JSONValueType::RAW) {
           const auto token = val.GetString();
@@ -228,10 +181,9 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
         } else {
           value = val.real;
         }
-        memcpy(blob_data + blob_offset_data[result_index],
-               const_data_ptr_cast(&value), sizeof(double));
       }
-      blob_offset_data[result_index] += sizeof(double);
+      WriteJSONValue<WRITE_DATA>(result, result_index,
+                                 VariantLogicalType::DOUBLE, value);
       break;
     }
     default:
@@ -243,19 +195,15 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
 
 //! Convert a single value, pushing a frame for containers so their children are
 //! converted iteratively
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 static bool ConvertJSONValue(const JSONNode& val,
                              ToVariantGlobalResultData& result,
                              idx_t result_index, bool is_root,
                              JSONConversionStack& stack) {
   if (val.type == JSONValueType::JSON_NULL) {
-    if constexpr (!IGNORE_NULLS) {
-      auto values_offset_data = OffsetData::GetValues(result.offsets);
-      auto blob_offset_data = OffsetData::GetBlob(result.offsets);
-      HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
-                                    blob_offset_data[result_index], nullptr, 0,
-                                    is_root);
-    }
+    HandleVariantNull<WRITE_DATA>(
+      result, result_index, OffsetData::GetValues(result.offsets),
+      OffsetData::GetBlob(result.offsets)[result_index], nullptr, 0, is_root);
     return true;
   }
   if (val.type == JSONValueType::ARRAY) {
@@ -268,20 +216,20 @@ static bool ConvertJSONValue(const JSONNode& val,
       val, result, result_index, stack.object_members));
     return true;
   }
-  return ConvertJSONPrimitive<WRITE_DATA>(val, result, result_index, is_root);
+  return ConvertJSONPrimitive<WRITE_DATA>(val, result, result_index);
 }
 
 //! Convert a JSON document with an explicit stack so deeply nested input cannot
 //! overflow the thread stack
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 static bool ConvertJSON(const JSONNode& val, ToVariantGlobalResultData& result,
                         idx_t result_index, bool is_root,
                         JSONConversionStack& stack) {
   auto& frames = stack.frames;
   auto& members = stack.object_members.members;
   D_ASSERT(frames.empty() && members.empty());
-  if (!ConvertJSONValue<WRITE_DATA, IGNORE_NULLS>(val, result, result_index,
-                                                  is_root, stack)) {
+  if (!ConvertJSONValue<WRITE_DATA>(val, result, result_index, is_root,
+                                    stack)) {
     return false;
   }
 
@@ -299,7 +247,8 @@ static bool ConvertJSON(const JSONNode& val, ToVariantGlobalResultData& result,
       const auto member = members[frame.member_index++];
       if constexpr (WRITE_DATA) {
         auto keys_index = frame.key_index++;
-        auto dictionary_index = result.GetOrCreateIndex(member.key);
+        auto dictionary_index =
+          VariantUtils::GetOrCreateIndex(result.dictionary, member.key);
         auto& keys_list_entry = variant.keys_data[result_index];
 
         //! Set the keys_index
@@ -326,15 +275,15 @@ static bool ConvertJSON(const JSONNode& val, ToVariantGlobalResultData& result,
       }
     }
     //! Converting the child may push a new frame, invalidating 'frame'
-    if (!ConvertJSONValue<WRITE_DATA, false>(*child, result, result_index,
-                                             false, stack)) {
+    if (!ConvertJSONValue<WRITE_DATA>(*child, result, result_index, false,
+                                      stack)) {
       return false;
     }
   }
   return true;
 }
 
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 bool ConvertJSONToVariant(
   ToVariantSourceData& source, ToVariantGlobalResultData& result, idx_t count,
   optional_ptr<const SelectionVector> selvec,
@@ -356,11 +305,9 @@ bool ConvertJSONToVariant(
     auto result_index = selvec ? selvec->get_index(i) : i;
 
     if (!source_format.validity.RowIsValid(source_index)) {
-      if constexpr (!IGNORE_NULLS) {
-        HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
-                                      blob_offset_data[result_index],
-                                      values_index_selvec, i, is_root);
-      }
+      HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
+                                    blob_offset_data[result_index],
+                                    values_index_selvec, i, is_root);
       continue;
     }
 
@@ -374,16 +321,13 @@ bool ConvertJSONToVariant(
     auto root =
       WRITE_DATA ? inputs.Parsed(val, error) : inputs.Parse(val, error);
     if (!root) {
-      if constexpr (!IGNORE_NULLS) {
-        HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
-                                      blob_offset_data[result_index],
-                                      values_index_selvec, i, is_root);
-      }
+      HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
+                                    blob_offset_data[result_index],
+                                    values_index_selvec, i, is_root);
       continue;
     }
 
-    if (!ConvertJSON<WRITE_DATA, IGNORE_NULLS>(*root, result, result_index,
-                                               is_root, stack)) {
+    if (!ConvertJSON<WRITE_DATA>(*root, result, result_index, is_root, stack)) {
       return false;
     }
   }

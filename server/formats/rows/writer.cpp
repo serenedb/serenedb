@@ -25,6 +25,8 @@
 #include <cstring>
 #include <limits>
 
+#include "iresearch/types/text/value_text.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -34,78 +36,67 @@ TextColumn TextRenderedColumn::Bind(Render render_p, idx_t fixed_bound_p,
   render = render_p;
   fixed_bound = fixed_bound_p;
   state = state_p;
-  TextColumn column;
-  column.size = SizeRendered;
-  column.write = WriteRendered;
-  column.state = this;
-  return column;
-}
-
-void TextRenderedColumn::SizeRendered(const TextColumn& column, idx_t begin,
-                                      idx_t count, uint32_t* sizes_out) {
-  auto& rendered =
-    *static_cast<TextRenderedColumn*>(const_cast<void*>(column.state));
-  rendered.first = begin;
-  rendered.offsets.resize(count + 1);
-  rendered.scratch.resize_and_overwrite(
-    count * rendered.fixed_bound, [](char*, size_t size) { return size; });
-  rendered.slots.resize(count);
-  for (idx_t i = 0; i < count; i++) {
-    rendered.offsets[i] = i * rendered.fixed_bound;
-    rendered.slots[i] = rendered.scratch.data() + rendered.offsets[i];
-  }
-  rendered.offsets[count] = count * rendered.fixed_bound;
-  rendered.render(rendered.state, begin, count, rendered.slots.data());
-  rendered.sizes.resize(count);
-  for (idx_t i = 0; i < count; i++) {
-    rendered.sizes[i] = string_t::CheckedSize(
-      rendered.slots[i] - (rendered.scratch.data() + rendered.offsets[i]));
-  }
-  if (count > 0) {
-    memcpy(sizes_out, rendered.sizes.data(), count * sizeof(uint32_t));
-  }
+  return {
+    .size = SizeRendered<false>, .write = WriteRendered<false>, .state = this};
 }
 
 TextColumn TextRenderedColumn::BindAppend(Append append_p,
                                           const void* state_p) {
   append = append_p;
   state = state_p;
-  TextColumn column;
-  column.size = SizeAppended;
-  column.write = WriteRendered;
-  column.state = this;
-  return column;
+  return {
+    .size = SizeRendered<true>, .write = WriteRendered<true>, .state = this};
 }
 
-void TextRenderedColumn::SizeAppended(const TextColumn& column, idx_t begin,
+template<bool Appended>
+void TextRenderedColumn::SizeRendered(const TextColumn& column, idx_t begin,
                                       idx_t count, uint32_t* sizes_out) {
   auto& rendered =
     *static_cast<TextRenderedColumn*>(const_cast<void*>(column.state));
   rendered.first = begin;
-  rendered.scratch.clear();
-  rendered.offsets.resize(count + 1);
-  rendered.append(rendered.state, begin, count, rendered.scratch,
-                  rendered.offsets.data());
-  rendered.sizes.resize(count);
-  for (idx_t i = 0; i < count; i++) {
-    rendered.sizes[i] =
-      string_t::CheckedSize(rendered.offsets[i + 1] - rendered.offsets[i]);
-  }
-  if (count > 0) {
-    memcpy(sizes_out, rendered.sizes.data(), count * sizeof(uint32_t));
+  rendered.sizes = sizes_out;
+  if constexpr (Appended) {
+    rendered.scratch.clear();
+    rendered.offsets.resize(count + 1);
+    auto* offsets = rendered.offsets.data();
+    rendered.append(rendered.state, begin, count, rendered.scratch, offsets);
+    for (idx_t i = 0; i < count; ++i) {
+      sizes_out[i] = string_t::CheckedSize(offsets[i + 1] - offsets[i]);
+    }
+  } else {
+    const auto bound = rendered.fixed_bound;
+    rendered.scratch.resize_and_overwrite(
+      count * bound, [](char*, size_t size) { return size; });
+    auto* base = rendered.scratch.data();
+    rendered.slots.resize(count);
+    auto* slots = rendered.slots.data();
+    for (idx_t i = 0; i < count; ++i) {
+      slots[i] = base + i * bound;
+    }
+    rendered.render(rendered.state, begin, count, slots);
+    for (idx_t i = 0; i < count; ++i) {
+      sizes_out[i] = string_t::CheckedSize(slots[i] - (base + i * bound));
+    }
   }
 }
 
+template<bool Appended>
 void TextRenderedColumn::WriteRendered(const TextColumn& column, idx_t begin,
                                        idx_t count, char** cursors) {
   const auto& rendered = *static_cast<const TextRenderedColumn*>(column.state);
-  for (idx_t i = 0; i < count; i++) {
-    const idx_t slot = begin + i - rendered.first;
-    const auto size = rendered.sizes[slot];
+  const auto first = begin - rendered.first;
+  const auto* base = rendered.scratch.data();
+  const auto bound = rendered.fixed_bound;
+  const auto* offsets = rendered.offsets.data();
+  const auto* sizes = rendered.sizes;
+  for (idx_t i = 0; i < count; ++i) {
+    const auto slot = first + i;
+    const auto size = sizes[slot];
     if (size == 0) {
       continue;
     }
-    memcpy(cursors[i], rendered.scratch.data() + rendered.offsets[slot], size);
+    const auto offset = Appended ? offsets[slot] : slot * bound;
+    memcpy(cursors[i], base + offset, size);
     cursors[i] += size;
   }
 }
@@ -118,9 +109,11 @@ TextColumn TextListColumn::Bind(const UnifiedVectorFormat& lists_p,
   array_size = array_size_p;
   child = child_p;
   syntax = syntax_p;
+  const bool single = syntax.open.size() == 1 && syntax.close.size() == 1 &&
+                      syntax.separator.size() == 1;
   TextColumn column;
   column.size = SizeLists;
-  column.write = WriteLists;
+  column.write = single ? WriteLists<true> : WriteLists<false>;
   column.state = this;
   return column;
 }
@@ -148,6 +141,7 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
     self.child.size(self.child, lo, hi - lo, self.child_sizes.data());
   }
   const auto frame = self.syntax.open.size() + self.syntax.close.size();
+  const auto separator_size = self.syntax.separator.size();
   for (idx_t i = 0; i < count; i++) {
     const auto idx = rows.Index(begin + i);
     if (!rows.Valid(idx)) {
@@ -157,7 +151,7 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
     const auto entry = self.Entry(idx);
     idx_t size = frame;
     if (entry.length > 0) {
-      size += (entry.length - 1) * self.syntax.separator.size();
+      size += (entry.length - 1) * separator_size;
       const auto first =
         self.child_sizes.data() + (entry.offset - self.child_first);
       for (idx_t k = 0; k < entry.length; k++) {
@@ -168,11 +162,28 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
   }
 }
 
+namespace {
+
+template<bool SINGLE>
+IRS_FORCE_INLINE char* WriteSyntax(char* out, std::string_view text) {
+  if constexpr (SINGLE) {
+    *out = text.front();
+    return out + 1;
+  } else {
+    memcpy(out, text.data(), text.size());
+    return out + text.size();
+  }
+}
+
+}  // namespace
+
+template<bool SINGLE>
 void TextListColumn::WriteLists(const TextColumn& column, idx_t begin,
                                 idx_t count, char** cursors) {
   auto& self = *static_cast<TextListColumn*>(const_cast<void*>(column.state));
   const VectorRows rows(*self.lists);
-  const auto& syntax = self.syntax;
+  const auto syntax = self.syntax;
+  const idx_t separator_size = SINGLE ? 1 : syntax.separator.size();
   idx_t run_first = DConstants::INVALID_INDEX;
   idx_t run_end = 0;
   bool contiguous = true;
@@ -194,76 +205,68 @@ void TextListColumn::WriteLists(const TextColumn& column, idx_t begin,
   }
   if (contiguous && run_first != DConstants::INVALID_INDEX) {
     self.child_cursors.resize(run_end - run_first);
+    const auto child_cursors = self.child_cursors.data();
     const auto sizes = self.child_sizes.data() + (run_first - self.child_first);
     for (idx_t i = 0; i < count; i++) {
       char*& cursor = cursors[i];
       const auto idx = rows.Index(begin + i);
       if (!rows.Valid(idx)) {
-        memcpy(cursor, syntax.null_text.data(), syntax.null_text.size());
-        cursor += syntax.null_text.size();
+        cursor = WriteSyntax<false>(cursor, syntax.null_text);
         continue;
       }
-      memcpy(cursor, syntax.open.data(), syntax.open.size());
-      cursor += syntax.open.size();
+      cursor = WriteSyntax<SINGLE>(cursor, syntax.open);
       const auto entry = self.Entry(idx);
       char* position = cursor;
       for (idx_t k = entry.offset; k < entry.offset + entry.length; k++) {
-        self.child_cursors[k - run_first] = position;
-        position += sizes[k - run_first] + syntax.separator.size();
+        child_cursors[k - run_first] = position;
+        position += sizes[k - run_first] + separator_size;
       }
     }
-    self.child.write(self.child, run_first, run_end - run_first,
-                     self.child_cursors.data());
+    self.child.write(self.child, run_first, run_end - run_first, child_cursors);
     for (idx_t i = 0; i < count; i++) {
-      char*& cursor = cursors[i];
       const auto idx = rows.Index(begin + i);
       if (!rows.Valid(idx)) {
         continue;
       }
+      char* cursor = cursors[i];
       const auto entry = self.Entry(idx);
       if (entry.length > 0) {
-        const auto element =
-          self.child_cursors.data() + (entry.offset - run_first);
+        const auto element = child_cursors + (entry.offset - run_first);
         for (idx_t k = 0; k + 1 < entry.length; k++) {
-          memcpy(element[k], syntax.separator.data(), syntax.separator.size());
+          WriteSyntax<SINGLE>(element[k], syntax.separator);
         }
         cursor = element[entry.length - 1];
       }
-      memcpy(cursor, syntax.close.data(), syntax.close.size());
-      cursor += syntax.close.size();
+      cursors[i] = WriteSyntax<SINGLE>(cursor, syntax.close);
     }
     return;
   }
   for (idx_t i = 0; i < count; i++) {
-    char*& cursor = cursors[i];
+    char* cursor = cursors[i];
     const auto idx = rows.Index(begin + i);
     if (!rows.Valid(idx)) {
-      memcpy(cursor, syntax.null_text.data(), syntax.null_text.size());
-      cursor += syntax.null_text.size();
+      cursors[i] = WriteSyntax<false>(cursor, syntax.null_text);
       continue;
     }
     const auto entry = self.Entry(idx);
-    memcpy(cursor, syntax.open.data(), syntax.open.size());
-    cursor += syntax.open.size();
+    cursor = WriteSyntax<SINGLE>(cursor, syntax.open);
     if (entry.length > 0) {
       self.child_cursors.resize(entry.length);
+      const auto child_cursors = self.child_cursors.data();
       const auto first =
         self.child_sizes.data() + (entry.offset - self.child_first);
       char* position = cursor;
       for (idx_t k = 0; k < entry.length; k++) {
-        self.child_cursors[k] = position;
-        position += first[k] + syntax.separator.size();
+        child_cursors[k] = position;
+        position += first[k] + separator_size;
       }
-      self.child.write(self.child, entry.offset, entry.length,
-                       self.child_cursors.data());
+      self.child.write(self.child, entry.offset, entry.length, child_cursors);
       for (idx_t k = 0; k + 1 < entry.length; k++) {
-        memcpy(self.child_cursors[k], syntax.separator.data(),
-               syntax.separator.size());
+        WriteSyntax<SINGLE>(child_cursors[k], syntax.separator);
       }
-      cursor = self.child_cursors[entry.length - 1];
+      cursor = child_cursors[entry.length - 1];
     }
-    memcpy(cursor, syntax.close.data(), syntax.close.size());
-    cursor += syntax.close.size();
+    cursors[i] = WriteSyntax<SINGLE>(cursor, syntax.close);
   }
 }
 
@@ -315,34 +318,6 @@ void TextRows::Measure(std::span<const TextColumn> columns, idx_t begin_p,
 }
 
 namespace {
-
-void WriteAffix(char** cursors, idx_t rows, std::string_view text) {
-  switch (text.size()) {
-    case 0:
-      return;
-    case 1: {
-      const char byte = text[0];
-      for (idx_t i = 0; i < rows; i++) {
-        *cursors[i]++ = byte;
-      }
-      return;
-    }
-    case 2: {
-      char pair[2];
-      memcpy(pair, text.data(), 2);
-      for (idx_t i = 0; i < rows; i++) {
-        memcpy(cursors[i], pair, 2);
-        cursors[i] += 2;
-      }
-      return;
-    }
-    default:
-      for (idx_t i = 0; i < rows; i++) {
-        memcpy(cursors[i], text.data(), text.size());
-        cursors[i] += text.size();
-      }
-  }
-}
 
 void WriteTag(char*& cursor, char tag, idx_t row_size) {
   cursor[0] = tag;
@@ -436,12 +411,12 @@ void TextRows::WriteRows(std::span<const TextColumn> columns,
       WriteFieldCount(cursors[i], fields);
     }
   }
-  WriteAffix(cursors.data() + from, rows - from, shape.before);
+  value_text::WriteAffix(cursors.data() + from, rows - from, shape.before);
   for (idx_t column = 0; column < columns.size(); column++) {
     if (column > 0) {
-      WriteAffix(cursors.data(), rows, shape.delimiter);
+      value_text::WriteAffix(cursors.data(), rows, shape.delimiter);
     }
-    WriteAffix(cursors.data(), rows, columns[column].prefix);
+    value_text::WriteAffix(cursors.data(), rows, columns[column].prefix);
     if (columns[column].framed) {
       WriteFieldLengths(cursors.data(), rows,
                         field_sizes.data() + column * count + first,
@@ -449,7 +424,7 @@ void TextRows::WriteRows(std::span<const TextColumn> columns,
     }
     columns[column].write(columns[column], begin + first, rows, cursors.data());
   }
-  WriteAffix(cursors.data(), rows, shape.after);
+  value_text::WriteAffix(cursors.data(), rows, shape.after);
 }
 
 TextColumn TextNestedColumn::Bind(const std::vector<TextColumn>& members_p,

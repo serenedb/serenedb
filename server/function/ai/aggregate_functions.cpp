@@ -118,15 +118,6 @@ struct AggOperation {
     state.values->emplace_back(input.GetData(), input.GetSize(), allocator);
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                duckdb::AggregateUnaryInput& unary,
-                                duckdb::idx_t count) {
-    for (duckdb::idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary);
-    }
-  }
-
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       duckdb::AggregateInputData& input) {

@@ -20,7 +20,10 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/string_copy.hpp"
@@ -39,9 +42,8 @@ class VariantJSONWriter {
   explicit VariantJSONWriter(optional_ptr<ClientContext> context_p = nullptr)
     : writer(JSONWriteFlags::QUOTE_INF_AND_NAN), context(context_p) {}
 
-  std::optional<string_t> Write(const UnifiedVariantVectorData& variant,
-                                idx_t row, uint32_t values_idx,
-                                StringHeap& target, std::string& error);
+  std::optional<string_t> Write(PlainVariantNode variant, StringHeap& target,
+                                std::string& error);
   std::optional<string_t> WriteText(const VariantNode& variant,
                                     StringHeap& target, std::string& error);
 
@@ -56,9 +58,7 @@ class VariantJSONWriter {
   }
   const TimestampTzZone* Zone();
   char* ScalarBuffer(idx_t size);
-  irs::TrackedVector<std::pair<std::string_view, uint32_t>>& UnifiedMembers(
-    idx_t depth);
-  irs::TrackedVector<VariantObjectEntry>& NodeMembers(idx_t depth);
+  VariantKeySorter& KeySorter() { return key_sorter; }
 
  private:
   template<typename VISIT>
@@ -71,11 +71,7 @@ class VariantJSONWriter {
   std::shared_ptr<const TimestampTzZone> zone;
   bool has_zone = false;
   irs::TrackedVector<char> scalar_buffer;
-  std::vector<
-    std::unique_ptr<irs::TrackedVector<std::pair<std::string_view, uint32_t>>>>
-    unified_members;
-  std::vector<std::unique_ptr<irs::TrackedVector<VariantObjectEntry>>>
-    node_members;
+  VariantKeySorter key_sorter;
 };
 
 }  // namespace duckdb

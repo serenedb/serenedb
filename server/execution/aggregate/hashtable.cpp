@@ -109,7 +109,8 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(
     (layout_ptr->CannotHaveNull() && !layout_ptr->HasNestedTypes())
       ? ExpressionType::COMPARE_EQUAL
       : ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-  predicates.resize(layout_ptr->ColumnCount() - 1, expr_type);
+  predicates.resize(std::max<idx_t>(layout_ptr->ColumnCount() - 1, 1),
+                    expr_type);
   row_matcher.Initialize(true, *layout_ptr, predicates);
 }
 
@@ -554,78 +555,41 @@ void GroupedAggregateHashTable::ReinsertEntries(const ht_entry_t* old_entries,
   }
 }
 
-idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
-                                          AggregateType filter) {
-  std::vector<idx_t> aggregate_filter;
-
+std::vector<idx_t> GroupedAggregateHashTable::AggregatesOf(
+  AggregateType type) const {
+  std::vector<idx_t> result;
   auto& aggregates = layout_ptr->GetAggregates();
   for (idx_t i = 0; i < aggregates.size(); i++) {
-    auto& aggregate = aggregates[i];
-    if (aggregate.aggr_type == filter) {
-      aggregate_filter.push_back(i);
+    if (aggregates[i].aggr_type == type) {
+      result.push_back(i);
     }
   }
-  return AddChunk(groups, payload, aggregate_filter);
+  return result;
 }
 
-idx_t GroupedAggregateHashTable::AddChunk(
-  DataChunk& groups, DataChunk& payload, AggregateType filter,
-  const before_update_callback_t& before_update) {
-  std::vector<idx_t> aggregate_filter;
-  auto& aggregates = layout_ptr->GetAggregates();
-  for (idx_t i = 0; i < aggregates.size(); i++) {
-    if (aggregates[i].aggr_type == filter) {
-      aggregate_filter.push_back(i);
-    }
-  }
-  if (groups.size() == 0) {
-    return 0;
-  }
-
-  sink_count += groups.size();
-  groups.Hash(state.hashes);
-  const auto new_group_count =
-    FindOrCreateGroups(groups, state.hashes, state.addresses, state.new_groups);
-  before_update(state.addresses, state.new_groups, new_group_count);
-  VectorOperations::AddInPlace(
-    state.addresses, NumericCast<int64_t>(layout_ptr->GetAggrOffset()));
-  UpdateAggregates(payload, aggregate_filter, groups.size());
-  return new_group_count;
+idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
+                                          AggregateType filter) {
+  return AddChunk(groups, payload, AggregatesOf(filter));
 }
 
 idx_t GroupedAggregateHashTable::AddChunkAndGetNewGroups(
   DataChunk& groups, DataChunk& payload, AggregateType filter,
   Vector& new_group_addresses, SelectionVector& new_groups_out) {
-  std::vector<idx_t> aggregate_filter;
-  auto& aggregates = layout_ptr->GetAggregates();
-  for (idx_t i = 0; i < aggregates.size(); i++) {
-    if (aggregates[i].aggr_type == filter) {
-      aggregate_filter.push_back(i);
-    }
-  }
-  if (groups.size() == 0) {
-    return 0;
-  }
-
-  sink_count += groups.size();
-  groups.Hash(state.hashes);
-  const auto new_group_count =
-    FindOrCreateGroups(groups, state.hashes, state.addresses, state.new_groups);
-  auto source_addresses = FlatVector::GetData<data_ptr_t>(state.addresses);
-  auto target_addresses =
-    FlatVector::GetDataMutable<data_ptr_t>(new_group_addresses);
-  for (idx_t new_group_idx = 0; new_group_idx < new_group_count;
-       new_group_idx++) {
-    const auto input_idx = state.new_groups.get_index_unsafe(new_group_idx);
-    new_groups_out.set_index(new_group_idx, input_idx);
-    target_addresses[new_group_idx] = source_addresses[input_idx];
-  }
-  FlatVector::SetSize(new_group_addresses, new_group_count);
-
-  VectorOperations::AddInPlace(
-    state.addresses, NumericCast<int64_t>(layout_ptr->GetAggrOffset()));
-  UpdateAggregates(payload, aggregate_filter, groups.size());
-  return new_group_count;
+  return AddChunk(
+    groups, payload, filter,
+    [&](const Vector& group_addresses, const SelectionVector& new_groups,
+        idx_t new_group_count) {
+      auto source_addresses = FlatVector::GetData<data_ptr_t>(group_addresses);
+      auto target_addresses =
+        FlatVector::GetDataMutable<data_ptr_t>(new_group_addresses);
+      for (idx_t new_group_idx = 0; new_group_idx < new_group_count;
+           new_group_idx++) {
+        const auto input_idx = new_groups.get_index_unsafe(new_group_idx);
+        new_groups_out.set_index(new_group_idx, input_idx);
+        target_addresses[new_group_idx] = source_addresses[input_idx];
+      }
+      FlatVector::SetSize(new_group_addresses, new_group_count);
+    });
 }
 
 namespace {
@@ -948,7 +912,11 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
     sink_count += groups.size();
     return result.GetIndex();
   }
-  state.runs.Hash(groups, state.hashes);
+  const auto repeated_eighths =
+    keeps_lookups ? 1 + idx_t{!layout_ptr->GetAggregates().empty()} +
+                      idx_t{payload.ColumnCount() != 0}
+                  : 1;
+  state.runs.Reduce(groups, repeated_eighths, true).Hash(state.hashes);
   return AddChunk(groups, state.runs, state.hashes, payload, filter);
 }
 
@@ -979,9 +947,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, GroupRuns& runs,
   }
   runs.Expand<data_ptr_t>(state.addresses);
   runs.Expand<uint64_t>(state.ht_offsets);
-  VectorOperations::AddInPlace(
-    state.addresses, NumericCast<int64_t>(layout_ptr->GetAggrOffset()));
-  UpdateAggregates(payload, filter, groups.size());
+  UpdateFoundGroups(payload, filter, groups.size());
   return new_group_count;
 }
 
@@ -1033,6 +999,13 @@ bool GroupedAggregateHashTable::UpdateAggregatesClustered(
   return true;
 }
 
+void GroupedAggregateHashTable::UpdateFoundGroups(
+  DataChunk& payload, const std::vector<idx_t>& filter, idx_t count) {
+  VectorOperations::AddInPlace(
+    state.addresses, NumericCast<int64_t>(layout_ptr->GetAggrOffset()));
+  UpdateAggregates(payload, filter, count);
+}
+
 void GroupedAggregateHashTable::UpdateAggregates(
   DataChunk& payload, const std::vector<idx_t>& filter, idx_t count,
   bool ht_offsets_valid) {
@@ -1057,19 +1030,14 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups,
   sink_count += groups.size();
 
 #ifdef DEBUG
-  D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
-  for (idx_t i = 0; i < groups.ColumnCount(); i++) {
+  for (idx_t i = 0; i + 1 < layout_ptr->ColumnCount(); i++) {
     D_ASSERT(groups.data[i].GetType() == layout_ptr->GetTypes()[i]);
   }
 #endif
 
   const auto new_group_count =
     FindOrCreateGroups(groups, group_hashes, state.addresses, state.new_groups);
-  VectorOperations::AddInPlace(
-    state.addresses, NumericCast<int64_t>(layout_ptr->GetAggrOffset()));
-
-  UpdateAggregates(payload, filter, groups.size());
-
+  UpdateFoundGroups(payload, filter, groups.size());
   return new_group_count;
 }
 
@@ -1154,7 +1122,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   DataChunk& groups, Vector& group_hashes_v, Vector& addresses_v,
   SelectionVector& new_groups_out, const data_ptr_t* adopt_rows) {
   D_ASSERT(state.initialized && state.owner.get() == this);
-  D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
+  const auto key_count = layout_ptr->ColumnCount() - 1;
+  D_ASSERT(key_count == 0 || key_count == groups.ColumnCount());
   D_ASSERT(group_hashes_v.GetType() == LogicalType::HASH);
   D_ASSERT(state.ht_offsets.GetVectorType() == VectorType::FLAT_VECTOR);
   D_ASSERT(state.ht_offsets.GetType() == LogicalType::UBIGINT);
@@ -1183,10 +1152,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
     state.group_chunk.InitializeEmpty(layout_ptr->GetTypes());
   }
   D_ASSERT(state.group_chunk.ColumnCount() == layout_ptr->GetTypes().size());
-  for (idx_t grp_idx = 0; grp_idx < groups.ColumnCount(); grp_idx++) {
+  for (idx_t grp_idx = 0; grp_idx < key_count; grp_idx++) {
     state.group_chunk.data[grp_idx].Reference(groups.data[grp_idx]);
   }
-  state.group_chunk.data[groups.ColumnCount()].Reference(group_hashes_v);
+  state.group_chunk.data[key_count].Reference(group_hashes_v);
 
   // convert all vectors to unified format
   auto& chunk_state = partitioned_append.chunk_state;

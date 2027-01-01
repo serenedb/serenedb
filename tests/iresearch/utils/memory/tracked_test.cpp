@@ -24,10 +24,10 @@
 #include <limits>
 #include <new>
 #include <utility>
-#include <vector>
 
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
-#include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/types/string_type.hpp"
@@ -125,10 +125,19 @@ TEST_F(TrackedTest, TokensAndStoredTextUseTheSuppliedAllocator) {
   {
     irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{irs::TokenTraits{},
                                                         allocator};
-    const std::vector<duckdb::string_t> terms(4096);
-    tokens.Assign(terms);
+    constexpr uint32_t kTerms = 4096;
+    irs::TokenSink sink;
+    sink.Bind(tokens, nullptr);
+    sink.BeginValue(1, kTerms);
+    for (uint32_t i = 0; i < kTerms; ++i) {
+      sink.Emit<irs::TokenLayout::TermsPos>(duckdb::string_t{"a"});
+    }
+    sink.EndValue();
+    sink.Finish();
+    ASSERT_EQ(kTerms, tokens.terms().size());
+    ASSERT_EQ(kTerms, tokens.pos().size());
     EXPECT_GE(account.Used(),
-              terms.size() * (sizeof(duckdb::string_t) + sizeof(uint32_t)));
+              kTerms * (sizeof(duckdb::string_t) + sizeof(uint32_t)));
     const auto before = account.Used();
     const irs::bstring text(4096, 1);
     tokens.OnStore(1, text);

@@ -200,13 +200,21 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t AddChunk(DataChunk& groups, GroupRuns& runs, Vector& run_hashes,
                  DataChunk& payload, const std::vector<idx_t>& filter);
   idx_t AddChunk(DataChunk& groups, DataChunk& payload, AggregateType filter);
-  using before_update_callback_t = std::function<void(
-    const Vector& group_addresses, const SelectionVector& new_groups,
-    idx_t new_group_count)>;
   //! Adds a chunk and invokes a callback with stable row-start addresses before
   //! updating the aggregate states.
+  template<typename BEFORE_UPDATE>
   idx_t AddChunk(DataChunk& groups, DataChunk& payload, AggregateType filter,
-                 const before_update_callback_t& before_update);
+                 const BEFORE_UPDATE& before_update) {
+    if (groups.size() == 0) {
+      return 0;
+    }
+    sink_count += groups.size();
+    const auto new_group_count =
+      FindOrCreateGroups(groups, state.addresses, state.new_groups);
+    before_update(state.addresses, state.new_groups, new_group_count);
+    UpdateFoundGroups(payload, AggregatesOf(filter), groups.size());
+    return new_group_count;
+  }
   //! Adds a chunk and returns the stable row-start addresses and input indexes
   //! of newly created groups.
   idx_t AddChunkAndGetNewGroups(DataChunk& groups, DataChunk& payload,
@@ -360,9 +368,9 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t GetLookupCount() const { return lookup_count; }
   //! Get the total number of tuples materialized currently in this HT
   idx_t GetMaterializedCount() const { return partitioned_data->Count(); }
-  //! Skips lookups from here on out
-  void SkipLookups() { skip_lookups = true; }
+  void SkipLookups(bool skip = true) { skip_lookups = skip; }
   bool SkipsLookups() const { return skip_lookups; }
+  void KeepLookups(bool keep) { keeps_lookups = keep; }
   idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
   //! Enable/disable HLL
   void EnableHLL(bool enable) { enable_hll = enable; }
@@ -471,6 +479,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t lookup_count = 0;
   //! If true, we just append, skipping HT lookups
   bool skip_lookups;
+  bool keeps_lookups = false;
   bool adopted_rows;
   bool keeps_new_rows = false;
   bool new_rows_repeat = false;
@@ -569,6 +578,9 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                                    const SelectionVector& offsets,
                                    const SLICE& slice);
 
+  std::vector<idx_t> AggregatesOf(AggregateType type) const;
+  void UpdateFoundGroups(DataChunk& payload, const std::vector<idx_t>& filter,
+                         idx_t count);
   void UpdateAggregates(DataChunk& payload, const std::vector<idx_t>& filter,
                         idx_t count, bool ht_offsets_valid = true);
   bool UpdateAggregatesClustered(DataChunk& payload,

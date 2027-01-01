@@ -11,14 +11,11 @@
 
 #pragma once
 
-#include <compare>
-#include <cstdint>
 #include <span>
-#include <string_view>
 
 #include "iresearch/types/variant/blob_writer.hpp"
+#include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
-#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
@@ -28,20 +25,13 @@ namespace duckdb {
 
 struct VariantNormalizerState {
  public:
-  struct Field {
-    std::string_view key;
-    uint32_t child;
-    auto operator<=>(const Field&) const = default;
-  };
-
   VariantNormalizerState(idx_t result_row, VariantVectorData& source,
                          OrderedOwningStringMap<uint32_t>& dictionary,
                          SelectionVector& keys_selvec,
-                         irs::TrackedVector<Field>& fields);
+                         VariantKeySorter& key_sorter);
 
  public:
   data_ptr_t GetDestination() { return blob_data + blob_size; }
-  uint32_t GetOrCreateIndex(const string_t& key);
 
  public:
   uint32_t keys_size = 0;
@@ -52,7 +42,7 @@ struct VariantNormalizerState {
   VariantVectorData& source;
   OrderedOwningStringMap<uint32_t>& dictionary;
   SelectionVector& keys_selvec;
-  irs::TrackedVector<Field>& fields;
+  VariantKeySorter& key_sorter;
 
   uint64_t keys_offset;
   uint64_t children_offset;
@@ -68,14 +58,11 @@ struct VariantNormalizerState {
 struct VariantNormalizer : VariantBlobWriter<VariantNormalizerState> {
   static void VisitMetadata(VariantLogicalType type_id,
                             VariantNormalizerState& state);
-  static void VisitArray(const UnifiedVariantVectorData& variant, idx_t row,
-                         const VariantNestedData& nested_data, idx_t depth,
+  static void VisitArray(PlainVariantNode array, idx_t depth,
                          VariantNormalizerState& state);
-  static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
-                          const VariantNestedData& nested_data, idx_t depth,
+  static void VisitObject(PlainVariantNode object, idx_t depth,
                           VariantNormalizerState& state);
-  static void WriteFields(const UnifiedVariantVectorData& variant, idx_t row,
-                          const VariantNestedData& nested_data,
+  static void WriteFields(PlainVariantNode object,
                           std::span<const uint32_t> fields,
                           VariantNormalizerState& state);
 
@@ -114,13 +101,13 @@ void VariantNormalizer::WriteRows(const Vector& input,
   auto& keys_entry = ListVector::GetChildMutable(keys);
   OrderedOwningStringMap<uint32_t> dictionary(
     StringVector::GetStringAllocator(keys_entry));
+  VariantKeySorter key_sorter;
 
   const auto grow = [](Vector& list, list_entry_t& entry, uint32_t size) {
     entry.length = size;
     ListVector::SetListSize(list, entry.offset + size);
   };
   VariantVectorData variant_data(output);
-  irs::TrackedVector<VariantNormalizerState::Field> fields;
   for (idx_t row = 0; row < count; row++) {
     if (!has_values(row)) {
       FlatVector::SetNull(output, row, true);
@@ -137,7 +124,7 @@ void VariantNormalizer::WriteRows(const Vector& input,
     values_entry.offset = ListVector::GetListSize(values);
 
     VariantNormalizerState state(row, variant_data, dictionary, keys_selvec,
-                                 fields);
+                                 key_sorter);
     write(row, state);
 
     blob.SetSizeAndFinalize(state.blob_size, max_size);

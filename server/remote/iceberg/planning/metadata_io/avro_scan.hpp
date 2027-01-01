@@ -28,15 +28,14 @@ namespace duckdb {
 
 class AvroScan {
  public:
-  AvroScan(const std::string& path, ClientContext& context,
+  AvroScan(std::string path, ClientContext& context,
            std::shared_ptr<IcebergAvroScanInfo> avro_scan_info);
 
  public:
   static std::unique_ptr<AvroScan> ScanManifestList(
     const IcebergSnapshotScanInfo& snapshot_info,
     const IcebergTableMetadata& metadata, ClientContext& context,
-    const std::string& path,
-    irs::TrackedVector<IcebergManifestListEntry>& result);
+    std::string path, irs::TrackedVector<IcebergManifestListEntry>& result);
   static std::unique_ptr<AvroScan> ScanManifest(
     const IcebergSnapshotScanInfo& snapshot_info,
     irs::TrackedVector<IcebergManifestListEntry>& manifest_files,
@@ -46,11 +45,7 @@ class AvroScan {
     irs::TrackedVector<idx_t> manifest_indexes = {});
 
  public:
-  void InitializeChunk(DataChunk& chunk) const {
-    chunk.Initialize(context, files.types, STANDARD_VECTOR_SIZE);
-  }
-  const std::vector<column_t>& GetColumnIds() const { return column_ids; }
-  idx_t IcebergVersion() const { return scan_info->IcebergVersion(); }
+  void ReadAll() const;
 
  public:
   ClientContext& context;
@@ -58,6 +53,23 @@ class AvroScan {
   IcebergFileScan files;
   std::unique_ptr<GlobalTableFunctionState> global_state;
   std::vector<column_t> column_ids;
+};
+
+class AvroScanReader {
+ public:
+  explicit AvroScanReader(const AvroScan& scan) : _scan{scan} {}
+
+  bool Finished() const { return _finished; }
+  void Read();
+
+ private:
+  void Initialize();
+
+  const AvroScan& _scan;
+  DataChunk _chunk;
+  std::unique_ptr<LocalTableFunctionState> _local_state;
+  bool _initialized = false;
+  bool _finished = false;
 };
 
 }  // namespace duckdb

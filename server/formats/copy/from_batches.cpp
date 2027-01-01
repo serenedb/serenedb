@@ -199,9 +199,15 @@ class BinaryRanges {
   }
 
   bool Claim(BinaryRangeScan& scan) {
+    if (_ranges->Intake() && !scan.intake) {
+      scan.intake.emplace(Window(scan));
+    }
     duckdb::idx_t range;
     if (!_ranges->Claim(range)) {
       return false;
+    }
+    if (scan.intake) {
+      scan.intake->Reserve(range);
     }
     scan.range = range;
     scan.error = nullptr;
@@ -210,18 +216,12 @@ class BinaryRanges {
     return true;
   }
 
-  bool Intake() const { return _ranges->Intake(); }
-
-  bool Park(duckdb::idx_t range, duckdb::TableFunctionInput& input) {
-    return _ranges->Park(range, input);
-  }
-
   duckdb::RowTurn Read(BinaryRangeScan& scan,
                        duckdb::optional_ptr<duckdb::TableFunctionInput> input) {
-    const auto range = scan.range;
-    if (_ranges->Intake()) {
-      return NextViews(scan, range, input);
+    if (scan.intake) {
+      return NextViews(scan, input);
     }
+    const auto range = scan.range;
     auto& window = Window(scan);
     const auto begin = _ranges->RangeBegin(range);
     const auto limit = _ranges->RangeEnd(range);
@@ -275,24 +275,13 @@ class BinaryRanges {
 
  private:
   duckdb::RowTurn NextViews(
-    BinaryRangeScan& scan, duckdb::idx_t range,
+    BinaryRangeScan& scan,
     duckdb::optional_ptr<duckdb::TableFunctionInput> input) {
-    if (!scan.intake) {
-      scan.intake.emplace(Window(scan));
-      if (!scan.intake->ReadViews(range, _stream_bytes, scan.views)) {
-        scan.intake.reset();
-        return duckdb::RowTurn::ENDED;
-      }
-    }
-    const auto turn = scan.intake->ClaimTurn(input);
-    if (turn == duckdb::RowTurn::PARKED) {
-      return turn;
-    }
-    absl::Cleanup done = [&scan] { scan.intake.reset(); };
-    if (turn == duckdb::RowTurn::ENDED) {
-      return turn;
-    }
     auto& intake = *scan.intake;
+    const auto turn = intake.TakeViews(_stream_bytes, scan.views, input);
+    if (turn != duckdb::RowTurn::TAKEN) {
+      return turn;
+    }
     const auto begin = intake.claim.begin;
     if (_halted.load(std::memory_order_relaxed)) {
       intake.CutViews(intake.read_to, nullptr);
@@ -312,7 +301,7 @@ class BinaryRanges {
     }
     if (auto batch = _builder.Take()) {
       scan.batch = std::move(*batch);
-      scan.batch.seq = range;
+      scan.batch.seq = scan.range;
       scan.batch.offset = begin;
     }
     const auto end =
@@ -578,7 +567,7 @@ void ScanClaimedRange(duckdb::ClientContext& context,
   auto& scan = l.scan;
   absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
   if (!l.read) {
-    if (!scan.intake && g.ranges->Park(scan.range, input)) {
+    if (scan.intake && scan.intake->Park(input)) {
       std::move(fail).Cancel();
       output.SetChildCardinality(0);
       return;

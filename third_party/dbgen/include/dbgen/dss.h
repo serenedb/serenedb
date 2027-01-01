@@ -31,7 +31,7 @@
 
 #include "dbgen/config.h"
 #include "dbgen/shared.h"
-#include "text_pool_checkpoints.h"
+#include "dbgen/text_pool_checkpoints.h"
 #include "iresearch/utils/sync/blocking_once.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"

@@ -240,25 +240,27 @@ idx_t WindowOrderIndex::CountBefore(const WindowWavelet::Range& range,
   });
 }
 
-std::pair<idx_t, idx_t> WindowOrderIndex::SelectNth(
-  std::span<const FrameBounds> frames, const idx_t n) const {
+idx_t WindowOrderIndex::SelectNth(std::span<const FrameBounds> frames,
+                                  const idx_t n, const bool from_end) const {
+  D_ASSERT(n != 0);
   WindowWavelet::Ranges ranges;
   const auto count = wavelet.FrameRanges(frames, ranges);
-  if (n >= count) {
-    return {0, n + 1 - count};
+  if (n > count) {
+    return DConstants::INVALID_INDEX;
   }
+  const auto rank = from_end ? count - n : n - 1;
   if (count == row_count) {
-    return {RowAt(n), 0};
+    return RowAt(rank);
   }
   if (frames.size() == 1 && count <= kScannedRows) {
-    if (n == 0) {
-      return {RowAt(PlaceFrom(ranges[0], 0)), 0};
+    if (rank == 0) {
+      return RowAt(PlaceFrom(ranges[0], 0));
     }
-    if (n == count - 1) {
-      return {RowAt(PlaceBelow(ranges[0], row_count)), 0};
+    if (rank == count - 1) {
+      return RowAt(PlaceBelow(ranges[0], row_count));
     }
   }
-  return {RowAt(wavelet.matrix.Select(ranges, frames.size(), n)), 0};
+  return RowAt(wavelet.matrix.Select(ranges, frames.size(), rank));
 }
 
 std::optional<idx_t> WindowOrderIndex::SelectFrom(const FrameBounds& frame,

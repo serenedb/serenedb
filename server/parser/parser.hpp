@@ -18,11 +18,11 @@
 #include "server/parser/result_modifier.hpp"
 #include "server/parser/simplified_token.hpp"
 #include "server/parser/sql_statement.hpp"
+#include "server/parser/token_iterator.hpp"
 
 namespace duckdb {
 
 class ClientContext;
-class TokenIterator;
 
 enum class QueryCompleteness : uint8_t {
   Complete,
@@ -60,6 +60,8 @@ class Parser {
 
   QueryCompleteness CheckCompleteness(std::string_view query);
 
+  static TokenIterator Tokenize(std::string_view query,
+                                std::vector<MatcherToken>& tokens);
   //! Tokenize a query, returning the raw tokens together with their locations
   static std::vector<SimplifiedToken> Tokenize(std::string_view query);
 

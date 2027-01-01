@@ -475,10 +475,8 @@ class RecordRun {
     std::array<TrackedVector<uint64_t>, 3> values;
   };
 
-  uint64_t SparseBytes(const SparseStats& stats,
-                       uint32_t values) const noexcept;
-  void WriteSparse(duckdb::WriteStream& out, const SparseStats& stats,
-                   const SparseColumn& column, uint32_t values) const;
+  template<typename Visitor>
+  void VisitColumns(const Stats& stats, Visitor&& visit) const;
 
   IndexFeatures _features = IndexFeatures::None;
   bool _bounds = false;

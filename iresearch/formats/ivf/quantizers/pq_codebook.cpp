@@ -180,22 +180,26 @@ PqCodebook::PqCodebook(uint32_t d, uint32_t m, uint32_t nbits)
   centroids.resize(size_t{d} * ksub);
 }
 
-void TransposePqCentroids(PqCodebook& pq) {
-  pq.transposed.clear();
-  if (!Transposed(pq.dsub)) {
-    return;
-  }
-  pq.transposed.resize(pq.centroids.size());
+void TransposeCentroids(const PqCodebook& pq, float* out) {
   const size_t stride = size_t{pq.ksub} * pq.dsub;
   for (uint32_t sub = 0; sub < pq.m; ++sub) {
     const float* src = pq.centroids.data() + sub * stride;
-    float* dst = pq.transposed.data() + sub * stride;
+    float* dst = out + sub * stride;
     for (uint32_t r = 0; r < pq.ksub; ++r) {
       for (uint32_t k = 0; k < pq.dsub; ++k) {
         dst[size_t{k} * pq.ksub + r] = src[size_t{r} * pq.dsub + k];
       }
     }
   }
+}
+
+void TransposePqCentroids(PqCodebook& pq) {
+  pq.transposed.clear();
+  if (!Transposed(pq.dsub)) {
+    return;
+  }
+  pq.transposed.resize(pq.centroids.size());
+  TransposeCentroids(pq, pq.transposed.data());
 }
 
 void TrainPq(PqCodebook& pq, const float* x, size_t n, uint32_t niter) {

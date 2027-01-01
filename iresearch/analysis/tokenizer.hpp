@@ -32,6 +32,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -183,9 +184,9 @@ class Tokenizer {
   virtual void Fill(const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
                     doc_id_t first_doc, TokenSink& sink, FillCtx ctx) = 0;
 
-  virtual bool FillTokens(std::span<const duckdb::string_t> /*tokens*/,
-                          TokenSink& /*sink*/, FillCtx /*ctx*/) {
-    return false;
+  virtual void FillTokens(std::span<const duckdb::string_t> /*tokens*/,
+                          TokenSink& /*sink*/) {
+    SDB_UNREACHABLE();
   }
 
   virtual bool Scan(const duckdb::string_t& value, ScanSink& sink,
@@ -194,19 +195,15 @@ class Tokenizer {
                 {.layout = TokenLayout::TermsPos, .traits = known});
   }
 
-  bool FillTokens(std::span<const duckdb::string_t> tokens, doc_id_t doc,
-                  TokenSink& sink, FillCtx ctx) {
+  void FillTokens(std::span<const duckdb::string_t> tokens, doc_id_t doc,
+                  TokenSink& sink) {
     uint32_t size = 0;
     for (const auto& token : tokens) {
       size += token.GetSize();
     }
     sink.BeginValue(doc, size);
-    const bool ok = FillTokens(tokens, sink, ctx);
-    if (!ok) [[unlikely]] {
-      sink.RejectValue();
-    }
+    FillTokens(tokens, sink);
     sink.EndValue();
-    return ok;
   }
 
   virtual void FillRow(const duckdb::UnifiedVectorFormat& values,

@@ -21,7 +21,6 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/column_id.hpp"
@@ -33,6 +32,7 @@
 #include "server/execution/index_scan/state.hpp"
 #include "server/planner/index/view_fast_path.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/row_position.hpp"
 
 namespace sdb::connector {
@@ -226,7 +226,7 @@ bool IResearchSupportsLookup(duckdb::ClientContext& context,
     info.source_row_id_names = {
       bind.view ? FormatSourceRowId(*bind.view->fast_path) : "rowid"};
     info.prefer_source_lookup =
-      duckdb::Settings::Get<"sdb_lookup_join_source_hop", bool>(context);
+      duckdb::Settings::Get<duckdb::SdbLookupJoinSourceHopSetting>(context);
   }
   return true;
 }

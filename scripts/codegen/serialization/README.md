@@ -1,19 +1,26 @@
-These JSON files define what the nodes of parsed trees, bound expressions, logical plans and types write and read.
+These JSON files define what the nodes of parsed trees, bound expressions, logical plans and types hold.
 
-The build generates `Serialize`, `Deserialize` and the `Copy` of logical operators from them with `scripts/codegen/generate_serialization.py`, and `Equals`, `Hash`, `Children` and `Copy` of parsed expressions with `scripts/codegen/generate_util.py`.
+The build generates `Serialize` and `Deserialize` of every class from them with `scripts/codegen/generate_serialization.py`, and the `functions` that a class or its base class asks for. The class only declares them.
+
+A new member goes into the list, also when nothing writes it to disk (`serialize_skip`): what isn't in the list is neither compared nor copied.
 
 A class:
 
 - `class`, `includes`: its name and the headers that declare it.
 - `pointer_type`: `none` for a class that is read as a value, `std::unique_ptr` otherwise.
-- `members`, `constructor`: what it holds, and which of the members its constructor takes.
+- `members`, `constructor`: what it holds, and which of the members its constructor takes. A member that a base class holds but doesn't write stands in the base class with `serialize_skip`, and again in the children that write it.
 - `class_type`: makes it a base class. The member of this name tells its children apart.
-- `base`, `enum`: the base class of a child and the values that stand for it.
+- `base`, `enum`: the base class of a child and the values that stand for it. A class with a `base` and a `class_type` only tells its children apart, by a member the base class passes on in `set_parameters`.
 - `set_parameters`: members of a base class that the constructors of its children take.
 - `custom_implementation`: `Serialize` and `Deserialize` are written by hand.
 - `custom_switch_code`: how a base class reads the child, when it isn't by the child's `Deserialize`.
 - `write_only`: nothing reads it back. The children of a base class inherit it.
-- `copied`: the children of the base class get a `Copy`.
+- `functions`: what else is generated. The children of a base class inherit the list, and one that writes a function by hand has its own list without it.
+  - `Equals`: compares the members, small ones first.
+  - `Hash`: `HashTo`, over what `Equals` compares.
+  - `Copy`: copies the members, and `CopyBase` those of the base class.
+  - `Children`: `Children` and `ChildrenMutable` of the base class.
+- `copied`: the children of the base class get a `Copy`, for logical operators.
 - `text`: the fields that JSON has instead of the `members`. The JSON of a statement (`json_serialize_sql`) is an interface that other tools read and write, in DuckDB's format, so it changes only when DuckDB's does, and nothing that only our catalog understands belongs into it.
 
 A member:
@@ -22,8 +29,11 @@ A member:
 - `default`: isn't written, and is taken when the member is missing.
 - `property`: where the class keeps it, when that isn't `name`. `serialize_property`: only for writing.
 - `base`: reads it as its base class.
+- `nullable`: a part of a statement that may be missing.
 - `serialize_skip`: isn't written, takes part only in the other generated functions.
-- `equals_skip`, `accessor`, `accessor_mut`, `nullable`: for parsed expressions.
+- `equals_skip`: two nodes that differ only here are equal.
+- `named`: a list of expressions whose names count too, such as the columns of a SELECT.
+- `accessor`, `accessor_mut`: how `Children` gets at it.
 
 A field of `text` is the name of a member, or a field of its own with `name`, `type`, `default`, `property` and `serialize_property`, and:
 

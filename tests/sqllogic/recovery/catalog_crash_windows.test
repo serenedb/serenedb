@@ -6,7 +6,7 @@ control substitution on
 
 # Crash before the record is written: nothing of the CREATE survives.
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 statement error connection closed
 CREATE TABLE cw (a INTEGER PRIMARY KEY, b TEXT);
@@ -32,7 +32,7 @@ INSERT INTO cw VALUES (1, 'one'), (2, 'two');
 # still there to serve the next statement.
 connection after_create
 statement ok
-SET sdb_faults = 'catalog_append_fails';
+SET GLOBAL sdb_faults = 'catalog_append_fails';
 
 connection after_create
 statement error
@@ -43,7 +43,7 @@ db error: ERROR: catalog WAL: could not append the transaction
 
 connection after_create
 statement ok
-SET sdb_faults = '-catalog_append_fails';
+SET GLOBAL sdb_faults = '-catalog_append_fails';
 
 connection after_create
 query
@@ -64,7 +64,7 @@ count
 # complete and usable.
 connection after_create
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 connection after_create
 statement error connection closed
@@ -112,7 +112,7 @@ INSERT INTO cw_wide VALUES (1, 'x', 'n1'), (2, 'yy', 'n2');
 
 connection after_gap_create
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 connection after_gap_create
 statement error connection closed
@@ -142,7 +142,7 @@ count
 # together.
 connection after_gap_add
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 connection after_gap_add
 statement error connection closed
@@ -177,7 +177,7 @@ INSERT INTO cw_using VALUES (1, 'xx'), (2, 'yyy');
 
 connection after_gap_drop_col
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 connection after_gap_drop_col
 statement error connection closed
@@ -215,7 +215,7 @@ DROP TABLE cw_wide;
 # the table exactly as it was.
 connection after_gap_using
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 connection after_gap_using
 statement error connection closed
@@ -260,7 +260,7 @@ db error: ERROR: check constraint "aw_big" of relation "aw" is violated by some 
 
 connection after_drop
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_drop
 query error connection closed
@@ -295,7 +295,7 @@ DROP TABLE aw;
 # follows still has to land.
 connection after_failed_alter
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 connection after_failed_alter
 statement ok
@@ -307,7 +307,7 @@ INSERT INTO cw_pin VALUES (1, 'one'), (2, 'two');
 
 connection after_failed_alter
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_failed_alter
 query error connection closed
@@ -334,7 +334,7 @@ CREATE TABLE cw_gone (a INTEGER);
 
 connection after_compact_create
 statement ok
-SET sdb_faults = 'compact_inside_drop';
+SET GLOBAL sdb_faults = 'compact_inside_drop';
 
 connection after_compact_create
 statement ok
@@ -342,7 +342,7 @@ DROP TABLE cw_gone;
 
 connection after_compact_create
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_compact_create
 query error connection closed

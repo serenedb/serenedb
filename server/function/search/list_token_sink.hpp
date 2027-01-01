@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <limits>
 #include <vector>
 
@@ -36,13 +37,18 @@ namespace sdb::connector {
 
 class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
  public:
-  ListTokenSink(duckdb::Vector& result, duckdb::list_entry_t* entries,
-                duckdb::ValidityMask& validity, irs::TokenSink& writer)
-    : _result{result},
-      _entries{entries},
-      _validity{validity},
-      _writer{writer},
-      _offset{duckdb::ListVector::GetListSize(result)} {
+  ListTokenSink(duckdb::Vector& result, duckdb::VectorType type, uint32_t rows,
+                irs::TokenSink& writer)
+    : _result{[&] -> duckdb::Vector& {
+        result.SetVectorType(type);
+        return result;
+      }()},
+      _entries{
+        duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result)},
+      _validity{result.BufferMutable().GetValidityMask()},
+      _writer{writer} {
+    duckdb::ListVector::SetListSize(_result, 0);
+    std::fill_n(_entries, rows, duckdb::list_entry_t{0, 0});
     _writer.Discard();
     _writer.Bind(*this, nullptr);
     _writer.BindRejects(this);
@@ -51,12 +57,6 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
   ~ListTokenSink() {
     _writer.BindRejects(nullptr);
     duckdb::ListVector::SetListSize(_result, _offset);
-  }
-
-  void ResetRows(uint32_t rows) {
-    for (uint32_t r = 0; r < rows; ++r) {
-      _entries[r] = {_offset, 0};
-    }
   }
 
   void SetNull(uint32_t row) { _validity.SetInvalid(row); }
@@ -100,7 +100,7 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
     _row = kNoRow;
     _cursor = 0;
     for_each_row([&](uint32_t row, std::span<const duckdb::string_t> tokens) {
-      tokenizer.FillTokens(tokens, row, _writer, {irs::TokenLayout::Terms, {}});
+      tokenizer.FillTokens(tokens, row, _writer);
     });
     _writer.Finish();
   }
@@ -188,7 +188,7 @@ class ListTokenSink final : public irs::TokenConsumer, public irs::RejectSink {
   duckdb::list_entry_t* _entries;
   duckdb::ValidityMask& _validity;
   irs::TokenSink& _writer;
-  duckdb::idx_t _offset;
+  duckdb::idx_t _offset = 0;
   const duckdb::UnifiedVectorFormat* _values = nullptr;
   const uint32_t* _rows = nullptr;
   const uint32_t* _row_ends = nullptr;
@@ -210,30 +210,19 @@ inline duckdb::UnifiedVectorFormat SliceFormat(
 inline void TokenizeRows(irs::analysis::Tokenizer& tokenizer,
                          irs::TokenSink& writer, const duckdb::Vector& input,
                          duckdb::idx_t count, duckdb::Vector& result) {
-  duckdb::UnifiedVectorFormat values;
-  if (input.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
-    result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
-    duckdb::ListVector::SetListSize(result, 0);
-    if (duckdb::ConstantVector::IsNull(input)) {
-      duckdb::ConstantVector::SetNull(result, true);
-      return;
-    }
-    input.ToUnifiedFormat(values);
-    ListTokenSink sink{
-      result, duckdb::ConstantVector::GetData<duckdb::list_entry_t>(result),
-      duckdb::ConstantVector::Validity(result), writer};
-    sink.ResetRows(1);
-    sink.FillRows(tokenizer, input, values, 1);
+  const bool constant =
+    input.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
+  const auto rows = static_cast<uint32_t>(constant ? 1 : count);
+  ListTokenSink sink{result,
+                     constant ? duckdb::VectorType::CONSTANT_VECTOR
+                              : duckdb::VectorType::FLAT_VECTOR,
+                     rows, writer};
+  if (constant && duckdb::ConstantVector::IsNull(input)) {
+    sink.SetNull(0);
     return;
   }
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  duckdb::ListVector::SetListSize(result, 0);
+  duckdb::UnifiedVectorFormat values;
   input.ToUnifiedFormat(values);
-  const auto rows = static_cast<uint32_t>(count);
-  ListTokenSink sink{
-    result, duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result),
-    duckdb::FlatVector::ValidityMutable(result), writer};
-  sink.ResetRows(rows);
   irs::analysis::ForEachInvalidRow(values, rows, [&](uint32_t r) {
     sink.SetNull(r);
     return true;
@@ -248,9 +237,10 @@ inline void TokenizeListRows(irs::analysis::Tokenizer& tokenizer,
   const bool constant =
     input.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
   const auto rows = static_cast<uint32_t>(constant ? 1 : count);
-  result.SetVectorType(constant ? duckdb::VectorType::CONSTANT_VECTOR
-                                : duckdb::VectorType::FLAT_VECTOR);
-  duckdb::ListVector::SetListSize(result, 0);
+  ListTokenSink sink{result,
+                     constant ? duckdb::VectorType::CONSTANT_VECTOR
+                              : duckdb::VectorType::FLAT_VECTOR,
+                     rows, writer};
   duckdb::UnifiedVectorFormat lists;
   input.ToUnifiedFormat(lists);
   const auto* entries =
@@ -258,15 +248,6 @@ inline void TokenizeListRows(irs::analysis::Tokenizer& tokenizer,
   const auto& child = duckdb::ListVector::GetChild(input);
   duckdb::UnifiedVectorFormat elements;
   child.ToUnifiedFormat(elements);
-
-  auto* result_entries =
-    constant ? duckdb::ConstantVector::GetData<duckdb::list_entry_t>(result)
-             : duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result);
-  auto& result_validity = constant
-                            ? duckdb::ConstantVector::Validity(result)
-                            : duckdb::FlatVector::ValidityMutable(result);
-  ListTokenSink sink{result, result_entries, result_validity, writer};
-  sink.ResetRows(rows);
 
   irs::TrackedVector<uint32_t> ends(rows);
   bool contiguous = true;

@@ -500,10 +500,10 @@ int32_t TurboQuantDot8(const uint8_t* code, const TurboQuantInt8Seg& seg,
 }
 
 #if defined(__x86_64__)
-template<uint32_t Bits>
-IRS_TARGET_AVX512_VNNI int32_t TurboQuantDot8Vnni(const uint8_t* code,
-                                                  const TurboQuantInt8Seg& seg,
-                                                  const int8_t* q) noexcept {
+template<uint32_t Bits, size_t Rows>
+IRS_TARGET_AVX512_VNNI IRS_FORCE_INLINE void TurboQuantDot8VnniRows(
+  const uint8_t* const* codes, const TurboQuantInt8Seg& seg, const int8_t* q,
+  int32_t* out) noexcept {
   constexpr uint32_t kPlanes = 8 / Bits;
   constexpr auto kMask = static_cast<uint8_t>((1U << Bits) - 1);
   const uint32_t bytes = seg.bytes;
@@ -511,52 +511,22 @@ IRS_TARGET_AVX512_VNNI int32_t TurboQuantDot8Vnni(const uint8_t* code,
     _mm_load_si128(reinterpret_cast<const __m128i*>(seg.c8.data())));
   const __m512i mask = _mm512_set1_epi8(static_cast<char>(kMask));
   const __m512i zero = _mm512_setzero_si512();
-  __m512i acc = zero;
-  uint32_t p = 0;
-  for (; p < bytes; p += 64) {
-    const __mmask64 live =
-      bytes - p >= 64 ? ~__mmask64{0} : (__mmask64{1} << (bytes - p)) - 1;
-    const __m512i v = _mm512_maskz_loadu_epi8(live, code + p);
-    for (uint32_t t = 0; t < kPlanes; ++t) {
-      const __m512i idx = _mm512_and_si512(
-        _mm512_srli_epi16(v, static_cast<unsigned>(t * Bits)), mask);
-      const __m512i c = _mm512_shuffle_epi8(tc, idx);
-      const __m512i qv =
-        _mm512_maskz_loadu_epi8(live, q + size_t{t} * bytes + p);
-      acc = _mm512_dpbusd_epi32(
-        acc, _mm512_abs_epi8(c),
-        _mm512_mask_sub_epi8(qv, _mm512_movepi8_mask(c), zero, qv));
-    }
+  __m512i acc[Rows];
+  for (size_t k = 0; k < Rows; ++k) {
+    acc[k] = zero;
   }
-  return _mm512_reduce_add_epi32(acc);
-}
-
-template<uint32_t Bits>
-IRS_TARGET_AVX512_VNNI void TurboQuantDot8Vnni4(const uint8_t* const* codes,
-                                                const TurboQuantInt8Seg& seg,
-                                                const int8_t* q,
-                                                int32_t* out) noexcept {
-  constexpr uint32_t kPlanes = 8 / Bits;
-  constexpr auto kMask = static_cast<uint8_t>((1U << Bits) - 1);
-  constexpr size_t kRows = 4;
-  const uint32_t bytes = seg.bytes;
-  const __m512i tc = _mm512_broadcast_i32x4(
-    _mm_load_si128(reinterpret_cast<const __m128i*>(seg.c8.data())));
-  const __m512i mask = _mm512_set1_epi8(static_cast<char>(kMask));
-  const __m512i zero = _mm512_setzero_si512();
-  __m512i acc[kRows] = {zero, zero, zero, zero};
   uint32_t p = 0;
   for (; p < bytes; p += 64) {
     const __mmask64 live =
       bytes - p >= 64 ? ~__mmask64{0} : (__mmask64{1} << (bytes - p)) - 1;
-    __m512i v[kRows];
-    for (size_t k = 0; k < kRows; ++k) {
+    __m512i v[Rows];
+    for (size_t k = 0; k < Rows; ++k) {
       v[k] = _mm512_maskz_loadu_epi8(live, codes[k] + p);
     }
     for (uint32_t t = 0; t < kPlanes; ++t) {
       const __m512i qv =
         _mm512_maskz_loadu_epi8(live, q + size_t{t} * bytes + p);
-      for (size_t k = 0; k < kRows; ++k) {
+      for (size_t k = 0; k < Rows; ++k) {
         const __m512i idx = _mm512_and_si512(
           _mm512_srli_epi16(v[k], static_cast<unsigned>(t * Bits)), mask);
         const __m512i c = _mm512_shuffle_epi8(tc, idx);
@@ -566,9 +536,26 @@ IRS_TARGET_AVX512_VNNI void TurboQuantDot8Vnni4(const uint8_t* const* codes,
       }
     }
   }
-  for (size_t k = 0; k < kRows; ++k) {
+  for (size_t k = 0; k < Rows; ++k) {
     out[k] = _mm512_reduce_add_epi32(acc[k]);
   }
+}
+
+template<uint32_t Bits>
+IRS_TARGET_AVX512_VNNI int32_t TurboQuantDot8Vnni(const uint8_t* code,
+                                                  const TurboQuantInt8Seg& seg,
+                                                  const int8_t* q) noexcept {
+  int32_t dot;
+  TurboQuantDot8VnniRows<Bits, 1>(&code, seg, q, &dot);
+  return dot;
+}
+
+template<uint32_t Bits>
+IRS_TARGET_AVX512_VNNI void TurboQuantDot8Vnni4(const uint8_t* const* codes,
+                                                const TurboQuantInt8Seg& seg,
+                                                const int8_t* q,
+                                                int32_t* out) noexcept {
+  TurboQuantDot8VnniRows<Bits, 4>(codes, seg, q, out);
 }
 #endif
 
@@ -844,9 +831,8 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   void WriteGroup(duckdb::WriteStream& out, size_t count) {
     const auto pack = [count](std::span<const uint8_t> codes, size_t stride,
                               size_t nsq, std::span<uint8_t> packed) {
-      const uint8_t* base = codes.data();
-      PackFastScanRows([base, stride](size_t k) { return base + k * stride; },
-                       count, 0, nsq, packed.data());
+      PackFastScanRows(BlockRows{codes.data(), stride}, count, 0, nsq,
+                       packed.data());
     };
     pack(_code1, _lay.code1_bytes, _lay.nsq1, _packed1);
     out.WriteData(_packed1.data(), _packed1.size());
@@ -1154,34 +1140,22 @@ class TurboQuantizerReader final : public QuantizerReader {
                         [this](const byte_type* r) { return ScoreRow(r); });
       return;
     }
-    for (size_t off = 0; off < ids.size(); off += kFastScanBbs) {
-      const size_t take = std::min<size_t>(ids.size() - off, kFastScanBbs);
-      const auto sub = ids.subspan(off, take);
-      ScoreRows(
-        [base, record_size, sub](size_t k) {
-          return base + static_cast<size_t>(sub[k]) * record_size;
-        },
-        take, threshold, out + off);
-    }
+    ScoreRecords(GatheredRows{base, record_size, ids.data()}, ids.size(),
+                 threshold, out);
   }
 
   void ScoreErrors(const byte_type* base, uint32_t record_size,
                    std::span<const uint32_t> ids, std::span<score_t> /*scores*/,
                    score_t* errors) final {
     SDB_ASSERT(_lay.row_major);
-    Errors(
-      [&](size_t i) {
-        return RowTerms(base + static_cast<size_t>(ids[i]) * record_size);
-      },
-      ids.size(), errors);
+    RowErrors(GatheredRows{base, record_size, ids.data()}, ids.size(), errors);
   }
 
   void BlockErrors(std::span<const byte_type> block, std::span<score_t> scores,
                    score_t* errors) final {
     if (_lay.row_major) {
-      Errors(
-        [&](size_t i) { return RowTerms(block.data() + i * _lay.record_size); },
-        scores.size(), errors);
+      RowErrors(BlockRows{block.data(), _lay.record_size}, scores.size(),
+                errors);
       return;
     }
     const size_t group = _lay.GroupBytes();
@@ -1204,24 +1178,15 @@ class TurboQuantizerReader final : public QuantizerReader {
   void ComputeBlock(std::span<const byte_type> block, score_t threshold,
                     score_t* out) final {
     if (_lay.row_major && !_lay.full) {
-      SDB_ASSERT(block.size() % _lay.record_size == 0);
-      const size_t rows = block.size() / _lay.record_size;
-      for (size_t i = 0; i < rows; ++i) {
-        out[i] = ScoreRow(block.data() + i * _lay.record_size);
-      }
+      ScoreBlockRows(block, _lay.record_size, out,
+                     [this](const byte_type* r) { return ScoreRow(r); });
       return;
     }
     if (_lay.row_major) {
-      SDB_ASSERT(block.size() % _lay.record_size == 0);
-      size_t left = block.size() / _lay.record_size;
-      const byte_type* rec = block.data();
-      while (left != 0) {
-        const size_t take = std::min<size_t>(left, kFastScanBbs);
-        ScoreRecords(rec, take, threshold, out);
-        rec += take * size_t{_lay.record_size};
-        out += take;
-        left -= take;
-      }
+      const size_t stride = _lay.record_size;
+      SDB_ASSERT(block.size() % stride == 0);
+      ScoreRecords(BlockRows{block.data(), stride}, block.size() / stride,
+                   threshold, out);
       return;
     }
     const size_t group_bytes = _lay.GroupBytes();
@@ -1267,13 +1232,7 @@ class TurboQuantizerReader final : public QuantizerReader {
 
   bool SetQuery(std::span<const float> query) final {
     SDB_ASSERT(query.size() == _lay.d);
-    if (!_own) {
-      _own =
-        std::make_unique<TurboQuantizerCodebook<M>>(_cb->StatsPtr(), query);
-      _cur = _own.get();
-    } else {
-      _own->Rekey(query);
-    }
+    _cur = KeyOwnCodebook(_own, *_cb, query);
     RefreshClusterCorrection();
     return true;
   }
@@ -1326,6 +1285,18 @@ class TurboQuantizerReader final : public QuantizerReader {
     const byte_type* ra = base + size_t{from} * record_size;
     const float sa = terms[2 * size_t{from}];
     const float ta = terms[2 * size_t{from} + 1];
+    const auto finish = [&](size_t i, const byte_type* rb,
+                            float sum) IRS_FORCE_INLINE {
+      SDB_ASSERT(2 * size_t{ids[i]} < terms.size());
+      const float sb = LoadFloat(rb + _lay.RowNormOffset()) * _inv_sqrt_rd;
+      const float tb = terms[2 * size_t{ids[i]} + 1];
+      const float dot = sa * sb * sum;
+      if constexpr (M == VectorMetric::L2Sqr) {
+        out[i] = -(ta + tb - 2.f * dot);
+      } else {
+        out[i] = _cc + ta + tb + dot;
+      }
+    };
     if (_pair_int) {
       const auto* ua = reinterpret_cast<const uint8_t*>(ra);
       for (size_t i = 0; i < ids.size(); ++i) {
@@ -1339,28 +1310,13 @@ class TurboQuantizerReader final : public QuantizerReader {
                         : TurboQuantPairDot8<4>(ua + s.byte0, ub + s.byte0, s);
           sum += static_cast<float>(d) * s.inv_scale;
         }
-        const float sb = LoadFloat(rb + _lay.RowNormOffset()) * _inv_sqrt_rd;
-        const float tb = terms[2 * size_t{ids[i]} + 1];
-        const float dot = sa * sb * sum;
-        if constexpr (M == VectorMetric::L2Sqr) {
-          out[i] = -(ta + tb - 2.f * dot);
-        } else {
-          out[i] = _cc + ta + tb + dot;
-        }
+        finish(i, rb, sum);
       }
       return;
     }
     for (size_t i = 0; i < ids.size(); ++i) {
-      SDB_ASSERT(2 * size_t{ids[i]} < terms.size());
       const byte_type* rb = base + size_t{ids[i]} * record_size;
-      const float sb = LoadFloat(rb + _lay.RowNormOffset()) * _inv_sqrt_rd;
-      const float tb = terms[2 * size_t{ids[i]} + 1];
-      const float dot = sa * sb * PairDot(ra, rb);
-      if constexpr (M == VectorMetric::L2Sqr) {
-        out[i] = -(ta + tb - 2.f * dot);
-      } else {
-        out[i] = _cc + ta + tb + dot;
-      }
+      finish(i, rb, PairDot(ra, rb));
     }
   }
 
@@ -1477,6 +1433,11 @@ class TurboQuantizerReader final : public QuantizerReader {
             .gamma = _lay.full ? LoadFloat(r + _lay.RowGammaOffset()) : 0.f};
   }
 
+  template<typename Rows>
+  void RowErrors(Rows rows, size_t n, score_t* errors) const {
+    Errors([&](size_t i) { return RowTerms(rows(i)); }, n, errors);
+  }
+
   template<typename Terms>
   void Errors(Terms terms, size_t n, score_t* errors) const {
     const float metric = M == VectorMetric::L2Sqr ? 2.f : 1.f;
@@ -1489,11 +1450,11 @@ class TurboQuantizerReader final : public QuantizerReader {
     }
   }
 
-  score_t ScoreFrom(float ip, size_t lane, const float* bias) const noexcept {
+  score_t ScoreFrom(float ip, float bias) const noexcept {
     if constexpr (M == VectorMetric::L2Sqr) {
-      return -(_qc + bias[lane] - 2.f * ip);
+      return -(_qc + bias - 2.f * ip);
     } else {
-      return _qc + bias[lane] + ip;
+      return _qc + bias + ip;
     }
   }
 
@@ -1534,12 +1495,7 @@ class TurboQuantizerReader final : public QuantizerReader {
 
   score_t FinishRow(const byte_type* r, float sum) const noexcept {
     const float ip = LoadFloat(r + _lay.RowNormOffset()) * sum * _inv_sqrt_rd;
-    const float bias = LoadFloat(r + _lay.RowBiasOffset());
-    if constexpr (M == VectorMetric::L2Sqr) {
-      return -(_qc + bias - 2.f * ip);
-    } else {
-      return _qc + bias + ip;
-    }
+    return ScoreFrom(ip, LoadFloat(r + _lay.RowBiasOffset()));
   }
 
 #if defined(__x86_64__)
@@ -1589,7 +1545,7 @@ class TurboQuantizerReader final : public QuantizerReader {
     }
     if (!_lay.full) {
       for (size_t i = 0; i < count; ++i) {
-        out[i] = ScoreFrom(_ip[i], i, bias);
+        out[i] = ScoreFrom(_ip[i], bias[i]);
       }
       return;
     }
@@ -1599,14 +1555,14 @@ class TurboQuantizerReader final : public QuantizerReader {
     bool refine = false;
     for (size_t i = 0; i < count; ++i) {
       const float bound = norms[i] * (err * gammas[i] + slack);
-      if (ScoreFrom(_ip[i] + bound, i, bias) > threshold) {
+      if (ScoreFrom(_ip[i] + bound, bias[i]) > threshold) {
         refine = true;
         break;
       }
     }
     if (!refine) {
       for (size_t i = 0; i < count; ++i) {
-        out[i] = ScoreFrom(_ip[i], i, bias);
+        out[i] = ScoreFrom(_ip[i], bias[i]);
       }
       return;
     }
@@ -1616,7 +1572,7 @@ class TurboQuantizerReader final : public QuantizerReader {
     for (size_t i = 0; i < count; ++i) {
       const float ip =
         _ip[i] + norms[i] * _qjl_coeff * gammas[i] * (2.f * _sum[i] - qjl_sum);
-      out[i] = ScoreFrom(ip, i, bias);
+      out[i] = ScoreFrom(ip, bias[i]);
     }
   }
 
@@ -1654,11 +1610,12 @@ class TurboQuantizerReader final : public QuantizerReader {
                threshold, out);
   }
 
-  void ScoreRecords(const byte_type* rec, size_t count, score_t threshold,
-                    score_t* out) {
-    const size_t stride = _lay.record_size;
-    ScoreRows([rec, stride](size_t k) { return rec + k * stride; }, count,
-              threshold, out);
+  template<typename Rows>
+  void ScoreRecords(Rows rows, size_t n, score_t threshold, score_t* out) {
+    for (size_t first = 0; first < n; first += kFastScanBbs) {
+      ScoreRows(rows.From(first), std::min(n - first, kFastScanBbs), threshold,
+                out + first);
+    }
   }
 
   void RefreshClusterCorrection() noexcept {

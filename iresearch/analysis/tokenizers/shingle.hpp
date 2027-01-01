@@ -104,8 +104,8 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   template<TokenLayout Layout, bool OutputUnigrams, bool HasFrequent>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
 
-  bool FillTokens(std::span<const duckdb::string_t> tokens, TokenSink& sink,
-                  FillCtx ctx) final;
+  void FillTokens(std::span<const duckdb::string_t> tokens,
+                  TokenSink& sink) final;
 
  private:
   template<TokenLayout Layout, bool OutputUnigrams, bool HasFrequent,

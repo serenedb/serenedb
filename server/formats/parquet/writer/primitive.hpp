@@ -155,9 +155,6 @@ class PrimitiveColumnWriter : public ColumnWriter {
   //! The number of elements in the dictionary
   virtual idx_t DictionarySize(PrimitiveColumnWriterState& state_p);
   void WriteDictionary(PrimitiveColumnWriterState& state,
-                       std::unique_ptr<MemoryStream> temp_writer,
-                       idx_t row_count);
-  void WriteDictionary(PrimitiveColumnWriterState& state,
                        PrimitiveDictionaryTargetData target_data,
                        idx_t row_count);
   virtual void FlushDictionary(PrimitiveColumnWriterState& state,

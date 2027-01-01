@@ -41,7 +41,7 @@ stored
 
 
 statement ok
-SET sdb_faults = 'search_backfill_rewrites_all';
+SET GLOBAL sdb_faults = 'search_backfill_rewrites_all';
 
 
 statement ok

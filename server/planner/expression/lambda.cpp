@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -49,9 +50,7 @@ std::unique_ptr<Expression> BoundLambdaExpression::Copy() const {
   auto copy = std::make_unique<BoundLambdaExpression>(
     type, return_type, lambda_expr, parameter_count);
   copy->parameter_names = parameter_names;
-  for (auto& capture : captures) {
-    copy->captures.push_back(capture->Copy());
-  }
+  copy->captures = irs::utils::CopyOf(captures);
   return std::move(copy);
 }
 

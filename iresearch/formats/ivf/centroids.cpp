@@ -21,29 +21,29 @@
 #include "iresearch/formats/ivf/centroids.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/random/distributions.h>
 #include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstring>
 #include <functional>
 #include <limits>
 #include <utility>
 
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/formats/ivf/reservoir.hpp"
 #include "iresearch/formats/segment_file.hpp"
+#include "iresearch/formats/vector_batches.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/distance/vector_kernels.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/blas.hpp"
 #include "iresearch/utils/math/shuffle.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
-#include "iresearch/vector/array.hpp"
 
 namespace irs {
 namespace {
@@ -115,74 +115,44 @@ struct LayerLayout {
   }
 };
 
-TrackedVector<float> GatherTrainingSample(const ColumnReader& vector_column,
+ScratchVector<float> GatherTrainingSample(const ColumnReader& vector_column,
                                           uint64_t rows, uint32_t d,
                                           ReadContext& ctx, uint64_t n_train,
                                           uint32_t seed) {
-  TrackedVector<float> sample(static_cast<size_t>(n_train) * d);
-  absl::random_internal::pcg32_oneseq_engine rng{seed};
-  uint64_t seen = 0;
-  const auto reservoir_sink = [&](uint64_t /*first*/, duckdb::idx_t n,
-                                  const float* data,
-                                  const duckdb::ValidityMask& mask) {
+  VectorReservoir reservoir{n_train, d, seed};
+  reservoir.Reserve(n_train);
+  const auto keep = [&](uint64_t /*first*/, duckdb::idx_t n, const float* data,
+                        const duckdb::ValidityMask& mask) {
     for (duckdb::idx_t k = 0; k < n; ++k) {
       if (!mask.RowIsValid(k)) {
         continue;
       }
-      const float* v = data + static_cast<size_t>(k) * d;
-      if (seen < n_train) {
-        std::memcpy(sample.data() + seen * d, v, d * sizeof(float));
-      } else {
-        const uint64_t j = absl::Uniform<uint64_t>(rng, 0, seen + 1);
-        if (j < n_train) {
-          std::memcpy(sample.data() + j * d, v, d * sizeof(float));
-        }
+      if (float* slot = reservoir.Next()) {
+        std::copy_n(data + static_cast<size_t>(k) * d, d, slot);
       }
-      ++seen;
     }
+    return true;
   };
 
   const auto* child = vector_column.Child();
   SDB_ASSERT(child);
   const size_t n_seg = child->DataBlocks().size();
+  VectorBatches batches{vector_column, ctx};
   if (n_seg <= 1 || n_train * kSampleSegmentOversample >= rows) {
-    StreamRowBatches(vector_column, rows, ctx, reservoir_sink);
+    batches.Read(0, rows, keep);
   } else {
     TrackedVector<size_t> order(n_seg);
     absl::c_iota(order, size_t{0});
     absl::random_internal::pcg32_oneseq_engine seg_rng{seed};
     Shuffle<size_t>(order, seg_rng);
 
-    ColumnReader::VectorScratch scratch{vector_column.Type()};
-    auto scan = vector_column.InitScan(ctx);
-    for (size_t i = 0; i < n_seg && seen < n_train; ++i) {
+    for (size_t i = 0; i < n_seg && reservoir.Seen() < n_train; ++i) {
       const uint64_t w_begin = child->DataBlockFirstRow(order[i]);
       const uint64_t w_end = child->DataBlockFirstRow(order[i] + 1);
-      const uint64_t r_lo = (w_begin + d - 1) / d;
-      const uint64_t r_hi = w_end / d;
-      if (r_lo >= r_hi) {
-        continue;
-      }
-      if (r_lo < vector_column.GatherCursor(scan)) {
-        scan = vector_column.InitScan(ctx);
-      }
-      if (const uint64_t cur = vector_column.GatherCursor(scan); r_lo > cur) {
-        vector_column.Skip(scan, static_cast<duckdb::idx_t>(r_lo - cur));
-      }
-      for (uint64_t off = r_lo; off < r_hi;) {
-        const auto n = static_cast<duckdb::idx_t>(
-          std::min<uint64_t>(STANDARD_VECTOR_SIZE, r_hi - off));
-        auto& out = scratch.Reset();
-        vector_column.Scan(scan, out, n);
-        reservoir_sink(off, n,
-                       duckdb::FlatVector::GetData<float>(
-                         duckdb::ArrayVector::GetChildMutable(out)),
-                       duckdb::FlatVector::Validity(out));
-        off += n;
-      }
+      batches.Read((w_begin + d - 1) / d, w_end / d, keep);
     }
   }
-  sample.resize(std::min<uint64_t>(seen, n_train) * d);
+  auto sample = reservoir.Take();
   KeepTrainableRows(sample, d);
   return sample;
 }
@@ -670,7 +640,7 @@ void CentroidsTree::SearchBatch(std::span<const float> queries,
   }
 }
 
-void CentroidsBuilder::BuildTree(TrackedVector<float> sample, size_t leaf_size,
+void CentroidsBuilder::BuildTree(std::span<float> sample, size_t leaf_size,
                                  size_t max_fanout) {
   BuildSettings settings{
     .posting_size = std::max<size_t>(1, leaf_size),
@@ -691,7 +661,7 @@ void CentroidsBuilder::BuildTree(TrackedVector<float> sample, size_t leaf_size,
   }
 }
 
-CentroidsBuilder CentroidsBuilder::BuildFromSample(TrackedVector<float> sample,
+CentroidsBuilder CentroidsBuilder::BuildFromSample(std::span<float> sample,
                                                    uint32_t d,
                                                    VectorMetric metric,
                                                    size_t leaf_size,
@@ -699,7 +669,7 @@ CentroidsBuilder CentroidsBuilder::BuildFromSample(TrackedVector<float> sample,
   CentroidsBuilder builder;
   builder._metric = metric;
   builder._d = d;
-  builder.BuildTree(std::move(sample), leaf_size,
+  builder.BuildTree(sample, leaf_size,
                     max_fanout != 0 ? max_fanout : kMaxFanout);
   return builder;
 }
@@ -725,14 +695,14 @@ CentroidsBuilder CentroidsBuilder::Create(const ColumnReader& vector_column,
           1, static_cast<size_t>(static_cast<double>(sample_size) / rows * t));
   auto sample =
     GatherTrainingSample(vector_column, rows, d, ctx, sample_size, kTrainSeed);
-  return BuildFromSample(std::move(sample), d, metric, tau, params.max_fanout);
+  return BuildFromSample(sample, d, metric, tau, params.max_fanout);
 }
 
 CentroidsBuilder CentroidsBuilder::CreateFromSample(
   TrackedVector<float> sample, uint32_t d, VectorMetric metric,
   const CentroidsBuildParams& params) {
   SDB_ASSERT(params.posting_size > 0);
-  return BuildFromSample(std::move(sample), d, metric, params.posting_size,
+  return BuildFromSample(sample, d, metric, params.posting_size,
                          params.max_fanout);
 }
 

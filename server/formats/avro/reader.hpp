@@ -182,8 +182,7 @@ class AvroReader {
   void UseFilterOrder(optional_ptr<AdaptiveFilter> order) {
     pushed_filters.UseOrder(order);
   }
-  bool Park(TableFunctionInput& input);
-  ~AvroReader();
+  bool Park(TableFunctionInput& input) { return intake.Park(input); }
 
   bool Claim();
   bool Claimed() const { return claimed; }
@@ -238,7 +237,7 @@ class AvroReader {
   bool loaded = false;
   bool searching = false;
   bool block_ascii = false;
-  std::optional<RowIntake> intake;
+  RowIntake intake;
   idx_t block_offset = 0;
   idx_t first_block = DConstants::INVALID_INDEX;
   idx_t blocks_end = DConstants::INVALID_INDEX;

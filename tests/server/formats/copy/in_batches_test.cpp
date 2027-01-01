@@ -570,18 +570,23 @@ void ProduceStream(CopyInBatches& queue, SpaceWaiter& space,
   queue.Finish();
 }
 
-void ReadConcurrently(bool viewed) {
+class PgCopyInStreamRound : public testing::TestWithParam<uint64_t> {};
+
+constexpr uint64_t kRoundsPerCase = 4;
+
+void ReadConcurrently(bool viewed, uint64_t first) {
   constexpr size_t kReaders = 16;
   std::string data(2 << 20, '\0');
   for (size_t i = 0; i < data.size(); ++i) {
     data[i] = static_cast<char>((i * 2654435761U) >> 24);
   }
   const size_t region = data.size() / kReaders;
-  for (uint64_t round = 0; round < 20; ++round) {
+  for (auto round = first; round < first + kRoundsPerCase; ++round) {
     CopyInBatches queue{8};
     SpaceWaiter space{queue};
     irs::pg::CopyInStream stream{queue, 4};
     std::vector<std::thread> readers;
+    readers.reserve(kReaders);
     for (size_t r = 0; r < kReaders; ++r) {
       readers.emplace_back([&, r] {
         std::mt19937_64 rng{round * kReaders + r};
@@ -621,13 +626,17 @@ void ReadConcurrently(bool viewed) {
   }
 }
 
-TEST(PgCopyInStream, ConcurrentReadersSeeTheStreamInOrder) {
-  ReadConcurrently(false);
+TEST_P(PgCopyInStreamRound, ConcurrentReadersSeeTheStreamInOrder) {
+  ReadConcurrently(false, GetParam());
 }
 
-TEST(PgCopyInStream, ConcurrentViewersSeeTheStreamInOrder) {
-  ReadConcurrently(true);
+TEST_P(PgCopyInStreamRound, ConcurrentViewersSeeTheStreamInOrder) {
+  ReadConcurrently(true, GetParam());
 }
+
+INSTANTIATE_TEST_SUITE_P(Seeds, PgCopyInStreamRound,
+                         testing::Range(uint64_t{0}, uint64_t{20},
+                                        kRoundsPerCase));
 
 TEST(PgCopyInStream, ReaderParksAfterANudgeThatCameWithABatch) {
   constexpr std::string_view kBlocked = "pause_copy_take_blocked";

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -30,25 +31,10 @@
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-class VectorRows {
- public:
-  explicit VectorRows(const UnifiedVectorFormat& data)
-    : sel(data.sel->data()), validity(data.validity.GetData()) {}
-  idx_t Index(idx_t row) const { return sel ? sel[row] : row; }
-  bool Valid(idx_t idx) const {
-    return !validity || ValidityMask::RowIsValid(
-                          validity[idx / ValidityMask::BITS_PER_VALUE],
-                          idx % ValidityMask::BITS_PER_VALUE);
-  }
-
- private:
-  const sel_t* sel;
-  const validity_t* validity;
-};
 
 struct TextRowShape {
   char tag = '\0';
@@ -146,10 +132,10 @@ class TextRenderedColumn {
   TextColumn BindAppend(Append append, const void* state);
 
  private:
+  template<bool Appended>
   static void SizeRendered(const TextColumn& column, idx_t begin, idx_t count,
                            uint32_t* sizes);
-  static void SizeAppended(const TextColumn& column, idx_t begin, idx_t count,
-                           uint32_t* sizes);
+  template<bool Appended>
   static void WriteRendered(const TextColumn& column, idx_t begin, idx_t count,
                             char** cursors);
 
@@ -161,7 +147,7 @@ class TextRenderedColumn {
   irs::TrackedString scratch;
   irs::ScratchVector<idx_t> offsets;
   irs::ScratchVector<char*> slots;
-  irs::ScratchVector<uint32_t> sizes;
+  const uint32_t* sizes = nullptr;
 };
 
 struct TextListSyntax {
@@ -179,6 +165,7 @@ class TextListColumn {
  private:
   static void SizeLists(const TextColumn& column, idx_t begin, idx_t count,
                         uint32_t* sizes);
+  template<bool SINGLE>
   static void WriteLists(const TextColumn& column, idx_t begin, idx_t count,
                          char** cursors);
 

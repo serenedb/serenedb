@@ -41,7 +41,6 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -68,7 +67,7 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/index/expression.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/full_scanner.hpp"
 #include "server/storage/index_form.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
@@ -1121,7 +1120,7 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
                       });
   }
   const auto group_bytes =
-    duckdb::Settings::Get<"search_backfill_group_bytes", uint64_t>(context);
+    duckdb::Settings::Get<duckdb::SearchBackfillGroupBytesSetting>(context);
   bool counted = false;
   while (const auto stale = store.ClaimStale(context, group_bytes)) {
     if (progress && !counted) {

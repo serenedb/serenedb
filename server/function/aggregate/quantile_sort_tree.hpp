@@ -229,22 +229,6 @@ class QuantileSortTree final : public WindowIndexSort {
     return selected;
   }
 
-  template<typename RESULT_TYPE, bool DISCRETE>
-  RESULT_TYPE WindowScalar(WindowColumnCursor<T>& data, const Ranges& ranges,
-                           const idx_t count, const idx_t n, Vector& result,
-                           const QuantileValue& q) const {
-    D_ASSERT(n > 0);
-    QuantileInterpolator<DISCRETE> interp(q, n);
-    std::array<T, 2> dest;
-    if (interp.CRN == interp.FRN) {
-      dest[0] = SelectValues(data, ranges, count, std::array{interp.FRN})[0];
-    } else {
-      dest =
-        SelectValues(data, ranges, count, std::array{interp.FRN, interp.CRN});
-    }
-    return interp.template Extract<T, RESULT_TYPE>(dest.data(), result);
-  }
-
  private:
   static constexpr bool kKeepsValues = !std::is_same_v<T, string_t>;
   static constexpr idx_t kSinkChunks = 16;

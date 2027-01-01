@@ -40,7 +40,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -467,20 +467,18 @@ std::unique_ptr<duckdb::FunctionData> SystemOneBind(
 
 std::string RowKey(size_t k) { return absl::StrCat("r", k); }
 
-void AppendQuestion(sdb::utils::JsonBuilder& builder, const Question& question,
-                    std::string_view instructions) {
-  builder.StartObject();
-  builder.AppendRaw("\"type\":");
-  builder.AppendQuoted(TypeName(question.type));
-  builder.Comma();
-  builder.AppendRaw("\"instructions\":");
-  builder.AppendRaw(instructions);
+void WriteQuestion(duckdb::JSONStringWriter& json, const Question& question,
+                   std::string_view instructions) {
+  json.StartObject();
+  json.Key("type");
+  json.String(TypeName(question.type));
+  json.Key("instructions");
+  json.Raw(instructions);
   if (!question.criteria.empty()) {
-    builder.Comma();
-    builder.AppendRaw("\"criteria\":");
-    builder.AppendRaw(question.criteria);
+    json.Key("criteria");
+    json.Raw(question.criteria);
   }
-  builder.EndObject();
+  json.EndObject();
 }
 
 std::string BuildBody(const SystemOneBindData& bind, std::string_view model,
@@ -489,57 +487,43 @@ std::string BuildBody(const SystemOneBindData& bind, std::string_view model,
   for (const auto state : states) {
     total += state.size() + 256;
   }
-  sdb::utils::JsonBuilder builder(total);
-  builder.StartObject();
-  builder.AppendRaw("\"model\":");
-  builder.AppendQuoted(model);
-  builder.Comma();
-  builder.AppendRaw("\"state\":");
+  duckdb::JSONStringWriter json{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  json.Reserve(total);
+  json.StartObject();
+  json.Key("model");
+  json.String(model);
+  json.Key("state");
   if (states.size() == 1) {
-    builder.AppendQuoted(states[0]);
+    json.String(states[0]);
   } else {
-    builder.StartObject();
+    json.StartObject();
     for (size_t k = 0; k != states.size(); ++k) {
-      if (k != 0) {
-        builder.Comma();
-      }
-      builder.AppendQuoted(RowKey(k));
-      builder.Colon();
-      builder.AppendQuoted(states[k]);
+      json.Key(RowKey(k));
+      json.String(states[k]);
     }
-    builder.EndObject();
+    json.EndObject();
   }
-  builder.Comma();
-  builder.AppendRaw("\"questions\":");
-  builder.StartObject();
+  json.Key("questions");
+  json.StartObject();
   if (states.size() == 1) {
-    for (size_t i = 0; i != bind.questions.size(); ++i) {
-      if (i != 0) {
-        builder.Comma();
-      }
-      const auto& question = bind.questions[i];
-      builder.AppendQuoted(question.key);
-      builder.Colon();
-      AppendQuestion(builder, question, question.instructions);
+    for (const auto& question : bind.questions) {
+      json.Key(question.key);
+      WriteQuestion(json, question, question.instructions);
     }
   } else {
     const auto& question = bind.questions.front();
     for (size_t k = 0; k != states.size(); ++k) {
-      if (k != 0) {
-        builder.Comma();
-      }
       const auto key = RowKey(k);
-      builder.AppendQuoted(key);
-      builder.Colon();
-      AppendQuestion(
-        builder, question,
+      json.Key(key);
+      WriteQuestion(
+        json, question,
         absl::StrCat(R"({"question":)", question.instructions, R"(,"subject":)",
                      ToJson(absl::Substitute(kSubjectPrompt, key)), "}"));
     }
   }
-  builder.EndObject();
-  builder.EndObject();
-  return std::string{builder.View()};
+  json.EndObject();
+  json.EndObject();
+  return json.ToString();
 }
 
 double Number(simdjson::ondemand::object& object, std::string_view field,

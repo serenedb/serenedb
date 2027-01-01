@@ -170,7 +170,7 @@ void TopNRows::Share() {
     _points.push_back(
       {_columns.SortKeyOf(_rows, sorted[end - 1]), end - begin});
   }
-  _known.TryAdd(_points);
+  _known.Add(_points);
   _shared = _rows.size();
 }
 

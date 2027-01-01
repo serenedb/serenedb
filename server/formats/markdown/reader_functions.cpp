@@ -310,26 +310,14 @@ static void MarkdownSchema(MarkdownReadKind kind,
         return_types.emplace_back(markdown_writer::StatsType());
       }
       break;
-    case MarkdownReadKind::BLOCKS:
-      // Uses md_block shape: kind, element_type, content, level, encoding,
-      // attributes, element_order
-      names.emplace_back("kind");
-      return_types.emplace_back(LogicalTypeId::VARCHAR);
-      names.emplace_back("element_type");
-      return_types.emplace_back(LogicalTypeId::VARCHAR);
-      names.emplace_back("content");
-      return_types.emplace_back(LogicalTypeId::VARCHAR);
-      names.emplace_back("level");
-      return_types.emplace_back(LogicalTypeId::INTEGER);
-      names.emplace_back("encoding");
-      return_types.emplace_back(LogicalTypeId::VARCHAR);
-      names.emplace_back("attributes");
-      return_types.emplace_back(
-        LogicalType::MAP(LogicalType(LogicalTypeId::VARCHAR),
-                         LogicalType(LogicalTypeId::VARCHAR)));
-      names.emplace_back("element_order");
-      return_types.emplace_back(LogicalTypeId::INTEGER);
+    case MarkdownReadKind::BLOCKS: {
+      const auto block = MarkdownTypes::MdBlockType();
+      for (const auto& [name, type] : StructType::GetChildTypes(block)) {
+        names.push_back(name);
+        return_types.push_back(type);
+      }
       break;
+    }
   }
   AddTrailingColumns(options, return_types, names);
 }
@@ -469,6 +457,28 @@ static void WriteFilePath(Vector& target, idx_t output_idx,
   paths[output_idx] = paths[output_idx - 1];
 }
 
+template<typename Next>
+static void WriteTrailingColumns(const MarkdownFileBindData& bind,
+                                 const Next& next, std::string_view content,
+                                 idx_t output_idx) {
+  const auto& options = bind.options;
+  if (options.include_filepath) {
+    if (auto target = next()) {
+      WriteFilePath(*target, output_idx, bind.file);
+    }
+  }
+  if (options.extract_wikilinks) {
+    if (auto target = next()) {
+      WriteWikilinks(*target, output_idx, content);
+    }
+  }
+  if (options.extract_tags) {
+    if (auto target = next()) {
+      WriteTags(*target, output_idx, content);
+    }
+  }
+}
+
 static void WriteDocumentRow(const MarkdownFileBindData& bind,
                              const MarkdownFileGlobalState& state,
                              const std::vector<bool>& writing,
@@ -496,21 +506,7 @@ static void WriteDocumentRow(const MarkdownFileBindData& bind,
                                   markdown_utils::CalculateStats(content));
     }
   }
-  if (options.include_filepath) {
-    if (auto target = next()) {
-      WriteFilePath(*target, output_idx, bind.file);
-    }
-  }
-  if (options.extract_wikilinks) {
-    if (auto target = next()) {
-      WriteWikilinks(*target, output_idx, content);
-    }
-  }
-  if (options.extract_tags) {
-    if (auto target = next()) {
-      WriteTags(*target, output_idx, content);
-    }
-  }
+  WriteTrailingColumns(bind, next, content, output_idx);
 }
 
 static void WriteSectionRow(const MarkdownFileBindData& bind,
@@ -564,21 +560,7 @@ static void WriteSectionRow(const MarkdownFileBindData& bind,
         *target, output_idx, markdown_utils::CalculateStats(section.content));
     }
   }
-  if (options.include_filepath) {
-    if (auto target = next()) {
-      WriteFilePath(*target, output_idx, bind.file);
-    }
-  }
-  if (options.extract_wikilinks) {
-    if (auto target = next()) {
-      WriteWikilinks(*target, output_idx, section.content);
-    }
-  }
-  if (options.extract_tags) {
-    if (auto target = next()) {
-      WriteTags(*target, output_idx, section.content);
-    }
-  }
+  WriteTrailingColumns(bind, next, section.content, output_idx);
 }
 
 static void WriteBlockRow(const MarkdownFileBindData& bind,
@@ -586,7 +568,6 @@ static void WriteBlockRow(const MarkdownFileBindData& bind,
                           const std::vector<bool>& writing,
                           const markdown_utils::MarkdownBlock& block,
                           DataChunk& output, idx_t output_idx) {
-  const auto& options = bind.options;
   idx_t column_idx = 0;
   auto next = [&] { return Projected(state, writing, output, column_idx++); };
   for (idx_t field = 0; field <= MdBlockVocabulary::ELEMENT_ORDER_IDX;
@@ -595,21 +576,7 @@ static void WriteBlockRow(const MarkdownFileBindData& bind,
       markdown_writer::WriteBlockField(*target, output_idx, block, field);
     }
   }
-  if (options.include_filepath) {
-    if (auto target = next()) {
-      WriteFilePath(*target, output_idx, bind.file);
-    }
-  }
-  if (options.extract_wikilinks) {
-    if (auto target = next()) {
-      WriteWikilinks(*target, output_idx, block.content);
-    }
-  }
-  if (options.extract_tags) {
-    if (auto target = next()) {
-      WriteTags(*target, output_idx, block.content);
-    }
-  }
+  WriteTrailingColumns(bind, next, block.content, output_idx);
 }
 
 template<MarkdownReadKind KIND>

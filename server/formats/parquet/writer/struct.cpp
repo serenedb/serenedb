@@ -21,7 +21,6 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -159,29 +158,7 @@ void StructColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
 
 idx_t StructColumnWriter::FinalizeSchema(
   std::vector<duckdb_parquet::SchemaElement>& schemas) {
-  idx_t schema_idx = schemas.size();
-
-  auto& schema = column_schema;
-  schema.SetSchemaIndex(schema_idx);
-
-  auto& repetition_type = schema.repetition_type;
-  auto& name = schema.name;
-  auto& field_id = schema.field_id;
-
-  // set up the schema element for this struct
-  duckdb_parquet::SchemaElement schema_element;
-  schema_element.repetition_type = repetition_type;
-  schema_element.num_children = NumericCast<int32_t>(child_writers.size());
-  schema_element.__isset.num_children = true;
-  schema_element.__isset.type = false;
-  schema_element.__isset.repetition_type = true;
-  schema_element.name = writer.KeepString(name);
-  if (field_id.IsValid()) {
-    schema_element.__isset.field_id = true;
-    schema_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
-  }
-  schemas.push_back(schema_element);
-
+  AddSchemaElement(schemas);
   idx_t unique_columns = 0;
   for (auto& child_writer : child_writers) {
     unique_columns += child_writer->FinalizeSchema(schemas);

@@ -20,8 +20,9 @@
 
 #pragma once
 
+#include <span>
+#include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
@@ -100,17 +101,15 @@ class TextQuotedColumn {
                   const TextQuotedFraming& framing);
   template<bool RENDERED>
   std::string_view View(idx_t slot, idx_t idx) const;
-  void Render(idx_t begin, idx_t count);
+  void Render(idx_t begin, std::span<uint32_t> sizes);
   template<TextQuoting QUOTING, bool RENDERED, bool FORCE, uint8_t CHECKS>
   static void Size(const TextColumn& column, idx_t begin, idx_t count,
                    uint32_t* sizes);
   template<TextQuoting QUOTING, bool RENDERED>
   static void Write(const TextColumn& column, idx_t begin, idx_t count,
                     char** cursors);
-  template<bool RENDERED>
   static void SizePlain(const TextColumn& column, idx_t begin, idx_t count,
                         uint32_t* sizes);
-  template<bool RENDERED>
   static void WritePlain(const TextColumn& column, idx_t begin, idx_t count,
                          char** cursors);
 
@@ -119,10 +118,8 @@ class TextQuotedColumn {
   const UnifiedVectorFormat* row_data = nullptr;
   TextColumn raw;
   idx_t first = 0;
-  irs::ScratchVector<uint32_t> raw_sizes;
-  irs::ScratchVector<idx_t> offsets;
   irs::TrackedString scratch;
-  irs::ScratchVector<char*> raw_cursors;
+  irs::ScratchVector<char*> boundaries;
   irs::ScratchVector<uint8_t> classes;
 };
 

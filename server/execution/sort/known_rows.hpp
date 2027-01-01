@@ -20,9 +20,6 @@
 
 #pragma once
 
-#include <absl/base/thread_annotations.h>
-#include <absl/synchronization/mutex.h>
-
 #include <cstddef>
 #include <span>
 #include <string>
@@ -30,6 +27,7 @@
 
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/pairwise_merge.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -52,21 +50,22 @@ class KnownRows {
   size_t Limit() const { return _limit; }
   duckdb::SortKeyBoundary& Boundary() { return _boundary; }
 
-  void TryAdd(TrackedVector<Point>& points);
   void Add(TrackedVector<Point>& points);
-  void Reset();
+  void Reset() { _first.Take(); }
 
  private:
-  void AddLocked(TrackedVector<Point>& points)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void AddLocked(Point& point) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  struct FirstRows {
+    TrackedVector<Point> points;
+    size_t rows = 0;
+    size_t unpublished = 0;
+  };
+
+  void AddTo(FirstRows& first, TrackedVector<Point>& points);
+  void AddTo(FirstRows& first, Point& point) const;
 
   const size_t _limit;
   duckdb::SortKeyBoundary& _boundary;
-  absl::Mutex _mutex;
-  TrackedVector<Point> _points ABSL_GUARDED_BY(_mutex);
-  size_t _rows ABSL_GUARDED_BY(_mutex) = 0;
-  size_t _unpublished ABSL_GUARDED_BY(_mutex) = 0;
+  PairwiseMerge<FirstRows> _first;
 };
 
 class BatchKeys {

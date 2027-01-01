@@ -76,10 +76,7 @@ void HandleFileWriter::Abort() noexcept {
     return;
   }
   if (!sequential) {
-    try {
-      handle->AbortWrite();
-    } catch (std::exception&) {  // NOLINT
-    }
+    handle->AbortWriteQuietly();
   }
   handle.reset();
 }

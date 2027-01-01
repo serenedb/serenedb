@@ -81,7 +81,7 @@ VACUUM (FLUSH_TABLE) prune_cons;
 # === Pre-merge sanity: pruning fires on the initial-flush segments. ===
 
 statement ok
-SET sdb_faults = 'irs::PruningIterator';
+SET GLOBAL sdb_faults = 'irs::PruningIterator';
 
 
 statement error db error: ERROR: intentional debug error
@@ -91,7 +91,7 @@ ORDER BY BM25(prune_cons_idx.tableoid) DESC LIMIT 3;
 
 
 statement ok
-SET sdb_faults = '-irs::PruningIterator';
+SET GLOBAL sdb_faults = '-irs::PruningIterator';
 
 
 # === Force compaction into one merged segment. ===
@@ -116,7 +116,7 @@ count
 # If yes, the fault trips. If no, the query returns clean rows.
 
 statement ok
-SET sdb_faults = 'irs::PruningIterator';
+SET GLOBAL sdb_faults = 'irs::PruningIterator';
 
 
 statement error db error: ERROR: intentional debug error
@@ -126,4 +126,4 @@ ORDER BY BM25(prune_cons_idx.tableoid) DESC LIMIT 3;
 
 
 statement ok
-SET sdb_faults = '-irs::PruningIterator';
+SET GLOBAL sdb_faults = '-irs::PruningIterator';

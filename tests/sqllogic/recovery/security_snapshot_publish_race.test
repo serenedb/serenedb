@@ -18,7 +18,7 @@ t
 
 
 statement ok
-SET sdb_faults = 'pause_commit_before_on_commit';
+SET GLOBAL sdb_faults = 'pause_commit_before_on_commit';
 
 
 connection creator
@@ -28,12 +28,12 @@ CREATE ROLE sspr_other;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_before_on_commit:parked';
+SET GLOBAL sdb_faults = '-pause_commit_before_on_commit:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_publish_after_catalog_version';
+SET GLOBAL sdb_faults = 'pause_publish_after_catalog_version';
 
 
 connection revoker
@@ -43,12 +43,12 @@ REVOKE sspr_group FROM sspr_lead;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_publish_after_catalog_version:parked';
+SET GLOBAL sdb_faults = '-pause_publish_after_catalog_version:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_before_on_commit:release';
+SET GLOBAL sdb_faults = 'pause_commit_before_on_commit:release';
 
 
 connection creator
@@ -58,7 +58,7 @@ SELECT 1;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_publish_after_catalog_version:release';
+SET GLOBAL sdb_faults = 'pause_publish_after_catalog_version:release';
 
 
 connection revoker

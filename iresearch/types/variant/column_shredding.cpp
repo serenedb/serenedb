@@ -138,24 +138,22 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
       static_cast<uint32_t>(result_sel ? result_sel->get_index(i) : i);
 
     if (variant.RowIsValid(row)) {
-      if (shredding_state.ValueIsShredded(variant, row, value_index)) {
+      const PlainVariantNode value(variant, row, value_index);
+      if (shredding_state.ValueIsShredded(value)) {
         shredding_state.SetShredded(row, value_index, result_index);
         if (is_object) {
           //! When the type is OBJECT, all excess fields would still need to be
           //! written to the 'value'
           const auto offset = child_indices.size();
-          shredding_state.AppendUnshreddedChildren(
-            variant, row,
-            VariantUtils::DecodeNestedData(variant, row, value_index),
-            child_indices);
+          shredding_state.AppendUnshreddedChildren(value.GetObjectChildren(),
+                                                   child_indices);
           if (child_indices.size() != offset) {
             keep(row, value_index, result_index,
                  list_entry_t{offset, child_indices.size() - offset});
             continue;
           }
         }
-      } else if (variant.GetTypeId(row, value_index) !=
-                 VariantLogicalType::VARIANT_NULL) {
+      } else if (value.GetTypeId() != VariantLogicalType::VARIANT_NULL) {
         keep(row, value_index, result_index);
         continue;
       }
@@ -269,15 +267,13 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
         next = value.next;
         const auto selected = value.unshredded_children;
         value.target_value_index = state.values_size + 1;
+        const PlainVariantNode source(variant, row, value.source_value_index);
         if (selected.length == 0) {
-          VariantVisitor<VariantNormalizer>::Visit(
-            variant, row, value.source_value_index, 0, state);
+          VariantVisitor<VariantNormalizer>::Visit(source, 0, state);
           continue;
         }
         VariantNormalizer::WriteFields(
-          variant, row,
-          VariantUtils::DecodeNestedData(variant, row,
-                                         value.source_value_index),
+          source,
           std::span{shredding.child_indices}.subspan(selected.offset,
                                                      selected.length),
           state);

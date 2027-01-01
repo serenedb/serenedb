@@ -51,8 +51,8 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   template<TokenLayout Layout, bool KnownAscii>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
 
-  bool FillTokens(std::span<const duckdb::string_t> tokens, TokenSink& sink,
-                  FillCtx ctx) final;
+  void FillTokens(std::span<const duckdb::string_t> tokens,
+                  TokenSink& sink) final;
 
   void FillRow(const duckdb::UnifiedVectorFormat& values, duckdb::idx_t offset,
                uint32_t count, doc_id_t doc, TokenSink& sink,

@@ -311,6 +311,7 @@ struct FileHandle {
   //! Abandon an incomplete write without publishing any buffered or staged
   //! data.
   void AbortWrite();
+  void AbortWriteQuietly() noexcept;
   virtual idx_t GetProgress();
   virtual FileCompressionType GetFileCompressionType() {
     return FileCompressionType::UNCOMPRESSED;
@@ -646,8 +647,6 @@ class FileSystem {
     return false;
   }
 
-  virtual std::unique_ptr<FileHandle> OpenCompressedFile(
-    QueryContext context, std::unique_ptr<FileHandle> handle, bool write);
   virtual optional_ptr<CompressedFileSystem> GetCompressedFileSystem(
     const FileCompressionType& compression, const std::string& path);
 

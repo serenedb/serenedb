@@ -97,13 +97,11 @@ struct HnswCodeDist {
 
   void Batch(std::span<const uint32_t> ids, score_t* out,
              score_t threshold = kHnswNoThreshold) {
-    if (bound.rows &&
-        qr->ComputeGatheredBounded(
-          codes, record_size, ids, bound,
-          threshold == kHnswNoThreshold
-            ? threshold
-            : threshold - kHnswPanoramaMargin * (1.f + std::abs(threshold)),
-          out)) {
+    if (bound.rows && qr->ComputeGatheredBounded(codes, record_size, ids, bound,
+                                                 threshold == kHnswNoThreshold
+                                                   ? threshold
+                                                   : HnswPanoramaBar(threshold),
+                                                 out)) {
       return;
     }
     qr->ComputeGathered(codes, record_size, ids, threshold, out);

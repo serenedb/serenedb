@@ -32,6 +32,7 @@
 #include <utility>
 
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -149,10 +150,14 @@ struct ContainerFree {
   }
 };
 
+[[noreturn]] IRS_NO_INLINE void ThrowNoContainer() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                  ERR_MSG("Failed to allocate a document mask container"));
+}
+
 std::shared_ptr<const void> Own(container_t* container, uint8_t type) {
   if (!container) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                    ERR_MSG("Failed to allocate a document mask container"));
+    ThrowNoContainer();
   }
   return {container, ContainerFree{type}};
 }
@@ -183,8 +188,7 @@ UnitedContainer Unite(const roaring::api::roaring_array_t& from, int32_t i,
       from.containers[i], from.typecodes[i], with.containers[j], type, &type);
   }
   if (!container) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                    ERR_MSG("Failed to allocate a document mask container"));
+    ThrowNoContainer();
   }
   if (type == BITSET_CONTAINER_TYPE) {
     united.container = OwnedContainer{container, ContainerFree{type}};
@@ -552,8 +556,7 @@ void DocumentMaskBuilder::AddWord(uint32_t word, uint64_t docs) {
       static_cast<roaring::internal::run_container_t*>(ra.containers[at]);
     auto* bits = roaring::internal::bitset_container_from_run(runs);
     if (!bits) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                      ERR_MSG("Failed to allocate a document mask container"));
+      ThrowNoContainer();
     }
     roaring::internal::run_container_free(runs);
     roaring::internal::ra_set_container_at_index(&ra, at, bits,
@@ -589,8 +592,7 @@ void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {
     auto* array = roaring::internal::array_container_create_given_capacity(
       static_cast<int32_t>(values.size()));
     if (!array) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                      ERR_MSG("Failed to allocate a document mask container"));
+      ThrowNoContainer();
     }
     int32_t count = 0;
     for (const auto doc : values) {
@@ -708,8 +710,7 @@ void DocumentMaskBuilder::BitsetFree::operator()(Bitset* bits) const noexcept {
 DocumentMaskBuilder::BitsetPtr DocumentMaskBuilder::NewBitset() {
   BitsetPtr bits{roaring::internal::bitset_container_create()};
   if (!bits) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                    ERR_MSG("Failed to allocate a document mask container"));
+    ThrowNoContainer();
   }
   return bits;
 }

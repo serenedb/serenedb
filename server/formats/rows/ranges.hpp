@@ -359,6 +359,8 @@ class RowWindow {
     return Cursor().Read(data, count, offset);
   }
   void AppendParts(std::span<RowView> views);
+  template<typename Stops>
+  bool AnySpan(idx_t from, idx_t to, Stops&& stops) const;
   bool Pull(idx_t want);
   idx_t PartIndex(idx_t position) const;
   void Present(idx_t index, idx_t from);
@@ -389,12 +391,15 @@ class RowIntake {
   RowIntake(const RowIntake&) = delete;
   RowIntake& operator=(const RowIntake&) = delete;
 
+  void Reserve(idx_t range);
+  bool Park(TableFunctionInput& input);
+  RowTurn Take(idx_t want, optional_ptr<TableFunctionInput> input);
+  RowTurn TakeViews(idx_t want, std::vector<RowView>& views,
+                    optional_ptr<TableFunctionInput> input);
   bool Read(
     idx_t range, idx_t want,
     const std::function<void(const std::vector<RowView>&)>& read = nullptr);
-  bool ReadViews(idx_t range, idx_t want, std::vector<RowView>& views);
   RowTurn Claim(optional_ptr<TableFunctionInput> input);
-  RowTurn ClaimTurn(optional_ptr<TableFunctionInput> input);
   void Cut(idx_t end, CSVState origin = CSVState::RECORD_SEPARATOR,
            idx_t line_end = DConstants::INVALID_INDEX);
   void CutViews(idx_t end, std::shared_ptr<RowBytes> rest);
@@ -408,7 +413,18 @@ class RowIntake {
   bool idle = false;
 
  private:
-  bool open = false;
+  enum class Stage : uint8_t {
+    IDLE,
+    RESERVED,
+    READ,
+  };
+
+  bool ClaimRead();
+  bool ReadViews(idx_t range, idx_t want, std::vector<RowView>& views);
+  RowTurn ClaimTurn(optional_ptr<TableFunctionInput> input);
+
+ private:
+  Stage stage = Stage::IDLE;
   RowWindow& window;
   idx_t range = 0;
   std::vector<RowView> read_views;

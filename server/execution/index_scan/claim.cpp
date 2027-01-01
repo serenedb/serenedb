@@ -637,6 +637,50 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
          kFewRowsPerThread * static_cast<double>(threads);
 }
 
+bool KnowsDifferentRows(const ScanGlobalState& g) {
+  return !g.pushed_filters ||
+         (g.pushed_filters->FilterCount() == 1 &&
+          g.cs_projections.size() == 1 &&
+          g.pushed_filters->HasFilter(
+            duckdb::ProjectionIndex{g.cs_projections.front().output_slot}));
+}
+
+uint64_t CountDifferentRows(const ScanGlobalState& g) {
+  const bool alone = g.cs_projections.size() == 1;
+  uint64_t rows = 0;
+  for (const auto seg : g.segment_order) {
+    const auto& sub = g.reader[seg];
+    uint64_t different = 1;
+    for (const auto& projection : g.cs_projections) {
+      const auto* column =
+        sub.Column(static_cast<irs::field_id>(projection.column_id));
+      if (column) {
+        different += projection.IsExtract() || sub.HasDeletes()
+                       ? sub.Docs()
+                       : column->DifferentRows(alone);
+      }
+    }
+    rows += std::min<uint64_t>(different, sub.Docs());
+  }
+  return rows;
+}
+
+void SizeChunks(ScanGlobalState& g) {
+  const auto& hint = *g.distinct_hint;
+  const auto share = irs::math::DivCeil64(hint.limit, g.workers);
+  const bool is_small = hint.limit < STANDARD_VECTOR_SIZE;
+  g.largest_chunk = STANDARD_VECTOR_SIZE;
+  if (hint.ends_at_limit) {
+    g.largest_chunk =
+      is_small ? STANDARD_VECTOR_SIZE / 4
+               : std::clamp<uint64_t>(share / 8, STANDARD_VECTOR_SIZE / 32,
+                                      STANDARD_VECTOR_SIZE);
+    g.short_chunks_until = std::min<uint64_t>(hint.limit, 2 * share);
+  }
+  g.first_chunk = std::min<uint64_t>(
+    is_small ? hint.limit : irs::math::DivCeil64(share, 4), g.largest_chunk);
+}
+
 struct PlacedRun {
   uint32_t seg = 0;
   UnitRows rows;
@@ -838,11 +882,23 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       EveryRowQualifies(g)) {
     parallel = std::min(parallel, WindowsFor(g, g.row_limit.GetIndex()));
   }
+  if (g.distinct_hint && g.shape == ScanShape::ColScan &&
+      KnowsDifferentRows(g)) {
+    const auto full_vectors =
+      irs::math::DivCeil64(CountDifferentRows(g), STANDARD_VECTOR_SIZE);
+    const auto row_groups_of_vectors =
+      irs::math::DivCeil64(rgs * STANDARD_VECTOR_SIZE, g.rg_size);
+    parallel =
+      std::min(parallel, std::max(full_vectors, row_groups_of_vectors));
+  }
   g.workers = static_cast<uint32_t>(std::clamp<uint64_t>(
     std::min(threads, parallel), 1, std::numeric_limits<uint32_t>::max()));
   if (g.sampling.do_system_sample && g.sampling.is_percentage &&
       g.sample_seed.IsValid()) {
     g.workers = 1;
+  }
+  if (g.distinct_hint) {
+    SizeChunks(g);
   }
   g.units.Seal(g.total_segments, g.workers);
   if (ordered) {

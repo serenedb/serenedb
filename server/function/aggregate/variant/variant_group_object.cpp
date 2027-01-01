@@ -133,7 +133,7 @@ class VariantObjSource {
           builder.EmitNull();
           return;
         }
-        traversal.Emit(node, builder);
+        emitter.Emit(node, builder);
       });
 
     return false;
@@ -155,7 +155,7 @@ class VariantObjSource {
  private:
   const VectorIterator<VariantObjAggState*>& states;
   const ListSegmentFunctions& functions;
-  VariantTraversal<VariantNode, VariantObjectEntry> traversal;
+  VariantEmitter<VariantNode> emitter;
 };
 
 void VariantObjFinalize(Vector& vec, AggregateFinalizeInputData&,

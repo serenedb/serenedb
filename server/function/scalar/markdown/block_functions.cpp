@@ -2230,8 +2230,7 @@ static void RegisterParseMarkdownToMdBlocks(BuiltinFunctions& loader) {
           continue;
         }
         const auto blocks = markdown_utils::ParseBlocks(texts[idx].AsView());
-        const auto offset =
-          markdown_writer::WriteList(result, i, blocks.size());
+        const auto offset = ListVector::AppendList(result, i, blocks.size());
         auto& fields =
           StructVector::GetEntries(ListVector::GetChildMutable(result));
         for (idx_t b = 0; b < blocks.size(); b++) {

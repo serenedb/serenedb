@@ -131,23 +131,16 @@ bool WildcardTokenizer::DoFill(duckdb::string_t raw, TokenSink& out) {
   return true;
 }
 
-bool WildcardTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
-                                   TokenSink& sink, FillCtx ctx) {
-  return DispatchFill(*this, ctx.layout, ctx.traits,
-                      [&](auto layout_tag, auto ascii_tag) IRS_FORCE_INLINE {
-                        _terms.clear();
-                        bool ascii = true;
-                        for (const auto& term : tokens) {
-                          AppendEncodedTerm(_terms, term);
-                          if constexpr (!ascii_tag()) {
-                            ascii = ascii && utf8_utils::IsAscii(
-                                               term.GetData(), term.GetSize());
-                          }
-                        }
-                        EmitEncoded<layout_tag()>(sink, 0, ascii);
-                        StoreTerms(sink);
-                        return true;
-                      });
+void WildcardTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
+                                   TokenSink& sink) {
+  _terms.clear();
+  bool ascii = true;
+  for (const auto& term : tokens) {
+    AppendEncodedTerm(_terms, term);
+    ascii = ascii && utf8_utils::IsAscii(term.GetData(), term.GetSize());
+  }
+  EmitEncoded<TokenLayout::Terms>(sink, 0, ascii);
+  StoreTerms(sink);
 }
 
 void WildcardTokenizer::FillRow(const duckdb::UnifiedVectorFormat& values,

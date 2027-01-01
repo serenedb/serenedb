@@ -24,6 +24,7 @@
 
 #include <cmath>
 
+#include "iresearch/types/cast/default.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/key_image.hpp"
@@ -54,6 +55,12 @@ enum class JsonDirectKind : uint8_t {
   MAP,
   UNION,
   UNSUPPORTED,
+  RECORD,
+  RECORD_LIST,
+  RECORD_DOMAIN,
+  RECORD_TEXT,
+  RECORD_JSON,
+  RECORD_CAST,
 };
 
 enum class JsonDirectFast : uint8_t {
@@ -118,6 +125,9 @@ class JsonKeyMap {
   static constexpr uint8_t UNKNOWN = 8;
 
   void Add(const std::string& name, idx_t position, idx_t column);
+  void AddExact(const std::string& name, idx_t column) {
+    keys.emplace(name, column);
+  }
   void AddUnread(const std::string& name, idx_t position);
   [[gnu::always_inline]] optional_ptr<const JsonKeyHint> Match(
     irs::TrackedVector<JsonKeyHint>& hints, idx_t position,
@@ -168,6 +178,37 @@ class JsonFlags {
   idx_t size = 0;
 };
 
+struct JsonRecordState {
+  struct Member {
+    std::vector<sel_t> rows;
+    std::vector<sel_t> base_rows;
+  };
+
+  void Reset(idx_t member_count) {
+    literals.clear();
+    members.resize(member_count);
+    for (auto& member : members) {
+      member.rows.clear();
+      member.base_rows.clear();
+    }
+  }
+  void DropFrom(idx_t row) {
+    while (!literals.empty() && literals.back() >= row) {
+      literals.pop_back();
+    }
+    for (auto& member : members) {
+      while (!member.rows.empty() && member.rows.back() >= row) {
+        member.rows.pop_back();
+        member.base_rows.pop_back();
+      }
+    }
+  }
+
+  std::vector<sel_t> literals;
+  std::vector<Member> members;
+  optional_ptr<const Vector> base;
+};
+
 struct JsonDirectNodeState {
   Vector* target = nullptr;
   data_ptr_t data = nullptr;
@@ -176,6 +217,7 @@ struct JsonDirectNodeState {
   string_t* keys = nullptr;
   std::unique_ptr<Vector> strings;
   std::unique_ptr<Vector> storage;
+  std::unique_ptr<JsonRecordState> record;
   idx_t list_size = 0;
   idx_t list_capacity = 0;
   idx_t string_rows = 0;
@@ -217,6 +259,9 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
                    optional_ptr<const ColumnIndex> index,
                    const JsonPlanOptions& plan,
                    optional_ptr<const JSONStructureNode> sampled = nullptr);
+
+idx_t PlanJsonRecord(std::vector<JsonDirectNode>& nodes,
+                     const LogicalType& type);
 
 [[gnu::always_inline]] inline bool DecodeFastJson(
   JsonDirectFast fast, simdjson::ondemand::value& value, data_ptr_t data,
@@ -267,6 +312,11 @@ class JsonDirectDecoder {
                     JSONStringWriter& writer);
 
   void Bind(idx_t id, Vector& vector, idx_t capacity);
+  void Reserve(idx_t id, idx_t from, idx_t capacity);
+  void BindBase(idx_t id, optional_ptr<const Vector> base);
+  bool DecodeRecord(idx_t id, simdjson::ondemand::value& value, idx_t row,
+                    idx_t from);
+  void DefaultRecord(idx_t id, idx_t row, idx_t from);
   [[gnu::always_inline]] bool Decode(idx_t id, simdjson::ondemand::value& value,
                                      idx_t row) {
     const auto kind = nodes[id].kind;
@@ -520,6 +570,7 @@ class JsonDirectDecoder {
  public:
   const char* readable_end = nullptr;
   const char* document_end = nullptr;
+  optional_ptr<const JSONSource> source;
   idx_t current_row = 0;
   JsonKeyHint key_scratch;
 
@@ -543,6 +594,19 @@ class JsonDirectDecoder {
   bool GeometryValue(idx_t id, simdjson::ondemand::value& value, idx_t row);
   bool Alias(idx_t id, simdjson::ondemand::value& value, idx_t row);
   bool Json(idx_t id, simdjson::ondemand::value& value, idx_t row);
+  [[gnu::noinline]] bool Record(idx_t id, simdjson::ondemand::value& value,
+                                idx_t row);
+  [[gnu::noinline]] bool RecordValue(idx_t id, simdjson::ondemand::value& value,
+                                     idx_t row);
+  [[gnu::noinline]] bool RecordLiteral(idx_t id,
+                                       simdjson::ondemand::value& value,
+                                       JsonShape shape, idx_t row);
+  void TakeFromBase(idx_t id, idx_t row);
+  void ThrowMismatch(idx_t id, const JSONNode& value, std::string_view key,
+                     std::string_view element) const;
+  void FinishRecord(idx_t id, idx_t count);
+  void FinishDomain(idx_t id, std::vector<sel_t>& rows, idx_t count);
+  void FinishLiterals(idx_t id);
   bool ValueText(simdjson::ondemand::value& value, Vector& target,
                  string_t& result);
   [[gnu::always_inline]] bool Leaf(idx_t id, simdjson::ondemand::value& value,
@@ -594,6 +658,7 @@ class JsonDirectDecoder {
  private:
   const std::vector<JsonDirectNode>& nodes;
   JSONTransformOptions& options;
+  CastParameters decimal_parameters;
   JSONTreeParser& parser;
   JSONStringWriter& writer;
   std::vector<JsonDirectNodeState> states;
@@ -604,8 +669,10 @@ class JsonDirectDecoder {
   bool conversion = false;
   bool keep_going = false;
   bool failed = false;
+  bool mismatched = false;
   std::string first_error;
   idx_t first_error_row = 0;
+  idx_t base_row = 0;
 };
 
 }  // namespace duckdb

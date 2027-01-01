@@ -42,7 +42,8 @@ namespace irs {
 class HitBatcher {
  public:
   HitBatcher(std::span<const ColumnstoreProjection> projections,
-             irs::field_id pk_field_id, bool track_scores, bool prefetch);
+             irs::field_id pk_field_id, bool track_scores, bool missing_scores,
+             bool prefetch);
 
   HitBatcher(const HitBatcher&) = delete;
   HitBatcher& operator=(const HitBatcher&) = delete;
@@ -164,6 +165,7 @@ class HitBatcher {
   std::span<const ColumnstoreProjection> _projections;
   const irs::field_id _pk_field_id;
   const bool _track_scores;
+  const bool _missing_scores;
   const bool _prefetch;
   uint32_t _seg_idx = 0;
 

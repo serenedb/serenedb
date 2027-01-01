@@ -385,7 +385,9 @@ Credentials Process(std::string_view command) {
   auto result = cloud::RunCommand(command, std::chrono::seconds{60});
   if (result.status != 0) {
     Fail(absl::StrCat("credential_process \"", command, "\" failed: ",
-                      result.err.empty() ? result.out : result.err));
+                      result.err.empty()
+                        ? absl::StrCat("exit status ", result.status)
+                        : result.err));
   }
   auto json = cloud::Json::Parse(result.out);
   if (!json || json->Integer("Version").value_or(0) != 1) {

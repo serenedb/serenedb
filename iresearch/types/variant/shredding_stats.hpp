@@ -80,10 +80,8 @@ struct VariantShreddingStats {
   }
 
  private:
-  void Add(const UnifiedVariantVectorData& variant, idx_t row,
-           uint32_t values_idx, VariantColumnStatsData& column, idx_t depth);
-  void AddDetails(const UnifiedVariantVectorData& variant, idx_t row,
-                  uint32_t values_idx, VariantLogicalType type_id,
+  void Add(PlainVariantNode value, VariantColumnStatsData& column, idx_t depth);
+  void AddDetails(PlainVariantNode value, VariantLogicalType type_id,
                   VariantColumnStatsData& column, idx_t depth);
   VariantColumnStatsData& GetOrCreateField(VariantColumnStatsData& column,
                                            std::string_view name, size_t& next);

@@ -21,6 +21,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/spaces.hpp"
 #include "server/function/scalar_function.hpp"
@@ -168,24 +169,24 @@ void PostgresHstoreToJsonFun(DataChunk& args, ExpressionState& state,
   JSONStringWriter json(JSONWriteFlags::ALLOW_INVALID_UNICODE);
   UnaryExecutor::Execute<string_t, string_t>(
     hstore_vector, result, args.size(), [&](string_t hstore) -> string_t {
-      json.Clear();
-      json.Raw("{");
-      bool first = true;
-      for (const auto& pair : ParseHstore(hstore.AsView())) {
-        if (!first) {
-          json.Raw(", ");
+      return JSONCommon::WriteTo(result, hstore.GetSize(), json, [&] {
+        json.Raw("{");
+        bool first = true;
+        for (const auto& pair : ParseHstore(hstore.AsView())) {
+          if (!first) {
+            json.Raw(", ");
+          }
+          first = false;
+          json.String(pair.key);
+          json.Raw(": ");
+          if (pair.value) {
+            json.String(*pair.value);
+          } else {
+            json.Null();
+          }
         }
-        first = false;
-        json.String(pair.key);
-        json.Raw(": ");
-        if (pair.value) {
-          json.String(*pair.value);
-        } else {
-          json.Null();
-        }
-      }
-      json.Raw("}");
-      return StringVector::AddString(result, json.View());
+        json.Raw("}");
+      });
     });
 }
 

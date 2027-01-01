@@ -11,8 +11,6 @@
 
 #include "server/formats/parquet/variant_iterator.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <cmath>
 #include <string_view>
 #include <type_traits>
@@ -24,14 +22,12 @@
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/variant/builder.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
-#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/formats/parquet/variant_types.hpp"
@@ -134,19 +130,6 @@ uint32_t ComputeDecimalWidth(T value) {
   return static_cast<uint32_t>(floor(log10(static_cast<double>(abs_val))) + 1);
 }
 
-template<typename T, typename SRC>
-T CastDecimalValue(SRC value) {
-  if constexpr (std::is_same_v<T, hugeint_t>) {
-    return hugeint_t(value);
-  } else if constexpr (std::is_same_v<SRC, hugeint_t>) {
-    //! Only reachable for DECIMAL16, which always re-encodes to hugeint (the
-    //! branch above)
-    return Hugeint::Cast<T>(value);
-  } else {
-    return NumericCast<T>(value);
-  }
-}
-
 //! Read the (Parquet UUID-ordered) value as T. UUID is always read as
 //! hugeint_t.
 template<typename T>
@@ -156,35 +139,6 @@ T ReadBinaryUUID(const_data_ptr_t payload) {
   } else {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Variant UUID must be read as hugeint_t"));
-  }
-}
-
-//! Read the decimal value (re-encoded as T = the physical type implied by the
-//! width). 'payload' points at the scale byte. T must be one of
-//! int16/int32/int64/hugeint (see VariantDecimalData::PhysicalTypeOf).
-template<typename T>
-T ReadBinaryDecimalValue(VariantPrimitiveType primitive_type,
-                         const_data_ptr_t payload) {
-  if constexpr (std::is_same_v<T, hugeint_t> ||
-                (std::signed_integral<T> && sizeof(T) >= sizeof(int16_t))) {
-    auto value_data = payload + sizeof(uint8_t);  // skip the scale byte
-    switch (primitive_type) {
-      case VariantPrimitiveType::DECIMAL4:
-        return CastDecimalValue<T>(Load<int32_t>(value_data));
-      case VariantPrimitiveType::DECIMAL8:
-        return CastDecimalValue<T>(Load<int64_t>(value_data));
-      default: {
-        D_ASSERT(primitive_type == VariantPrimitiveType::DECIMAL16);
-        hugeint_t value;
-        value.lower = Load<uint64_t>(value_data);
-        value.upper = Load<int64_t>(value_data + sizeof(uint64_t));
-        return CastDecimalValue<T>(value);
-      }
-    }
-  } else {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Variant DECIMAL must be read as int16/int32/int64/hugeint"));
   }
 }
 
@@ -403,15 +357,6 @@ T ParquetVariantNode::GetData() const {
     case VariantPrimitiveType::UUID:
       CheckBinaryRead(payload, sizeof(hugeint_t), binary_end);
       return ReadBinaryUUID<T>(payload);
-    case VariantPrimitiveType::DECIMAL4:
-      CheckBinaryRead(payload, sizeof(uint8_t) + sizeof(int32_t), binary_end);
-      return ReadBinaryDecimalValue<T>(value_metadata.primitive_type, payload);
-    case VariantPrimitiveType::DECIMAL8:
-      CheckBinaryRead(payload, sizeof(uint8_t) + sizeof(int64_t), binary_end);
-      return ReadBinaryDecimalValue<T>(value_metadata.primitive_type, payload);
-    case VariantPrimitiveType::DECIMAL16:
-      CheckBinaryRead(payload, sizeof(uint8_t) + sizeof(hugeint_t), binary_end);
-      return ReadBinaryDecimalValue<T>(value_metadata.primitive_type, payload);
     case VariantPrimitiveType::TIME_NTZ_MICROS: {
       auto micros = LoadChecked<int64_t>(payload, binary_end);
       if (micros < 0 || micros > Interval::MICROS_PER_DAY) {
@@ -459,7 +404,7 @@ string_t ParquetVariantNode::GetString() const {
   return string_t(string_data, size);
 }
 
-VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
+ParquetVariantDecimal ParquetVariantNode::GetDecimal() const {
   D_ASSERT(kind == Kind::BINARY);
   auto value_metadata = VariantValueMetadata::FromHeaderByte(binary[0]);
   auto payload = binary + 1;
@@ -471,67 +416,49 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
                             static_cast<int>(Decimal::MAX_WIDTH_DECIMAL)));
   }
   auto value_data = payload + sizeof(uint8_t);
-  uint32_t width;
+  ParquetVariantDecimal decimal;
   switch (value_metadata.primitive_type) {
-    case VariantPrimitiveType::DECIMAL4:
-      width = ComputeDecimalWidth<int32_t>(
-        LoadChecked<int32_t>(value_data, binary_end));
+    case VariantPrimitiveType::DECIMAL4: {
+      const auto value = LoadChecked<int32_t>(value_data, binary_end);
+      decimal.width = ComputeDecimalWidth(value);
+      decimal.value = value;
       break;
-    case VariantPrimitiveType::DECIMAL8:
-      width = ComputeDecimalWidth<int64_t>(
-        LoadChecked<int64_t>(value_data, binary_end));
+    }
+    case VariantPrimitiveType::DECIMAL8: {
+      const auto value = LoadChecked<int64_t>(value_data, binary_end);
+      decimal.width = ComputeDecimalWidth(value);
+      decimal.value = value;
       break;
+    }
     default: {
       D_ASSERT(value_metadata.primitive_type ==
                VariantPrimitiveType::DECIMAL16);
       CheckBinaryRead(value_data, sizeof(hugeint_t), binary_end);
-      hugeint_t value;
-      value.lower = Load<uint64_t>(value_data);
-      value.upper = Load<int64_t>(value_data + sizeof(uint64_t));
+      decimal.value.lower = Load<uint64_t>(value_data);
+      decimal.value.upper = Load<int64_t>(value_data + sizeof(uint64_t));
       auto& limit = kPowersOfTen<hugeint_t>[Decimal::MAX_WIDTH_DECIMAL];
-      if (value >= limit || value <= -limit) {
+      if (decimal.value >= limit || decimal.value <= -limit) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Corrupted VARIANT 'value' buffer, DECIMAL16 "
                                 "value exceeds the maximum width of ",
                                 static_cast<int>(Decimal::MAX_WIDTH_DECIMAL)));
       }
-      width = Decimal::MAX_WIDTH_DECIMAL;
+      decimal.width = Decimal::MAX_WIDTH_DECIMAL;
       break;
     }
   }
   //! The scale can exceed the digits of the unscaled value (e.g. 0.005), the
   //! width must cover it
-  return VariantDecimalProperties(std::max<uint32_t>(width, scale), scale);
+  decimal.width = std::max<uint32_t>(decimal.width, scale);
+  decimal.scale = scale;
+  return decimal;
 }
 
-ParquetArrayIterator ParquetVariantNode::GetArrayChildren() const {
-  D_ASSERT(kind == Kind::BINARY);
-  return ParquetArrayIterator(*state, binary, binary_end);
-}
-
-void ParquetVariantNode::CollectObjectChildren(
-  irs::TrackedVector<ParquetObjectEntry>& ordered_entries) const {
-  D_ASSERT(kind == Kind::BINARY);
-  const auto& metadata = state->GetMetadata();
-  const VariantChildren children(binary, binary_end);
-  irs::containers::ReserveMore(ordered_entries, children.Count());
-  for (idx_t i = 0; i < children.Count(); i++) {
-    ordered_entries.push_back(ParquetObjectEntry{
-      string_t(metadata.Key(children.KeyId(i))),
-      ParquetVariantNode::MakeBinary(*state, children.Child(i), binary_end),
-    });
-  }
-  const auto by_key = [](const ParquetObjectEntry& a,
-                         const ParquetObjectEntry& b) { return a.key < b.key; };
-  if (!absl::c_is_sorted(ordered_entries, by_key)) {
-    absl::c_sort(ordered_entries, by_key);
-  }
-}
-
-void ParquetVariantIterator::EmitBinary(const_data_ptr_t data,
-                                        const_data_ptr_t end,
-                                        VariantBuilder& builder) {
-  traversal.Emit(ParquetVariantNode::MakeBinary(*this, data, end), builder);
+//===--------------------------------------------------------------------===//
+// ParquetObjectIterator
+//===--------------------------------------------------------------------===//
+string_t ParquetObjectIterator::Key(idx_t position) const {
+  return string_t(state.get().GetMetadata().Key(children.KeyId(position)));
 }
 
 namespace {
@@ -549,12 +476,13 @@ struct ParquetBinaryVariantSource {
       return true;
     }
     iterator.BeginRow(row);
-    iterator.EmitBinaryRoot(builder);
+    emitter.Emit(iterator.BinaryRoot(), builder);
     return false;
   }
 
   ParquetVariantIterator& iterator;
   UnifiedVectorFormat blob_format;
+  VariantEmitter<ParquetVariantNode> emitter;
 };
 
 }  // namespace

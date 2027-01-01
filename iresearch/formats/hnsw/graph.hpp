@@ -44,11 +44,12 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/distance/score_by_levels.hpp"
 #include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/memory/huge_page_allocator.hpp"
-#include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/sort/select.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
@@ -427,8 +428,6 @@ inline constexpr float kHnswPanoramaSlack = 1e-4f;
 inline constexpr float kHnswPanoramaMargin = 1e-5f;
 
 inline constexpr uint32_t kHnswCodeLevel = 2 * kHnswPanoramaLevel;
-inline constexpr size_t kHnswPanoramaRows = 64;
-inline constexpr size_t kHnswPanoramaRowsAhead = 4;
 
 inline uint32_t HnswPanoramaLevels(uint32_t d) noexcept {
   return (d + kHnswPanoramaLevel - 1) / kHnswPanoramaLevel;
@@ -438,7 +437,73 @@ inline uint32_t HnswCodeTails(uint32_t d) noexcept {
   return (d + kHnswCodeLevel - 1) / kHnswCodeLevel - 1;
 }
 
+inline score_t HnswPanoramaBar(score_t threshold) noexcept {
+  return threshold - kHnswPanoramaMargin * (1.f + std::abs(threshold));
+}
+
 void HnswPanoramaTails(const float* q, uint32_t d, float* tails) noexcept;
+
+template<VectorMetric Kernel, bool Wide>
+struct HnswPanoramaRows {
+  using Head = float;
+  static constexpr size_t kAhead = 4;
+
+  const float* base;
+  const uint32_t* ids;
+  const float* q;
+  const float* tails;
+  const float* norms;
+  uint32_t d;
+
+  const float* Row(size_t i) const noexcept {
+    return base + static_cast<size_t>(ids[i]) * d;
+  }
+
+  void FetchNorms(size_t i) const noexcept {
+    __builtin_prefetch(norms + ids[i], 0, 3);
+  }
+
+  IRS_FORCE_INLINE float Add(float& sum, const float* x,
+                             const ScoreLevel& level) const noexcept {
+    const float* a = q + level.begin;
+    const float* b = x + level.begin;
+    if constexpr (Kernel == VectorMetric::L2Sqr) {
+      sum += Wide ? vector_kernels::L2SqrWide(a, b, level.width)
+                  : vector_kernels::L2SqrOf(a, b, level.width);
+    } else {
+      sum += Wide ? vector_kernels::InnerProductWide(a, b, level.width)
+                  : vector_kernels::InnerProductOf(a, b, level.width);
+    }
+    return sum;
+  }
+
+  static score_t Score(float sum) noexcept {
+    if constexpr (Kernel == VectorMetric::L2Sqr) {
+      return -sum;
+    } else {
+      return sum;
+    }
+  }
+
+  IRS_FORCE_INLINE score_t Bound(size_t i, const float* x,
+                                 const ScoreLevel& level, float sum,
+                                 float& head) const noexcept {
+    head += Wide ? vector_kernels::NormL2SqrWide(x + level.begin, level.width)
+                 : vector_kernels::NormL2SqrOf(x + level.begin, level.width);
+    const float x_norm2 = norms[ids[i]];
+    const float slack = kHnswPanoramaSlack * x_norm2;
+    const float rest = x_norm2 - head;
+    const float qt = tails[level.index + 1];
+    if constexpr (Kernel == VectorMetric::L2Sqr) {
+      const float lo = std::sqrt(std::max(0.f, rest - slack));
+      const float hi = std::sqrt(std::max(0.f, rest + slack));
+      const float gap = qt < lo ? lo - qt : (qt > hi ? qt - hi : 0.f);
+      return -(sum + gap * gap);
+    } else {
+      return sum + qt * std::sqrt(std::max(0.f, rest + slack));
+    }
+  }
+};
 
 template<VectorMetric M>
 struct HnswPanoramaDist {
@@ -460,12 +525,10 @@ struct HnswPanoramaDist {
       HnswComputeDistances<M>(q, base, d, ids, out);
       return;
     }
-    const score_t bar =
-      threshold - kHnswPanoramaMargin * (1.f + std::abs(threshold));
-    for (size_t first = 0; first < ids.size(); first += kHnswPanoramaRows) {
-      Bounded(
-        ids.subspan(first, std::min(kHnswPanoramaRows, ids.size() - first)),
-        bar, out + first);
+    const score_t bar = HnswPanoramaBar(threshold);
+    for (size_t first = 0; first < ids.size(); first += kLevelRows) {
+      Bounded(ids.subspan(first, std::min(kLevelRows, ids.size() - first)), bar,
+              out + first);
     }
   }
 
@@ -480,82 +543,17 @@ struct HnswPanoramaDist {
     __builtin_prefetch(norms + id, 0, 3);
   }
 
-  void FetchLevel(const float* x, uint32_t b) const noexcept {
-    if (b < d) {
-      PrefetchLines(x + b, std::min(d - b, kHnswPanoramaLevel) * sizeof(float));
-    }
-  }
-
-  void FetchRow(uint32_t id) const noexcept {
-    FetchLevel(Row(id), 0);
-    FetchLevel(Row(id), kHnswPanoramaLevel);
-    __builtin_prefetch(norms + id, 0, 3);
-  }
-
   void Bounded(std::span<const uint32_t> ids, score_t bar,
                score_t* out) const noexcept {
-    float acc[kHnswPanoramaRows];
-    float head[kHnswPanoramaRows];
-    uint8_t live[kHnswPanoramaRows];
-    const size_t n = ids.size();
-    for (size_t i = 0; i < n; ++i) {
-      acc[i] = 0.f;
-      head[i] = 0.f;
-      live[i] = static_cast<uint8_t>(i);
-    }
-    for (size_t i = 0; i < std::min(n, kHnswPanoramaRowsAhead); ++i) {
-      FetchRow(ids[i]);
-    }
-    size_t alive = n;
-    for (uint32_t b = 0, level = 1; alive != 0;
-         b += kHnswPanoramaLevel, ++level) {
-      const uint32_t w = std::min(kHnswPanoramaLevel, d - b);
-      size_t kept = 0;
-      for (size_t j = 0; j < alive; ++j) {
-        if (b == 0 && j + kHnswPanoramaRowsAhead < alive) {
-          FetchRow(ids[j + kHnswPanoramaRowsAhead]);
-        }
-        const auto i = live[j];
-        const float* x = Row(ids[i]);
-        float a = acc[i];
-        if constexpr (kKernel == VectorMetric::L2Sqr) {
-          a += L2Sqr(q + b, x + b, w);
-        } else {
-          a += InnerProduct(q + b, x + b, w);
-        }
-        if (b + w == d) {
-          if constexpr (kKernel == VectorMetric::L2Sqr) {
-            out[i] = -a;
-          } else {
-            out[i] = a;
-          }
-          continue;
-        }
-        const float h = head[i] + NormL2Sqr(x + b, w);
-        const float x_norm2 = norms[ids[i]];
-        const float slack = kHnswPanoramaSlack * x_norm2;
-        const float rest = x_norm2 - h;
-        const float qt = tails[level];
-        score_t bound;
-        if constexpr (kKernel == VectorMetric::L2Sqr) {
-          const float lo = std::sqrt(std::max(0.f, rest - slack));
-          const float hi = std::sqrt(std::max(0.f, rest + slack));
-          const float gap = qt < lo ? lo - qt : (qt > hi ? qt - hi : 0.f);
-          bound = -(a + gap * gap);
-        } else {
-          bound = a + qt * std::sqrt(std::max(0.f, rest + slack));
-        }
-        if (bound < bar) {
-          out[i] = kHnswNoThreshold;
-          continue;
-        }
-        FetchLevel(x, b + 2 * kHnswPanoramaLevel);
-        acc[i] = a;
-        head[i] = h;
-        live[kept++] = i;
-      }
-      alive = kept;
-    }
+    Resolve(vector_kernels::HasWide(), [&]<bool Wide> IRS_FORCE_INLINE {
+      const HnswPanoramaRows<kKernel, Wide> rows{.base = base,
+                                                 .ids = ids.data(),
+                                                 .q = q,
+                                                 .tails = tails,
+                                                 .norms = norms,
+                                                 .d = d};
+      ScoreByLevels<float>(rows, ids.size(), kHnswPanoramaLevel, bar, out);
+    });
   }
 };
 

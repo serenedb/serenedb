@@ -62,6 +62,11 @@ idx_t ParsedExpression::CountNodes(const idx_t limit) const {
   return nodes;
 }
 
+bool ParsedExpression::Equals(const BaseExpression& other) const {
+  return BaseExpression::Equals(other) &&
+         Equals(static_cast<const ParsedExpression&>(other));
+}
+
 bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression>& left,
                               const std::unique_ptr<ParsedExpression>& right) {
   if (left.get() == right.get()) {

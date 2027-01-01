@@ -732,8 +732,8 @@ static void PlanLooks(ScanGlobalState& g, duckdb::ClientContext& context) {
         ? g.units.SliceOf(look * slices / looks).next
         : static_cast<uint32_t>(irs::ScatteredPlace(look + 1, units)));
   }
-  g.look_rows = g.top_groups->StartLooks(
-    context, looks, g.view.version->LiveDocs(), g.workers);
+  g.top_groups->StartLooks(context, looks, g.view.version->LiveDocs(),
+                           g.workers);
 }
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {

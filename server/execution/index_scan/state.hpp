@@ -579,7 +579,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   irs::TopGroups* top_groups = nullptr;
   std::vector<irs::ColumnstoreProjection> key_projections;
   std::vector<uint32_t> look_units;
-  size_t look_rows = 0;
   irs::GroupCounts* counts = nullptr;
   size_t windows = 0;
   bool reads_winners = false;

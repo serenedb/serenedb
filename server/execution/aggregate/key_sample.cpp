@@ -60,11 +60,15 @@ void KeySampler::Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
   KeyReader reader{_context, _keys};
   KeyRuns runs;
   auto& keys = reader.Read(rows);
-  auto& [found, passed_rows, all_rows] = _looks[look];
-  found.resize(runs.Find(keys));
-  found.resize(runs.Write(found.data()));
-  passed_rows = keys.size();
-  all_rows = read_rows;
+  auto& seen = _looks[look];
+  seen.passed_share =
+    static_cast<double>(keys.size()) / static_cast<double>(read_rows);
+  if (keys.size() > _rows_per_look) {
+    keys.Slice(keys, 0, _rows_per_look);
+  }
+  seen.rows = keys.size();
+  seen.runs.resize(runs.Find(keys));
+  seen.runs.resize(runs.Write(seen.runs.data()));
 }
 
 KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
@@ -79,8 +83,7 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
       ++looks;
       runs += look.runs.size();
       sample.rows += static_cast<double>(look.rows);
-      passed_shares +=
-        static_cast<double>(look.rows) / static_cast<double>(look.read_rows);
+      passed_shares += look.passed_share;
     }
   }
   if (looks < kFewestLooks) {

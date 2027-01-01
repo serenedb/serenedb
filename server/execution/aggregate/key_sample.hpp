@@ -45,8 +45,11 @@ class KeySampler {
   static constexpr size_t kMostLooks = 16;
 
   KeySampler(duckdb::ClientContext& context, const GroupKeys& keys,
-             size_t looks)
-    : _context{context}, _keys{keys}, _looks(looks) {}
+             size_t looks, size_t rows_per_look)
+    : _context{context},
+      _keys{keys},
+      _rows_per_look{rows_per_look},
+      _looks(looks) {}
 
   size_t Looks() const { return _looks.size(); }
   duckdb::SharedSteps& Steps() { return _steps; }
@@ -57,11 +60,12 @@ class KeySampler {
   struct LookedAt {
     std::vector<uint64_t> runs;
     size_t rows = 0;
-    size_t read_rows = 0;
+    double passed_share = 0;
   };
 
   duckdb::ClientContext& _context;
   const GroupKeys& _keys;
+  const size_t _rows_per_look;
   std::vector<LookedAt> _looks;
   duckdb::SharedSteps _steps{2};
 };

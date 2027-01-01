@@ -61,8 +61,8 @@ class TopGroups {
   std::string_view Way() const;
 
   bool IsOpen() const { return _read == Read::Open; }
-  size_t StartLooks(duckdb::ClientContext& context, size_t looks, size_t rows,
-                    size_t threads);
+  void StartLooks(duckdb::ClientContext& context, size_t looks, size_t rows,
+                  size_t threads);
   void Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
     _sampler->Look(look, rows, read_rows);
   }

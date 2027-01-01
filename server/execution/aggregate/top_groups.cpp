@@ -166,14 +166,15 @@ std::string_view TopGroups::Way() const {
   return _counts_first ? "counted first" : "pruned while combining";
 }
 
-size_t TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
-                             size_t rows, size_t threads) {
+void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
+                           size_t rows, size_t threads) {
   static constexpr size_t kRowsPerLookedAt = 1000;
   _rows = rows;
   _threads = threads;
-  _sampler = std::make_unique<KeySampler>(context, _keys, looks);
-  return std::clamp<size_t>(rows / (kRowsPerLookedAt * looks), 1,
-                            STANDARD_VECTOR_SIZE);
+  _sampler = std::make_unique<KeySampler>(
+    context, _keys, looks,
+    std::clamp<size_t>(rows / (kRowsPerLookedAt * looks), 1,
+                       STANDARD_VECTOR_SIZE));
 }
 
 bool TopGroups::CountsFirst(duckdb::ClientContext& context) {

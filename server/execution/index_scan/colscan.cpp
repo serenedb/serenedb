@@ -233,7 +233,7 @@ void LookAt(ScanGlobalState& g, ColScanLocalState& l, size_t look,
     return;
   }
   StartUnit(g, l);
-  l.doc_end = std::min(l.doc_end, l.doc_cursor + g.look_rows);
+  l.doc_end = std::min(l.doc_end, l.doc_cursor + STANDARD_VECTOR_SIZE);
   const auto scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);
   l.scanner = scanner.get();
   if (const auto passed = EmitFromUnit(g, l, output)) {

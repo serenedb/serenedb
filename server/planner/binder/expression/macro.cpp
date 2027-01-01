@@ -61,6 +61,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/subquery.hpp"
 #include "server/planner/expression_binder.hpp"
@@ -1749,14 +1750,23 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
   UnfoldedRoutine result{.function = &routine, .scope = scope};
   const bool probing = binder.global_binder_state->macro_type_probing != 0;
   const bool left = !probing && binder.LeavesBodyOf(definition);
-  if ((probing || left) && !is_window &&
-      IsExactType(ResultTypeOf(definition))) {
-    if (left) {
-      for (auto& argument : call.arguments) {
-        RecordUnused(*this, *argument, depth);
-      }
+  if (const auto declared = ResultTypeOf(definition);
+      (probing || left) && !is_window && IsExactType(declared)) {
+    if (probing) {
+      result.placeholder =
+        std::make_unique<BoundReferenceExpression>(declared, 0);
+      return result;
     }
-    result.probed = true;
+    const auto& orders = function.OrderBy();
+    if (function.Distinct() || function.Filter() ||
+        (orders && !orders->orders.empty())) {
+      ThrowNoModifiers(routine.header, function.GetQueryLocation());
+    }
+    for (auto& argument : call.arguments) {
+      RecordUnused(*this, *argument, depth);
+    }
+    result.placeholder = BoundParameterExpression::OfResult(
+      Identifier{routine.header.name}, declared);
     return result;
   }
 
@@ -2037,8 +2047,8 @@ BindResult ExpressionBinder::BindMacro(
   const auto& routine = *unfolded.function;
   const auto& definition = routine.As<FunctionDefinition>();
   const auto declared = ResultTypeOf(definition);
-  if (unfolded.probed) {
-    return BindResult(std::make_unique<BoundReferenceExpression>(declared, 0));
+  if (unfolded.placeholder) {
+    return BindResult(std::move(unfolded.placeholder));
   }
   if (!unfolded.scope) {
     return Bind(expr, depth);

@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -189,7 +190,7 @@ Winners::Winners(std::span<const RankedKey> keys)
   _keys.push_back(std::numeric_limits<uint64_t>::max());
   for (size_t slot = Count(); slot-- != 0;) {
     const size_t bin = HashRun::BinOf(_keys[slot]);
-    _bins.Set(bin, 1);
+    _bins.Add(bin, true);
     _first_slots[bin] = static_cast<uint32_t>(slot);
   }
 }
@@ -422,29 +423,51 @@ void GroupCounts::SumLoads(size_t range) {
 
 void GroupCounts::ChooseFirstBins() {
   SDB_PARK_ONCE_ON_FAILURE("pause_in_search_of_winners");
+  static constexpr size_t kSampledBins = 1024;
+  static constexpr uint64_t kSpreadsToStandOut = 8;
   _rows = absl::c_accumulate(_loads, uint64_t{0});
-  _usual_load = 2 * _rows / HashRun::kBins;
-  _rounds.Start(_loads, _places, _usual_load, 3 * _usual_load / 4);
+  std::array<uint64_t, kSampledBins> sample;
+  std::copy_n(_loads.data(), kSampledBins, sample.data());
+  const auto quartile = [&](size_t n) {
+    const size_t at = n * kSampledBins / 4;
+    ordering::Select(sample.data(), kSampledBins, at, std::less{});
+    return sample[at];
+  };
+  const uint64_t lower = quartile(1);
+  const uint64_t typical = quartile(2);
+  const uint64_t upper = quartile(3);
+  const uint64_t spread = std::max(upper - typical, typical - lower);
+  _usual_load = typical + kSpreadsToStandOut * spread;
+  _rounds.Start(_loads, _places, _usual_load, typical + 2 * spread);
   PlanPasses(TakeBins());
   _first_pass = std::make_unique<Pass>(0, _parts, _searchers);
 }
 
 uint64_t GroupCounts::TakeBins() {
+  static constexpr uint64_t kLeastJoinedShare = 8;
   const auto range = _rounds.Taken(KeyRank::CountOf(_floor));
   const uint64_t usual_load = _usual_load;
+  _taken.Clear();
+  _joined.Clear();
   uint64_t most_left_out = 0;
   size_t joined_bins = 0;
   uint64_t taken = 0;
+  uint64_t joined = 0;
   for (size_t bin = 0; bin < HashRun::kBins; ++bin) {
     const uint64_t load = _loads[bin];
     const bool takes = load >= range.low && load < range.high;
     const bool joins = takes && load > usual_load;
-    _bins.Set(bin, takes + joins);
+    _taken.Add(bin, takes);
+    _joined.Add(bin, joins);
     joined_bins += joins;
     taken += takes ? load : 0;
+    joined += joins ? load : 0;
     most_left_out = std::max(most_left_out, load < range.low ? load : 0);
   }
-  _joined_bins = joined_bins;
+  _joined_bins = joined >= taken / kLeastJoinedShare ? joined_bins : 0;
+  if (_joined_bins == 0) {
+    _joined.Clear();
+  }
   _most_left_out = most_left_out;
   return taken;
 }
@@ -484,7 +507,7 @@ void GroupCounts::RunPass(Pass& pass, size_t thread) {
     if (_rounds.TakesAll() && _joined_bins == 0) {
       divider->Divide(runs);
     } else {
-      divider->Divide(runs, _bins, _rounds.TakesAll());
+      divider->Divide(runs, _taken, _joined);
     }
   });
   pass.steps.Run(1, _searchers, [&](size_t i) {

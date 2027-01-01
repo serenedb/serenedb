@@ -104,32 +104,54 @@ void HashRunDivider::Divide(HashRuns runs) {
   }
 }
 
-void HashRunDivider::Divide(HashRuns runs, const BinSet& bins, bool takes_all) {
+void HashRunDivider::Divide(HashRuns runs, const BinSet& taken,
+                            const BinSet& joined) {
+  static constexpr size_t kTogether = 256;
   runs = OfPass(runs);
+  uint64_t** const open = _open.data();
+  const size_t mask = _chunks.size() - 1;
+  std::array<uint64_t, 2 * kTogether> alone;
+  std::array<uint64_t, 2 * kTogether> to_join;
+  size_t alone_count = 0;
+  size_t join_count = 0;
+  const auto divide = [&] {
+    for (const uint64_t run : HashRuns{alone.data(), alone_count}) {
+      Put(run, open, mask);
+    }
+    Join({to_join.data(), join_count});
+    alone_count = 0;
+    join_count = 0;
+  };
+  taken.ForEachBlockIn(runs, [&](size_t begin, size_t end) IRS_FORCE_INLINE {
+    for (size_t i = begin; i < end; ++i) {
+      const uint64_t run = runs[i];
+      const bool joins = joined.Has(run);
+      alone[alone_count] = run;
+      to_join[join_count] = run;
+      alone_count += taken.Has(run) && !joins;
+      join_count += joins;
+    }
+    if (std::max(alone_count, join_count) >= kTogether) {
+      divide();
+    }
+  });
+  divide();
+}
+
+void HashRunDivider::Join(HashRuns runs) {
   uint64_t** const open = _open.data();
   const size_t mask = _chunks.size() - 1;
   uint64_t* const slots = _join_slots.data();
   const size_t slot_mask = _join_slots.size() - 1;
-  const auto take = [&](uint64_t run) IRS_FORCE_INLINE {
-    if (bins.KindOf(run) != kJoined) {
-      Put(run, open, mask);
-      return;
-    }
+  for (const uint64_t run : runs) {
     uint64_t& joined = slots[HashRun::BinOf(run) & slot_mask];
     if (HashRun::Join(joined, run)) {
-      return;
+      continue;
     }
     if (joined != 0) {
       Put(joined, open, mask);
     }
     joined = run;
-  };
-  if (takes_all) {
-    for (const uint64_t run : runs) {
-      take(run);
-    }
-  } else {
-    bins.ForEachIn(runs, [&](size_t i) IRS_FORCE_INLINE { take(runs[i]); });
   }
 }
 
@@ -272,9 +294,13 @@ void KeyCounter::CountExactly(uint64_t least, uint64_t* runs, size_t count,
   for (size_t round = 1; round < rounds && count > kFewRuns; ++round) {
     _finer.Restart(count, kShifts[round]);
     _finer.Add({runs, count});
+    const size_t before = count;
     count = _finer.Select(
       {runs, count},
       {.low = least, .high = std::numeric_limits<uint64_t>::max()}, runs);
+    if (count > before - before / 8) {
+      break;
+    }
   }
   const size_t slots = std::bit_ceil(count * 3 / 2 + 1);
   _table.assign(slots, KeyCount{});

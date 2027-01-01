@@ -466,6 +466,7 @@ bool BufferPool::TryEvict(EvictionRequest& request,
                           const GlobalObjectCache::Handle& requester) {
   const auto bytes = failure.missing;
   request.owner = failure.full == &root ? nullptr : failure.full;
+  request.payer = failure.payer == &root ? nullptr : failure.payer;
   request.busy = false;
   if (EvictQueues(request, bytes) ||
       ((!request.owner || request.busy) && block_progress.Await(seen.blocks))) {
@@ -481,8 +482,8 @@ idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
     SharedCounter::kSlots * SharedCounter::kBatch;
   static constexpr idx_t BYTES_AT_ONCE = idx_t(1) << 22;
   const auto client = context.GetClientContext();
-  const std::array<const SharedBudget*, 2> budgets{
-    client ? &client->memory->budget : &root, &root};
+  auto* const payer = client ? &client->memory->budget : &root;
+  const std::array<const SharedBudget*, 2> budgets{payer, &root};
   if (absl::c_all_of(budgets, [&](const SharedBudget* budget) {
         return budget->Estimate() + UNCOUNTED + bytes <= budget->Limit();
       })) {
@@ -493,7 +494,7 @@ idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
       const auto wanted = budget->Used() + bytes;
       const auto limit = budget->Limit();
       if (wanted > limit) {
-        return {budget, wanted - limit};
+        return {budget, wanted - limit, payer};
       }
     }
     return {};
@@ -515,6 +516,14 @@ idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes) {
   for (auto& queue :
        request.owner ? all.subspan(kManagedBuffers.first, kManagedBuffers.count)
                      : all) {
+    if (request.payer && !request.owner &&
+        queue == queues[kManagedBuffers.first]) {
+      freed += GlobalObjectCache::Get().EvictDecodedData(
+        bytes - freed, irs::Runtime::Get().Objects(), *request.payer);
+      if (freed >= bytes) {
+        return freed;
+      }
+    }
     const auto keep = queue.get() == &remote_files ? remote_floor : 0;
     freed += EvictQueue(request, *queue, bytes - freed, keep);
     if (freed >= bytes || (request.buffer && *request.buffer)) {

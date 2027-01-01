@@ -53,10 +53,12 @@ struct SharedCounter {
 class SharedBudget {
  public:
   static constexpr idx_t kUnlimited = std::numeric_limits<idx_t>::max();
+  static constexpr int64_t kNotShort = std::numeric_limits<int64_t>::max();
 
   struct Failure {
     const SharedBudget* full;
     idx_t missing;
+    SharedBudget* payer = nullptr;
 
     explicit operator bool() const noexcept { return full != nullptr; }
   };
@@ -79,6 +81,8 @@ class SharedBudget {
   [[nodiscard]] idx_t TrySetLimit(idx_t bytes) noexcept;
   void SetLimit(idx_t bytes) noexcept { _limit.store(bytes); }
   std::string Usage() const;
+
+  std::atomic<int64_t> decoded_data_left{kNotShort};
 
  private:
   idx_t Take(idx_t bytes, idx_t slot) noexcept;

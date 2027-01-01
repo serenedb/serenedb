@@ -329,19 +329,16 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   return proj;
 }
 
-static idx_t ValidateAsOfConditions(LogicalComparisonJoin& op,
-                                    std::vector<idx_t>& equi_indexes) {
-  equi_indexes.clear();
+static idx_t ValidateAsOfConditions(const LogicalComparisonJoin& op) {
   auto asof_idx = op.conditions.size();
   for (size_t c = 0; c < op.conditions.size(); ++c) {
-    auto& cond = op.conditions[c];
+    const auto& cond = op.conditions[c];
     if (!cond.IsComparison()) {
       continue;
     }
     switch (cond.GetComparisonType()) {
       case ExpressionType::COMPARE_EQUAL:
       case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-        equi_indexes.emplace_back(c);
         break;
       case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
       case ExpressionType::COMPARE_GREATERTHAN:
@@ -388,14 +385,11 @@ PhysicalOperator& PhysicalPlanGenerator::PlanAsOfJoin(
   auto& left = CreatePlan(*op.children[0]);
   auto& right = CreatePlan(*op.children[1]);
 
-  // Validate
-  std::vector<idx_t> equi_indexes;
-  (void)ValidateAsOfConditions(op, equi_indexes);
-
   // If there is a non-comparison predicate, we have to use NLJ.
   const bool has_predicate = op.HasArbitraryConditions();
   const bool force_asof_join = SDB_FAILURE_ARMED("asof_iejoin");
   if (!force_asof_join || has_predicate) {
+    ValidateAsOfConditions(op);
     const idx_t asof_join_threshold =
       Settings::Get<AsofLoopJoinThresholdSetting>(context);
     if (has_predicate || (op.children[0]->has_estimated_cardinality &&
@@ -412,32 +406,23 @@ PhysicalOperator& PhysicalPlanGenerator::PlanAsOfJoin(
       }
     }
 
-    // Check to see if we can leverage partitioning
-
-    // TODO: HasSingleValuePartitions takes expressions instead of pointers.
-    // Which is convenient for the other clients, but not for us...
-    std::vector<std::unique_ptr<Expression>> lhs_equalities;
-    std::vector<std::unique_ptr<Expression>> rhs_equalities;
-    for (auto equi_idx : equi_indexes) {
-      lhs_equalities.emplace_back(op.conditions[equi_idx].GetLHS().Copy());
-      rhs_equalities.emplace_back(op.conditions[equi_idx].GetRHS().Copy());
-    }
-    std::vector<column_t> lhs_partition_cols;
-    std::vector<column_t> rhs_partition_cols;
-    if (!HasSingleValuePartitions(context, lhs_equalities, left,
-                                  lhs_partition_cols) ||
-        !HasSingleValuePartitions(context, rhs_equalities, right,
-                                  rhs_partition_cols)) {
-      lhs_partition_cols.clear();
-      rhs_partition_cols.clear();
-    }
-
     // The sorted operator always emits the full left input width. A pruning
     // left projection map is applied through a projection above the join
     // instead.
     auto pruned = ExtractPrunedJoinProjection(op, left, right, true, false);
-    auto& asof_join = Make<PhysicalAsOfJoin>(
-      op, left, right, lhs_partition_cols, rhs_partition_cols);
+    auto& asof_join =
+      downCast<PhysicalAsOfJoin>(Make<PhysicalAsOfJoin>(op, left, right));
+    std::vector<column_t> lhs_partition_cols;
+    std::vector<column_t> rhs_partition_cols;
+    if (!asof_join.lhs_partitions.empty() &&
+        HasSingleValuePartitions(context, asof_join.lhs_partitions, left,
+                                 lhs_partition_cols) &&
+        HasSingleValuePartitions(context, asof_join.rhs_partitions, right,
+                                 rhs_partition_cols)) {
+      asof_join.partition_infos.reserve(2);
+      asof_join.partition_infos.emplace_back(std::move(lhs_partition_cols));
+      asof_join.partition_infos.emplace_back(std::move(rhs_partition_cols));
+    }
     return RestorePrunedJoinProjection(op, asof_join, std::move(pruned));
   }
 
@@ -448,9 +433,7 @@ PhysicalOperator& PhysicalPlanGenerator::PlanAsOfJoin(
 optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
   LogicalComparisonJoin& op, PhysicalOperator& left, PhysicalOperator& right,
   const idx_t lhs_cardinality, const idx_t rhs_cardinality) {
-  // Caller already did this but it is cheap...
-  std::vector<idx_t> equi_indexes;
-  const auto asof_idx = ValidateAsOfConditions(op, equi_indexes);
+  const auto asof_idx = ValidateAsOfConditions(op);
 
   // Strip extra column from rhs projections
   auto& right_projection_map = op.right_projection_map;
@@ -492,9 +475,11 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
     LeadFun::GetTypedFunction(end_type, 3).Bind(context, std::move(children));
   D_ASSERT(asof_end->GetReturnType() == end_type);
   auto& partitions = asof_end->PartitionsMutable();
-  partitions.reserve(equi_indexes.size());
-  for (auto equi_idx : equi_indexes) {
-    partitions.emplace_back(op.conditions[equi_idx].GetRHS().Copy());
+  partitions.reserve(op.conditions.size() - 1);
+  for (const auto& cond : op.conditions) {
+    if (cond.IsEquality()) {
+      partitions.emplace_back(cond.GetRHS().Copy());
+    }
   }
   asof_end->OrderByMutable().emplace_back(
     ascending ? OrderType::ASCENDING : OrderType::DESCENDING,

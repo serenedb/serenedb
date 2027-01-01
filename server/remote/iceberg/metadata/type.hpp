@@ -30,8 +30,6 @@ class IcebergTypeHelper {
   static int32_t MinimumFormatVersion(const LogicalType& type);
   static rest_api_objects::PrimitiveTypeValue PrimitiveTypeFromValue(
     const Value& val);
-  static JSONMutableValue PrimitiveTypeValueToJSON(
-    JSONWriter& writer, const rest_api_objects::PrimitiveTypeValue& value);
 };
 
 }  // namespace duckdb

@@ -57,6 +57,11 @@ SELECT bitstring('', 0), bitstring('', 3);
 ----
 (empty)	000
 
+query
+SELECT bitstring(''::BIT, 0), bitstring(''::BIT, 10), bitstring('0100111001'::BIT, 19);
+----
+(empty)	0000000000	0000000000100111001
+
 statement error
 SELECT bitstring('5', 10);
 ----

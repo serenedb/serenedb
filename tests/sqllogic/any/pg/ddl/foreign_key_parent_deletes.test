@@ -1,0 +1,96 @@
+statement ok
+CREATE TABLE fpd_parent (id int PRIMARY KEY, code text, seq int, UNIQUE (code, seq));
+
+statement ok
+INSERT INTO fpd_parent VALUES
+    (1, 'a long parent code for the first row', 10),
+    (2, NULL, 20),
+    (3, 'a long parent code for the third row', 30);
+
+statement ok
+INSERT INTO fpd_parent VALUES
+    (4, 'a long parent code for the fourth row', 40),
+    (5, 'a long parent code for the fifth row', 50),
+    (6, 'a long parent code for the sixth row', NULL);
+
+statement ok
+BEGIN;
+
+statement count 1
+DELETE FROM fpd_parent WHERE id = 1;
+
+statement ok
+CREATE TABLE fpd_child (
+    first_code text, first_seq int, second_code text, second_seq int, parent_id int REFERENCES fpd_parent,
+    CONSTRAINT fpd_first FOREIGN KEY (first_code, first_seq) REFERENCES fpd_parent (code, seq),
+    CONSTRAINT fpd_second FOREIGN KEY (second_seq, second_code) REFERENCES fpd_parent (seq, code)
+);
+
+statement ok
+INSERT INTO fpd_child VALUES
+    ('a long parent code for the third row', 30, 'a long parent code for the fourth row', 40, 5);
+
+statement ok
+COMMIT;
+
+statement error
+DELETE FROM fpd_parent WHERE id IN (2, 3, 6);
+----
+db error: ERROR: update or delete on table "fpd_parent" violates foreign key constraint "fpd_first" on table "fpd_child"
+DETAIL: Key (code, seq)=(a long parent code for the third row, 30) is still referenced from table "fpd_child".
+
+
+statement count 2
+DELETE FROM fpd_parent WHERE id IN (2, 6);
+
+statement count 2176
+INSERT INTO fpd_parent
+SELECT 1000 + i, CASE WHEN i % 5 <> 0 THEN 'another long parent code' END, i
+FROM generate_series(0, 2175) AS g(i) ORDER BY i;
+
+statement count 2176
+DELETE FROM fpd_parent WHERE id >= 1000;
+
+query
+SELECT id, code, seq FROM fpd_parent ORDER BY id;
+----
+id	code	seq
+3	a long parent code for the third row	30
+4	a long parent code for the fourth row	40
+5	a long parent code for the fifth row	50
+
+statement ok
+DROP TABLE fpd_child, fpd_parent;
+
+statement ok
+CREATE TABLE fpd_items (id int PRIMARY KEY, code int UNIQUE);
+
+statement count 2501
+INSERT INTO fpd_items SELECT i, i + 100 FROM generate_series(1, 2501) AS g(i) ORDER BY i;
+
+statement ok
+CREATE TABLE fpd_ids (id int REFERENCES fpd_items);
+
+statement ok
+BEGIN;
+
+statement count 1000
+DELETE FROM fpd_items WHERE id <= 1000;
+
+statement ok
+CREATE TABLE fpd_codes (code int REFERENCES fpd_items (code));
+
+statement count 1500
+DELETE FROM fpd_items WHERE id <= 2500;
+
+statement ok
+COMMIT;
+
+query
+SELECT id, code FROM fpd_items ORDER BY id;
+----
+id	code
+2501	2601
+
+statement ok
+DROP TABLE fpd_codes, fpd_ids, fpd_items;

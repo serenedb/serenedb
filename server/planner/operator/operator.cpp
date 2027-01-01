@@ -110,14 +110,11 @@ void LogicalOperator::PutOnTopOf(std::unique_ptr<LogicalOperator> child) {
   children.push_back(std::move(child));
 }
 
-// LCOV_EXCL_START
 std::string LogicalOperator::ColumnBindingsToString(
   const std::vector<ColumnBinding>& bindings) {
   return absl::StrCat("{", absl::StrJoin(bindings, ", ", ToStringFormatter()),
                       "}");
 }
-
-// LCOV_EXCL_STOP
 
 InsertionOrderPreservingMap<std::string> LogicalOperator::ParamsToString()
   const {

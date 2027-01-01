@@ -36,7 +36,7 @@ class BoundRefWrapper : public TableRef {
  public:
   std::string ToString() const override;
   bool Equals(const TableRef& other_p) const override;
-  std::unique_ptr<TableRef> Copy() override;
+  std::unique_ptr<TableRef> Copy() const override;
   void Serialize(Serializer& serializer) const override;
 };
 

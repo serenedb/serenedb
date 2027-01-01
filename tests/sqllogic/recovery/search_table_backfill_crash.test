@@ -16,7 +16,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
@@ -55,7 +55,7 @@ SET search_backfill_group_bytes = 1;
 
 
 statement ok
-SET sdb_faults = 'crash_after_search_backfill_group';
+SET GLOBAL sdb_faults = 'crash_after_search_backfill_group';
 
 
 statement error connection closed
@@ -215,7 +215,7 @@ SET search_backfill_group_bytes = 1;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_after_search_backfill_group';
+SET GLOBAL sdb_faults = 'crash_after_search_backfill_group';
 
 
 connection after_crash

@@ -1,0 +1,59 @@
+statement ok
+CREATE TABLE replays(lane VARCHAR, hero VARCHAR, damage INTEGER, armor INTEGER);
+
+statement ok
+INSERT INTO replays VALUES ('mid', 'Pudge', 322, 20), ('mid', 'Rubick', 321, 10),
+                           ('mid', 'Lion', 20, 2), ('bot', 'Chinchopa', 42, NULL),
+                           ('bot', 'Riki', 41, 5), ('bot', 'Axe', 30, 2);
+
+skipif postgres
+statement ok
+SET disabled_optimizers = 'filter_pushdown';
+
+query
+SELECT lane, hero, damage, medal
+FROM (
+  SELECT hero, damage::BIGINT AS damage, lane,
+         row_number() OVER (PARTITION BY lane ORDER BY damage DESC NULLS LAST) AS medal
+  FROM replays
+) scoreboard
+WHERE medal <= 2
+ORDER BY lane, medal;
+----
+lane	hero	damage	medal
+bot	Chinchopa	42	1
+bot	Riki	41	2
+mid	Pudge	322	1
+mid	Rubick	321	2
+
+query
+SELECT hero, net, lane
+FROM (
+  SELECT lane, hero, damage - armor AS net,
+         row_number() OVER (PARTITION BY lane ORDER BY damage DESC NULLS LAST) AS medal
+  FROM replays
+) scoreboard
+WHERE medal = 1
+ORDER BY lane;
+----
+hero	net	lane
+Chinchopa	NULL	bot
+Pudge	302	mid
+
+query
+SELECT hero, medal
+FROM (
+  SELECT hero, row_number() OVER (PARTITION BY lane ORDER BY damage - armor DESC NULLS LAST) AS medal
+  FROM replays
+) scoreboard
+WHERE medal < 3 AND hero <> 'Riki'
+ORDER BY hero;
+----
+hero	medal
+Axe	2
+Pudge	2
+Rubick	1
+
+skipif postgres
+statement ok
+RESET disabled_optimizers;

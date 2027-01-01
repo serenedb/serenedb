@@ -24,6 +24,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/simd.hpp"
@@ -33,14 +34,88 @@
 namespace irs {
 
 struct ByteSet {
-  IRS_FORCE_INLINE void Add(byte_type b) noexcept {
+  IRS_FORCE_INLINE constexpr void Add(byte_type b) noexcept {
     words[b >> 6] |= uint64_t{1} << (b & 63);
   }
-  IRS_FORCE_INLINE bool Contains(byte_type b) const noexcept {
+  constexpr void AddRange(byte_type first, byte_type last) noexcept {
+    for (uint32_t b = first; b <= last; ++b) {
+      Add(static_cast<byte_type>(b));
+    }
+  }
+  IRS_FORCE_INLINE constexpr bool Contains(byte_type b) const noexcept {
     return ((words[b >> 6] >> (b & 63)) & 1) != 0;
   }
 
   alignas(16) std::array<uint64_t, 4> words{};
+};
+
+constexpr void AddBytes(ByteSet& to, bytes_view bytes) noexcept {
+  for (const auto b : bytes) {
+    to.Add(b);
+  }
+}
+
+template<typename Bytes>
+IRS_FORCE_INLINE inline Bytes LookupNibbles(
+  const std::array<byte_type, 16>& low, const std::array<byte_type, 16>& high,
+  Bytes bytes) noexcept {
+  return simd::Lookup16(simd::Load<simd::U8x16>(low.data()),
+                        bytes & uint8_t{0x0F}) &
+         simd::Lookup16(simd::Load<simd::U8x16>(high.data()), bytes >> 4);
+}
+
+class ByteClassifier {
+ public:
+  static constexpr size_t kMaxGroups = 8;
+
+  constexpr ByteClassifier() = default;
+
+  static constexpr std::optional<ByteClassifier> Of(
+    const ByteSet& set) noexcept {
+    ByteClassifier classifier;
+    std::array<uint16_t, kMaxGroups> groups{};
+    size_t count = 0;
+    for (size_t high = 0; high != classifier._high.size(); ++high) {
+      const auto lows =
+        static_cast<uint16_t>(set.words[high / 4] >> (high % 4 * 16));
+      if (lows == 0) {
+        continue;
+      }
+      size_t group = 0;
+      while (group != count && groups[group] != lows) {
+        ++group;
+      }
+      if (group == kMaxGroups) {
+        return std::nullopt;
+      }
+      const auto bit = static_cast<byte_type>(1U << group);
+      if (group == count) {
+        groups[count++] = lows;
+        for (size_t low = 0; low != classifier._low.size(); ++low) {
+          if (((lows >> low) & 1) != 0) {
+            classifier._low[low] |= bit;
+          }
+        }
+      }
+      classifier._high[high] = bit;
+    }
+    return classifier;
+  }
+
+  static constexpr std::optional<ByteClassifier> Of(bytes_view bytes) noexcept {
+    ByteSet set;
+    AddBytes(set, bytes);
+    return Of(set);
+  }
+
+  template<typename Bytes>
+  IRS_FORCE_INLINE Bytes Hits(Bytes bytes) const noexcept {
+    return LookupNibbles(_low, _high, bytes);
+  }
+
+ private:
+  alignas(16) std::array<byte_type, 16> _low{};
+  alignas(16) std::array<byte_type, 16> _high{};
 };
 
 inline void AddAll(ByteSet& to, const ByteSet& from) noexcept {
@@ -52,12 +127,6 @@ inline void AddAll(ByteSet& to, const ByteSet& from) noexcept {
 inline void KeepCommon(ByteSet& to, const ByteSet& from) noexcept {
   for (size_t i = 0; i != to.words.size(); ++i) {
     to.words[i] &= from.words[i];
-  }
-}
-
-inline void AddBytes(ByteSet& to, bytes_view bytes) noexcept {
-  for (const auto b : bytes) {
-    to.Add(b);
   }
 }
 

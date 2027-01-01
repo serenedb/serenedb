@@ -1,0 +1,30 @@
+statement error
+SELECT ai_system_one('Pudge', questions := {
+    lane: {type: 'choice', instructions: 'Pick a lane', criteria: 'carry'}
+});
+----
+db error: ERROR: ai_system_one: "criteria" must be VARCHAR[] or STRUCT(label VARCHAR, description VARCHAR)[]
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := {
+    lane: {type: 'choice', instructions: 'Pick a lane', criteria: [1, 2]}
+});
+----
+db error: ERROR: ai_system_one: "criteria" must be VARCHAR[] or STRUCT(label VARCHAR, description VARCHAR)[]
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := {
+    lane: {type: 'choice', instructions: 'Pick a lane', criteria: ['mid', NULL]}
+});
+----
+db error: ERROR: ai_system_one: criteria labels must not be empty
+
+
+statement error
+SELECT ai_system_one('Pudge', questions := {
+    lane: {type: 'choice', instructions: 'Pick a lane', criteria: [{label: 'mid', ping: 322}]}
+});
+----
+db error: ERROR: ai_system_one: unknown criteria field "ping" (label or description)

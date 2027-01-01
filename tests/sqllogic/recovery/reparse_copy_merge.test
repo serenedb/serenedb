@@ -7,7 +7,7 @@ statement ok
 CREATE TABLE reports (weather VARCHAR, "dress code" VARCHAR, city VARCHAR);
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement ok
 INSERT INTO forecast VALUES
@@ -55,7 +55,7 @@ statement ok
 COPY forecast ("dress code", city, weather) TO '${__TEST_DIR__}/forecast.parquet' (FORMAT parquet);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT city, weather, "dress code" FROM read_parquet('${__TEST_DIR__}/forecast.parquet') ORDER BY city;

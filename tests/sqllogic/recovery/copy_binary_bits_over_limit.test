@@ -1,0 +1,19 @@
+# description: The binary format counts the bits of a value in 31 bits, so a longer value is refused with PostgreSQL's error
+
+control substitution on
+
+foreach bytes 268435456 536870913
+
+statement error
+COPY (SELECT repeat('x', ${bytes})::BLOB::BIT AS b) TO '${__TEST_DIR__}/bits_over_limit.bin' (FORMAT binary);
+----
+db error: ERROR: bit string length exceeds the maximum allowed (2147483640)
+
+
+endloop
+
+query
+SELECT 'still there' AS answer;
+----
+answer
+still there

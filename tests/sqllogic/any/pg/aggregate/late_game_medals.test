@@ -1,0 +1,30 @@
+onlyif serenedb
+statement ok
+SET threads = 1;
+
+query
+SELECT slot, max(gold) AS prize, count(*) AS attempts
+FROM (
+    SELECT i % 655350 AS slot,
+           CASE WHEN i >= 655350 AND i < 655353 THEN 1000 - (i - 655350)
+                WHEN i % 23 = 0 THEN 322 ELSE 1 END AS gold
+    FROM generate_series(0, 655359) t(i)
+) battle_cup
+GROUP BY slot ORDER BY prize DESC, slot LIMIT 5;
+----
+slot	prize	attempts
+0	1000	2
+1	999	2
+2	998	2
+23	322	1
+46	322	1
+
+query
+SELECT hero, min(queued) AS first_queue, max(queued) AS last_queue
+FROM (VALUES ('Pudge', TIMETZ '08:00:00+05'), ('Pudge', TIMETZ '06:00:00+02'),
+             ('Chinchopa', TIMETZ '07:45:00+03'), ('Riki', NULL)) q(hero, queued)
+GROUP BY hero ORDER BY last_queue DESC NULLS LAST, hero LIMIT 2;
+----
+hero	first_queue	last_queue
+Chinchopa	07:45:00+03	07:45:00+03
+Pudge	08:00:00+05	06:00:00+02

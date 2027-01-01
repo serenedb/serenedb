@@ -23,7 +23,7 @@ COMMIT
 
 # the restart for DuckDB's DETACH and ATTACH IF NOT EXISTS in con2 comes after con1's commit, since a restart ends an open transaction
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

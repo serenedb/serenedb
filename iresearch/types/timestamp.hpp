@@ -214,8 +214,8 @@ class Timestamp {
   //! Decompose a timestamp into its components
   static TimestampComponents GetComponents(timestamp_t timestamp);
 
-  static bool TryParseUTCOffset(const char* str, idx_t& pos, idx_t len, int& hh,
-                                int& mm, int& ss, bool strict = true);
+  static bool TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,
+                                int32_t& offset_secs);
 
   static std::string FormatError(std::string_view str);
   static std::string UnsupportedTimezoneError(std::string_view str);

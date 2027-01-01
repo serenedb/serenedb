@@ -371,11 +371,8 @@ class KeyComparison final {
     const RelationKey& key, const RelationKey::Computed& part, auto&& over) {
     auto value = over(*part.expression);
     if (key.predicate) {
-      auto kept = std::make_unique<CaseExpression>();
-      kept->CaseChecksMutable().emplace_back(over(*key.predicate),
-                                             std::move(value));
-      kept->ElseMutable() = ConstantExpression::Null();
-      value = std::move(kept);
+      value = std::make_unique<CaseExpression>(
+        over(*key.predicate), std::move(value), ConstantExpression::Null());
     }
     return InBinary(*part.type, std::move(value));
   }

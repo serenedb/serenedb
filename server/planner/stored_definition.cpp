@@ -312,7 +312,6 @@ class Creation final {
     const auto copy = tree->Copy();
     if (in.place == StoredPlace::ViewQuery) {
       binder->AddBoundView(in.holder);
-      binder->LeaveTextBodies();
       TakeColumns(binder->Bind(*copy), result);
       return;
     }
@@ -626,12 +625,25 @@ Result Written(Creation& creation, std::shared_ptr<Tree> tree, Result result) {
 StoredQueryTree Store(Binder& binder, const StoredIn& in,
                       const QueryNode& parsed) {
   CheckStorable(parsed, in.place == StoredPlace::FunctionBody);
-  Creation creation{binder, in};
-  std::shared_ptr<QueryNode> tree{parsed.Copy()};
-  creation.recorder.Number(*tree);
-  StoredQueryTree result;
-  creation.BindQuery(tree, result);
-  return Written(creation, std::move(tree), std::move(result));
+  const auto store = [&](bool leaves_text_bodies) {
+    Creation creation{binder, in};
+    if (leaves_text_bodies) {
+      creation.binder->LeaveTextBodies();
+    }
+    std::shared_ptr<QueryNode> tree{parsed.Copy()};
+    creation.recorder.Number(*tree);
+    StoredQueryTree result;
+    creation.BindQuery(tree, result);
+    return Written(creation, std::move(tree), std::move(result));
+  };
+  if (in.place == StoredPlace::ViewQuery) {
+    try {
+      return store(true);
+    } catch (const irs::ParameterNotResolved&) {
+      return store(false);
+    }
+  }
+  return store(false);
 }
 
 StoredExpressionTree Store(Binder& binder, const StoredIn& in,

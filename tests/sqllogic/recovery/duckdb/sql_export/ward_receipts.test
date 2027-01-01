@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE wards(hero VARCHAR, minute INTEGER);
+
+statement ok
+INSERT INTO wards VALUES ('Pudge', 4), ('Chinchopa', 6), ('Pudge', 9), ('Rubick', 12);
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT hero, count(*) AS wards, sum(price) AS spent, sum(refund) AS recovered
+FROM (
+    SELECT hero, 50 AS price, 25 AS refund FROM wards ORDER BY minute LIMIT 3
+) early
+GROUP BY hero ORDER BY hero;
+----
+hero	wards	spent	recovered
+Chinchopa	1	50	25
+Pudge	2	100	50
+
+query
+SELECT tier, count(*) AS entries, count(price) AS charged, sum(price) AS spent, sum(placed) AS wards
+FROM (
+    SELECT hero, price, grouping(hero, price) AS tier, count(*) AS placed
+    FROM (SELECT hero, 50 AS price FROM wards) inventory
+    GROUP BY GROUPING SETS ((hero, price), (price), ())
+) totals
+GROUP BY tier ORDER BY tier;
+----
+tier	entries	charged	spent	wards
+0	3	3	150	4
+2	1	1	50	4
+3	1	0	NULL	4
+
+statement ok
+RESET sdb_faults;

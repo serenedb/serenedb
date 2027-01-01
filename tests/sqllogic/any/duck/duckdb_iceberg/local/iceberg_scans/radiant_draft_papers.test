@@ -1,0 +1,105 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Pudge' AS hero, 322 AS gold)
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+SET VARIABLE draft = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json'));
+
+statement ok
+SET VARIABLE opening = getvariable('draft') -> 'snapshots' -> 0;
+
+statement ok
+CREATE TABLE roster AS
+SELECT 1 AS status, (getvariable('opening') ->> 'snapshot-id')::BIGINT AS snapshot_id,
+       1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number,
+       {content: 0, file_path: filename, file_format: 'PARQUET', partition: {__duckdb_empty_struct_marker: NULL},
+        record_count: 1::BIGINT, file_size_in_bytes: size::BIGINT} AS data_file
+FROM read_blob('${__TEST_DIR__}/draft/data/*.parquet');
+
+statement ok
+SET VARIABLE ids = {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+    data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                partition: {__duckdb_field_id: 102}, record_count: 103, file_size_in_bytes: 104}};
+
+statement ok
+COPY roster TO '${__TEST_DIR__}/pudge.avro' (FORMAT avro, FIELD_IDS getvariable('ids'),
+    METADATA {'schema': '{"schema-id":0}', 'partition-spec-id': '0', 'format-version': '2', 'content': 'data'});
+
+statement ok
+COPY roster TO '${__TEST_DIR__}/riki.avro' (FORMAT avro, FIELD_IDS getvariable('ids'),
+    METADATA {'partition-spec-id': '0', 'format-version': '2', 'content': 'data'});
+
+statement ok
+COPY roster TO '${__TEST_DIR__}/meepo.avro' (FORMAT avro, FIELD_IDS getvariable('ids'),
+    METADATA {'schema': '{"schema-id":"Meepo"}', 'partition-spec-id': '0', 'format-version': '2', 'content': 'data'});
+
+statement ok
+COPY roster TO '${__TEST_DIR__}/chen.avro' (FORMAT avro, FIELD_IDS getvariable('ids'),
+    METADATA {'schema-id': '0', 'partition-spec-id': 'lane', 'format-version': '2', 'content': 'data'});
+
+statement ok
+COPY roster TO '${__TEST_DIR__}/rubick.avro' (FORMAT avro, FIELD_IDS getvariable('ids'),
+    METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': 'stolen'});
+
+statement ok
+COPY roster TO '${__TEST_DIR__}/silencer.avro' (FORMAT avro, FIELD_IDS getvariable('ids'),
+    METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2'});
+
+foreach captain pudge riki meepo chen rubick silencer
+
+statement ok
+COPY (
+    SELECT filename AS manifest_path, size::BIGINT AS manifest_length, 0 AS partition_spec_id,
+           0 AS content, 1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number,
+           (getvariable('opening') ->> 'snapshot-id')::BIGINT AS added_snapshot_id
+    FROM read_blob('${__TEST_DIR__}/${captain}.avro')
+) TO '${__TEST_DIR__}/${captain}_list.avro' (FORMAT avro,
+    FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517,
+               sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503});
+
+statement ok
+COPY (
+    SELECT encode(json_merge_patch(getvariable('draft'), json_object('snapshots', json_array(
+        json_merge_patch(getvariable('opening'), '{"manifest-list":"${__TEST_DIR__}/${captain}_list.avro"}')
+    )))::VARCHAR)
+) TO '${__TEST_DIR__}/${captain}.metadata.json' (FORMAT blob);
+
+endloop
+
+query
+SELECT hero, gold FROM iceberg_scan('${__TEST_DIR__}/pudge.metadata.json');
+----
+hero	gold
+Pudge	322
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/riki.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |Invalid Configuration Error: )Manifest '[^\n]+/riki\.avro' is missing required Avro key-value metadata field 'schema'\n$
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/meepo.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |Invalid Configuration Error: )Manifest '[^\n]+/meepo\.avro' is missing required Avro key-value metadata field 'schema-id' and its 'schema' JSON does not contain one\n$
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/chen.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |Invalid Configuration Error: )Manifest '[^\n]+/chen\.avro' is missing required Avro key-value metadata field 'partition-spec-id'\n$
+
+
+onlyif serenedb
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/rubick.metadata.json');
+----
+db error: ERROR: Manifest '<slt:ignore>/rubick.avro' has invalid Avro key-value metadata content 'stolen'
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/silencer.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |Invalid Configuration Error: )Manifest '[^\n]+/silencer\.avro' has invalid Avro key-value metadata, content is missing\n$

@@ -189,3 +189,45 @@ SELECT strptime(d, '%d/%m/%Y') FROM days WHERE i IN (1, 6, 10) ORDER BY i;
 
 statement ok
 DROP TABLE days;
+
+# A fraction takes all the digits it can, also in front of a digit that the format asks for
+query
+SELECT text, try_strptime(text, '%H:%M:%S.%f0') AS alone, try_strptime(text, ['%b', '%H:%M:%S.%f0']) AS in_a_list FROM (VALUES ('03:04:05.1230'), ('03:04:05.1234560'), ('03:04:05.0')) AS t(text) ORDER BY text;
+----
+03:04:05.0	NULL	NULL
+03:04:05.1230	NULL	NULL
+03:04:05.1234560	1900-01-01 03:04:05.123456	1900-01-01 03:04:05.123456
+
+
+query
+SELECT text, try_strptime(text, '%H:%M:%S.%f') AS alone, try_strptime(text, ['%b', '%H:%M:%S.%f']) AS in_a_list FROM (VALUES ('03:04:05.123'), ('03:04:05.1230')) AS t(text) ORDER BY text;
+----
+03:04:05.123	1900-01-01 03:04:05.123	1900-01-01 03:04:05.123
+03:04:05.1230	1900-01-01 03:04:05.123	1900-01-01 03:04:05.123
+
+
+query
+SELECT text, try_strptime(text, '%H:%M:%S.%g000') AS alone, try_strptime(text, ['%b', '%H:%M:%S.%g000']) AS in_a_list FROM (VALUES ('10:00:00.1000'), ('10:00:00.100000')) AS t(text) ORDER BY text;
+----
+10:00:00.1000	NULL	NULL
+10:00:00.100000	1900-01-01 10:00:00.1	1900-01-01 10:00:00.1
+
+
+query
+SELECT text, try_strptime(text, '%H:%M:%S.%f%d') AS alone, try_strptime(text, ['%b', '%H:%M:%S.%f%d']) AS in_a_list FROM (VALUES ('10:00:00.1207'), ('10:00:00.12000007')) AS t(text) ORDER BY text;
+----
+10:00:00.12000007	1900-01-07 10:00:00.12	1900-01-07 10:00:00.12
+10:00:00.1207	NULL	NULL
+
+
+query
+SELECT text, try_strptime(text, '%H:%M:%S.%f %d') AS alone, try_strptime(text, ['%b', '%H:%M:%S.%f %d']) AS in_a_list FROM (VALUES ('10:00:00.12 7'), ('10:00:00.12 07')) AS t(text) ORDER BY text;
+----
+10:00:00.12 07	1900-01-07 10:00:00.12	1900-01-07 10:00:00.12
+10:00:00.12 7	1900-01-07 10:00:00.12	1900-01-07 10:00:00.12
+
+
+query
+SELECT text, try_strptime(text, '%I:%M:%S.%f%p') AS alone, try_strptime(text, ['%b', '%I:%M:%S.%f%p']) AS in_a_list FROM (VALUES ('10:00:00.12AM')) AS t(text) ORDER BY text;
+----
+10:00:00.12AM	1900-01-01 10:00:00.12	1900-01-01 10:00:00.12

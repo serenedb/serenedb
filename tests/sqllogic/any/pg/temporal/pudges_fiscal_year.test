@@ -1,0 +1,47 @@
+statement ok
+SET SESSION TimeZone = 'Pacific/Chatham';
+
+statement ok
+CREATE TABLE scoreboard(hero TEXT, win TIMESTAMPTZ, gold INT);
+
+statement count 6
+INSERT INTO scoreboard VALUES
+    ('Pudge', '2020-12-31 10:14:59.999999+00', 322),
+    ('Riki', '2020-12-31 10:15:00+00', 15),
+    ('Rubick', '2021-01-03 10:14:59.999999+00', 20),
+    ('Chinchopa', '2021-01-03 10:15:00+00', 55),
+    ('Luna', '2021-03-31 10:14:59.999999+00', 45),
+    ('Puck', '2021-03-31 10:15:00+00', 100);
+
+query
+SELECT extract(isoyear FROM win)::INTEGER AS season,
+       extract(week FROM win)::INTEGER AS round_no,
+       date_trunc('week', win)::DATE AS first_day,
+       sum(gold) AS payout
+FROM scoreboard GROUP BY 1, 2, 3 ORDER BY 1, 2;
+----
+season	round_no	first_day	payout
+2020	53	2020-12-28	357
+2021	1	2021-01-04	55
+2021	13	2021-03-29	145
+
+query
+SELECT (date_trunc('year', win - INTERVAL '3 months') + INTERVAL '3 months')::DATE AS opens,
+       string_agg(hero, ', ' ORDER BY win) AS winners, sum(gold) AS payout
+FROM scoreboard GROUP BY 1 ORDER BY 1;
+----
+opens	winners	payout
+2020-04-01	Pudge, Riki, Rubick, Chinchopa, Luna	457
+2021-04-01	Puck	100
+
+query
+SELECT hero, win AT TIME ZONE 'UTC' AS instant
+FROM scoreboard WHERE date_trunc('week', win) = TIMESTAMPTZ '2020-12-28 00:00:00+13:45'
+  AND extract(year FROM win) = 2021 ORDER BY win;
+----
+hero	instant
+Riki	2020-12-31 10:15:00
+Rubick	2021-01-03 10:14:59.999999
+
+statement ok
+RESET TimeZone;

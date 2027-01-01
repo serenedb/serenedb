@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE creep_waves(ts TIMESTAMP, hero VARCHAR, tip INT);
+
+statement count 5
+INSERT INTO creep_waves VALUES
+    (TIMESTAMP '2024-12-29 23:59:59', 'Pudge', 1),
+    (TIMESTAMP '2024-12-30 00:00:00', 'Riki', 2),
+    (TIMESTAMP '2024-12-30 00:34:12', 'Chinchopa', 3),
+    (TIMESTAMP '2024-12-30 01:00:00', 'Rubick', 4),
+    (NULL, 'Techies', 5);
+
+query
+SELECT floor(date_part(CASE WHEN true THEN 'epoch' ELSE hero END, ts) / 3600) AS hour,
+       count(*) AS waves, sum(tip) AS tips
+FROM creep_waves GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+hour	waves	tips
+482087	1	1
+482088	2	5
+482089	1	4
+NULL	1	5
+
+query
+SELECT date_part(CASE WHEN true THEN 'isoyear' ELSE hero END, ts) AS season,
+       count(*) AS waves, sum(tip) AS tips
+FROM creep_waves GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+season	waves	tips
+2024	1	1
+2025	3	9
+NULL	1	5

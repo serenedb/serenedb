@@ -67,6 +67,7 @@
 #include "server/planner/operator/unnest.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/query_node/select.hpp"
 #include "server/planner/subquery/flatten_dependent_join.hpp"
 #include "server/planner/subquery/has_volatile_expressions.hpp"
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
@@ -1618,8 +1619,9 @@ struct EarlierAnswer {
 
 class SubqueryPlanner final {
  public:
-  SubqueryPlanner(Binder& binder, std::unique_ptr<LogicalOperator>& root)
-    : _binder{binder}, _root{root} {}
+  SubqueryPlanner(Binder& binder, std::unique_ptr<LogicalOperator>& root,
+                  const BoundSelectNode* select)
+    : _binder{binder}, _root{root}, _select{select} {}
 
   void Plan(std::unique_ptr<Expression>& expr) {
     using enum ExpressionType;
@@ -1649,6 +1651,11 @@ class SubqueryPlanner final {
     if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
       auto& subquery = downCast<BoundSubqueryExpression>(*expr);
       GuardOperands(subquery);
+      if (_select) {
+        for (auto& operand : subquery.GetChildrenMutable()) {
+          InlineLateralAliases(operand, *_select);
+        }
+      }
       expr = _binder.PlanSubquery(subquery, _root);
     }
   }
@@ -1677,6 +1684,18 @@ class SubqueryPlanner final {
     _answers.resize(outer);
   }
 
+  bool IsVolatile(const Expression& expr) const {
+    bool is_volatile = expr.IsVolatile();
+    if (_select) {
+      ExpressionIterator::VisitExpressionClass(
+        expr, ExpressionClass::BOUND_COLUMN_REF, [&](const Expression& column) {
+          const auto* source = _select->AliasedBy(column);
+          is_volatile = is_volatile || (source && IsVolatile(*source));
+        });
+    }
+    return is_volatile;
+  }
+
   void GuardOperands(BoundSubqueryExpression& subquery) const {
     if (_answers.empty()) {
       return;
@@ -1685,32 +1704,35 @@ class SubqueryPlanner final {
       if (!operand->IsObservable()) {
         continue;
       }
-      auto needed = std::make_unique<BoundConjunctionExpression>(
-        ExpressionType::CONJUNCTION_AND);
+      std::vector<std::unique_ptr<Expression>> tests;
       for (const auto& answer : _answers) {
-        if (!answer.expression->IsVolatile()) {
-          needed->GetChildrenMutable().push_back(answer.Test());
+        if (!IsVolatile(*answer.expression)) {
+          tests.push_back(answer.Test());
         }
       }
-      if (needed->GetChildren().empty()) {
+      if (tests.empty()) {
         return;
       }
       auto unknown = std::make_unique<BoundConstantExpression>(
         Value{operand->GetReturnType()});
       operand = std::make_unique<BoundCaseExpression>(
-        std::move(needed), std::move(operand), std::move(unknown));
+        BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                           std::move(tests)),
+        std::move(operand), std::move(unknown));
     }
   }
 
   Binder& _binder;
   std::unique_ptr<LogicalOperator>& _root;
+  const BoundSelectNode* _select;
   absl::InlinedVector<EarlierAnswer, 8> _answers;
 };
 
 void Binder::PlanSubqueries(std::unique_ptr<Expression>& expr,
-                            std::unique_ptr<LogicalOperator>& root) {
+                            std::unique_ptr<LogicalOperator>& root,
+                            const BoundSelectNode* select) {
   if (expr) {
-    SubqueryPlanner{*this, root}.Plan(expr);
+    SubqueryPlanner{*this, root, select}.Plan(expr);
   }
 }
 

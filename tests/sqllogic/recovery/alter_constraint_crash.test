@@ -14,7 +14,7 @@ VACUUM (FLUSH_TABLE) acc;
 
 # ADD CHECK, crash before its record is written.
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 statement error connection closed
 ALTER TABLE acc ADD CONSTRAINT acc_b_pos CHECK (b > 0);
@@ -49,7 +49,7 @@ DETAIL: Failing row contains (3002, -2).
 # SET NOT NULL, crash before its record is written.
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 connection after_crash
 statement error connection closed
@@ -84,7 +84,7 @@ VACUUM (FLUSH_TABLE) acc;
 # Once the record is written the crash loses nothing.
 connection after_second_crash
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 connection after_second_crash
 statement error connection closed

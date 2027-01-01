@@ -35,7 +35,7 @@ db error: ERROR: cannot drop role pg_monitor because it is required by the datab
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

@@ -58,7 +58,7 @@ statement ok
 SET tracked_metrics = ['io.total_bytes_read', 'io.total_bytes_written'];
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

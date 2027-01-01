@@ -89,7 +89,7 @@ class Hugeint {
   template<typename T>
   static hugeint_t Convert(T value) {
     hugeint_t result;
-    if (!TryConvert(value, result)) {
+    if (!TryConvert(value, result)) [[unlikely]] {
       ThrowConvertOutOfRange(double(value), GetTypeId<T>());
     }
     return result;

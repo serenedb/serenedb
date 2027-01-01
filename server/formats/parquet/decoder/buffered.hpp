@@ -13,6 +13,8 @@
 
 #include <stdint.h>
 
+#include <memory>
+
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/parquet/encoding/bss_decoder.hpp"
 #include "server/formats/parquet/encoding/dbp_decoder.hpp"
@@ -38,7 +40,7 @@ class BufferedDecoder {
 
   ColumnReader& reader;
   ResizeableBuffer& decoded_data_buffer;
-  DECODER decoder;
+  std::unique_ptr<DECODER> decoder;
 };
 
 using ByteStreamSplitDecoder = BufferedDecoder<BssDecoder>;

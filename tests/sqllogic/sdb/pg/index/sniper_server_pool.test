@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE lobby(hero TEXT PRIMARY KEY, host INET, captain BOOLEAN);
+
+statement count 5
+INSERT INTO lobby VALUES
+    ('Sniper', '192.0.2.0', false),
+    ('Pudge', '192.0.2.254', false),
+    ('Chinchopa', '192.0.2.255', false),
+    ('Rubick', '2001:db8::1', false),
+    ('Riki', NULL, true);
+
+statement ok
+CREATE INDEX players ON lobby USING inverted(hero, host, captain);
+
+statement ok
+PREPARE queue(INET, INET) AS
+SELECT hero FROM players
+WHERE host BETWEEN $1 AND $2 OR captain
+ORDER BY hero;
+
+query
+EXECUTE queue('192.0.2.254', '2001:db8::1');
+----
+hero
+Chinchopa
+Pudge
+Riki
+Rubick
+
+query
+EXECUTE queue('2001:db8::1', '192.0.2.254');
+----
+hero
+Riki
+
+query
+EXECUTE queue('192.0.2.255', '192.0.2.0');
+----
+hero
+Riki
+
+query
+EXECUTE queue('192.0.2.0', NULL);
+----
+hero
+Riki
+
+query
+SELECT hero FROM players WHERE host < '192.0.2.255'::INET OR captain
+ORDER BY hero;
+----
+hero
+Pudge
+Riki
+Sniper
+
+statement ok
+DEALLOCATE queue;

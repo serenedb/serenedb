@@ -194,11 +194,14 @@ bool TopGroups::PaysToCount(const KeySample& sample, size_t threads) const {
   SDB_IF_FAILURE("group_keys_counted_first") { return sample.rows > 0; }
   static constexpr double kRowsPerGrouped = 6;
   static constexpr double kRowsPerThread = 300000;
+  static constexpr size_t kMostThreads = 64;
   const double saved =
     (kRowsPerGrouped + static_cast<double>(_aggregates)) * sample.rare_keys;
-  const double spent = sample.rows + kRowsPerGrouped * sample.rows_of_winners;
+  const double spent = (sample.rows + sample.runs) / 2 +
+                       kRowsPerGrouped * sample.rows_of_winners;
   return (saved - spent) * sample.rows_of_table >
-         kRowsPerThread * static_cast<double>(threads) * sample.rows;
+         kRowsPerThread *
+           static_cast<double>(std::min(threads, kMostThreads)) * sample.rows;
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,

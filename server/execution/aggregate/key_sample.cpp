@@ -96,6 +96,7 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   if (looks.size() < std::min(_count, kEnoughPlaces)) {
     return sample;
   }
+  sample.runs = static_cast<double>(runs);
   std::vector<SampledKey> keys(std::bit_ceil(2 * runs));
   std::array<int64_t, kMostPlaces + 1> keys_in{};
   std::vector<const SampledKey*> frequent;

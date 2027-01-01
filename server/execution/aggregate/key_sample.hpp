@@ -55,6 +55,7 @@ class KeyLook {
 
 struct KeySample {
   double rows = 0;
+  double runs = 0;
   double rare_keys = 0;
   double rows_of_winners = 0;
   double rows_of_table = 0;

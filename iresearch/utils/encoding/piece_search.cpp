@@ -21,86 +21,99 @@
 #include "iresearch/utils/encoding/piece_search.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cstring>
 #include <utility>
 
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/encoding/part_bytes.hpp"
 
 namespace irs::encoding {
 namespace {
 
-constexpr uint64_t LowBytes(size_t bytes) noexcept {
-  return bytes == 0 ? 0 : ~uint64_t{0} >> (64 - 8 * bytes);
+using simd::U8x32;
+
+IRS_FORCE_INLINE bool SameBytes(const byte_type* a, const byte_type* b,
+                                size_t size) noexcept {
+  const uint32_t differ =
+    simd::MoveMask(simd::Load<U8x32>(a) != simd::Load<U8x32>(b));
+  return (differ & LowBits(size)) == 0;
+}
+
+IRS_FORCE_INLINE uint64_t PlacesOf(const byte_type* needle,
+                                   byte_type byte) noexcept {
+  const uint64_t low = simd::MoveMask(simd::Load<U8x32>(needle) == byte);
+  const uint64_t high = simd::MoveMask(simd::Load<U8x32>(needle + 32) == byte);
+  return low | high << 32;
 }
 
 }  // namespace
 
-IRS_FORCE_INLINE NeedleMarks::Mark NeedleMarks::Judge(
+IRS_FORCE_INLINE NeedleMarks::Kind NeedleMarks::Judge(
   const byte_type* piece, size_t size) const noexcept {
-  const auto head = ReadAs<uint64_t>(piece);
-  const uint64_t tail = size >= sizeof(tail)
-                          ? ReadAs<uint64_t>(piece + size - sizeof(tail))
-                          : head << (64 - 8 * size);
-  const uint32_t known = (1U << _size) - 1;
-  const uint32_t rests =
-    simd::MoveMask(((_rests ^ head) & _rest_masks[std::min(size, kMost)]) == 0);
-  const uint32_t ends = simd::MoveMask(((_starts ^ tail) & _start_masks) == 0) &
-                        ((2U << std::min(size, kMost)) - 1);
-  bool contains = false;
-  if (size >= _size) {
-    uint32_t places = 0;
-    const auto first = static_cast<uint8_t>(_needle);
-    const auto last = static_cast<uint8_t>(_needle >> 8 * (_size - 1));
-    const auto bytes = simd::Load<simd::U8x32>(piece);
-    places = simd::MoveMask(bytes == first) &
-             simd::MoveMask(bytes == last) >> (_size - 1);
-    for (places &= (2U << (size - _size)) - 1; places != 0 && !contains;
-         places &= places - 1) {
-      const auto at = static_cast<size_t>(std::countr_zero(places));
-      contains =
-        ((ReadAs<uint64_t>(piece + at) ^ _needle) & LowBytes(_size)) == 0;
+  const auto* const needle = _needle.data();
+  const uint64_t inside = LowBits(_size) & ~uint64_t{1};
+  Kind kind;
+  ForEachSetBit(PlacesOf(needle, piece[0]) & inside, [&](uint32_t cut) {
+    const size_t rest = _size - cut;
+    if (SameBytes(piece, needle + cut, std::min(size, rest))) {
+      kind.rests |= uint64_t{1} << cut;
+      kind.finishes |= uint64_t{size >= rest} << cut;
     }
+  });
+  const uint64_t beginnings = inside & LowBits(std::min<size_t>(size + 1, 64));
+  ForEachSetBit(PlacesOf(needle, piece[size - 1]) << 1 & beginnings,
+                [&](uint32_t cut) {
+                  if (SameBytes(piece + size - cut, needle, cut)) {
+                    kind.ends |= uint64_t{1} << cut;
+                  }
+                });
+  if (size >= _size) {
+    const auto bytes = simd::Load<U8x32>(piece);
+    const uint32_t places =
+      simd::MoveMask(bytes == needle[0]) &
+      simd::MoveMask(bytes == needle[_size - 1]) >> (_size - 1);
+    ForEachSetBit(places & LowBits(size - _size + 1), [&](uint32_t at) {
+      if (SameBytes(piece + at, needle, _size)) {
+        kind.finishes |= kWithin;
+      }
+    });
   }
-  const uint32_t finishing = size >= _size ? ~0U : ~0U << (_size - size);
-  return {.ends = static_cast<uint8_t>(ends & known & ~1U),
-          .rests = static_cast<uint8_t>(rests & known & ~1U),
-          .finishes = static_cast<uint8_t>((rests & known & ~1U & finishing) |
-                                           (contains ? kWithin : 0U)),
-          .size = static_cast<uint8_t>(size)};
+  return kind;
 }
 
 NeedleMarks::NeedleMarks(std::string_view needle, const PoolView& pool)
   : _text{needle}, _size{std::min(needle.size(), kMost)} {
   SDB_ASSERT(_size != 0);
   needle.remove_prefix(needle.size() - _size);
-  std::memcpy(&_needle, needle.data(), _size);
-  for (size_t state = 0; state != _size; ++state) {
-    _rests[state] = _needle >> 8 * state;
-    _starts[state] =
-      state == 0 ? 0 : (_needle & LowBytes(state)) << (64 - 8 * state);
-    _start_masks[state] = state == 0 ? 0 : LowBytes(state) << (64 - 8 * state);
-    for (size_t size = 0; size != _rest_masks.size(); ++size) {
-      _rest_masks[size][state] = LowBytes(std::min(size, _size - state));
-    }
-  }
+  std::memcpy(_needle.data(), needle.data(), _size);
+  containers::FlatHashMap<Kind, uint16_t> known{{Kind{}, 0}};
   std::array<size_t, kMost> ending{};
   std::array<size_t, kMost> going_on{};
   for (const auto& group : pool.Groups()) {
     const auto* const bytes = pool.Bytes() + group.start;
+    const auto size = static_cast<uint16_t>(group.size);
     for (size_t at = 0; at != group.end - group.first; ++at) {
-      const auto mark = Judge(bytes + at * group.size, group.size);
-      _of_pieces.push_back(mark);
-      ForEachSetBit(mark.ends, [&](uint32_t state) { ++ending[state]; });
-      ForEachSetBit(mark.rests, [&](uint32_t state) { ++going_on[state]; });
+      const auto kind = Judge(bytes + at * size, size);
+      if (kind == Kind{}) {
+        _of_pieces.push_back({.kind = 0, .size = size});
+        continue;
+      }
+      const auto [place, fresh] =
+        known.try_emplace(kind, static_cast<uint16_t>(_kinds.size()));
+      if (fresh) {
+        _kinds.push_back(kind);
+      }
+      _of_pieces.push_back({.kind = place->second, .size = size});
+      ForEachSetBit(kind.ends, [&](uint32_t cut) { ++ending[cut]; });
+      ForEachSetBit(kind.rests, [&](uint32_t cut) { ++going_on[cut]; });
     }
   }
-  for (size_t state = 1; state != _size; ++state) {
-    auto& wanted =
-      ending[state] < going_on[state] ? _wanted.ends : _wanted.rests;
-    wanted |= static_cast<uint8_t>(1U << state);
+  for (size_t cut = 1; cut != _size; ++cut) {
+    auto& wanted = ending[cut] < going_on[cut] ? _wanted.ends : _wanted.rests;
+    wanted |= uint64_t{1} << cut;
   }
 }
 

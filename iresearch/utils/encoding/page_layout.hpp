@@ -110,7 +110,7 @@ class PageCodes {
                  _head.anchor_bits);
   }
 
-  uint32_t NodeSizes() const noexcept;
+  uint64_t NodeSizes() const noexcept;
 
   size_t CodesIn(size_t chunk) const noexcept {
     return std::min(kCodeChunk, _count - chunk * kCodeChunk);

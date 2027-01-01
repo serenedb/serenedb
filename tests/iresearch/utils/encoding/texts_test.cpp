@@ -174,7 +174,8 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
     }
     for (size_t i = 0; i != 20; ++i) {
       const auto& text = group[gen() % group.size()];
-      const auto size = std::min<size_t>(text.size(), 1 + i % 13);
+      const size_t wanted = i % 2 == 0 ? 1 + i % 13 : 1 + gen() % 90;
+      const auto size = std::min<size_t>(text.size(), wanted);
       if (size == 0) {
         continue;
       }

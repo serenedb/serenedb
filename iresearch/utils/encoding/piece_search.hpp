@@ -26,10 +26,9 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
-#include "iresearch/utils/bits/simd.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/encoding/code_set.hpp"
 #include "iresearch/utils/encoding/piece_pool.hpp"
 #include "iresearch/utils/encoding/piece_table.hpp"
@@ -39,14 +38,25 @@ namespace irs::encoding {
 
 class NeedleMarks {
  public:
-  struct Mark {
-    uint8_t ends;
-    uint8_t rests;
-    uint8_t finishes;
-    uint8_t size;
+  struct Kind {
+    uint64_t ends = 0;
+    uint64_t rests = 0;
+    uint64_t finishes = 0;
+
+    bool operator==(const Kind&) const = default;
+
+    template<typename H>
+    friend H AbslHashValue(H state, const Kind& kind) {
+      return H::combine(std::move(state), kind.ends, kind.rests, kind.finishes);
+    }
   };
 
-  static constexpr uint32_t kWithin = 1;
+  struct Mark {
+    uint16_t kind;
+    uint16_t size;
+  };
+
+  static constexpr uint64_t kWithin = 1;
 
   NeedleMarks(std::string_view needle, const PoolView& pool);
 
@@ -56,29 +66,29 @@ class NeedleMarks {
 
   Mark Of(uint32_t piece) const noexcept { return _of_pieces.data()[piece]; }
 
-  bool Wanted(const Mark& mark) const noexcept {
-    return ((mark.ends & _wanted.ends) | (mark.rests & _wanted.rests) |
-            (mark.finishes & _wanted.finishes)) != 0;
+  const Kind& KindOf(const Mark& mark) const noexcept {
+    return _kinds.data()[mark.kind];
   }
 
-  uint32_t WantedEnds() const noexcept { return _wanted.ends; }
+  bool Wanted(const Mark& mark) const noexcept {
+    const auto& kind = KindOf(mark);
+    return ((kind.ends & _wanted.ends) | (kind.rests & _wanted.rests) |
+            (kind.finishes & _wanted.finishes)) != 0;
+  }
+
+  uint64_t WantedEnds() const noexcept { return _wanted.ends; }
 
  private:
-  static constexpr size_t kMost = 8;
+  static constexpr size_t kMost = 64;
 
-  using Lanes = simd::U64x8;
-
-  Mark Judge(const byte_type* piece, size_t size) const noexcept;
+  Kind Judge(const byte_type* piece, size_t size) const noexcept;
 
   std::string _text;
   size_t _size;
-  uint64_t _needle = 0;
-  Lanes _rests{};
-  Lanes _starts{};
-  Lanes _start_masks{};
-  std::array<Lanes, kMost + 1> _rest_masks{};
+  std::array<byte_type, kMost + kPieceReach> _needle{};
+  std::vector<Kind> _kinds{Kind{}};
   std::vector<Mark> _of_pieces;
-  Mark _wanted{.ends = 0, .rests = 0, .finishes = kWithin, .size = 0};
+  Kind _wanted{.finishes = kWithin};
 };
 
 class PieceSearch {
@@ -103,7 +113,7 @@ class PieceSearch {
 
   Mark MarkOf(uint16_t code) const noexcept { return _marks.data()[code]; }
 
-  uint32_t WantedEnds() const noexcept { return _needle->WantedEnds(); }
+  const NeedleMarks& Needle() const noexcept { return *_needle; }
 
  private:
   std::shared_ptr<const NeedleMarks> _needle;

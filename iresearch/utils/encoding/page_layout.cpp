@@ -35,13 +35,13 @@ IRS_FORCE_INLINE void UnpackBits(const byte_type* in, size_t bit, unsigned bits,
 
 }  // namespace
 
-uint32_t PageCodes::NodeSizes() const noexcept {
+uint64_t PageCodes::NodeSizes() const noexcept {
   std::array<uint32_t, kPageTexts + 64> own;
   UnpackBits<uint32_t>(_in, _layout.node_bytes, _head.node_bits, _head.nodes,
                        own.data());
-  uint32_t sizes = 0;
+  uint64_t sizes = 0;
   for (size_t node = 0; node != _head.nodes; ++node) {
-    sizes |= own[node] < 32 ? uint32_t{1} << own[node] : 0;
+    sizes |= own[node] < 64 ? uint64_t{1} << own[node] : 0;
   }
   return sizes;
 }

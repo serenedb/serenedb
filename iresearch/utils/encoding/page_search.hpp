@@ -56,7 +56,7 @@ class PageSearch {
 
   struct Judged {
     size_t end;
-    uint32_t open;
+    uint64_t open;
     bool found;
   };
 
@@ -68,33 +68,37 @@ class PageSearch {
     size_t count;
     size_t of_nodes;
 
-    PieceSearch::Mark MarkAt(size_t code) const noexcept {
+    NeedleMarks::Mark MarkAt(size_t code) const noexcept {
       return search.MarkOf(codes[code]);
+    }
+
+    const NeedleMarks::Kind& KindAt(size_t code) const noexcept {
+      return search.Needle().KindOf(MarkAt(code));
     }
   };
 
   size_t NextThatMatters(size_t from) noexcept;
   bool Matters(const Page& page, size_t at) noexcept;
-  bool Goes(const Page& page, size_t at, uint32_t open,
+  bool Goes(const Page& page, size_t at, uint64_t open,
             bool from_start) noexcept;
-  uint32_t OpenInNodes(const Page& page) noexcept;
-  uint32_t NodeSizes(const Page& page) noexcept;
+  uint64_t OpenInNodes(const Page& page) noexcept;
+  uint64_t NodeSizes(const Page& page) noexcept;
   Part PartOf(const Page& page, const Part& from, size_t code) const noexcept;
   size_t FirstCode(const Page& page, size_t part) const noexcept;
   Judged JudgePart(const Page& page, const Part& part,
-                   uint32_t open) const noexcept;
+                   uint64_t open) const noexcept;
   Judged JudgeNode(const Page& page, const Part& node);
-  uint32_t OpenBefore(const Page& page, const Part& part, size_t parent);
+  uint64_t OpenBefore(const Page& page, const Part& part, size_t parent);
   void PassOn(Mask& found) noexcept;
 
   std::optional<Page> _page;
   size_t _words = 0;
   Mask _holding;
   Mask _judged;
-  std::array<uint32_t, kPageTexts> _open;
-  std::optional<uint32_t> _ends_in_nodes;
-  std::optional<uint32_t> _node_sizes;
-  uint32_t _passing = 0;
+  std::array<uint64_t, kPageTexts> _open;
+  std::optional<uint64_t> _ends_in_nodes;
+  std::optional<uint64_t> _node_sizes;
+  uint64_t _passing = 0;
   PageParts _parts;
   ScratchVector<uint16_t> _codes;
   ScratchVector<uint32_t> _wanted;

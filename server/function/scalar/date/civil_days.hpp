@@ -61,11 +61,16 @@ IRS_FORCE_INLINE inline uint32_t FloorDivide(uint64_t value, double divisor) {
     static_cast<int32_t>(PlusHalf(value) * (1.0 / divisor)));
 }
 
+IRS_FORCE_INLINE inline float ToFloat(uint32_t value) {
+  return static_cast<float>(static_cast<int32_t>(value));
+}
+
+IRS_FORCE_INLINE inline uint32_t Floor(float value) {
+  return static_cast<uint32_t>(static_cast<int32_t>(value));
+}
+
 IRS_FORCE_INLINE inline uint32_t FloorDivide(uint32_t value, float divisor) {
-  const float plus_half =
-    static_cast<float>(static_cast<int32_t>(value)) + 0.5F;
-  return static_cast<uint32_t>(
-    static_cast<int32_t>(plus_half * (1.0F / divisor)));
+  return Floor((ToFloat(value) + 0.5F) * (1.0F / divisor));
 }
 
 IRS_FORCE_INLINE inline uint32_t Hundreds(uint32_t value) {
@@ -98,10 +103,11 @@ struct CivilDay {
 };
 
 IRS_FORCE_INLINE inline CivilDay SplitDay(uint32_t day) {
-  const uint32_t quarters = 4 * day + 3;
-  const uint32_t century = quarters / kDaysPer400Years;
-  const uint32_t rest = (quarters - century * kDaysPer400Years) | 3;
-  const uint32_t year = FloorDivide(rest, float{kDaysPer4Years});
+  static_assert(uint32_t{kLastDay} + kEpochDay < 1 << 22);
+  const uint32_t century =
+    Floor((ToFloat(day) + 0.75F) * (4.0F / kDaysPer400Years));
+  const uint32_t rest = (4 * day + 3 - century * kDaysPer400Years) | 3;
+  const uint32_t year = Floor(ToFloat(rest) * (1.0F / kDaysPer4Years));
   const uint32_t day_of_year = (rest - year * kDaysPer4Years) / 4;
   return {.century = century,
           .year = year,

@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include "iresearch/types/expression_type.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
@@ -21,8 +20,6 @@ struct MarkJoinRowComparison {
     return type.id() == LogicalTypeId::TUPLE ||
            type.id() == LogicalTypeId::UNION;
   }
-  static void Compare(const Vector& left, const Vector& right,
-                      ExpressionType comparison_type, Vector& result);
   //! `inside_row`: the vectors are one column of the rows, not whole rows
   static void CompareEquality(const Vector& left, idx_t left_row,
                               idx_t left_count, const Vector& right,

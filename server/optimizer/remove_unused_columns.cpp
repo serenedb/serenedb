@@ -456,6 +456,31 @@ bool RemoveUnusedColumns::RepeatsMatterBelow(const LogicalOperator& op,
          op.HasOwnVolatileExpressions();
 }
 
+bool RemoveUnusedColumns::HasEffects(const LogicalOperator& plan) const {
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_GET &&
+          downCast<LogicalGet>(op).function.stability ==
+            FunctionStability::VOLATILE) {
+        return true;
+      }
+      if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+        const auto ctes = TryGetCTEMap();
+        if (!ctes) {
+          return false;
+        }
+        const auto cte = ctes->find(downCast<LogicalCTERef>(op).cte_index);
+        return cte != ctes->end() && cte->second.definition &&
+               !cte->second.definition->HasSideEffects() &&
+               HasEffects(*cte->second.definition);
+      }
+      return LogicalOperatorVisitor::AnyExpression(
+        op, [](const Expression& expression) {
+          return HasVolatileExpressionsIgnoringError(expression);
+        });
+    });
+}
+
 optional_idx RemoveUnusedColumns::UnreadSide(LogicalOperator& op) const {
   const auto is_read = [&](const idx_t side) {
     return absl::c_any_of(op.children[side]->GetColumnBindings(),
@@ -464,8 +489,7 @@ optional_idx RemoveUnusedColumns::UnreadSide(LogicalOperator& op) const {
                           });
   };
   const auto has_effects = [&](const idx_t side) {
-    return op.HasOwnVolatileExpressions() ||
-           HasVolatileExpressionsIgnoringError(*op.children[side]);
+    return op.HasOwnVolatileExpressions() || HasEffects(*op.children[side]);
   };
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
@@ -883,6 +907,17 @@ void RemoveUnusedColumns::PruneOperator(
         RewriteExpressions(aggr.expressions, aggr.aggregate_index,
                            old_expression_count);
         ApplySecureViewReplacements();
+        root.has_unread_distinct_groups |=
+          absl::c_any_of(
+            aggr.expressions,
+            [](const auto& expr) {
+              return downCast<BoundAggregateExpression>(*expr).IsDistinct();
+            }) &&
+          absl::c_any_of(ProjectionIndex::GetIndexes(aggr.groups.size()),
+                         [&](const ProjectionIndex group) {
+                           return !column_references.contains(
+                             ColumnBinding(aggr.group_index, group));
+                         });
         if (aggr.expressions.empty() && aggr.groups.empty()) {
           // removed all expressions from the aggregate: push a COUNT(*)
           auto count_star_fun =
@@ -1204,6 +1239,7 @@ void RemoveUnusedColumns::PruneOperator(
         D_ASSERT(expected_readers == readers->second);
       }
 #endif
+      cte_map_entry.definition = *cte.children[0];
       cte_map_entry.everything_referenced = false;
       // A materialized CTE returns the RHS/continuation columns. If this pass
       // is allowed to prune outputs, the references of the parent prune the

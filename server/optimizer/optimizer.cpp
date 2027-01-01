@@ -426,11 +426,14 @@ void Optimizer::RunBuiltInOptimizers() {
 
   // removes unused columns
   bool removed_cte_readers = false;
-  RunOptimizer(OptimizerType::UNUSED_COLUMNS, [&] {
+  bool has_unread_distinct_groups = false;
+  const auto remove_unused_columns = [&] {
     RemoveUnusedColumns unused(*this);
     unused.VisitOperator(plan);
     removed_cte_readers = unused.RemovedCTEReaders();
-  });
+    has_unread_distinct_groups = unused.HasUnreadDistinctGroups();
+  };
+  RunOptimizer(OptimizerType::UNUSED_COLUMNS, remove_unused_columns);
   if (removed_cte_readers) {
     RunOptimizer(OptimizerType::CTE_INLINING, inline_ctes);
   }
@@ -440,6 +443,9 @@ void Optimizer::RunBuiltInOptimizers() {
   }
   // DISTINCT aggregates only run as GROUP BYs, so they are always rewritten.
   MultiStageAggregateRewriter(*this, true).VisitOperator(plan);
+  if (has_unread_distinct_groups) {
+    RunOptimizer(OptimizerType::UNUSED_COLUMNS, remove_unused_columns);
+  }
 
   // Remove duplicate groups from aggregates
   RunOptimizer(OptimizerType::DUPLICATE_GROUPS, [&] {

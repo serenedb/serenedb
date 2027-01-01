@@ -334,6 +334,12 @@ bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
           return false;
         }
         break;
+      case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+        if (!trace_sources) {
+          return false;
+        }
+        current = *node.children[1];
+        continue;
       case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
         return GroupsAreCovered(downCast<LogicalAggregate>(node), keys);
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:

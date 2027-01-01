@@ -204,11 +204,11 @@ physical_plan	<REGEX>:.*JOIN.*
 query
 select b.idb, min(b.valueb, 2) from b left join a on b.idb=a.ida group by b.idb order by all;
 ----
-1	[1, 1]
-2	[2]
-3	[3, 3]
-4	[4]
-NULL	[4]
+1	{1,1}
+2	{2}
+3	{3,3}
+4	{4}
+NULL	{4}
 
 # a filter on the inner side does not matter: the join can only repeat rows of b
 query
@@ -515,20 +515,20 @@ NULL	4	4
 query
 select b.idb, sum(distinct b.valueb), count(distinct b.valueb), list(distinct b.valueb order by b.valueb) from b left join a on b.idb = a.ida group by b.idb order by all;
 ----
-1	1	1	[1]
-2	2	1	[2]
-3	3	1	[3, NULL]
-4	4	1	[4]
-NULL	4	1	[4, NULL]
+1	1	1	{1}
+2	2	1	{2}
+3	3	1	{3,NULL}
+4	4	1	{4}
+NULL	4	1	{4,NULL}
 
 query
 select b.idb, bool_and(b.valueb > 1), bool_or(b.valueb > 1) from b left join a on b.idb = a.ida group by b.idb order by all;
 ----
-1	false	false
-2	true	true
-3	true	true
-4	true	true
-NULL	true	true
+1	f	f
+2	t	t
+3	t	t
+4	t	t
+NULL	t	t
 
 query
 select b.idb, any_value(b.idb), first(b.idb order by b.idb), count(b.idb) from b left join a on b.idb = a.ida group by b.idb order by all;
@@ -542,11 +542,11 @@ NULL	NULL	NULL	0
 query
 select b.idb, max(b.valueb), list(b.valueb order by b.valueb) from b left join a on b.idb = a.ida group by b.idb order by all;
 ----
-1	1	[1, 1]
-2	2	[2]
-3	3	[3, 3, NULL]
-4	4	[4]
-NULL	4	[4, NULL]
+1	1	{1,1}
+2	2	{2}
+3	3	{3,3,NULL}
+4	4	{4}
+NULL	4	{4,NULL}
 
 query
 select b.idb, max(b.valueb), avg(b.valueb)::int from b left join a on b.idb = a.ida group by b.idb order by all;
@@ -1047,12 +1047,12 @@ select (min(outer_rows.i order by outer_rows.i) export_state)::varchar from oute
 query
 select (select (bool_and(outer_rows.i > 0 order by outer_rows.i > 0) export_state)::varchar from outer_rows left join matches using (i)) = (select (bool_and(outer_rows.i > 0 order by outer_rows.i > 0) export_state)::varchar from outer_rows join matches using (i));
 ----
-true
+t
 
 query
 select (select (min(outer_rows.i order by outer_rows.i) export_state)::varchar from outer_rows left join matches using (i)) = (select (min(outer_rows.i order by outer_rows.i) export_state)::varchar from outer_rows join matches using (i));
 ----
-true
+t
 
 query
 select finalize(min(outer_rows.i order by outer_rows.i) export_state), (max(outer_rows.i) filter (where outer_rows.i > 0) export_state)::varchar from outer_rows left join matches using (i);

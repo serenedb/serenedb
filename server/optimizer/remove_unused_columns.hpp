@@ -100,6 +100,7 @@ struct MaterializedCTEInfo {
   column_binding_map_t<ReferencedColumn> column_references;
   irs::containers::FlatHashSet<TableIndex> expected_readers;
   irs::containers::FlatHashSet<TableIndex> seen_readers;
+  optional_ptr<const LogicalOperator> definition;
   bool everything_referenced = true;
 };
 
@@ -181,6 +182,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
   bool RemovedCTEReaders() const { return removed_cte_readers; }
+  bool HasUnreadDistinctGroups() const { return has_unread_distinct_groups; }
 
  private:
   //! Whether or not all the columns are referenced. This happens in the case of
@@ -190,6 +192,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   bool allow_missing_cte_references = false;
   bool repeats_matter = true;
   bool removed_cte_readers = false;
+  bool has_unread_distinct_groups = false;
   RemoveUnusedColumnsMode mode = RemoveUnusedColumnsMode::APPLY;
   Optimizer& optimizer;
   Binder& binder;
@@ -255,6 +258,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   bool TryPruneRecursiveCTE(LogicalRecursiveCTE& rec);
   void VisitPrunableChildren(LogicalOperator& op);
   bool RepeatsMatterBelow(const LogicalOperator& op, idx_t child) const;
+  bool HasEffects(const LogicalOperator& plan) const;
   optional_idx UnreadSide(LogicalOperator& op) const;
   void RemoveSide(std::unique_ptr<LogicalOperator>& op_ref, idx_t side);
   void WritePushdownExtractColumns(
@@ -264,7 +268,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
       callback);
   irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>& GetCTEMap();
   optional_ptr<irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>
-  TryGetCTEMap() {
+  TryGetCTEMap() const {
     return root.root_cte_map.get();
   }
 };

@@ -150,12 +150,12 @@ physical_plan	<!REGEX>:.*JOIN.*
 query
 SELECT f.k, list(f.x ORDER BY f.x) FROM f LEFT JOIN (SELECT k, max(v) AS m FROM d WHERE v > 2 GROUP BY k) g ON f.k = g.k GROUP BY f.k ORDER BY ALL;
 ----
-1	[10, 11]
-2	[12, 13]
-3	[14]
-4	[17]
-5	[18]
-NULL	[15, 16]
+1	{10,11}
+2	{12,13}
+3	{14}
+4	{17}
+5	{18}
+NULL	{15,16}
 
 query
 EXPLAIN SELECT x FROM (SELECT f.x FROM f LEFT JOIN (SELECT k, max(v) AS m FROM d WHERE v > 2 GROUP BY k) g ON f.k = g.k ORDER BY f.x LIMIT 4);
@@ -464,7 +464,7 @@ SELECT sum(f.x), count(*) FROM f LEFT JOIN (SELECT k, max(v) AS m FROM d WHERE v
 query
 SELECT nextval('seq') > 1;
 ----
-true
+t
 
 query
 EXPLAIN SELECT sum(f.x), count(*) FROM f LEFT JOIN (SELECT k, max(v) AS m FROM d WHERE v > 2 GROUP BY k) g ON f.k = g.k AND random() < 2;
@@ -628,7 +628,7 @@ SELECT sum(f.x), count(*) FROM f LEFT JOIN (WITH c AS MATERIALIZED (SELECT k, v 
 query
 SELECT nextval('seq') > 1;
 ----
-true
+t
 
 # a DISTINCT over such a query is redundant
 query

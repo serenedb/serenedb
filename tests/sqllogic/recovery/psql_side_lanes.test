@@ -1,0 +1,24 @@
+control substitution on
+
+statement ok
+COPY (SELECT inet_server_port(), current_user, current_database())
+TO '${__TEST_DIR__}/arena' (FORMAT csv, HEADER false, DELIMITER '|');
+
+system ok
+IFS='|' read -r port captain league < "$__TEST_DIR__/arena" &&
+test -n "$port" && test -n "$captain" && test -n "$league" &&
+"${SDB_DRV_SERENEDB_BIN}" psql -X -h 127.0.0.1 -p "$port" -U "$captain" -d "$league" \
+    -c "CREATE TABLE picks(slot INTEGER, hero TEXT);" \
+    -c "INSERT INTO picks VALUES (1, 'Pudge'), (2, 'Riki');" \
+    -c "ALTER TABLE picks ADD COLUMN lane TEXT DEFAULT 'bottom';" \
+    -c "ALTER TABLE picks RENAME COLUMN slot TO position_id;" \
+    -c "COMMENT ON TABLE picks IS 'Safelane?';" \
+    -c "ALTER TABLE picks RENAME TO safelane;"
+
+query
+SELECT position_id, hero, lane, obj_description('safelane'::regclass, 'pg_class') AS draft
+FROM safelane ORDER BY position_id;
+----
+position_id	hero	lane	draft
+1	Pudge	bottom	Safelane?
+2	Riki	bottom	Safelane?

@@ -401,6 +401,10 @@ class ResultDecoder {
   ResultDecoder(duckdb::ClientContext& context, ReadColumns columns,
                 irs::pg::VarFormat format)
     : _columns{std::move(columns)},
+      _context{
+        .client = &context,
+        .numeric_nan_as_null =
+          duckdb::Settings::Get<duckdb::PgNumericNanAsNullSetting>(context)},
       _fields(STANDARD_VECTOR_SIZE),
       _failed(STANDARD_VECTOR_SIZE / 64),
       _format{format} {
@@ -409,9 +413,6 @@ class ResultDecoder {
       _decoders.push_back(
         irs::pg::GetDeserialization<irs::pg::ColumnSink>(type, format));
     }
-    irs::pg::FillDeserializeContext(context, _context);
-    _context.numeric_nan_as_null =
-      duckdb::Settings::Get<duckdb::PgNumericNanAsNullSetting>(context);
   }
 
   template<typename RowOf>

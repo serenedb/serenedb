@@ -68,7 +68,7 @@ VACUUM (FLUSH_TABLE) plain_docs;
 # Single term -> PruningIterator path.
 
 statement ok
-SET sdb_faults = 'irs::PruningIterator';
+SET GLOBAL sdb_faults = 'irs::PruningIterator';
 
 
 statement error db error: ERROR: intentional debug error
@@ -78,13 +78,13 @@ ORDER BY BM25(prune_docs_idx.tableoid) DESC LIMIT 3;
 
 
 statement ok
-SET sdb_faults = '-irs::PruningIterator';
+SET GLOBAL sdb_faults = '-irs::PruningIterator';
 
 
 # Term disjunction with distinct terms -> PruningIterator path.
 
 statement ok
-SET sdb_faults = 'irs::PruningIterator';
+SET GLOBAL sdb_faults = 'irs::PruningIterator';
 
 
 statement error db error: ERROR: intentional debug error
@@ -94,14 +94,14 @@ ORDER BY BM25(prune_docs_idx.tableoid) DESC LIMIT 3;
 
 
 statement ok
-SET sdb_faults = '-irs::PruningIterator';
+SET GLOBAL sdb_faults = '-irs::PruningIterator';
 
 
 # Single-element ts_any collapses to ByTerm -> PruningIterator path,
 # NOT PruningIterator (verified by mutual exclusion).
 
 statement ok
-SET sdb_faults = 'irs::PruningIterator';
+SET GLOBAL sdb_faults = 'irs::PruningIterator';
 
 
 statement error db error: ERROR: intentional debug error
@@ -111,7 +111,7 @@ ORDER BY BM25(prune_docs_idx.tableoid) DESC LIMIT 3;
 
 
 statement ok
-SET sdb_faults = '-irs::PruningIterator';
+SET GLOBAL sdb_faults = '-irs::PruningIterator';
 
 
 # === Negative: shapes that should NOT engage score pruning ===
@@ -119,7 +119,7 @@ SET sdb_faults = '-irs::PruningIterator';
 # expect each query to succeed without tripping.
 
 statement ok
-SET sdb_faults = 'irs::PruningIterator';
+SET GLOBAL sdb_faults = 'irs::PruningIterator';
 
 
 # Plain index -- has_score_bounds is false, dispatch falls through.
@@ -240,7 +240,7 @@ count
 
 
 statement ok
-SET sdb_faults = '-irs::PruningIterator';
+SET GLOBAL sdb_faults = '-irs::PruningIterator';
 
 
 # ---------------------------------------------------------------------------
@@ -253,7 +253,7 @@ SET sdb_faults = '-irs::PruningIterator';
 # Sanity: with the toggle off (default), the pruning fault trips.
 
 statement ok
-SET sdb_faults = 'irs::PruningIterator';
+SET GLOBAL sdb_faults = 'irs::PruningIterator';
 
 
 statement error db error: ERROR: intentional debug error
@@ -292,4 +292,4 @@ ORDER BY BM25(prune_docs_idx.tableoid) DESC LIMIT 3;
 
 
 statement ok
-SET sdb_faults = '-irs::PruningIterator';
+SET GLOBAL sdb_faults = '-irs::PruningIterator';

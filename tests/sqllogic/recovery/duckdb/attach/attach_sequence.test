@@ -40,7 +40,7 @@ statement ok
 CREATE TABLE integers(i INTEGER DEFAULT nextval('db1.public.seq'))
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

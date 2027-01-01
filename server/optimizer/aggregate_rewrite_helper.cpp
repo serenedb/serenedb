@@ -11,8 +11,6 @@
 
 #include "server/optimizer/aggregate_rewrite_helper.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/binder.hpp"
@@ -37,16 +35,6 @@ optional_idx AggregateRewriteHelper::GetDirectReferenceIndex(
   }
   return ColumnBinding::IndexOf(
     bindings, downCast<BoundColumnRefExpression>(expression).Binding());
-}
-
-std::vector<Identifier> AggregateRewriteHelper::GenerateColumnNames(
-  std::string_view prefix, idx_t column_count) {
-  std::vector<Identifier> result;
-  result.reserve(column_count);
-  for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
-    result.emplace_back(absl::StrCat(prefix, "_", col_idx));
-  }
-  return result;
 }
 
 std::unique_ptr<Expression> AggregateRewriteHelper::CopyAndRebind(

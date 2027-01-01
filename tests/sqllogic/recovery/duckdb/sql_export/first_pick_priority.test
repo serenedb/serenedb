@@ -20,7 +20,7 @@ SELECT 'Pudge' AS hero, nextval('hooks') IS NOT NULL AS ready
 UNION ALL SELECT 'Chinchopa', nextval('hooks') IS NOT NULL;
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT wave, Pudge, Chinchopa, build.gold, build.lane
@@ -90,4 +90,4 @@ db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL cannot retain sourc
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

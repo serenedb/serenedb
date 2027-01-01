@@ -21,15 +21,15 @@ void SubtractOperator::ThrowInfiniteDates() {
                   ERR_MSG("cannot subtract infinite dates"));
 }
 
-void DecimalSubtractOverflowCheck::ThrowOverflow(int64_t left, int64_t right) {
+void TrySubtractOperator::ThrowDecimalOverflow(int64_t left, int64_t right) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
     ERR_MSG("Overflow in subtract of DECIMAL(18) (", left, " - ", right,
             "). You might want to add an explicit cast to a bigger decimal."));
 }
 
-void DecimalSubtractOverflowCheck::ThrowOverflow(hugeint_t left,
-                                                 hugeint_t right) {
+void TrySubtractOperator::ThrowDecimalOverflow(hugeint_t left,
+                                               hugeint_t right) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
     ERR_MSG("Overflow in subtract of DECIMAL(38) (", left, " - ", right, ");"));

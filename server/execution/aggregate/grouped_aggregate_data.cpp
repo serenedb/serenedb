@@ -45,7 +45,7 @@ bool GroupedAggregateData::CanLimitGroups(
   }
   for (auto& aggregate : aggregates) {
     auto& bound = downCast<BoundAggregateExpression>(*aggregate);
-    if (bound.IsDistinct() || bound.GetOrderBys()) {
+    if (bound.GetOrderBys()) {
       return false;
     }
   }
@@ -129,43 +129,6 @@ void GroupedAggregateData::InitializeGroupby(
     aggregates.push_back(std::move(expr));
   }
   payload_types.append_range(payload_types_filters);
-}
-
-void GroupedAggregateData::InitializeDistinct(
-  const std::unique_ptr<Expression>& aggregate,
-  const std::vector<std::unique_ptr<Expression>>* groups_p) {
-  auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-  D_ASSERT(aggr.IsDistinct());
-
-  // Add the (empty in ungrouped case) groups of the aggregates
-  InitializeDistinctGroups(groups_p);
-
-  // bindings.push_back(&aggr);
-  aggregate_return_types.push_back(aggr.GetReturnType());
-  for (idx_t i = 0; i < aggr.GetChildren().size(); i++) {
-    auto& child = aggr.GetChildren()[i];
-    group_types.push_back(child->GetReturnType());
-    groups.push_back(child->Copy());
-    payload_types.push_back(child->GetReturnType());
-  }
-  if (!aggr.Function().HasStateCombineCallback()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Aggregate function ",
-              SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
-              " is missing a combine method"));
-  }
-}
-
-void GroupedAggregateData::InitializeDistinctGroups(
-  const std::vector<std::unique_ptr<Expression>>* groups_p) {
-  if (!groups_p) {
-    return;
-  }
-  for (auto& expr : *groups_p) {
-    group_types.push_back(expr->GetReturnType());
-    groups.push_back(expr->Copy());
-  }
 }
 
 void GroupedAggregateData::InitializeGroupbyGroups(

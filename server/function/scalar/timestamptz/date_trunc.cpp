@@ -55,8 +55,7 @@ struct ICUDateTrunc : public ICUDateFunc {
   }
 
   static void TruncISOYear(Calendar* calendar, uint64_t& micros) {
-    calendar->SetFirstDayOfWeek(CAL_MONDAY);
-    calendar->SetMinimalDaysInFirstWeek(4);
+    UseISOWeeks(calendar);
     TruncDay(calendar, micros);
     calendar->Set(CAL_DAY_OF_WEEK, CAL_MONDAY);
     calendar->Set(CAL_WEEK_OF_YEAR, 1);

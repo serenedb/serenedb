@@ -470,6 +470,61 @@ inline void CheckFilter(const ColumnUnderTest& c, const FilterForm& form,
   }
 }
 
+inline void CheckCounts(const ColumnUnderTest& c, const FilterForm& form) {
+  std::vector<bool> expected(c.Rows());
+  for (size_t g = 0; g < c.Rows(); ++g) {
+    expected[g] = form.passes(c.rows[g]);
+  }
+  const auto filter_state = form.filter.State();
+  if (filter_state->can_throw || form.null_check != irs::NullCheckKind::None) {
+    return;
+  }
+  for (const uint64_t most : {uint64_t{700}, uint64_t{5000}, c.Rows()}) {
+    auto state = c.Open();
+    state.st.filter_only = true;
+    for (uint64_t first = 0; first < c.Rows();) {
+      const auto rows = std::min(most, c.column.Locate(first).end - first);
+      uint64_t passing = 0;
+      if (c.column.CountFilter(state, first, rows, *filter_state, passing)) {
+        const auto from = expected.begin() + static_cast<ptrdiff_t>(first);
+        ASSERT_EQ(std::count(from, from + static_cast<ptrdiff_t>(rows), true),
+                  passing)
+          << rows << " rows from row " << first;
+      }
+      first += rows;
+    }
+  }
+  for (const duckdb::idx_t span : {STANDARD_VECTOR_SIZE, 300}) {
+    auto state = c.Open();
+    for (uint64_t row = 0; row < c.Rows();) {
+      const auto live = c.column.NextLive(state, row, *filter_state);
+      ASSERT_LE(row, live);
+      ASSERT_LE(live, c.Rows());
+      for (; row != live; ++row) {
+        ASSERT_FALSE(expected[row]) << "row " << row << " was left out";
+      }
+      if (row == c.Rows()) {
+        break;
+      }
+      const auto take =
+        std::min<uint64_t>(span, c.column.Locate(row).end - row);
+      duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+      duckdb::Vector out{c.Type(), STANDARD_VECTOR_SIZE};
+      const auto kept =
+        c.column.GatherFilter(state, row, take, sel, take, *filter_state,
+                              irs::NullCheckKind::None, out);
+      duckdb::idx_t next = 0;
+      for (duckdb::idx_t i = 0; i < take; ++i) {
+        const bool got =
+          kept == take || (next < kept && sel.get_index(next) == i);
+        next += got ? 1 : 0;
+        ASSERT_EQ(expected[row + i], got) << "row " << row + i;
+      }
+      row += take;
+    }
+  }
+}
+
 inline void CheckFilterForms(const ColumnUnderTest& c) {
   duckdb::Value lo;
   duckdb::Value hi;
@@ -495,6 +550,10 @@ inline void CheckFilterForms(const ColumnUnderTest& c) {
     lo = hi = mid = SomeValue(c.Type());
   }
   for (const auto& form : FilterForms(c.Type(), lo, hi, mid)) {
+    {
+      SCOPED_TRACE(absl::StrCat(form.name, ", counted"));
+      ASSERT_NO_FATAL_FAILURE(CheckCounts(c, form));
+    }
     for (const bool filter_only : {false, true}) {
       SCOPED_TRACE(
         absl::StrCat(form.name, filter_only ? ", only the rows" : ""));

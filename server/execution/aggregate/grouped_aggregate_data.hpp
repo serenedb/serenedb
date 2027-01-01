@@ -46,6 +46,8 @@ class GroupedAggregateData {
   std::vector<BoundAggregateExpression*> bindings;
   idx_t filter_count = 0;
   GroupLimit group_limit;
+  std::vector<bool> unread_groups;
+  bool counts_groups = false;
   optional_idx minimum_aggregate;
   int64_t minimum = 0;
   ExpressionType minimum_comparison = ExpressionType::INVALID;
@@ -57,6 +59,10 @@ class GroupedAggregateData {
     return aggregates.empty() && group_limit.TakesFirstGroups();
   }
   bool KeepsValues() const;
+  bool ReadsGroup(const idx_t group) const {
+    return unread_groups.empty() || group_limit.limit.IsValid() ||
+           !unread_groups[group];
+  }
 
   const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions()
     const {

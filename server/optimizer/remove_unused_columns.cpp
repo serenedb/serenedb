@@ -508,46 +508,36 @@ optional_idx RemoveUnusedColumns::UnreadSide(LogicalOperator& op) const {
       return {};
   }
   auto& join = downCast<LogicalJoin>(op);
-  switch (join.join_type) {
-    case JoinType::MARK:
-      if (column_references.contains(
-            ColumnBinding(join.mark_index, ProjectionIndex(0))) ||
-          has_effects(1)) {
-        return {};
-      }
-      return 1;
-    case JoinType::SINGLE:
-      if (is_read(1) || has_effects(1)) {
-        return {};
-      }
-      return 1;
-    case JoinType::LEFT:
-    case JoinType::RIGHT: {
-      const idx_t side = join.join_type == JoinType::LEFT ? 1 : 0;
-      if (is_read(side)) {
-        return {};
-      }
-      const bool matches_one_row =
-        op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN
-          ? side == 1
-          : op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-              MatchesAtMostOneRow(downCast<LogicalComparisonJoin>(op), side,
-                                  true);
-      if (!matches_one_row && repeats_matter) {
-        return {};
-      }
-      const bool is_grouped =
-        matches_one_row &&
-        SourceOfRows(*op.children[side]).type ==
-          LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
-      if (!is_grouped && has_effects(side)) {
-        return {};
-      }
-      return side;
-    }
-    default:
-      return {};
+  const auto type = join.join_type;
+  const bool is_outer = type == JoinType::LEFT || type == JoinType::RIGHT;
+  if (!is_outer && type != JoinType::MARK && type != JoinType::SINGLE) {
+    return {};
   }
+  const idx_t side = type == JoinType::RIGHT ? 0 : 1;
+  if (type == JoinType::MARK ? column_references.contains(ColumnBinding(
+                                 join.mark_index, ProjectionIndex(0)))
+                             : is_read(side)) {
+    return {};
+  }
+  bool is_grouped = false;
+  if (is_outer) {
+    const bool matches_one_row =
+      op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN
+        ? type == JoinType::LEFT
+        : op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+            MatchesAtMostOneRow(downCast<LogicalComparisonJoin>(op), side,
+                                true);
+    if (!matches_one_row && repeats_matter) {
+      return {};
+    }
+    is_grouped =
+      matches_one_row && SourceOfRows(*op.children[side]).type ==
+                           LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
+  }
+  if (!is_grouped && has_effects(side)) {
+    return {};
+  }
+  return side;
 }
 
 void RemoveUnusedColumns::RemoveSide(std::unique_ptr<LogicalOperator>& op_ref,

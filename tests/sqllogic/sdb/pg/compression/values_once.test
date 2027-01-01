@@ -70,7 +70,7 @@ SELECT (SELECT count(*) FROM (SELECT DISTINCT t || gen_random_uuid()::TEXT FROM 
        (SELECT count(*) FROM (SELECT DISTINCT t, n FROM (SELECT t, row_number() OVER () AS n FROM texts) a) b) = (SELECT count(*) FROM texts) AS numbered,
        (SELECT format('%s %s', count(*), count(DISTINCT t)) FROM texts) = (SELECT format('%s %s', count(i), count(DISTINCT t) FILTER (WHERE i > -9)) FROM texts) AS counted,
        (SELECT count(DISTINCT t) FROM (SELECT t FROM texts LIMIT 5) a) <= 5 AS limited,
-       (SELECT count(DISTINCT t) FROM texts WHERE i < 5) <= 5 AS by_other_column,
+       (SELECT count(DISTINCT t) FROM texts WHERE i BETWEEN 0 AND 4) <= 5 AS by_other_column,
        (SELECT format('%s %s', count(DISTINCT n), max(t)) FROM texts JOIN some_keys ON t = k)
      = (SELECT format('%s %s', count(DISTINCT n), max(t)) FROM texts JOIN some_keys ON t = k AND i > -9) AS joined;
 ----

@@ -84,7 +84,9 @@ RESULT_COLLECTOR (rows=0)
           Dynamic Column {Field: v; Check: optional: Dynamic Filter (v > ?)}
 
 
-# one vector of 2,048 rows from each stretch, and the 1,000 rows of the first one's second vector that are above 999
+# 2,048 rows of the first vector, the 1,000 rows of the second one that are above 999, and one row behind them. The scan leaves
+# out blocks of 1,024 rows that hold nothing above the bound, so the vector that reaches each of the other two stretches begins
+# 1,024 rows before it: 1,024 rows of the stretch come with it, and two more of the next vector are above the bound they leave.
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT d FROM topn_bound ORDER BY d DESC LIMIT 2;
 ----
@@ -92,7 +94,7 @@ QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     TOP_N (est=2, rows=2) Top: 2; Order By: d DESC
-      TABLE_SCAN (est=49152, rows=7145) Table: topn_bound; Projections: d
+      TABLE_SCAN (est=49152, rows=5101) Table: topn_bound; Projections: d
         Index Filter Prepare: Segments: 1 of 1
         Column Filter:
           Dynamic Column {Field: d; Check: optional: Dynamic Filter (d > ?)}

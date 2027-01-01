@@ -11,20 +11,19 @@ import report  # noqa: E402
 
 
 @pytest.mark.parametrize("path, where", [
-    ("server/connector/functions/string.cpp", ("server", "server", "server/connector", "functions")),
-    ("server/auth/auth.cpp", ("server", "server", "server/auth", "")),
-    ("server/serened_static_extension_loader.c", ("server", "server", "server", "")),
-    ("iresearch/search/top/top_scorer.cpp", ("iresearch", "iresearch", "iresearch/search", "top")),
-    ("iresearch/common/types/vector.cpp", ("iresearch", "iresearch", "iresearch/common", "types")),
-    ("iresearch/common/helper.hpp", ("iresearch", "iresearch", "iresearch/common", "")),
-    ("iresearch/duckdb.h", ("iresearch", "iresearch", "iresearch", "")),
-    ("iresearch/parquet/writer/primitive_column_writer.hpp",
-     ("iresearch", "iresearch", "iresearch/parquet", "writer")),
-    ("third_party/re2/re2/re2.cc", ("re2", "re2", "re2", "re2")),
-    ("third_party/croaring/src/roaring.c", ("other", "croaring", "croaring", "")),
-    ("third_party/croaring/include/roaring/roaring.h", ("other", "croaring", "croaring", "roaring")),
+    ("server/connector/functions/string.cpp", ("server", "server/connector", "functions")),
+    ("server/auth/auth.cpp", ("server", "server/auth", "")),
+    ("server/serened_static_extension_loader.c", ("server", "server", "")),
+    ("iresearch/search/top/top_scorer.cpp", ("iresearch", "iresearch/search", "top")),
+    ("iresearch/common/types/vector.cpp", ("iresearch", "iresearch/common", "types")),
+    ("iresearch/common/helper.hpp", ("iresearch", "iresearch/common", "")),
+    ("iresearch/duckdb.h", ("iresearch", "iresearch", "")),
+    ("iresearch/parquet/writer/primitive_column_writer.hpp", ("iresearch", "iresearch/parquet", "writer")),
+    ("third_party/re2/re2/re2.cc", ("re2", "re2", "re2")),
+    ("third_party/croaring/src/roaring.c", ("croaring", "croaring", "")),
+    ("third_party/croaring/include/roaring/roaring.h", ("croaring", "croaring", "roaring")),
     ("third_party/re2/third_party/fmt/format.cc", None),
-    ("generated/otel/schema_sql.hpp", None),
+    ("generated/server/serialization/nodes.cpp", ("generated", "generated", "server")),
 ])
 def test_components_follow_each_projects_layout(path, where):
     assert nightly.locate(path) == where
@@ -35,7 +34,16 @@ def record(path, hit, found):
             "end_of_record\n")
 
 
-def test_the_report_counts_the_projects_built_with_coverage_without_what_they_vendor():
+def source_tree(root, *paths):
+    for path in paths:
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).touch()
+    return root
+
+
+def test_the_report_counts_the_projects_built_with_coverage_without_what_they_vendor(tmp_path):
+    root = source_tree(tmp_path, "server/connector/scan/scan.cpp", "iresearch/common/types/vector.cpp",
+                       "iresearch/common/types/vector.hpp")
     text = "".join([
         record("server/connector/scan/scan.cpp", 3, 4),
         record("iresearch/common/types/vector.cpp", 1, 2),
@@ -45,10 +53,9 @@ def test_the_report_counts_the_projects_built_with_coverage_without_what_they_ve
         record("third_party/re2/re2/re2.cc", 5, 10),
     ])
     written = []
-    components = nightly.collect(text, written.append)
+    components = nightly.collect(text, written.append, root)
     assert sorted(components) == ["iresearch/common", "re2", "server/connector"]
     common = components["iresearch/common"]
-    assert common["category"] == "iresearch"
     assert common["lines"] == [3, 4]
     assert common["subdirs"]["types"]["lines"] == [3, 4]
     assert common["functions"] == [2, 4]
@@ -57,6 +64,32 @@ def test_the_report_counts_the_projects_built_with_coverage_without_what_they_ve
     assert files == ["server/connector/scan/scan.cpp", "iresearch/common/types/vector.cpp",
                      "iresearch/common/types/vector.hpp", "third_party/re2/re2/re2.cc"]
     assert written.count("end_of_record\n") == 4
+
+
+def test_code_that_is_not_in_the_repository_is_generated_and_counts_as_other(tmp_path):
+    root = source_tree(tmp_path, "server/parser/parser.cpp", "iresearch/index/reader.cpp")
+    text = "".join([
+        record("server/parser/parser.cpp", 3, 4),
+        record("server/parser/peg/transformer/generated.cpp", 1, 8),
+        record("server/session/settings/config_options.gen.inc", 2, 4),
+        record("iresearch/index/reader.cpp", 2, 2),
+        record("iresearch/serialization/nodes.cpp", 1, 2),
+        record("third_party/re2/re2/re2.cc", 5, 10),
+    ])
+    written = []
+    components = nightly.collect(text, written.append, root)
+    assert sorted(components) == ["generated", "iresearch/index", "re2", "server/parser"]
+    assert components["server/parser"]["lines"] == [3, 4]
+    assert components["generated"]["lines"] == [4, 14]
+    assert components["generated"]["subdirs"]["server"]["lines"] == [3, 12]
+    table = {key: c["lines"] for key, _, c, _ in nightly.rows(meta(components))}
+    assert table["[server]"] == [3, 4]
+    assert table["[iresearch]"] == [2, 2]
+    assert table["[other]"] == [9, 24]
+    lines = "".join(written).splitlines(keepends=True)
+    assert sorted(nightly.gaps(lines, "generated/server")) == [
+        "generated/server/parser/peg/transformer/generated.cpp",
+        "generated/server/session/settings/config_options.gen.inc"]
 
 
 def counts(hit, found):
@@ -72,31 +105,31 @@ def test_a_large_component_lists_its_large_subdirectories_and_the_rest_together(
     big = nightly.SPLIT_LINES
     part = nightly.SUBDIR_LINES
     components = {
-        "iresearch/common": {"category": "iresearch", **counts(big - 100, big), "subdirs": {
+        "iresearch/common": {**counts(big - 100, big), "subdirs": {
             "types": counts(part - 50, part), "adbc": counts(0, big - part - 10), "enums": counts(5, 9),
             "": counts(1, 1)}},
-        "iresearch/storage": {"category": "iresearch", **counts(big - 1, big), "subdirs": {
+        "iresearch/storage": {**counts(big - 1, big), "subdirs": {
             "": counts(big - 1, big)}},
-        "re2": {"category": "re2", **counts(5, 10), "subdirs": {"re2": counts(5, 10)}},
+        "re2": {**counts(5, 10), "subdirs": {"re2": counts(5, 10)}},
     }
     keys = [key for key, _, _, _ in nightly.rows(meta(components))]
     assert keys == ["*", "[iresearch]", "iresearch/common", "iresearch/common/adbc", "iresearch/common/types",
-                    "iresearch/common (rest)", "iresearch/storage", "[re2]"]
+                    "iresearch/common (rest)", "iresearch/storage", "[other]", "re2"]
     rest = {key: c for key, _, c, _ in nightly.rows(meta(components))}["iresearch/common (rest)"]
     assert rest["lines"] == [6, 10]
 
 
 def test_the_report_compares_with_the_last_nightly_and_warns_when_coverage_drops():
     before = meta({
-        "server/network": {"category": "server", **counts(900, 1000), "subdirs": {}},
-        "server/utils": {"category": "server", **counts(95, 100), "subdirs": {}},
-        "iresearch/index": {"category": "iresearch", **counts(500, 1000), "subdirs": {}},
+        "server/network": {**counts(900, 1000), "subdirs": {}},
+        "server/utils": {**counts(95, 100), "subdirs": {}},
+        "iresearch/index": {**counts(500, 1000), "subdirs": {}},
     }, date="2026-10-29", sha="fedcba9876543210")
     after = meta({
-        "server/network": {"category": "server", **counts(870, 1000), "subdirs": {}},
-        "server/utils": {"category": "server", **counts(90, 100), "subdirs": {}},
-        "iresearch/index": {"category": "iresearch", **counts(510, 1000), "subdirs": {}},
-        "iresearch/store": {"category": "iresearch", **counts(1, 2), "subdirs": {}},
+        "server/network": {**counts(870, 1000), "subdirs": {}},
+        "server/utils": {**counts(90, 100), "subdirs": {}},
+        "iresearch/index": {**counts(510, 1000), "subdirs": {}},
+        "iresearch/store": {**counts(1, 2), "subdirs": {}},
     })
     body, warnings = nightly.render(after, before)
     assert warnings == ["all: lines 70.0% (-1.2 since 2026-10-29), 26 more uncovered lines",

@@ -372,11 +372,10 @@ SinkFinalizeType PhysicalHashAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<HashAggregateGlobalSinkState>(input.global_state);
-  if (top_groups &&
-      top_groups->StartNextRead(pipeline, event, context,
-                                [&](const idx_t threads) {
-                                  gstate.ResetForThreads(context, threads);
-                                })) {
+  if (top_groups && top_groups->StartNextRead(
+                      pipeline, event, context, [&](const idx_t threads) {
+                        gstate.ResetForThreads(context, threads);
+                      })) {
     return SinkFinalizeType::READY;
   }
   gstate.ForEachTable([&](const auto& table, GlobalSinkState& table_state) {

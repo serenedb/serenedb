@@ -1,0 +1,88 @@
+# description: a recursive CTE groups cached texts in every step, with a hash table that it uses again: right texts in all steps, also after a step was cancelled or failed
+
+control substitution on
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+
+statement ok
+CREATE MACRO ctr_text(i) AS CASE WHEN i % 1000 = 0 THEN NULL ELSE 'a text that is too long to stay in its row, number ' || (i * 7919) % 30011 END;
+
+
+statement ok
+CREATE TABLE ctr AS SELECT i, i // 25000 AS part, ctr_text(i) AS t FROM range(250000) r(i);
+
+
+statement ok
+CREATE VIEW ctr_grouped AS
+WITH RECURSIVE steps(step, t, c, k) AS (
+  SELECT -1, NULL::TEXT, 0::BIGINT, NULL::BIGINT
+  UNION ALL
+  (SELECT step + 1, g.t, count(*), any_value(g.i)
+  FROM ctr g JOIN (SELECT DISTINCT step FROM steps) s ON g.part = s.step + 1
+  GROUP BY step, g.t ORDER BY count(*) DESC LIMIT 100000)
+)
+SELECT step, count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t IS DISTINCT FROM ctr_text(k)) AS wrong
+FROM steps WHERE step >= 0 GROUP BY step;
+
+
+loop run 0 3
+
+query
+SELECT * FROM ctr_grouped ORDER BY step;
+----
+step	groups	rows	wrong
+0	24976	25000	0
+1	24976	25000	0
+2	24976	25000	0
+3	24976	25000	0
+4	24976	25000	0
+5	24976	25000	0
+6	24976	25000	0
+7	24976	25000	0
+8	24976	25000	0
+9	24976	25000	0
+
+endloop
+
+
+statement ok
+CREATE MACRO ctr_stop(how) AS CASE how WHEN 'sleeps' THEN pg_sleep(600)::TEXT ELSE error('canceling statement due to statement timeout')::TEXT END;
+
+
+foreach how sleeps fails
+
+statement ok
+SELECT set_config('statement_timeout', CASE '${how}' WHEN 'sleeps' THEN (400 * ${SDB_SLOWDOWN})::TEXT ELSE '0' END, false);
+
+
+statement error
+WITH RECURSIVE steps(step, t, stopped) AS (
+  SELECT -1, NULL::TEXT, NULL::BIGINT
+  UNION ALL
+  SELECT step + 1, g.t, count(CASE WHEN g.i = 200000 THEN ctr_stop('${how}') END)
+  FROM ctr g JOIN (SELECT DISTINCT step FROM steps) s ON g.part = s.step + 1
+  GROUP BY step, g.t
+)
+SELECT step, count(DISTINCT t) FROM steps GROUP BY step;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok
+RESET statement_timeout;
+
+endloop
+
+
+query
+SELECT count(*) AS steps, sum(groups) AS groups, sum(rows) AS rows, sum(wrong) AS wrong FROM ctr_grouped;
+----
+steps	groups	rows	wrong
+10	249760	250000	0

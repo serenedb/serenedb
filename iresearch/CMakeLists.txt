@@ -103,6 +103,7 @@ sdb_unity_sources(
     vector/array.cpp
     vector/buffer.cpp
     vector/cache.cpp
+    vector/cached_texts.cpp
     vector/constant.cpp
     vector/constant_selections.cpp
     vector/data_chunk.cpp

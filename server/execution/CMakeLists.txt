@@ -108,6 +108,7 @@ sdb_unity_sources(
     collection/partitioned_tuple_data.cpp
     collection/row_matcher.cpp
     collection/row_operations.cpp
+    collection/text_references.cpp
     collection/tuple_data_allocator.cpp
     collection/tuple_data_collection.cpp
     collection/tuple_data_iterator.cpp

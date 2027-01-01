@@ -154,9 +154,9 @@ void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
   written = {
     .block = &block,
     .begin = static_cast<uint32_t>(block.runs),
+    .rows = static_cast<uint16_t>(count),
     .runs = static_cast<uint16_t>(runs),
     .offset = static_cast<uint16_t>(offset),
-    .has_single_rows = runs == count,
   };
   block.runs += runs;
   if (sel) {
@@ -270,7 +270,7 @@ size_t WinnerReader::Select(size_t window_index, size_t offset, size_t rows,
     }
     selected[count++] = at;
   };
-  if (window.has_single_rows) {
+  if (window.runs == window.rows) {
     _winners.ForEachIn(runs, take);
   } else {
     size_t next = 0;

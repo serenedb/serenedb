@@ -63,7 +63,9 @@ class ReadContext final : public BlockManager {
   bool ReadAhead() const noexcept { return _read_ahead; }
   void SetReadAhead(bool read_ahead) noexcept { _read_ahead = read_ahead; }
   bool FetchesInOrder() const noexcept { return _fetches_in_order; }
-  void SetFetchesInOrder() noexcept { _fetches_in_order = true; }
+  void SetFetchesInOrder(bool fetches_in_order) noexcept {
+    _fetches_in_order = fetches_in_order;
+  }
   bool MergeRead() const noexcept { return _merge_read; }
   void SetMergeRead(bool merge_read) noexcept { _merge_read = merge_read; }
   const duckdb::GlobalObjectCache::Handle& Cache() const noexcept {

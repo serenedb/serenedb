@@ -3334,9 +3334,7 @@ TEST_F(ColumnReaderTest, ScansAskForNeighboursTogether) {
     mapping.prefetched.clear();
     mapping.faults = 0;
     irs::ReadContext ctx{r};
-    if (in_order) {
-      ctx.SetFetchesInOrder();
-    }
+    ctx.SetFetchesInOrder(in_order);
     auto state = col.InitScan(ctx);
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};

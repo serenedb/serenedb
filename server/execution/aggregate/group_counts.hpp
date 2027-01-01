@@ -85,9 +85,9 @@ struct HashRunWindow {
   HashRunBlock* block = nullptr;
   uint32_t begin = 0;
   uint32_t passed_rows = 0;
+  uint16_t rows = 0;
   uint16_t runs = 0;
   uint16_t offset = 0;
-  bool has_single_rows = false;
 };
 
 class HashRunWriter {
@@ -182,6 +182,7 @@ class WinnerReader {
 
   size_t Select(size_t window, size_t offset, size_t rows,
                 duckdb::SelectionVector& sel);
+  size_t PassedRows(size_t window) const { return _windows[window].rows; }
   void NoteKeys(duckdb::DataChunk& rows);
   const WinnerKeys& Keys() const { return _winner_keys; }
 

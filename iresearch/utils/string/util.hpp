@@ -78,6 +78,8 @@ class StringUtil {
   static std::string BytesToHumanReadableString(idx_t bytes,
                                                 idx_t multiplier = 1024);
   static std::string FormatTiming(double seconds);
+  static void AppendDigitGroups(std::string& out, std::string_view digits,
+                                char separator);
   //! Remove the redundant outer pair of parentheses wrapping an expression,
   //! e.g. "(a >= 1)" -> "a >= 1".
   static std::string StripOuterParens(std::string text);

@@ -322,7 +322,7 @@ size_t RowSorter::CountUnit(Local& local) const {
     local.points.push_back(
       {_format.SortKeyOf(row_of(begin + count - 1)), count});
   }
-  _known->TryAdd(local.points);
+  _known->Add(local.points);
   return RowsInside(Bound(), rows, row_of);
 }
 

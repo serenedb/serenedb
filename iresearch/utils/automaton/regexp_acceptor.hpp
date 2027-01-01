@@ -29,6 +29,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/automaton/ranged_automaton.hpp"
@@ -108,7 +109,7 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
 
   std::span<const bstring> Literals() const noexcept { return _literals; }
 
-  void LinkLocked(Row& row) const;
+  State TargetLocked(const Row& from, byte_type label) const;
 
   bool Matches(bytes_view term) const;
 
@@ -117,12 +118,12 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
  private:
   static constexpr size_t kMaxBoundLength = 32;
   static constexpr size_t kFloodRows = 256;
-  static constexpr size_t kGrowEvery = 8192;
-  static constexpr size_t kMaxGrowth = 4;
-  static constexpr size_t kKnown = 1024;
+  static constexpr size_t kLargeProgram = 16384;
+  static constexpr size_t kMaxKnown = 1024;
+  static constexpr size_t kFewSteps = 6;
 
   struct Known {
-    std::array<int, 6> steps{};
+    std::array<int, kFewSteps> steps{};
     State target{nullptr};
   };
 
@@ -145,8 +146,7 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
                  std::vector<int>& stack) const;
 
   ByteSet DeadBytesLocked() const;
-  void CollectStepsLocked(const Row& row, uint32_t satisfied) const;
-  State FollowLocked(std::span<const int> steps, uint32_t context) const;
+  void CollectLocked(const Row& from, uint32_t before) const;
   State InternLocked(std::span<const int> queue, uint32_t context) const;
   void AddToQueue(std::vector<int>& queue, std::span<uint32_t> index,
                   std::vector<int>& stack, int id, uint32_t satisfied) const;
@@ -156,7 +156,6 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
   bool Simulate(State from, bytes_view rest) const;
 
   std::unique_ptr<re2::Prog> _prog;
-  ByteClasses _class_from{};
   bool _finite{false};
   bool _text{true};
   bool _contained{false};
@@ -171,11 +170,12 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
 
   mutable containers::FlatHashMap<std::string_view, Row*> _rows;
   mutable std::vector<Known> _known;
+  mutable std::vector<containers::SmallVector<int, kFewSteps>> _steps;
+  mutable std::pair<const Row*, uint32_t> _collected;
   mutable std::vector<int> _queue;
   mutable std::vector<uint32_t> _index;
   mutable std::vector<int> _stack;
   mutable std::vector<int> _canon;
-  mutable std::vector<containers::SmallVector<int, 6>> _steps;
   mutable std::vector<int> _resolved;
   mutable std::vector<uint32_t> _resolved_index;
   std::unique_ptr<re2::Prog> _bytes_prog;

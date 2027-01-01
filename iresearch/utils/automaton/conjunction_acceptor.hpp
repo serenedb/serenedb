@@ -96,7 +96,7 @@ class RegexpConjunction : public PatternConjunction,
     std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
     size_t max_mem = RegexpAcceptor::kDefaultMaxDfaMem);
 
-  void LinkLocked(Row& row) const;
+  State TargetLocked(const Row& from, byte_type label) const;
 
  private:
   State InternLocked(const Parts& parts) const;

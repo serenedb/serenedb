@@ -121,8 +121,11 @@ class RangedAutomaton : public LazyAutomaton<RowType> {
     if (row.built.load(std::memory_order_relaxed)) {
       return;
     }
-    self.LinkLocked(row);
-    const auto* next = row.Next();
+    auto* next = row.Next();
+    for (uint32_t c = 0; c != self._classes; ++c) {
+      next[c].store(self.TargetLocked(row, self._representative[c]),
+                    std::memory_order_release);
+    }
     for (uint32_t label = 0; label <= Base::kMaxLabel; ++label) {
       const auto* target =
         next[self._bytemap[label]].load(std::memory_order_relaxed);

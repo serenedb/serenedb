@@ -1262,17 +1262,13 @@ void RegexpAcceptor::Setup() {
     }
 
     const auto size = static_cast<size_t>(Size());
-    _max_mem *= std::clamp(size / kGrowEvery, size_t{1}, kMaxGrowth);
+    if (size >= kLargeProgram) {
+      _max_mem *= 4;
+    }
+    _known.resize(std::min(std::bit_ceil(size), kMaxKnown));
+    _steps.resize(_classes);
     _index.assign(size, 0);
     _resolved_index.assign(size, 0);
-    _steps.resize(_classes);
-    _known.resize(std::min(std::bit_ceil(size), kKnown));
-    for (uint32_t label = 0, c = 0; label <= kMaxLabel; ++label) {
-      if (c != _classes && _representative[c] < label) {
-        ++c;
-      }
-      _class_from[label] = static_cast<uint8_t>(c);
-    }
     _queue.clear();
     AddStarts(_queue, _index, _stack);
     _start = InternLocked(_queue, kStartContext);
@@ -1358,57 +1354,25 @@ ByteSet RegexpAcceptor::DeadBytesLocked() const {
   return dead;
 }
 
-void RegexpAcceptor::LinkLocked(Row& row) const {
+RegexpAcceptor::State RegexpAcceptor::TargetLocked(const Row& from,
+                                                   byte_type label) const {
   SDB_ASSERT(_prog);
-  auto* next = row.Next();
-  State reached = nullptr;
-  uint32_t before = 0;
-  for (uint32_t c = 0; c != _classes; ++c) {
-    const uint8_t label = _representative[c];
-    const auto satisfied = row.assertions ? BeforeByte(row.context, label) : 0;
-    const bool collect = !reached || satisfied != before;
-    if (collect) {
-      CollectStepsLocked(row, satisfied);
-      before = satisfied;
-    }
-    if (collect || reached->assertions || _steps[c] != _steps[c - 1]) {
-      reached = FollowLocked(_steps[c], AfterByte(label));
-    }
-    next[c].store(reached, std::memory_order_release);
+  const auto before = from.assertions ? BeforeByte(from.context, label) : 0;
+  if (_collected != std::pair{&from, before}) {
+    CollectLocked(from, before);
   }
-}
-
-void RegexpAcceptor::CollectStepsLocked(const Row& row,
-                                        uint32_t satisfied) const {
-  std::span set{row.set, row.set_size};
-  if (row.assertions) {
-    Resolve(row.set, row.set_size, satisfied, _resolved, _resolved_index,
-            _stack);
-    set = _resolved;
-  }
-  for (auto& steps : _steps) {
-    steps.clear();
-  }
-  for (const int id : set) {
-    auto* ip = Inst(id);
-    if (ip->opcode() != re2::kInstByteRange) {
-      continue;
-    }
-    const int from = std::max(ip->lo() - (ip->foldcase() ? 'a' - 'A' : 0), 0);
-    for (uint32_t c = _class_from[from];
-         c != _classes && _representative[c] <= ip->hi(); ++c) {
-      if (ip->Matches(_representative[c])) {
-        _steps[c].push_back(Out(id, ip));
-      }
-    }
-  }
-}
-
-RegexpAcceptor::State RegexpAcceptor::FollowLocked(std::span<const int> steps,
-                                                   uint32_t context) const {
+  const auto c = _bytemap[label];
+  const auto& steps = _steps[c];
   if (steps.empty()) {
     return _dead;
   }
+  if (c != 0 && !from.assertions && steps == _steps[c - 1]) {
+    const auto* same = from.Next()[c - 1].load(std::memory_order_relaxed);
+    if (!same->assertions) {
+      return same;
+    }
+  }
+  const auto context = AfterByte(label);
   const auto follow = [&] {
     _queue.clear();
     for (const int id : steps) {
@@ -1422,11 +1386,37 @@ RegexpAcceptor::State RegexpAcceptor::FollowLocked(std::span<const int> steps,
   }
   absl::c_copy(steps, key.begin());
   key.back() = static_cast<int>(context);
-  auto& known = _known[absl::HashOf(key) & (_known.size() - 1)];
+  auto& known = _known[absl::HashOf(key) % _known.size()];
   if (!known.target || known.steps != key) {
     known = {.steps = key, .target = follow()};
   }
   return known.target;
+}
+
+void RegexpAcceptor::CollectLocked(const Row& from, uint32_t before) const {
+  _collected = {&from, before};
+  for (auto& steps : _steps) {
+    steps.clear();
+  }
+  std::span set{from.set, from.set_size};
+  if (from.assertions) {
+    Resolve(from.set, from.set_size, before, _resolved, _resolved_index,
+            _stack);
+    set = _resolved;
+  }
+  for (const int id : set) {
+    auto* ip = Inst(id);
+    if (ip->opcode() != re2::kInstByteRange) {
+      continue;
+    }
+    const int lo = std::max(ip->lo() - (ip->foldcase() ? 'a' - 'A' : 0), 0);
+    for (uint32_t c = _bytemap[lo];
+         c != _classes && _representative[c] <= ip->hi(); ++c) {
+      if (ip->Matches(_representative[c])) {
+        _steps[c].push_back(Out(id, ip));
+      }
+    }
+  }
 }
 
 RegexpAcceptor::State RegexpAcceptor::InternLocked(std::span<const int> queue,
@@ -1541,12 +1531,11 @@ size_t RegexpAcceptor::MemoryUsage() const {
   size_t bytes =
     sizeof(*this) + _lower.capacity() + _arena.Memory() +
     _rows.capacity() * (sizeof(std::string_view) + sizeof(Row*)) +
-    _known.capacity() * sizeof(Known) + _index.capacity() * sizeof(uint32_t) +
+    _index.capacity() * sizeof(uint32_t) +
     (_queue.capacity() + _stack.capacity() + _canon.capacity()) * sizeof(int);
-  for (const auto& steps : _steps) {
-    bytes += sizeof(steps) + steps.capacity() * sizeof(int);
-  }
   bytes += static_cast<size_t>(Size()) * sizeof(re2::Prog::Inst);
+  bytes +=
+    _known.capacity() * sizeof(Known) + _steps.capacity() * sizeof(_steps[0]);
   return bytes;
 }
 

@@ -479,13 +479,13 @@ bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
 
 struct ICUStrftime : public ICUDateFunc {
   struct ParsedFormat {
-    ParsedFormat(std::string_view text, const char* tz_name) {
+    ParsedFormat(std::string_view text, std::string_view tz_name) {
       StrTimeFormat::ParseOrThrow(text, format);
       has_offset = format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET);
       has_plan = PlanFor(0, tz_name) != nullptr;
     }
 
-    const civil::WritePlan* PlanFor(int64_t offset, const char* tz_name) {
+    const civil::WritePlan* PlanFor(int64_t offset, std::string_view tz_name) {
       return plans.Get(has_offset ? offset : 0, [&] {
         return format.MakePlan(
           UnsafeNumericCast<int32_t>(offset / Interval::MICROS_PER_SEC),
@@ -509,7 +509,7 @@ struct ICUStrftime : public ICUDateFunc {
 
     ParsedFormat& Parse(std::string_view text) {
       if (!parsed || parsed->format.format_specifier != text) {
-        parsed.emplace(text, tz_name.c_str());
+        parsed.emplace(text, tz_name);
       }
       return *parsed;
     }
@@ -529,8 +529,8 @@ struct ICUStrftime : public ICUDateFunc {
                             T input, const StrfTimeFormat& format,
                             StringHeap& heap) {
     if (state.calendar) {
-      return Operation(state.calendar.get(), input, state.tz_name.c_str(),
-                       format, heap);
+      return Operation(state.calendar.get(), input, state.tz_name, format,
+                       heap);
     }
     const auto micros = DateTrunc::ToMicros(input);
     const ZonedTimestamp local(micros, zone);
@@ -539,11 +539,12 @@ struct ICUStrftime : public ICUDateFunc {
       UnsafeNumericCast<int32_t>(
         input.value - micros.value * (T::PRECISION / Interval::MICROS_PER_SEC)),
       UnsafeNumericCast<int32_t>(local.offset / Interval::MICROS_PER_SEC),
-      state.tz_name.c_str(), heap);
+      state.tz_name, heap);
   }
 
   template<typename T>
-  static string_t Operation(Calendar* calendar, T input, const char* tz_name,
+  static string_t Operation(Calendar* calendar, T input,
+                            std::string_view tz_name,
                             const StrfTimeFormat& format, StringHeap& heap) {
     // Get the parts in the given time zone
     const uint64_t nanos = [&] {
@@ -554,24 +555,25 @@ struct ICUStrftime : public ICUDateFunc {
       }
     }();
 
-    int32_t data[8];
-    data[0] = ExtractField(
+    StrfTimeParts parts;
+    parts.year = ExtractField(
       calendar, CAL_EXTENDED_YEAR);  // strftime doesn't understand eras.
-    data[1] = ExtractField(calendar, CAL_MONTH) + 1;
-    data[2] = ExtractField(calendar, CAL_DATE);
-    data[3] = ExtractField(calendar, CAL_HOUR_OF_DAY);
-    data[4] = ExtractField(calendar, CAL_MINUTE);
-    data[5] = ExtractField(calendar, CAL_SECOND);
-    data[6] = UnsafeNumericCast<int32_t>(
+    parts.month = ExtractField(calendar, CAL_MONTH) + 1;
+    parts.day = ExtractField(calendar, CAL_DATE);
+    parts.hour = ExtractField(calendar, CAL_HOUR_OF_DAY);
+    parts.minute = ExtractField(calendar, CAL_MINUTE);
+    parts.second = ExtractField(calendar, CAL_SECOND);
+    parts.nanos = UnsafeNumericCast<int32_t>(
       ExtractField(calendar, CAL_MILLISECOND) * Interval::NANOS_PER_MSEC +
       nanos);
-
-    data[7] = ExtractField(calendar, CAL_ZONE_OFFSET) +
-              ExtractField(calendar, CAL_DST_OFFSET);
-    data[7] /= Interval::MSECS_PER_SEC;
-
-    const auto date = Date::FromDate(data[0], data[1], data[2]);
-    return format.FormatRow(date, data, tz_name, heap);
+    parts.utc_offset = (ExtractField(calendar, CAL_ZONE_OFFSET) +
+                        ExtractField(calendar, CAL_DST_OFFSET)) /
+                       Interval::MSECS_PER_SEC;
+    parts.iso_weekday = (ExtractField(calendar, CAL_DAY_OF_WEEK) + 5) % 7 + 1;
+    parts.day_of_year = ExtractField(calendar, CAL_DAY_OF_YEAR);
+    parts.iso_week = ExtractISOField(calendar, CAL_WEEK_OF_YEAR);
+    parts.iso_year = ExtractISOField(calendar, CAL_YEAR_WOY);
+    return format.FormatRow(parts, tz_name, heap);
   }
 
   template<typename T, bool FORMAT_FIRST>
@@ -618,9 +620,8 @@ struct ICUStrftime : public ICUDateFunc {
             zone->ToLocal({writer.micros.data(), rows}, offsets.data());
           const auto write = [&](std::span<const uint16_t> group) {
             writer.WriteGroup(
-              parsed.PlanFor(offsets[group.front()], local.tz_name.c_str()),
-              rows, group, texts,
-              [&](size_t row) { return write_row(values[row]); });
+              parsed.PlanFor(offsets[group.front()], local.tz_name), rows,
+              group, texts, [&](size_t row) { return write_row(values[row]); });
           };
           if (one_offset || !parsed.has_offset) {
             write(std::span{civil::kAllRows}.first(rows));

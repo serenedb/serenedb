@@ -1263,7 +1263,7 @@ void RegexpAcceptor::Setup() {
 
     const auto size = static_cast<size_t>(Size());
     if (size >= kLargeProgram) {
-      _max_mem *= 4;
+      _max_mem += _max_mem / 2;
     }
     _known.resize(std::min(std::bit_ceil(size), kMaxKnown));
     _steps.resize(_classes);

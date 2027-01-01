@@ -244,6 +244,7 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
 }  // namespace
 
 void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units) {
+  static constexpr auto kPiece = duckdb::InputFile::HINT_CHUNK;
   std::vector<irs::field_id> fields;
   for (const auto& filter : g.col_filters) {
     fields.push_back(filter.field);
@@ -255,14 +256,22 @@ void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units) {
   for (const auto i : units) {
     const auto unit = g.units.At(g.units.RunOf(i), i);
     const auto& columns = g.reader[unit.seg].Base().Reader();
-    if (!columns.File()) {
+    const auto* const file = columns.File();
+    if (!file) {
       continue;
     }
     extents.clear();
     CollectRowGroup(columns, fields,
                     {.begin = unit.rows.begin, .end = unit.rows.begin + 1},
                     extents);
-    columns.File()->Prefetch(extents);
+    for (auto& extent : extents) {
+      const auto end =
+        std::min(duckdb::AlignValue(extent.offset + extent.size, kPiece),
+                 file->GetSize());
+      extent.offset -= extent.offset % kPiece;
+      extent.size = end - extent.offset;
+    }
+    file->Prefetch(extents);
   }
 }
 

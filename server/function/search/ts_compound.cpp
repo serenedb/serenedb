@@ -19,10 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -37,67 +35,32 @@ void FromCompound(BoolTarget parent, const FilterContext& ctx,
     "Buckets are TSQUERY[] or NULL; min_should_match defaults to 1.";
   SDB_ASSERT(func.GetChildren().size() >= 3 && func.GetChildren().size() <= 4);
 
-  auto extract =
-    [](const duckdb::Expression& arg, std::string_view label,
-       std::vector<const duckdb::Expression*>& out,
-       std::vector<std::unique_ptr<duckdb::Expression>>& synthesised) {
-      // NULL bucket-arg -> empty bucket regardless of declared type.
-      if (const auto* val = TryGetConstant(arg); val && val->IsNull()) {
-        return;
-      }
-      const auto type_id = arg.GetReturnType().id();
-      if (type_id != duckdb::LogicalTypeId::LIST &&
-          type_id != duckdb::LogicalTypeId::ARRAY) {
-        out.push_back(&arg);
-        return;
-      }
-      // List/array shape: NULL-list -> empty bucket; folded constant
-      // -> children values; list_value/array_value call -> children
-      // expressions. Mirrors FromAnyAllOf's extraction.
-      if (const auto* val = duckdb::BoundConstantExpression::TryGet(arg)) {
-        if (val->IsNull()) {
-          return;
-        }
-        const auto& children = ListOrArrayChildren(*val);
-        irs::containers::ReserveMore(out, children.size());
-        irs::containers::ReserveMore(synthesised, children.size());
-        for (const auto& child_val : children) {
-          synthesised.push_back(
-            std::make_unique<duckdb::BoundConstantExpression>(child_val));
-          out.push_back(synthesised.back().get());
-        }
-        return;
-      }
-      if (arg.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-        const auto& fn =
-          irs::utils::downCast<duckdb::BoundFunctionExpression>(arg);
-        const auto& fn_name = fn.Function().GetName().GetIdentifierName();
-        if (fn_name != "list_value" && fn_name != "array_value") {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-            ERR_MSG("ts_compound ", label,
-                    " list arg must be a literal list or array (got: ", fn_name,
-                    ")"),
-            ERR_HINT("Pass a literal list/array, e.g. ['a', 'b'], or NULL "
-                     "for an empty bucket."));
-        }
-        for (const auto& e : fn.GetChildren()) {
-          out.push_back(e.get());
-        }
-        return;
-      }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ts_compound ", label,
-                              " list arg must be a literal list or array"),
-                      ERR_HINT("Pass a literal list/array or NULL for an "
-                               "empty bucket."));
-    };
-
-  std::vector<const duckdb::Expression*> must, must_not, should;
   std::vector<std::unique_ptr<duckdb::Expression>> synthesised;
-  extract(*func.GetChildren()[0], "must", must, synthesised);
-  extract(*func.GetChildren()[1], "must_not", must_not, synthesised);
-  extract(*func.GetChildren()[2], "should", should, synthesised);
+  const auto bucket = [&](const duckdb::Expression& arg,
+                          std::string_view label) {
+    std::vector<const duckdb::Expression*> clauses;
+    // NULL bucket-arg -> empty bucket regardless of declared type.
+    if (const auto* val = TryGetConstant(arg); val && val->IsNull()) {
+      return clauses;
+    }
+    const auto type_id = arg.GetReturnType().id();
+    if (type_id == duckdb::LogicalTypeId::LIST ||
+        type_id == duckdb::LogicalTypeId::ARRAY) {
+      AppendListItems(arg,
+                      {label,
+                       "Pass a literal list/array, e.g. ['a', 'b'], or NULL "
+                       "for an empty bucket."},
+                      clauses, synthesised);
+    } else {
+      clauses.push_back(&arg);
+    }
+    return clauses;
+  };
+  const auto must = bucket(*func.GetChildren()[0], "ts_compound must list arg");
+  const auto must_not =
+    bucket(*func.GetChildren()[1], "ts_compound must_not list arg");
+  const auto should =
+    bucket(*func.GetChildren()[2], "ts_compound should list arg");
 
   if (must.empty() && must_not.empty() && should.empty()) {
     AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
